@@ -533,17 +533,17 @@ window.addEventListener('beforeunload', handleUnload);
         <div class="panel card narrow">
           <div class="panel-head">
             <div>
-              <div class="sub">{{ infoPayload.subtitle }}</div>
               <h2>{{ infoPayload.title }}</h2>
+              <div class="sub">{{ infoPayload.subtitle }}</div>
             </div>
             <button class="panel-close" @click="closePanel">×</button>
           </div>
-          <p>{{ infoPayload.body }}</p>
+          <p class="panel-lead">{{ infoPayload.body }}</p>
           <p v-if="infoPayload.event === 'ev_fountain_daily'" class="chip gold">{{ eventCountdown }} · 在广场 80 米内停留 30 秒可领 +10 洪城币</p>
-          <div class="row wrap" style="margin-top: 10px">
+          <div v-if="(infoPayload.tags || []).length" class="row wrap" style="margin-top: 12px">
             <span v-for="t in infoPayload.tags || []" :key="t" class="chip">{{ t }}</span>
           </div>
-          <div class="row between" style="margin-top: 14px">
+          <div class="panel-foot">
             <span class="hint">{{ store.content?.attribution.disclaimer }}</span>
             <button class="btn ghost sm" @click="closePanel">关闭</button>
           </div>
@@ -555,22 +555,22 @@ window.addEventListener('beforeunload', handleUnload);
         <div class="panel card">
           <div class="panel-head">
             <div>
-              <div class="sub">庄重区 · 观礼与史料讲解</div>
               <h2>{{ infoPayload.landmarkName || '史料卡片' }}</h2>
+              <div class="sub">庄重区 · 观礼与史料讲解</div>
             </div>
             <button class="panel-close" @click="closePanel">×</button>
           </div>
           <div class="list">
-            <div v-for="card in dignityCards" :key="card.id" class="list-item" style="align-items: flex-start">
+            <div v-for="card in dignityCards" :key="card.id" class="list-item stack">
               <div>
                 <div style="font-weight: 800">{{ card.title }}</div>
-                <div class="muted" style="font-size: 13px; margin-top: 4px">{{ card.body }}</div>
+                <div class="muted" style="font-size: 13px; margin-top: 4px; line-height: 1.65">{{ card.body }}</div>
                 <div class="hint" style="margin-top: 4px">审稿：{{ card.reviewed_by }} · {{ card.reviewed_at }}</div>
               </div>
             </div>
           </div>
-          <p class="hint" style="margin-top: 10px">庄重区内只做观礼、史料与讲解，请保持肃静，不骑乘载具、不进行小游戏。</p>
-          <div class="row between" style="margin-top: 12px">
+          <p class="hint" style="margin-top: 12px">庄重区内只做观礼、史料与讲解，请保持肃静，不骑乘载具、不进行小游戏。</p>
+          <div class="panel-foot">
             <span />
             <button class="btn gold" @click="closePanel">已了解</button>
           </div>
@@ -582,8 +582,8 @@ window.addEventListener('beforeunload', handleUnload);
         <div class="panel card narrow">
           <div class="panel-head">
             <div>
-              <div class="sub">举报玩家</div>
               <h2>{{ infoPayload.targetNickname }}</h2>
+              <div class="sub">举报玩家</div>
             </div>
             <button class="panel-close" @click="closePanel">×</button>
           </div>
@@ -599,7 +599,7 @@ window.addEventListener('beforeunload', handleUnload);
             <label>补充说明（最多 200 字）</label>
             <textarea v-model="reportDetail" maxlength="200" />
           </div>
-          <div class="row between">
+          <div class="panel-foot">
             <span class="hint">城主会在后台处理，处理过程留存审计。</span>
             <button class="btn coral" @click="submitReport">提交举报</button>
           </div>

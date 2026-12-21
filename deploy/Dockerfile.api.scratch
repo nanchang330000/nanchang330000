@@ -1,0 +1,9 @@
+# Minimal runtime image for the OldBird deployment: static Go binary on scratch.
+# Built locally with: docker buildx build --platform linux/amd64 --load \
+#   -f deploy/Dockerfile.api.scratch -t nanchang333000/api:local server/bin
+FROM scratch
+WORKDIR /app
+COPY server-linux-amd64 /app/server
+USER 65532:65532
+EXPOSE 8080
+ENTRYPOINT ["/app/server"]

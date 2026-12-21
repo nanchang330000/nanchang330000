@@ -30,7 +30,7 @@ export class PresenceClient {
   connect(): void {
     if (this.stopped) return;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const url = `${proto}://${location.host}/ws/v1/presence`;
+    const url = `${proto}://${location.host}${import.meta.env.BASE_URL}ws/v1/presence`;
     this.callbacks.onStatus('connecting');
     let ws: WebSocket;
     try {

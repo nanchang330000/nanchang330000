@@ -1,0 +1,105 @@
+# Production stack for https://oldbird.run/nanchang333000/ on the shared OldBird server.
+#
+# The server already runs Baota Nginx on 80/443 for oldbird.run and other sites, so this
+# stack only runs data + API containers. Host Nginx serves the built web/admin bundles and
+# world tiles directly from /opt/nanchang333000/www and /opt/nanchang333000/world-build,
+# and reverse-proxies /nanchang333000/api/, /nanchang333000/admin/api/, /nanchang333000/ws/
+# and /nanchang333000/healthz to 127.0.0.1:18080 (see deploy/nginx/nanchang333000.conf).
+#
+# Base images postgres:16-alpine and redis:7.4.7-alpine are already cached on the server;
+# the API image is built as a tiny scratch image on the workstation for linux/amd64 and
+# loaded with `docker load`. Usage: deploy/scripts/deploy-oldbird.sh
+name: nanchang333000-oldbird
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nanchang}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-nanchang}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nanchang} -d ${POSTGRES_DB:-nanchang}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 384m
+    networks: [nc_net]
+
+  redis:
+    image: redis:7.4.7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 128m
+    networks: [nc_net]
+
+  migrate:
+    image: nanchang333000/api:local
+    command: ["migrate", "up"]
+    env_file: .env
+    restart: "no"
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [nc_net]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  api:
+    image: nanchang333000/api:local
+    command: ["serve"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      CONTENT_PATH: /app/world/content.json
+      WORLD_MANIFEST_PATH: /app/world/manifest.json
+      PORT: "8080"
+      COOKIE_SECURE: "true"
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ../content:/app/content:ro
+      - ../world-build:/app/world:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "/app/server", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 15s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [nc_net]
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  nc_net:
+    driver: bridge

@@ -59,13 +59,13 @@ const keys = [
             <option value="low">低</option>
           </select>
         </div>
-        <label class="row" style="gap: 4px"><input v-model="local.music" type="checkbox" @change="apply" /> 音乐</label>
-        <label class="row" style="gap: 4px"><input v-model="local.ambient" type="checkbox" @change="apply" /> 环境声</label>
-        <label class="row" style="gap: 4px"><input v-model="local.voice" type="checkbox" @change="apply" /> 方言语音</label>
+        <label class="check"><input v-model="local.music" type="checkbox" @change="apply" /><span>音乐</span></label>
+        <label class="check"><input v-model="local.ambient" type="checkbox" @change="apply" /><span>环境声</span></label>
+        <label class="check"><input v-model="local.voice" type="checkbox" @change="apply" /><span>方言语音</span></label>
       </div>
       <h3>语音试听（{{ store.content?.voices.length ?? 0 }} 条）</h3>
       <div class="row wrap">
-        <select v-model="previewId" style="max-width: 260px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px">
+        <select v-model="previewId" class="voice-select">
           <option v-for="v in store.content?.voices ?? []" :key="v.id" :value="v.id">{{ v.id }} · {{ v.subtitle }}</option>
         </select>
         <button class="btn ghost sm" @click="previewVoice">播放</button>

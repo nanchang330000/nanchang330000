@@ -41,7 +41,7 @@ export function initAnalytics(id: string): void {
 
 function socketUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${location.host}/ws/v1/presence`;
+  return `${proto}://${location.host}${import.meta.env.BASE_URL}ws/v1/presence`;
 }
 
 export function track(name: string, props: Record<string, unknown> = {}): void {
@@ -79,7 +79,7 @@ function flushBeacon(): void {
   if (queue.length === 0 || !anonId || typeof navigator.sendBeacon !== 'function') return;
   const batch = queue.slice(0, 20);
   const body = JSON.stringify({ anon_id: anonId, events: batch });
-  navigator.sendBeacon('/api/v1/analytics/events', new Blob([body], { type: 'application/json' }));
+  navigator.sendBeacon(`${import.meta.env.BASE_URL}api/v1/analytics/events`, new Blob([body], { type: 'application/json' }));
 }
 
 export function reportClientError(message: string, stack: string, appBuild: string, worldVersion: string, fatal = false): void {

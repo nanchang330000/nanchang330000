@@ -1,4 +1,4 @@
-const BASE = '/admin/api/v1';
+const BASE = `${import.meta.env.BASE_URL}api/v1`;
 
 export class AdminApiError extends Error {
   status: number;

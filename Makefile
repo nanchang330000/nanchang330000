@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 TEST_COMPOSE := docker compose -f deploy/compose.test.yaml
 TOOLS := $(COMPOSE) --profile tools run --rm -T tools
 
-.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static
+.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
 
 help:
 	@echo "网上南昌 · 常用命令"
@@ -23,6 +23,9 @@ help:
 	@echo "  make world            容器内重建世界包 world-build/"
 	@echo "  make images           构建 api / gateway 镜像 (dev 标签)"
 	@echo "  make deploy ENV=beta TAG=<sha>  服务器部署并自动回滚"
+	@echo "  make launch-publish   把 launch/ 中转页推到 GitHub Pages（nanchang330000.com）"
+	@echo "  make images-oldbird   构建 linux/amd64 的 api / gateway 镜像（/nanchang333000/ 前缀）"
+	@echo "  make deploy-oldbird   部署到 oldbird.run/nanchang333000（Docker + 宿主机 Nginx）"
 	@echo "  make backup           服务器 PostgreSQL 备份（保留 14 天）"
 	@echo "  make ui-smoke         宿主机 Playwright 浏览器冒烟（需本机 python playwright）"
 	@echo "  make load-build       在 tools 容器内编译压测工具 server/bin/loadtest"
@@ -78,6 +81,17 @@ world:
 
 images:
 	$(COMPOSE) build api gateway
+
+launch-publish:
+	bash scripts/publish-launch.sh
+
+images-oldbird:
+	mkdir -p server/bin
+	cd server && GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o bin/server-linux-amd64 ./cmd/server
+	docker buildx build --platform linux/amd64 --load -f deploy/Dockerfile.api.scratch -t nanchang333000/api:local server/bin
+
+deploy-oldbird:
+	bash deploy/scripts/deploy-oldbird.sh
 
 deploy:
 	@test -n "$(ENV)" -a -n "$(TAG)" || (echo "usage: make deploy ENV=beta TAG=<sha>"; exit 2)

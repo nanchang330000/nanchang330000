@@ -233,18 +233,18 @@ def main():
         check("quality tier applies to renderer", 0 < canvas_wh["w"] < canvas_wh["cw"], canvas_wh)
         page.locator(".panel select").first.select_option("auto")
         page.wait_for_timeout(300)
-        voice_ok = page.evaluate("() => fetch('/voices/voice_metro_01.m4a').then(r => r.ok && r.headers.get('content-type') || 'missing')")
+        voice_ok = page.evaluate("(base) => fetch(base + '/voices/voice_metro_01.m4a').then(r => r.ok && r.headers.get('content-type') || 'missing')", BASE + "/voices")
         check("voice clip served", voice_ok not in (False, 'missing', None), voice_ok)
-        decoded = page.evaluate("""async () => {
+        decoded = page.evaluate("""async (base) => {
             try {
                 const AC = window.AudioContext || window.webkitAudioContext;
                 const ctx = new AC();
-                const buf = await (await fetch('/voices/voice_metro_01.m4a')).arrayBuffer();
+                const buf = await (await fetch(base + '/voices/voice_metro_01.m4a')).arrayBuffer();
                 const audio = await ctx.decodeAudioData(buf);
                 await ctx.close();
                 return audio.duration;
             } catch (e) { return 'decode-error: ' + e; }
-        }""")
+        }""", BASE + "/voices")
         check("voice clip decodes with Web Audio", isinstance(decoded, (int, float)) and decoded > 0.5, decoded)
         page.locator(".panel-close").first.click()
 
