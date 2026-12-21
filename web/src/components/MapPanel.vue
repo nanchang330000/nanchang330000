@@ -30,13 +30,16 @@ const items = computed(() => {
   if (filter.value === 'all' || filter.value === 'market') {
     (c.night_markets ?? []).forEach((m) => list.push({ id: m.id, name: m.name, kind: '夜市', text: m.intro, pos: m.pos }));
   }
+  if (filter.value === 'all' || filter.value === 'cruise') {
+    (c.cruises ?? []).forEach((cr) => cr.docks.forEach((d) => list.push({ id: d.id, name: d.name, kind: '游船', text: cr.name + ' · ' + cr.intro, pos: d.pos })));
+  }
   const p = { x: 0, z: 0 };
   void p;
   return list;
 });
 const tabs = [
   { id: 'all', label: '全部' }, { id: 'landmark', label: '地标' }, { id: 'street', label: '街区' },
-  { id: 'food', label: '美食' }, { id: 'metro', label: '地铁' }, { id: 'market', label: '夜市' }, { id: 'bridge', label: '过江通道' },
+  { id: 'food', label: '美食' }, { id: 'metro', label: '地铁' }, { id: 'market', label: '夜市' }, { id: 'cruise', label: '游船' }, { id: 'bridge', label: '过江通道' },
 ];
 </script>
 

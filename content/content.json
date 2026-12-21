@@ -718,6 +718,96 @@
       ],
       "pattern": "dots",
       "is_default_owned": true
+    },
+    {
+      "id": "uniform_jxau",
+      "school_name": "江西农业大学",
+      "palette": [
+        "#2e7d32",
+        "#f4f8e8"
+      ],
+      "pattern": "leaf",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_jxutcm",
+      "school_name": "江西中医药大学",
+      "palette": [
+        "#6a4c93",
+        "#f7f2fb"
+      ],
+      "pattern": "grid",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_ecut",
+      "school_name": "东华理工大学",
+      "palette": [
+        "#1f5f8b",
+        "#f0f6fb"
+      ],
+      "pattern": "band",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_nit",
+      "school_name": "南昌工程学院",
+      "palette": [
+        "#0b6e99",
+        "#eef8fc"
+      ],
+      "pattern": "wave",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_jxut",
+      "school_name": "江西科技学院",
+      "palette": [
+        "#b23a48",
+        "#fff3f0"
+      ],
+      "pattern": "stripe",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_nut",
+      "school_name": "南昌理工学院",
+      "palette": [
+        "#1d4e89",
+        "#f2f6ff"
+      ],
+      "pattern": "chevron",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_jift",
+      "school_name": "江西服装学院",
+      "palette": [
+        "#a23b72",
+        "#fdf1f7"
+      ],
+      "pattern": "dots",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_jxpc",
+      "school_name": "江西警察学院",
+      "palette": [
+        "#1b365d",
+        "#e8eef7"
+      ],
+      "pattern": "band",
+      "is_default_owned": true
+    },
+    {
+      "id": "uniform_ncmu",
+      "school_name": "南昌医学院",
+      "palette": [
+        "#00796b",
+        "#effaf7"
+      ],
+      "pattern": "wing",
+      "is_default_owned": true
     }
   ],
   "voices": [
@@ -918,6 +1008,46 @@
       "meaning": "欢迎来到南昌。",
       "reviewed_by": "内容组",
       "audio_url": "/voices/voice_event_04.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
+    },
+    {
+      "id": "voice_cruise_01",
+      "category": "cruise",
+      "subtitle": "滕王阁号游船启航，请坐稳扶好。",
+      "meaning": "游船启航提示。",
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_cruise_01.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
+    },
+    {
+      "id": "voice_cruise_02",
+      "category": "cruise",
+      "subtitle": "滕王阁号驶过赣江，一江两岸尽收眼底。",
+      "meaning": "游船途经赣江主航道。",
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_cruise_02.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
+    },
+    {
+      "id": "voice_cruise_03",
+      "category": "cruise",
+      "subtitle": "秋水广场到了，看喷泉的乘客请往左侧看。",
+      "meaning": "游船停靠秋水广场码头。",
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_cruise_03.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
+    },
+    {
+      "id": "voice_cruise_04",
+      "category": "cruise",
+      "subtitle": "南昌之星摩天轮到了，请带好随身物品。",
+      "meaning": "游船停靠南昌之星码头。",
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_cruise_04.m4a",
       "audio_source": "tts-placeholder",
       "audio_voice": "Tingting"
     }
@@ -1167,6 +1297,21 @@
       "min_stay_s": 60,
       "reward": 0,
       "flag": "flag_ceremony_enabled"
+    },
+    {
+      "id": "ev_fireworks_sat",
+      "name": "秋水广场周末烟花",
+      "kind": "fireworks",
+      "days": [
+        "sat"
+      ],
+      "start": "20:30",
+      "duration_s": 300,
+      "landmark_id": "lm_qiushui_square",
+      "radius_m": 220,
+      "min_stay_s": 5,
+      "reward": 10,
+      "flag": "fireworks_enabled"
     }
   ],
   "dignity_zones": [
@@ -1338,7 +1483,8 @@
       "reward": 10,
       "radius_m": 80,
       "min_stay_s": 30
-    }
+    },
+    "alumni_checkin_reward": 5
   },
   "early_stalls": [
     {
@@ -1523,6 +1669,91 @@
         "z": 1923.7
       },
       "poi_text": "老城人的早饭从这条街开始。"
+    }
+  ],
+  "cruises": [
+    {
+      "id": "cruise_tengwangge",
+      "name": "滕王阁号游船",
+      "intro": "从滕王阁码头登船，沿赣江主航道看一江两岸。每日首航有洪城币奖励。",
+      "daily_reward": 10,
+      "min_complete_after_s": 15,
+      "docks": [
+        {
+          "id": "dock_tengwangge",
+          "name": "滕王阁码头",
+          "pos": {
+            "x": 3948.0,
+            "z": 2396.0
+          },
+          "landmark_id": "lm_tengwangge",
+          "voice_id": "voice_cruise_01"
+        },
+        {
+          "id": "dock_qiushui",
+          "name": "秋水广场码头",
+          "pos": {
+            "x": 2290.0,
+            "z": 2240.0
+          },
+          "landmark_id": "lm_qiushui_square",
+          "voice_id": "voice_cruise_03"
+        },
+        {
+          "id": "dock_nc_star",
+          "name": "南昌之星码头",
+          "pos": {
+            "x": 1165.0,
+            "z": 5175.0
+          },
+          "landmark_id": "lm_nc_star",
+          "voice_id": "voice_cruise_04"
+        }
+      ],
+      "segments": [
+        {
+          "from": "dock_tengwangge",
+          "to": "dock_qiushui",
+          "duration_s": 28,
+          "audio_id": "voice_cruise_02",
+          "subtitle": "滕王阁号驶离码头，前方是八一大桥与秋水广场。"
+        },
+        {
+          "from": "dock_qiushui",
+          "to": "dock_tengwangge",
+          "duration_s": 28,
+          "audio_id": "voice_cruise_02",
+          "subtitle": "从秋水广场返回滕王阁，落霞与孤鹜齐飞。"
+        },
+        {
+          "from": "dock_qiushui",
+          "to": "dock_nc_star",
+          "duration_s": 34,
+          "audio_id": "voice_cruise_04",
+          "subtitle": "沿江向南，前方是南昌之星摩天轮。"
+        },
+        {
+          "from": "dock_nc_star",
+          "to": "dock_qiushui",
+          "duration_s": 34,
+          "audio_id": "voice_cruise_03",
+          "subtitle": "从南昌之星返回秋水广场，喷泉就在左前方。"
+        },
+        {
+          "from": "dock_tengwangge",
+          "to": "dock_nc_star",
+          "duration_s": 52,
+          "audio_id": "voice_cruise_02",
+          "subtitle": "滕王阁号直达南昌之星，一路看尽赣江两岸。"
+        },
+        {
+          "from": "dock_nc_star",
+          "to": "dock_tengwangge",
+          "duration_s": 52,
+          "audio_id": "voice_cruise_01",
+          "subtitle": "南昌之星返航滕王阁，请坐稳扶好。"
+        }
+      ]
     }
   ],
   "attribution": {

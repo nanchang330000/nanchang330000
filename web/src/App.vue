@@ -15,11 +15,13 @@ import MinigamePanel from './components/MinigamePanel.vue';
 import StallPanel from './components/StallPanel.vue';
 import LeaderboardPanel from './components/LeaderboardPanel.vue';
 import MobileGuide from './components/MobileGuide.vue';
+import CruiseOverlay from './components/CruiseOverlay.vue';
+import EventCalendarPanel from './components/EventCalendarPanel.vue';
 import MetroOverlay from './components/MetroOverlay.vue';
 import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
 import { reportClientError, flush } from './analytics/track';
-import { eventWindow, formatCountdown } from './game/events';
+import { eventWindow, formatCountdown, nextEventStart } from './game/events';
 import { unlockAudio } from './game/audio';
 
 const store = useSessionStore();
@@ -48,6 +50,7 @@ const ui = reactive({
   eventHint: '',
   fountainActive: false,
   flagActive: false,
+  fireworksActive: false,
   ferris: false,
   waypoint: null as { x: number; z: number; label: string } | null,
 });
@@ -137,6 +140,23 @@ function onMapWaypoint(t: { x: number; z: number; name: string }): void {
   setWaypoint(t.x, t.z, t.name);
   store.toast('已设为带路目标：' + t.name, 'info');
 }
+function onCalendarWaypoint(t: { x: number; z: number; name: string }): void {
+  closePanel();
+  setWaypoint(t.x, t.z, t.name);
+  store.toast('带路：' + t.name, 'info');
+}
+const nextEvent = computed(() => {
+  const c = store.content;
+  if (!c) return null;
+  const now = new Date(nowTick.value + store.serverOffsetMs);
+  let best: { name: string; active: boolean; ms: number; endsInMs: number } | null = null;
+  for (const ev of c.events) {
+    const win = nextEventStart(ev, now);
+    const cand = { name: ev.name, active: win.active, ms: win.startsInMs, endsInMs: win.endsInMs };
+    if (!best || (cand.active && !best.active) || (cand.active === best.active && cand.ms < best.ms)) best = cand;
+  }
+  return best;
+});
 const infoPayload = computed(() => {
   const p = (ui.payload ?? {}) as Record<string, any>;
   return {
@@ -239,6 +259,7 @@ async function startEngine(): Promise<void> {
     onEventHint: (text) => { ui.eventHint = text ?? ''; },
     onFountainWindow: (active) => { ui.fountainActive = active; },
     onFlagWindow: (active) => { ui.flagActive = active; },
+    onFireworksWindow: (active) => { ui.fireworksActive = active; },
     onFerris: (active) => { ui.ferris = active; },
     onBootReady: (loadMs) => {
       booted.value = true;
@@ -254,6 +275,7 @@ async function startEngine(): Promise<void> {
   (window as unknown as { __nc?: unknown }).__nc = {
     openPanel,
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
+    previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
   };
   eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
   eng.start();
@@ -407,6 +429,13 @@ window.addEventListener('beforeunload', handleUnload);
           <span class="k">洪城币</span>
           <span class="v mono">{{ store.balance }}<small>HCC</small></span>
         </div>
+        <button v-if="nextEvent" class="calendar-card card" @click="openPanel('calendar')" title="城市活动日历">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+          <span class="cal-text">
+            <b>城市日历 · {{ nextEvent.name }}</b>
+            <small>{{ nextEvent.active ? '进行中 · 还剩 ' + formatCountdown(nextEvent.endsInMs) : formatCountdown(nextEvent.ms) + ' 后开始' }}</small>
+          </span>
+        </button>
       </div>
 
       <!-- top-center announcements & event hint -->
@@ -430,6 +459,10 @@ window.addEventListener('beforeunload', handleUnload);
       <div v-if="ui.ferris" class="hud-banner jade">
         <span>南昌之星 · 一江两岸</span>
         <button class="btn gold sm" @click="engine?.skipFerris()">跳过</button>
+      </div>
+      <div v-if="ui.fireworksActive && !ui.ferris" class="hud-banner jade" style="top: 132px">
+        <span>秋水广场周末烟花 · 一江两岸</span>
+        <button class="btn gold sm" @click="openPanel('calendar')">活动日历</button>
       </div>
 
       <!-- peer labels -->
@@ -520,6 +553,8 @@ window.addEventListener('beforeunload', handleUnload);
       <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
       <StallPanel v-else-if="ui.panel === 'stall'" :stall-name="infoPayload.marketName" :voice-id="infoPayload.marketVoiceId" @close="closePanel" />
       <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+      <CruiseOverlay v-else-if="ui.panel === 'cruise' && (ui.payload as any)?.dock" :dock="(ui.payload as any).dock" :cruise="(ui.payload as any).cruise" @close="closePanel" @arrived="onMetroArrived" />
+      <EventCalendarPanel v-else-if="ui.panel === 'calendar'" @close="closePanel" @waypoint="onCalendarWaypoint" />
       <MetroOverlay v-else-if="ui.panel === 'metro' && infoPayload.station" :station="(ui.payload as any).station" @close="closePanel" @arrived="onMetroArrived" />
       <PoemPanel v-else-if="ui.panel === 'poem'" @close="closePanel" />
       <AuthModal v-else-if="ui.panel === 'auth'" @close="closePanel" />

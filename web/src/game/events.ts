@@ -38,6 +38,39 @@ export function eventWindow(ev: Pick<GameEvent, 'days' | 'start' | 'duration_s'>
   };
 }
 
+/** Window for the next occurrence of a weekly event at or after now (CST). */
+export function nextEventStart(ev: Pick<GameEvent, 'days' | 'start' | 'duration_s'>, now: Date): EventWindow {
+  const p = cstParts(now);
+  const [hh, mm] = ev.start.split(':').map(Number);
+  const t = now.getTime();
+  for (let add = 0; add < 8; add++) {
+    const day = new Date(Date.UTC(p.y, p.m, p.day + add));
+    if (!ev.days.includes(DAY_NAMES[day.getUTCDay()])) continue;
+    const startsAt = cstDateToUtc(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), hh || 0, mm || 0);
+    const endsAt = new Date(startsAt.getTime() + ev.duration_s * 1000);
+    if (endsAt.getTime() < t) continue;
+    return {
+      dayMatches: true, startsAt, endsAt,
+      active: t >= startsAt.getTime() && t <= endsAt.getTime(),
+      startsInMs: startsAt.getTime() - t,
+      endsInMs: endsAt.getTime() - t,
+    };
+  }
+  return eventWindow(ev, now);
+}
+
+export const DAY_LABELS: Record<string, string> = { mon: '周一', tue: '周二', wed: '周三', thu: '周四', fri: '周五', sat: '周六', sun: '周日' };
+
+/** Human schedule line such as "每天 19:30 · 10 分钟" or "周六 20:30 · 5 分钟". */
+export function formatEventSchedule(ev: Pick<GameEvent, 'days' | 'start' | 'duration_s'>): string {
+  let days: string;
+  if (ev.days.length >= 7) days = '每天';
+  else if (ev.days.length === 2 && ev.days.includes('sat') && ev.days.includes('sun')) days = '周末';
+  else days = ev.days.map((d) => DAY_LABELS[d] ?? d).join('、');
+  const minutes = Math.max(1, Math.round(ev.duration_s / 60));
+  return `${days} ${ev.start} · 约 ${minutes} 分钟`;
+}
+
 export function formatCountdown(ms: number): string {
   if (ms <= 0) return '00:00';
   const total = Math.floor(ms / 1000);

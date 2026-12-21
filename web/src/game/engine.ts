@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
-import { buildBridgeDeck, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
+import { buildBridgeDeck, buildCruiseDock, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
 import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, spanX, spanZ, zoneAt } from './worldMath';
+import { createAvatar, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
@@ -13,7 +14,7 @@ import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, cr
 
 export interface Interactable {
   id: string;
-  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra' | 'market';
+  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra' | 'market' | 'cruise';
   title: string;
   action: string;
   x: number;
@@ -35,6 +36,7 @@ export interface EngineCallbacks {
   onEventHint(text: string | null): void;
   onFountainWindow(active: boolean): void;
   onFlagWindow(active: boolean): void;
+  onFireworksWindow(active: boolean): void;
   onFerris(active: boolean): void;
   onBootReady(loadMs: number): void;
   onWaypointReached(label: string): void;
@@ -47,7 +49,7 @@ interface TileVisual {
   trees?: THREE.InstancedMesh;
   buildings: TileBuilding[];
 }
-interface PeerVisual { group: THREE.Group; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
+interface PeerVisual { group: THREE.Group; avatar: Avatar; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
 
 const FERRIS_MS = 12000;
 
@@ -72,8 +74,7 @@ export class Engine {
   private colliderTile = '';
 
   private player = new THREE.Group();
-  private playerBody!: THREE.Mesh;
-  private playerPack: THREE.Mesh | null = null;
+  private avatar!: Avatar;
   private blob: THREE.Mesh | null = null;
   private facadeGeo!: THREE.BoxGeometry;
   private facadeMat!: THREE.MeshLambertMaterial;
@@ -113,6 +114,10 @@ export class Engine {
   private nearest: Interactable | null = null;
   private landmarkGroups = new Map<string, THREE.Group>();
   private fountainJets: THREE.Group | null = null;
+  private fireworksGroup: THREE.Group | null = null;
+  private fireworksBursts: { points: THREE.Points; mat: THREE.PointsMaterial; offset: number }[] = [];
+  private fireworks = { previewUntil: 0, attendedKey: '', inRadiusSince: 0 };
+  private eventHintShown = '';
   private ferrisWheel: THREE.Group | null = null;
   private ferris = { active: false, startedAt: 0, savedX: 0, savedZ: 0 };
 
@@ -435,6 +440,78 @@ export class Engine {
       });
     }
 
+    // Ganjiang cruise docks
+    for (const cruise of this.content.cruises ?? []) {
+      for (const dock of cruise.docks) {
+        const g = buildCruiseDock();
+        g.position.set(dock.pos.x, 0, dock.pos.z);
+        this.scene.add(g);
+        this.addMarker(dock.pos.x, dock.pos.z, 0x2f62c9, 4.2);
+        this.interactables.push({
+          id: dock.id, kind: 'cruise', title: dock.name, action: '乘船',
+          x: dock.pos.x, z: dock.pos.z, radius: 9,
+          data: { dock, cruise },
+        });
+      }
+    }
+
+    // weekend fireworks bursts over the Ganjiang, east of Qiushui Square
+    const fw = new THREE.Group();
+    fw.position.set(2540, 0, 2240);
+    const fwSprite = (() => {
+      if (typeof document === 'undefined') return null;
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const g = c.getContext('2d');
+      if (!g) return null;
+      const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 64, 64);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    })();
+    const burstDefs = [
+      { pos: [0, 52, 0], colorA: 0xf2c14e, colorB: 0xe8543e, offset: 0 },
+      { pos: [-58, 42, 36], colorA: 0x2fb39a, colorB: 0xffe08a, offset: 0.55 },
+      { pos: [60, 62, -28], colorA: 0xe8543e, colorB: 0xf2c14e, offset: 1.1 },
+      { pos: [8, 74, 24], colorA: 0x4f86e8, colorB: 0xffe08a, offset: 1.6 },
+    ];
+    for (const def of burstDefs) {
+      const count = 72;
+      const positions = new Float32Array(count * 3);
+      const colors = new Float32Array(count * 3);
+      const cA = new THREE.Color(def.colorA);
+      const cB = new THREE.Color(def.colorB);
+      for (let i = 0; i < count; i++) {
+        const y = 1 - (i / (count - 1)) * 2;
+        const r = Math.sqrt(Math.max(0, 1 - y * y));
+        const phi = i * 2.399963;
+        positions[i * 3] = Math.cos(phi) * r;
+        positions[i * 3 + 1] = y;
+        positions[i * 3 + 2] = Math.sin(phi) * r;
+        const c = cA.clone().lerp(cB, (i % 7) / 6);
+        colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const pm = new THREE.PointsMaterial({
+        size: 5.6, vertexColors: true, map: fwSprite, transparent: true, opacity: 1, depthWrite: false,
+        sizeAttenuation: true,
+      });
+      const points = new THREE.Points(geo, pm);
+      points.position.set(def.pos[0], def.pos[1], def.pos[2]);
+      fw.add(points);
+      this.fireworksBursts.push({ points, mat: pm, offset: def.offset });
+    }
+    fw.visible = false;
+    this.fireworksGroup = fw;
+    this.scene.add(fw);
+
     // streets, foods, extra POIs
     for (const s of this.content.streets) {
       this.addMarker(s.pos.x, s.pos.z, 0x0f7a6a, 4.5);
@@ -546,27 +623,14 @@ export class Engine {
     this.yaw = spawn.yaw;
     this.camYaw = spawn.yaw;
 
-    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x0f7a6a });
-    this.playerBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.85, 4, 10), bodyMat);
-    this.playerBody.position.y = 1.1;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), new THREE.MeshLambertMaterial({ color: 0xf0c9a6 }));
-    head.position.y = 1.98;
-    const hair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.32, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
-      new THREE.MeshLambertMaterial({ color: 0x2b2520 }),
-    );
-    hair.position.y = 2.0;
-    hair.rotation.x = -0.22;
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.64, 0.3), new THREE.MeshLambertMaterial({ color: 0xf2c14e }));
-    pack.position.set(0, 1.24, -0.44);
-    this.playerPack = pack;
-    this.player.add(this.playerBody, head, hair, pack);
+    this.avatar = createAvatar();
+    this.player.add(this.avatar.group);
     this.player.position.set(this.pos.x, 0, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.scene.add(this.player);
 
     const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(0.86, 24),
+      new THREE.CircleGeometry(0.62, 24),
       new THREE.MeshBasicMaterial({ color: 0x1d1a16, transparent: true, opacity: 0.22, depthWrite: false }),
     );
     blob.rotation.x = -Math.PI / 2;
@@ -583,12 +647,9 @@ export class Engine {
     const c = this.content;
     const active = this.store.activeUniformId;
     const uniform = c.uniforms.find((u) => u.id === active);
-    const color = uniform?.palette?.[0] ?? '#0f7a6a';
-    (this.playerBody.material as THREE.MeshLambertMaterial).color.set(color);
-    if (this.playerPack) {
-      const accent = uniform?.palette?.[1] ?? '#f2c14e';
-      (this.playerPack.material as THREE.MeshLambertMaterial).color.set(accent);
-    }
+    const color = uniform?.palette?.[0] ?? DEFAULT_PRIMARY;
+    const accent = uniform?.palette?.[1] ?? DEFAULT_ACCENT;
+    this.avatar.setColors(color, accent);
     this.rebuildVehicleMesh();
   }
 
@@ -925,6 +986,9 @@ export class Engine {
       case 'market':
         this.cb.onOpenPanel('stall', { market: it.data.market });
         break;
+      case 'cruise':
+        this.cb.onOpenPanel('cruise', { dock: it.data.dock, cruise: it.data.cruise });
+        break;
       case 'station': {
         const st = it.data.station as { rideable: boolean; name: string; intro: string };
         if (st.rideable) this.cb.onOpenPanel('metro', { station: it.data.station });
@@ -1137,18 +1201,17 @@ export class Engine {
     for (const [id, peer] of this.peers) {
       let vis = this.peerVisuals.get(id);
       if (!vis) {
-        const group = new THREE.Group();
         const uniform = this.content.uniforms.find((u) => u.id === peer.uniform);
-        const color = uniform?.palette?.[0] ?? '#3a6ea5';
-        const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.8, 4, 8), new THREE.MeshLambertMaterial({ color }));
-        body.position.y = 1.05;
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf0c9a6 }));
-        head.position.y = 1.9;
-        group.add(body, head);
+        const avatar = createAvatar(
+          uniform?.palette?.[0] ?? '#3a6ea5',
+          uniform?.palette?.[1] ?? DEFAULT_ACCENT,
+        );
+        const group = avatar.group;
         this.scene.add(group);
-        vis = { group, x: peer.x, z: peer.z, yaw: peer.yaw, targetX: peer.x, targetZ: peer.z, targetYaw: peer.yaw };
+        vis = { group, avatar, x: peer.x, z: peer.z, yaw: peer.yaw, targetX: peer.x, targetZ: peer.z, targetYaw: peer.yaw };
         this.peerVisuals.set(id, vis);
       }
+      vis.avatar.pose(this.elapsed, peer.anim, false);
       vis.targetX = peer.x;
       vis.targetZ = peer.z;
       vis.targetYaw = peer.yaw;
@@ -1230,9 +1293,38 @@ export class Engine {
       if (this.fountainJets) this.fountainJets.visible = false;
       this.cb.onFountainWindow(false);
     }
-    if (hint !== this.fountain.hint) {
-      this.fountain.hint = hint;
-      this.cb.onEventHint(hint || null);
+    // fireworks over the Ganjiang (Saturday 20:30 by default)
+    const fwEv = this.content.events.find((e) => e.kind === 'fireworks');
+    let fwActive = false;
+    let fwHint = '';
+    if (fwEv && flags[fwEv.flag || 'fireworks_enabled'] !== false) {
+      const win = eventWindow(fwEv, serverNow);
+      const preview = now < this.fireworks.previewUntil;
+      fwActive = win.active || preview;
+      if (win.active) {
+        fwHint = `${fwEv.name}进行中 · 还剩 ${formatCountdown(win.endsInMs)}`;
+        const lm = this.content.landmarks.find((l) => l.id === fwEv.landmark_id);
+        const d = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) : Infinity;
+        if (lm && d <= fwEv.radius_m) {
+          if (!this.fireworks.inRadiusSince) this.fireworks.inRadiusSince = Date.now();
+          const dayKey = `${fwEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
+          if (Date.now() - this.fireworks.inRadiusSince >= fwEv.min_stay_s * 1000 && this.fireworks.attendedKey !== dayKey) {
+            this.fireworks.attendedKey = dayKey;
+            void this.attendFireworks(fwEv.id);
+          }
+        } else {
+          this.fireworks.inRadiusSince = 0;
+        }
+      } else {
+        this.fireworks.inRadiusSince = 0;
+      }
+    }
+    if (this.fireworksGroup) this.fireworksGroup.visible = fwActive;
+    this.cb.onFireworksWindow(fwActive);
+    const combinedHint = hint || fwHint;
+    if (combinedHint !== this.eventHintShown) {
+      this.eventHintShown = combinedHint;
+      this.cb.onEventHint(combinedHint || null);
     }
 
     // flag ceremony
@@ -1258,6 +1350,22 @@ export class Engine {
       this.flag.dwellStart = 0;
     }
     this.cb.onFlagWindow(flagActive);
+  }
+
+  /** Show the fireworks bursts for a few seconds (used by ui_smoke and manual previews). */
+  previewFireworks(seconds = 8): void {
+    this.fireworks.previewUntil = performance.now() + Math.max(1, seconds) * 1000;
+    this.eventCheckAt = 0;
+    if (this.fireworksGroup) this.fireworksGroup.visible = true;
+  }
+
+  private async attendFireworks(eventId: string): Promise<void> {
+    try {
+      const res = await this.store.attendEvent(eventId);
+      if (res.granted) this.store.toast(`秋水广场周末烟花到场奖励，洪城币 +${res.reward}`, 'success');
+    } catch {
+      this.fireworks.attendedKey = '';
+    }
   }
 
   private async attendFountain(): Promise<void> {
@@ -1308,6 +1416,15 @@ export class Engine {
     this.updateEvents(now);
 
     if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.06;
+    if (this.fireworksGroup?.visible) {
+      const t = now / 1000;
+      for (const b of this.fireworksBursts) {
+        const phase = ((t + b.offset) % 2.2) / 2.2;
+        const scale = 6 + 46 * (1 - Math.pow(1 - phase, 2.2));
+        b.points.scale.setScalar(scale);
+        b.mat.opacity = Math.max(0, 1 - phase * phase);
+      }
+    }
     if (this.fountainJets?.visible) {
       const t = now / 1000;
       this.fountainJets.children.forEach((child, i) => {
@@ -1466,6 +1583,7 @@ export class Engine {
     const rideHeight = this.riding ? (this.vehicleKind === 'car' ? 0.9 : 0.5) : 0;
     this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
     this.player.rotation.y = this.yaw;
+    this.avatar.pose(this.elapsed, this.anim, this.riding);
     if (this.vehicleMesh) {
       this.vehicleMesh.visible = this.vehicleReady;
       if (this.vehicleReady) {

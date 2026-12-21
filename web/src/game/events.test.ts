@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { eventWindow, formatCountdown } from './events';
+import { eventWindow, formatCountdown, formatEventSchedule, nextEventStart } from './events';
 
 const fountain = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], start: '19:30', duration_s: 600 };
 const flag = { days: ['sat', 'sun'], start: '08:00', duration_s: 1200 };
+const fireworks = { days: ['sat'], start: '20:30', duration_s: 300 };
 const cst = (day: number, hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, day, hh - 8, mm, ss));
 
 describe('eventWindow', () => {
@@ -34,5 +35,27 @@ describe('eventWindow', () => {
     expect(formatCountdown(0)).toBe('00:00');
     expect(formatCountdown(65_000)).toBe('01:05');
     expect(formatCountdown(3_661_000)).toBe('1:01:01');
+  });
+});
+
+describe('nextEventStart & schedule labels', () => {
+  it('finds the next Saturday fireworks from a Monday', () => {
+    const win = nextEventStart(fireworks, cst(21, 10, 0));
+    expect(win.active).toBe(false);
+    expect(win.startsAt.toISOString()).toBe(cst(26, 20, 30).toISOString());
+    expect(win.startsInMs).toBe((5 * 24 + 10.5) * 3600 * 1000);
+  });
+
+  it('is active during fireworks and rolls to next week afterwards', () => {
+    expect(nextEventStart(fireworks, cst(26, 20, 31)).active).toBe(true);
+    const next = nextEventStart(fireworks, cst(26, 20, 36));
+    expect(next.active).toBe(false);
+    expect(next.startsAt.toISOString()).toBe(new Date(Date.UTC(2027, 0, 2, 20 - 8, 30)).toISOString());
+  });
+
+  it('formats schedules', () => {
+    expect(formatEventSchedule(fountain)).toBe('每天 19:30 · 约 10 分钟');
+    expect(formatEventSchedule(flag)).toBe('周末 08:00 · 约 20 分钟');
+    expect(formatEventSchedule(fireworks)).toBe('周六 20:30 · 约 5 分钟');
   });
 });

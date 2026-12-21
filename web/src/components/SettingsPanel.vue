@@ -45,6 +45,7 @@ const keys = [
         <button class="btn ghost sm" @click="emit('open-panel', 'quests')">任务</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'passport')">十桥护照</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'leaderboard')">排行榜</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'calendar')">城市日历</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'resident')">居民证</button>
       </div>
       <h3>设置</h3>

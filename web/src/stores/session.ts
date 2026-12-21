@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { api, ApiError, type GuestProgress } from '../api/client';
 import type { ContentPack, LeaderboardData, Manifest, Meta, Profile, SaveState } from '../game/contentTypes';
 import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotspot';
+import { eventWindow } from '../game/events';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
 
@@ -18,6 +19,8 @@ export interface GuestState {
   minigameDay: string;
   minigameRounds: number;
   fountainDate: string;
+  eventDates: Record<string, string>;
+  alumniCheckins: string[];
   poemAttempts: number;
 }
 
@@ -97,6 +100,7 @@ export const useSessionStore = defineStore('session', {
     balance(state): number { return state.profile ? state.profile.wallet.balance : state.guest?.balance ?? 0; },
     stamps(state): string[] { return state.profile ? state.profile.stamps : state.guest?.stamps ?? []; },
     quests(state): string[] { return state.profile ? state.profile.quests : state.guest?.quests ?? []; },
+    alumniCheckins(state): string[] { return state.profile ? state.profile.alumni_checkins ?? [] : state.guest?.alumniCheckins ?? []; },
     titleId(state): string { return state.profile ? state.profile.resident.title_id : state.guest?.titleId ?? 'title_new_resident'; },
     nickname(state): string { return state.profile ? state.profile.resident.nickname : '南昌游客'; },
     residentNo(state): string { return state.profile ? state.profile.resident.resident_no : '注册后领取'; },
@@ -163,7 +167,7 @@ export const useSessionStore = defineStore('session', {
       return {
         balance: 0, quests: [], stamps: [], bestScore: 0, gameBest: {}, gameRounds: {},
         titleId: 'title_new_resident',
-        save, revision: 0, minigameDay: '', minigameRounds: 0, fountainDate: '', poemAttempts: 0,
+        save, revision: 0, minigameDay: '', minigameRounds: 0, fountainDate: '', eventDates: {}, alumniCheckins: [], poemAttempts: 0,
       };
     },
 
@@ -219,9 +223,12 @@ export const useSessionStore = defineStore('session', {
         ...def, ...stored,
         gameBest: { ...def.gameBest, ...(stored.gameBest ?? {}) },
         gameRounds: { ...def.gameRounds, ...(stored.gameRounds ?? {}) },
+        eventDates: { ...def.eventDates, ...(stored.eventDates ?? {}) },
+        alumniCheckins: stored.alumniCheckins ?? [],
         save: { ...def.save, ...stored.save, inventory: { ...def.save.inventory, ...stored.save?.inventory } },
       };
       if (stored.bestScore > 0 && !merged.gameBest.mg_breakfast) merged.gameBest.mg_breakfast = stored.bestScore;
+      if (stored.fountainDate && !merged.eventDates.fountain) merged.eventDates.fountain = stored.fountainDate;
       return merged;
     },
 
@@ -479,12 +486,101 @@ export const useSessionStore = defineStore('session', {
       const day = todayCST();
       if (guest.fountainDate === day) return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
       guest.fountainDate = day;
+      guest.eventDates.fountain = day;
       let reward = this.content!.economy.fountain_daily.reward;
       guest.balance += reward;
       this.track('fountain_attended', { reward });
       const gs = this.localGrantStamp('stamp_qiushui', 'arrive');
       reward += gs.reward;
       return { granted: true, reward, wallet: { balance: guest.balance }, stamp_granted: gs.granted, title_id: gs.title_id, quest_completed: gs.quest_completed };
+    },
+
+    async attendEvent(eventId: string): Promise<{ granted: boolean; reward: number; wallet: { balance: number }; stamp_granted?: boolean }> {
+      if (this.profile) {
+        const res = await api.attendEvent(eventId);
+        this.applyWallet(res.wallet.balance);
+        if (res.stamp_granted) this.applyStamp('stamp_qiushui');
+        if (res.title_id) this.applyTitle(res.title_id);
+        if (res.quest_completed) this.applyQuest(res.quest_completed);
+        return res;
+      }
+      const ev = this.content?.events.find((e) => e.id === eventId);
+      if (!ev) throw new Error('活动不存在');
+      const win = eventWindow(ev, this.serverNow());
+      if (!win.active) throw new Error('event_not_active');
+      const guest = this.guest!;
+      const day = todayCST();
+      if (guest.eventDates[eventId] === day) return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
+      guest.eventDates[eventId] = day;
+      const reward = ev.reward;
+      guest.balance += reward;
+      this.track('event_attended', { event_id: eventId, reward });
+      void this.persistGuest();
+      return { granted: true, reward, wallet: { balance: guest.balance }, stamp_granted: false };
+    },
+
+    async checkinAlumni(uniformId: string): Promise<{ checked_in: boolean; duplicate: boolean; uniform_id: string; school_name: string; reward: number; wallet: { balance: number } }> {
+      if (this.profile) {
+        const res = await api.alumniCheckin(uniformId);
+        this.applyWallet(res.wallet.balance);
+        if (!res.duplicate) {
+          if (!this.profile.alumni_checkins) this.profile.alumni_checkins = [];
+          if (!this.profile.alumni_checkins.includes(uniformId)) this.profile.alumni_checkins.push(uniformId);
+        }
+        return res;
+      }
+      const content = this.content!;
+      const guest = this.guest!;
+      const uniform = content.uniforms.find((u) => u.id === uniformId);
+      if (!uniform) throw new Error('校服不存在');
+      if (guest.alumniCheckins.includes(uniformId)) {
+        return { checked_in: true, duplicate: true, uniform_id: uniform.id, school_name: uniform.school_name, reward: 0, wallet: { balance: guest.balance } };
+      }
+      guest.alumniCheckins.push(uniformId);
+      const reward = content.economy.alumni_checkin_reward ?? 0;
+      guest.balance += reward;
+      this.track('alumni_checkin', { uniform_id: uniformId, school_name: uniform.school_name, reward });
+      void this.persistGuest();
+      return { checked_in: true, duplicate: false, uniform_id: uniform.id, school_name: uniform.school_name, reward, wallet: { balance: guest.balance } };
+    },
+
+    async startCruise(fromDock: string, toDock: string): Promise<{ rideId: string; durationS: number; subtitle: string; audioId: string; minSeconds: number; startedAt: number }> {
+      if (this.profile) {
+        const res = await api.cruiseStart(fromDock, toDock);
+        return { rideId: res.ride_id, durationS: res.duration_s, subtitle: res.subtitle, audioId: res.audio_id, minSeconds: res.min_complete_after_s, startedAt: Date.now() };
+      }
+      const cruise = this.content?.cruises?.find((c) => c.segments.some((s) => s.from === fromDock && s.to === toDock));
+      const seg = cruise?.segments.find((s) => s.from === fromDock && s.to === toDock);
+      if (!cruise || !seg) throw new Error('该码头之间暂无游船航线');
+      return {
+        rideId: 'guest-' + Math.random().toString(36).slice(2), durationS: seg.duration_s, subtitle: seg.subtitle,
+        audioId: seg.audio_id, minSeconds: cruise.min_complete_after_s, startedAt: Date.now(),
+      };
+    },
+
+    async completeCruise(rideId: string, fromDock: string, toDock: string, startedAt: number): Promise<{ completed: boolean; exit: { dock_id: string; name: string; x: number; z: number }; reward: number; daily_first: boolean; wallet: { balance: number } }> {
+      if (this.profile) {
+        const res = await api.cruiseComplete(rideId);
+        this.applyWallet(res.wallet.balance);
+        return res;
+      }
+      const cruise = this.content?.cruises?.find((c) => c.segments.some((s) => s.from === fromDock && s.to === toDock));
+      const seg = cruise?.segments.find((s) => s.from === fromDock && s.to === toDock);
+      const to = cruise?.docks.find((d) => d.id === toDock);
+      if (!cruise || !seg || !to) throw new Error('航线配置缺失');
+      if (Date.now() - startedAt < cruise.min_complete_after_s * 1000) throw new Error('ride_too_short');
+      const guest = this.guest!;
+      const day = todayCST();
+      const dailyFirst = guest.eventDates.cruise !== day;
+      let reward = 0;
+      if (dailyFirst) {
+        guest.eventDates.cruise = day;
+        reward = cruise.daily_reward;
+        guest.balance += reward;
+      }
+      this.track('cruise_completed', { cruise_id: cruise.id, from_dock: fromDock, to_dock: toDock, duration_ms: Date.now() - startedAt, reward, daily_first: dailyFirst });
+      void this.persistGuest();
+      return { completed: true, exit: { dock_id: to.id, name: to.name, x: to.pos.x, z: to.pos.z }, reward, daily_first: dailyFirst, wallet: { balance: guest.balance } };
     },
 
     async purchase(itemId: string): Promise<{ wallet: { balance: number }; save: { revision: number; state: SaveState } }> {

@@ -103,6 +103,10 @@ def main():
     state.setdefault("inventory", {})["active_uniform"] = "uniform_ncu"
     st, r = a.call("POST", "/api/v1/save", {"base_revision": save.get("revision") + 1, "state": state})
     check("save uniform active", st == 200 and r.get("state", {}).get("inventory", {}).get("active_uniform") == "uniform_ncu", str((st, r)))
+    st, r = a.call("POST", "/api/v1/alumni/checkins", {"uniform_id": "uniform_ncu"})
+    check("alumni checkin", st == 200 and r.get("duplicate") is False and r.get("reward") == 5 and r.get("school_name") == "南昌大学", str((st, r)))
+    st, r = a.call("POST", "/api/v1/alumni/checkins", {"uniform_id": "uniform_ncu"})
+    check("alumni checkin duplicate", st == 200 and r.get("duplicate") is True and r.get("reward") == 0, str((st, r)))
 
     st, sess = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_breakfast"})
     check("minigame session", st == 200 and sess.get("session_id"), str((st, sess)))
@@ -128,9 +132,19 @@ def main():
     check("metro ride start", st == 200 and ride.get("ride_id"), str((st, ride)))
     st, r = a.call("POST", f"/api/v1/metro/rides/{ride.get('ride_id')}/complete")
     check("metro too short rejected", st == 409 and r.get("code") == "ride_too_short", str((st, r)))
+    st, cr = a.call("POST", "/api/v1/cruises/rides", {"from_dock": "dock_tengwangge", "to_dock": "dock_qiushui"})
+    check("cruise ride start", st == 200 and cr.get("ride_id") and cr.get("duration_s") == 28 and cr.get("min_complete_after_s") == 15, str((st, cr)))
+    st, r = a.call("POST", f"/api/v1/cruises/rides/{cr.get('ride_id')}/complete")
+    check("cruise too short rejected", st == 409 and r.get("code") == "ride_too_short", str((st, r)))
+    st, r = a.call("POST", "/api/v1/cruises/rides", {"from_dock": "dock_tengwangge", "to_dock": "dock_tengwangge"})
+    check("cruise same dock rejected", st == 400 and r.get("code") == "invalid_param", str((st, r)))
     time.sleep(15.5)
     st, r = a.call("POST", f"/api/v1/metro/rides/{ride.get('ride_id')}/complete", headers={"Idempotency-Key": f"ride-{STAMP}"})
     check("metro complete + quest", st == 200 and r.get("completed") and r.get("quest_completed") == "q_metro" and r.get("exit", {}).get("station_id") == "ms_tengwangge", str((st, r)))
+    st, r = a.call("POST", f"/api/v1/cruises/rides/{cr.get('ride_id')}/complete", headers={"Idempotency-Key": f"cruise-{STAMP}"})
+    check("cruise complete + daily reward", st == 200 and r.get("completed") and r.get("daily_first") and r.get("reward") == 10 and r.get("exit", {}).get("dock_id") == "dock_qiushui", str((st, r)))
+    st, r = a.call("POST", f"/api/v1/cruises/rides/{cr.get('ride_id')}/complete", headers={"Idempotency-Key": f"cruise2-{STAMP}"})
+    check("cruise duplicate complete", st == 200 and r.get("duplicate") is True and r.get("reward") == 0, str((st, r)))
 
     st, r = a.call("POST", "/api/v1/stamps/stamp_bridge_bayi", {"source": "crossing"}, headers={"Idempotency-Key": f"st-{STAMP}"})
     check("stamp grant + first stamp quest", st == 200 and r.get("granted") and r.get("quest_completed") == "q_first_stamp" and r.get("reward") == 50, str((st, r)))
@@ -150,9 +164,14 @@ def main():
 
     st, r = a.call("POST", "/api/v1/events/fountain/attend", headers={"Idempotency-Key": f"f-{STAMP}"})
     check("fountain attend outside window or granted", st in (200, 409), str((st, r)))
+    st, r = a.call("POST", "/api/v1/events/fireworks/attend", headers={"Idempotency-Key": f"fw-{STAMP}"})
+    check("fireworks attend outside window or granted", st in (200, 409), str((st, r)))
+    st, r = a.call("POST", "/api/v1/events/ev_flag_weekend/attend")
+    check("flag event not attendable", st == 400 and r.get("code") == "invalid_param", str((st, r)))
 
     st, me = a.call("GET", "/api/v1/me")
     check("me profile", st == 200 and me.get("resident", {}).get("resident_no") == rno, str(st))
+    check("me alumni checkins", "uniform_ncu" in (me.get("alumni_checkins") or []), str(me.get("alumni_checkins")))
 
     # leaderboards: public view and personal ranks
     st, lb = meta.call("GET", "/api/v1/leaderboards")

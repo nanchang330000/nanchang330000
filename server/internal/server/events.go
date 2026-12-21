@@ -37,22 +37,43 @@ func eventActive(ev content.Event, now time.Time) bool {
 	return dayOK && !now.Before(start) && !now.After(end)
 }
 
-func (s *Server) handleFountainAttend(c *gin.Context) {
-	ctx := c.Request.Context()
-	rid := residentID(c)
-	if !s.flagBool(ctx, "fountain_event_enabled") {
-		fail(c, 403, "forbidden", "喷泉活动暂未开启")
+// handleEventAttend serves POST /events/:event_id/attend. The path accepts a
+// full event id, or the short kind key ("fountain", "fireworks").
+func (s *Server) handleEventAttend(c *gin.Context) {
+	key := c.Param("event_id")
+	if ev, ok := s.content.Event(key); ok {
+		s.attendEvent(c, ev.ID)
 		return
 	}
-	ev, ok := s.content.Event("ev_fountain_daily")
+	for _, ev := range s.content.Events {
+		if ev.Kind == key {
+			s.attendEvent(c, ev.ID)
+			return
+		}
+	}
+	fail(c, 404, "not_found", "活动不存在")
+}
+
+func (s *Server) attendEvent(c *gin.Context, eventID string) {
+	ctx := c.Request.Context()
+	rid := residentID(c)
+	ev, ok := s.content.Event(eventID)
 	if !ok {
-		failErr(c, fmt.Errorf("missing fountain event"))
+		failErr(c, fmt.Errorf("missing event %s", eventID))
+		return
+	}
+	if ev.Kind != "fountain" && ev.Kind != "fireworks" {
+		fail(c, 400, "invalid_param", "该活动不需要到场打卡")
+		return
+	}
+	if ev.Flag != "" && !s.flagBool(ctx, ev.Flag) {
+		fail(c, 403, "forbidden", ev.Name+"暂未开启")
 		return
 	}
 	now := time.Now()
 	start, _, dayOK := eventWindow(ev, now)
 	if !dayOK || !eventActive(ev, now) {
-		fail(c, 409, "event_not_active", "喷泉还没开始，每日 19:30 至 19:40 再来")
+		fail(c, 409, "event_not_active", ev.Name+"还没开始，请在活动时段再来")
 		return
 	}
 	dateStr := start.In(cst).Format("2006-01-02")
@@ -74,21 +95,31 @@ func (s *Server) handleFountainAttend(c *gin.Context) {
 		titleID := ""
 		questCompleted := ""
 		if granted {
-			if _, err := s.grantCoinsTx(ctx, tx, rid, ev.Reward, "fountain_attendance", "event", ev.ID+":"+dateStr); err != nil {
-				return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			reason := "event_attendance"
+			trackName := "event_attended"
+			if ev.Kind == "fountain" {
+				reason = "fountain_attendance"
+				trackName = "fountain_attended"
 			}
-			reward += ev.Reward
-			s.track(ctx, tx, "fountain_attended", "", &rid, map[string]any{"reward": ev.Reward})
-			if st, ok := s.content.Stamp("stamp_qiushui"); ok && st.UnlockedInMVP {
-				res, err := s.grantStampTx(ctx, tx, rid, "stamp_qiushui", "arrive")
-				if err != nil {
+			if ev.Reward > 0 {
+				if _, err := s.grantCoinsTx(ctx, tx, rid, ev.Reward, reason, "event", ev.ID+":"+dateStr); err != nil {
 					return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
 				}
-				stampGranted = res.Granted
-				reward += res.Reward
-				titleID = res.TitleID
-				if len(res.QuestsComplete) > 0 {
-					questCompleted = res.QuestsComplete[0]
+				reward += ev.Reward
+			}
+			s.track(ctx, tx, trackName, "", &rid, map[string]any{"event_id": ev.ID, "reward": ev.Reward})
+			if ev.Kind == "fountain" {
+				if st, ok := s.content.Stamp("stamp_qiushui"); ok && st.UnlockedInMVP {
+					res, err := s.grantStampTx(ctx, tx, rid, "stamp_qiushui", "arrive")
+					if err != nil {
+						return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+					}
+					stampGranted = res.Granted
+					reward += res.Reward
+					titleID = res.TitleID
+					if len(res.QuestsComplete) > 0 {
+						questCompleted = res.QuestsComplete[0]
+					}
 				}
 			}
 		}

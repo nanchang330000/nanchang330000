@@ -21,7 +21,7 @@ OUT_DIR = ROOT / "web" / "public" / "voices"
 
 # Only locally installed voices synthesize audio; the downloadable novelty
 # voices return an empty 0.01 s clip, so every category uses 婷婷 (zh_CN).
-VOICE_BY_CATEGORY = {"metro": "Tingting", "breakfast": "Tingting", "daily": "Tingting", "event": "Tingting"}
+VOICE_BY_CATEGORY = {"metro": "Tingting", "breakfast": "Tingting", "daily": "Tingting", "event": "Tingting", "cruise": "Tingting"}
 
 
 def main() -> int:

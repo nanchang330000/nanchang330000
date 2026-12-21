@@ -35,6 +35,7 @@ type Pack struct {
 	EarlyStalls    []EarlyStall        `json:"early_stalls"`
 	NightMarkets   []NightMarket       `json:"night_markets"`
 	ExtraPOIs      []ExtraPOI          `json:"extra_pois"`
+	Cruises        []Cruise            `json:"cruises"`
 	Attribution    map[string]string   `json:"attribution"`
 }
 
@@ -273,7 +274,8 @@ type Economy struct {
 		RewardBands         [][2]int `json:"reward_bands"`
 		DailyRewardedRounds int      `json:"daily_rewarded_rounds"`
 	} `json:"minigame"`
-	FountainDaily struct {
+	AlumniCheckinReward int `json:"alumni_checkin_reward"`
+	FountainDaily       struct {
 		Reward   int     `json:"reward"`
 		RadiusM  float64 `json:"radius_m"`
 		MinStayS int     `json:"min_stay_s"`
@@ -293,6 +295,32 @@ type ExtraPOI struct {
 	Kind    string `json:"kind"`
 	Pos     Pos    `json:"pos"`
 	PoiText string `json:"poi_text"`
+}
+
+type Cruise struct {
+	ID                string          `json:"id"`
+	Name              string          `json:"name"`
+	Intro             string          `json:"intro"`
+	DailyReward       int             `json:"daily_reward"`
+	MinCompleteAfterS int             `json:"min_complete_after_s"`
+	Docks             []CruiseDock    `json:"docks"`
+	Segments          []CruiseSegment `json:"segments"`
+}
+
+type CruiseDock struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Pos        Pos    `json:"pos"`
+	LandmarkID string `json:"landmark_id"`
+	VoiceID    string `json:"voice_id"`
+}
+
+type CruiseSegment struct {
+	From      string `json:"from"`
+	To        string `json:"to"`
+	DurationS int    `json:"duration_s"`
+	AudioID   string `json:"audio_id"`
+	Subtitle  string `json:"subtitle"`
 }
 
 var (
@@ -394,6 +422,11 @@ func (p *Pack) Validate() error {
 		if !landmarkIDs[e.LandmarkID] {
 			return fmt.Errorf("content: event %s references unknown landmark", e.ID)
 		}
+		switch e.Kind {
+		case "fountain", "flag", "fireworks":
+		default:
+			return fmt.Errorf("content: event %s has unknown kind %s", e.ID, e.Kind)
+		}
 	}
 	zoneIDs := map[string]bool{}
 	for _, z := range p.DignityZones {
@@ -431,6 +464,38 @@ func (p *Pack) Validate() error {
 		}
 		if m.VoiceID != "" && !voiceIDs[m.VoiceID] {
 			return fmt.Errorf("content: night market %s references unknown voice %s", m.ID, m.VoiceID)
+		}
+	}
+	for _, cr := range p.Cruises {
+		if err := add(cr.ID); err != nil {
+			return err
+		}
+		if cr.MinCompleteAfterS <= 0 || cr.DailyReward < 0 {
+			return fmt.Errorf("content: cruise %s has invalid timing or reward", cr.ID)
+		}
+		if len(cr.Docks) < 2 || len(cr.Segments) == 0 {
+			return fmt.Errorf("content: cruise %s needs at least two docks and one segment", cr.ID)
+		}
+		dockIDs := map[string]bool{}
+		for _, d := range cr.Docks {
+			if err := add(d.ID); err != nil {
+				return err
+			}
+			dockIDs[d.ID] = true
+			if d.LandmarkID != "" && !landmarkIDs[d.LandmarkID] {
+				return fmt.Errorf("content: dock %s references unknown landmark %s", d.ID, d.LandmarkID)
+			}
+			if d.VoiceID != "" && !voiceIDs[d.VoiceID] {
+				return fmt.Errorf("content: dock %s references unknown voice %s", d.ID, d.VoiceID)
+			}
+		}
+		for _, seg := range cr.Segments {
+			if !dockIDs[seg.From] || !dockIDs[seg.To] || seg.From == seg.To || seg.DurationS <= 0 {
+				return fmt.Errorf("content: cruise %s has invalid segment %s->%s", cr.ID, seg.From, seg.To)
+			}
+			if seg.AudioID != "" && !voiceIDs[seg.AudioID] {
+				return fmt.Errorf("content: cruise segment %s->%s references unknown voice %s", seg.From, seg.To, seg.AudioID)
+			}
 		}
 	}
 	for id, g := range p.Minigames {
@@ -612,6 +677,41 @@ func ParseClockMinutes(v string) (int, bool) {
 		return 0, false
 	}
 	return h*60 + m, true
+}
+
+// CruiseByDocks returns the cruise and segment matching a directed dock pair.
+func (p *Pack) CruiseByDocks(from, to string) (Cruise, CruiseSegment, CruiseDock, CruiseDock, bool) {
+	for _, cr := range p.Cruises {
+		var fromDock, toDock CruiseDock
+		foundFrom, foundTo := false, false
+		for _, d := range cr.Docks {
+			if d.ID == from {
+				fromDock, foundFrom = d, true
+			}
+			if d.ID == to {
+				toDock, foundTo = d, true
+			}
+		}
+		if !foundFrom || !foundTo || from == to {
+			continue
+		}
+		for _, seg := range cr.Segments {
+			if seg.From == from && seg.To == to {
+				return cr, seg, fromDock, toDock, true
+			}
+		}
+	}
+	return Cruise{}, CruiseSegment{}, CruiseDock{}, CruiseDock{}, false
+}
+
+// Uniform returns the school uniform definition by id.
+func (p *Pack) Uniform(id string) (Uniform, bool) {
+	for _, u := range p.Uniforms {
+		if u.ID == id {
+			return u, true
+		}
+	}
+	return Uniform{}, false
 }
 
 // TengwanggePoemTask finds the poem task.

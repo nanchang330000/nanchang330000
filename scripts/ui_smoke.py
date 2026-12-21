@@ -84,6 +84,13 @@ def main():
         page.wait_for_timeout(300)
         panel_text = page.locator(".panel").inner_text()
         check("resident panel shows resident number", "居民号" in panel_text and len([c for c in panel_text if c.isdigit()]) >= 15, panel_text[:200])
+        page.locator(".panel .swatch", has_text="南昌大学").first.click()
+        page.wait_for_timeout(250)
+        page.locator(".panel button", has_text="母校打卡").first.click()
+        page.wait_for_timeout(900)
+        checkin_text = page.locator(".panel").inner_text()
+        check("alumni check-in grants reward", "已打卡" in checkin_text and "母校打卡成功" in page.locator("body").inner_text(), checkin_text[-240:])
+        shot(page, "ui-resident-checkin.png")
         with page.expect_download(timeout=8000) as dl:
             page.locator("button", has_text="导出居民证 PNG").first.click()
         res_path = "/tmp/nc-ui-resident.png"
@@ -119,6 +126,16 @@ def main():
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
 
+        # city event calendar (HUD card)
+        page.locator(".calendar-card").first.click()
+        page.wait_for_timeout(400)
+        cal_text = page.locator(".panel").inner_text()
+        check("event calendar lists three events",
+              "城市活动日历" in cal_text and "秋水广场喷泉" in cal_text and "八一广场升旗观礼" in cal_text and "秋水广场周末烟花" in cal_text, cal_text[:250])
+        shot(page, "ui-calendar.png")
+        page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
         # night market stall minigame: teleport to 蛤蟆街夜市, interact with E, serve one customer
         page.evaluate("() => window.__nc && window.__nc.teleportTo(4718.2, 1893.2)")
         page.wait_for_timeout(600)
@@ -142,6 +159,38 @@ def main():
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
 
+        # Ganjiang river cruise: teleport to 滕王阁码头, board, skip animation, arrive at 秋水广场码头
+        page.evaluate("() => window.__nc && window.__nc.teleportTo(3948.0, 2396.0)")
+        page.wait_for_timeout(600)
+        page.keyboard.press("e")
+        page.wait_for_timeout(600)
+        cruise_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+        check("cruise dock panel opens", "滕王阁码头" in cruise_text and "往 秋水广场码头" in cruise_text, cruise_text[:200])
+        if "往 秋水广场码头" in cruise_text:
+            page.locator(".panel button", has_text="往 秋水广场码头").click()
+            page.wait_for_timeout(700)
+            cruise_wait = page.locator(".panel").inner_text()
+            check("cruise departs from dock", "游船靠岸中" in cruise_wait or "赣江航线" in cruise_wait, cruise_wait[:200])
+            page.locator(".panel button", has_text="跳过动画").click()
+            arrived = False
+            for _ in range(40):
+                page.wait_for_timeout(500)
+                if "已到达 秋水广场码头" in page.locator(".panel").inner_text():
+                    arrived = True
+                    break
+            cruise_done = page.locator(".panel").inner_text()
+            check("cruise arrives with daily reward", arrived and "每日首航奖励 +10 洪城币" in cruise_done, cruise_done[:200])
+            shot(page, "ui-cruise.png")
+            page.locator(".panel button", has_text="下船").click()
+            page.wait_for_timeout(300)
+
+        # fireworks preview (automation seam): banner + 3D bursts
+        page.evaluate("() => window.__nc && window.__nc.previewFireworks(6)")
+        page.wait_for_timeout(900)
+        fw_body = page.locator("body").inner_text()
+        check("fireworks preview shows banner", "秋水广场周末烟花" in fw_body, fw_body[:200])
+        shot(page, "ui-fireworks.png")
+
         # movement, call a shared e-bike, mount it -> q_downstairs completes
         page.locator("canvas.scene-canvas").click(position={"x": 720, "y": 450})
         page.wait_for_timeout(200)
@@ -156,7 +205,7 @@ def main():
         body = page.locator("body").inner_text()
         shot(page, "ui-after-move.png")
         check("vehicle + downstairs quest", ("1/4" in body) or ("任务完成：下楼取车" in body), body[:300])
-        check("wallet increased to 10", "洪城币\n10" in body or "\n10\n" in body, body[:300])
+        check("wallet increased to 25 (checkin 5 + cruise 10 + quest 10)", "洪城币\n25" in body or "\n25\n" in body, body[:300])
 
         # quest guidance: 带路 sets a waypoint pill, clear dismisses it
         if page.locator(".q-go").count() > 0:
@@ -177,7 +226,7 @@ def main():
         page.wait_for_timeout(300)
         settings_text = page.locator("body").inner_text()
         check("settings panel opens", "暂停与设置" in settings_text and "地图数据来自 OpenStreetMap" in settings_text)
-        check("settings lists 20 voice clips", "语音试听（20 条）" in settings_text, settings_text[:300])
+        check("settings lists 24 voice clips", "语音试听（24 条）" in settings_text, settings_text[:300])
         page.locator(".panel select").first.select_option("low")
         page.wait_for_timeout(600)
         canvas_wh = page.evaluate("() => { const c = document.querySelector('canvas.scene-canvas'); return { w: c.width, cw: c.clientWidth }; }")
@@ -248,6 +297,9 @@ def main():
         mpage.wait_for_timeout(300)
         check("mobile guide selects POI detail", "距公寓" in mpage.locator(".mg-selected").inner_text() and "热点" in mpage.locator(".mg-selected").inner_text())
         shot(mpage, "ui-mobile-guide.png")
+        mpage.locator(".mg-pois .tabs button", has_text="游船").click()
+        mpage.wait_for_timeout(300)
+        check("mobile guide has cruise tab", "滕王阁码头" in mpage.locator(".mg-pois").inner_text())
         mpage.locator(".mg-quick button", has_text="注册 / 登录").click()
         mpage.wait_for_timeout(400)
         check("mobile guide opens auth panel", mpage.locator(".panel").count() > 0 and "注册 / 登录" in mpage.locator(".panel").inner_text())

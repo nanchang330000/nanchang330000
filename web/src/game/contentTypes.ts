@@ -24,7 +24,7 @@ export interface MinigameConfig {
   hotspot?: { start: string; end: string; multiplier: number };
 }
 export interface GameEvent {
-  id: string; name: string; kind: 'fountain' | 'flag'; days: string[]; start: string; duration_s: number;
+  id: string; name: string; kind: 'fountain' | 'flag' | 'fireworks'; days: string[]; start: string; duration_s: number;
   landmark_id: string; radius_m: number; min_stay_s: number; reward: number; flag: string;
 }
 export interface DignityZone { id: string; name: string; speed_limit_mps: number; polygon: [number, number][] }
@@ -34,9 +34,13 @@ export interface TitleDef { id: string; name: string; unlock: string }
 export interface EarlyStall { id: string; name: string; pos: Pos; voice_id: string }
 export interface NightMarket { id: string; name: string; street_id: string; pos: Pos; voice_id: string; intro: string }
 export interface ExtraPOI { id: string; name: string; kind: string; pos: Pos; poi_text: string }
+export interface CruiseDock { id: string; name: string; pos: Pos; landmark_id: string; voice_id: string }
+export interface CruiseSegment { from: string; to: string; duration_s: number; audio_id: string; subtitle: string }
+export interface Cruise { id: string; name: string; intro: string; daily_reward: number; min_complete_after_s: number; docks: CruiseDock[]; segments: CruiseSegment[] }
 export interface Economy {
   currency: string; max_balance: number; quest_rewards: Record<string, number>; stamp_reward: number;
   minigame: Record<string, { duration_s: number; reward_bands: [number, number][]; daily_rewarded_rounds: number }>;
+  alumni_checkin_reward?: number;
   fountain_daily: { reward: number; radius_m: number; min_stay_s: number };
 }
 export interface ContentPack {
@@ -45,7 +49,7 @@ export interface ContentPack {
   uniforms: Uniform[]; voices: Voice[]; vehicles: Vehicle[]; apartments: Apartment[]; quests: Quest[];
   landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
   dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
-  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; extra_pois: ExtraPOI[]; attribution: Record<string, string>;
+  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; extra_pois: ExtraPOI[]; cruises?: Cruise[]; attribution: Record<string, string>;
   voice_audio_note?: string;
 }
 
@@ -96,6 +100,7 @@ export interface Profile {
   wallet: { balance: number };
   stamps: string[];
   quests: string[];
+  alumni_checkins?: string[];
   save: { revision: number; state: SaveState };
   best_scores: Record<string, number>;
 }

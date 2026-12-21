@@ -87,7 +87,7 @@ func newTestEnv(t *testing.T) *testEnv {
 			t.Fatalf("migration %s: %v", name, err)
 		}
 	}
-	for _, key := range []string{"presence_enabled", "fountain_event_enabled", "flag_ceremony_enabled", "dignity_mode_enabled"} {
+	for _, key := range []string{"presence_enabled", "fountain_event_enabled", "flag_ceremony_enabled", "fireworks_enabled", "dignity_mode_enabled"} {
 		if _, err := pool.Exec(ctx, `INSERT INTO feature_flags (key, value) VALUES ($1, 'true'::jsonb)`, key); err != nil {
 			t.Fatal(err)
 		}
@@ -248,6 +248,20 @@ func TestIntegrationFullFlow(t *testing.T) {
 	state["inventory"].(map[string]any)["active_uniform"] = "uniform_ncu"
 	r = env.call(t, a, "POST", "/api/v1/save", map[string]any{"base_revision": rev + 1, "state": state}, nil)
 	mustStatus(t, "save uniform", r, 200)
+	// 母校打卡: first check-in rewards coins, repeats are idempotent
+	r = env.call(t, a, "POST", "/api/v1/alumni/checkins", map[string]any{"uniform_id": "uniform_ncu"}, nil)
+	mustStatus(t, "alumni checkin", r, 200)
+	if r.body["duplicate"] != false || r.body["reward"].(float64) != 5 || r.body["school_name"] != "南昌大学" {
+		t.Errorf("alumni checkin unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/alumni/checkins", map[string]any{"uniform_id": "uniform_ncu"}, nil)
+	if r.status != 200 || r.body["duplicate"] != true || r.body["reward"].(float64) != 0 {
+		t.Errorf("alumni checkin duplicate unexpected: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/alumni/checkins", map[string]any{"uniform_id": "uniform_nope"}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("unknown uniform checkin: %d %s", r.status, r.raw)
+	}
 
 	// quests
 	r = env.call(t, a, "POST", "/api/v1/quests/q_downstairs/complete", nil, map[string]string{"Idempotency-Key": "q1"})
@@ -302,11 +316,36 @@ func TestIntegrationFullFlow(t *testing.T) {
 	if r.status != 409 || r.body["code"] != "ride_too_short" {
 		t.Errorf("metro too short: %d %s", r.status, r.raw)
 	}
+	// river cruise starts in parallel and shares the same 15s wait
+	r = env.call(t, a, "POST", "/api/v1/cruises/rides", map[string]any{"from_dock": "dock_tengwangge", "to_dock": "dock_qiushui"}, nil)
+	mustStatus(t, "cruise start", r, 200)
+	cruiseID := r.body["ride_id"].(string)
+	if r.body["duration_s"].(float64) != 28 || r.body["min_complete_after_s"].(float64) != 15 {
+		t.Errorf("cruise start payload unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/cruises/rides/"+cruiseID+"/complete", nil, nil)
+	if r.status != 409 || r.body["code"] != "ride_too_short" {
+		t.Errorf("cruise too short: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/cruises/rides", map[string]any{"from_dock": "dock_tengwangge", "to_dock": "dock_tengwangge"}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("same-dock cruise should be 400: %d %s", r.status, r.raw)
+	}
 	time.Sleep(15300 * time.Millisecond)
 	r = env.call(t, a, "POST", "/api/v1/metro/rides/"+rideID+"/complete", nil, map[string]string{"Idempotency-Key": "ride1"})
 	mustStatus(t, "metro complete", r, 200)
 	if r.body["quest_completed"] != "q_metro" || r.body["exit"].(map[string]any)["station_id"] != "ms_tengwangge" {
 		t.Errorf("metro result unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/cruises/rides/"+cruiseID+"/complete", nil, map[string]string{"Idempotency-Key": "cruise1"})
+	mustStatus(t, "cruise complete", r, 200)
+	if r.body["completed"] != true || r.body["daily_first"] != true || r.body["reward"].(float64) != 10 ||
+		r.body["exit"].(map[string]any)["dock_id"] != "dock_qiushui" {
+		t.Errorf("cruise result unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/cruises/rides/"+cruiseID+"/complete", nil, map[string]string{"Idempotency-Key": "cruise1b"})
+	if r.status != 200 || r.body["duplicate"] != true || r.body["reward"].(float64) != 0 {
+		t.Errorf("cruise duplicate unexpected: %d %s", r.status, r.raw)
 	}
 
 	// stamps + poem
@@ -376,18 +415,38 @@ func TestIntegrationFullFlow(t *testing.T) {
 	}
 
 	// fountain outside window (or granted inside window)
+	fountainReward := 0.0
 	r = env.call(t, a, "POST", "/api/v1/events/fountain/attend", nil, nil)
 	if r.status != 200 && r.status != 409 {
 		t.Errorf("fountain attend status %d", r.status)
+	}
+	if r.status == 200 && r.body["granted"] == true {
+		fountainReward = r.body["reward"].(float64)
+	}
+	// weekend fireworks via the generic event route (200 inside Sat 20:30-20:35 CST, else 409)
+	fireworksReward := 0.0
+	r = env.call(t, a, "POST", "/api/v1/events/fireworks/attend", nil, nil)
+	if r.status != 200 && r.status != 409 {
+		t.Errorf("fireworks attend status %d: %s", r.status, r.raw)
+	}
+	if r.status == 200 && r.body["granted"] == true {
+		fireworksReward = r.body["reward"].(float64)
+	}
+	r = env.call(t, a, "POST", "/api/v1/events/ev_flag_weekend/attend", nil, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("flag event attend should be 400: %d %s", r.status, r.raw)
 	}
 
 	// profile consistency after actions
 	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
 	mustStatus(t, "me", r, 200)
 	me := r.body
-	wantBalance := 175 + stallReward
+	wantBalance := 190 + stallReward + fountainReward + fireworksReward
 	if bal := me["wallet"].(map[string]any)["balance"].(float64); bal != wantBalance {
-		t.Errorf("final balance = %v want %v (60+25+stall+20+50+20)", bal, wantBalance)
+		t.Errorf("final balance = %v want %v (60+25+stall+20+10cruise+50+20+5checkin+events)", bal, wantBalance)
+	}
+	if !strings.Contains(fmt.Sprint(me["alumni_checkins"]), "uniform_ncu") {
+		t.Errorf("me alumni_checkins missing uniform_ncu: %v", me["alumni_checkins"])
 	}
 
 	// second player, report flow
