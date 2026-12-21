@@ -22,7 +22,7 @@ export interface Interactable {
 
 export interface PromptInfo { title: string; action: string }
 export interface ScreenPeer { id: string; nickname: string; sx: number; sy: number; distance: number }
-export interface MinimapState { x: number; z: number; yaw: number }
+export interface MinimapState { x: number; z: number; yaw: number; nav?: { dist: number; angle: number } | null }
 export interface EngineCallbacks {
   onOpenPanel(panel: string, payload?: unknown): void;
   onPrompt(info: PromptInfo | null): void;
@@ -35,6 +35,7 @@ export interface EngineCallbacks {
   onFlagWindow(active: boolean): void;
   onFerris(active: boolean): void;
   onBootReady(loadMs: number): void;
+  onWaypointReached(label: string): void;
 }
 
 interface TileVisual { mesh: THREE.InstancedMesh; trees?: THREE.InstancedMesh; buildings: TileBuilding[] }
@@ -74,6 +75,8 @@ export class Engine {
   private waterTex: THREE.CanvasTexture | null = null;
   private sky: THREE.Mesh | null = null;
   private elapsed = 0;
+  private waypoint: { x: number; z: number; label: string } | null = null;
+  private beacon: THREE.Group | null = null;
   private pos = { x: 0, z: 0 };
   private yaw = 0;
   private camYaw = 0;
@@ -362,6 +365,45 @@ export class Engine {
       id: 'apt_1802', kind: 'apartment', title: '江景公寓 1802 室', action: '查看住所',
       x: apt.spawn.x, z: apt.spawn.z, radius: 8, data: { apartment: apt },
     });
+
+    // waypoint beacon: tall translucent gold beam visible through buildings
+    const beacon = new THREE.Group();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.34, 0.34, 110, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.5, depthTest: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 55;
+    beam.renderOrder = 6;
+    const halo = new THREE.Mesh(
+      new THREE.RingGeometry(2.0, 2.55, 36),
+      new THREE.MeshBasicMaterial({ color: 0xf2c14e, transparent: true, opacity: 0.95, depthTest: false, side: THREE.DoubleSide }),
+    );
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = 0.14;
+    halo.renderOrder = 6;
+    const gem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.05, 0),
+      new THREE.MeshBasicMaterial({ color: 0xf2c14e, depthTest: false }),
+    );
+    gem.position.y = 98;
+    gem.renderOrder = 6;
+    beacon.add(beam, halo, gem);
+    beacon.visible = false;
+    this.beacon = beacon;
+    this.scene.add(beacon);
+  }
+
+  setWaypoint(x: number, z: number, label: string): void {
+    this.waypoint = { x, z, label };
+    if (this.beacon) {
+      this.beacon.position.set(x, 0, z);
+      this.beacon.visible = true;
+    }
+  }
+
+  clearWaypoint(): void {
+    this.waypoint = null;
+    if (this.beacon) this.beacon.visible = false;
   }
 
   private addTreeCluster(cx: number, cz: number, radius: number, count: number, scale: number): void {
@@ -1094,6 +1136,12 @@ export class Engine {
       this.waterTex.offset.y += dt * 0.0025;
     }
     if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.beacon && this.beacon.visible) {
+      const halo = this.beacon.children[1];
+      const pulse = 1 + 0.16 * Math.sin(now / 240);
+      halo.scale.set(pulse, pulse, 1);
+      this.beacon.children[2].rotation.y += dt * 1.4;
+    }
     if (this.blob) {
       this.blob.position.set(this.pos.x, 0.058, this.pos.z);
       const s = Math.max(0.55, 1 - this.jumpY * 0.22);
@@ -1150,7 +1198,24 @@ export class Engine {
     // minimap
     if (now - this.minimapAt > 100) {
       this.minimapAt = now;
-      this.cb.onMinimap({ x: this.pos.x, z: this.pos.z, yaw: this.camYaw });
+      let nav: MinimapState['nav'] = null;
+      if (this.waypoint) {
+        const dx = this.waypoint.x - this.pos.x;
+        const dz = this.waypoint.z - this.pos.z;
+        const d = Math.hypot(dx, dz);
+        if (d < 8) {
+          const label = this.waypoint.label;
+          this.clearWaypoint();
+          this.cb.onWaypointReached(label);
+        } else {
+          const targetYaw = Math.atan2(dx, dz);
+          let rel = this.camYaw - targetYaw;
+          while (rel > Math.PI) rel -= Math.PI * 2;
+          while (rel < -Math.PI) rel += Math.PI * 2;
+          nav = { dist: d, angle: rel };
+        }
+      }
+      this.cb.onMinimap({ x: this.pos.x, z: this.pos.z, yaw: this.camYaw, nav });
       this.emitPeerLabels();
     }
   }

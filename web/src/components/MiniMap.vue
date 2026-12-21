@@ -8,6 +8,7 @@ const props = defineProps<{
   content: ContentPack;
   player: { x: number; z: number; yaw: number };
   size?: number;
+  waypoint?: { x: number; z: number } | null;
 }>();
 
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -102,9 +103,32 @@ function draw(): void {
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
+  // waypoint diamond + dashed route line
+  if (props.waypoint) {
+    const wx = props.waypoint.x * sx;
+    const wz = props.waypoint.z * sy;
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = 'rgba(200, 64, 46, 0.75)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx, cz);
+    ctx.lineTo(wx, wz);
+    ctx.stroke();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(wx, wz);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = '#c8402e';
+    ctx.strokeStyle = '#fffdf8';
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(-4.2, -4.2, 8.4, 8.4);
+    ctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
+    ctx.restore();
+  }
 }
 
-watch(() => [props.player.x, props.player.z, props.player.yaw], draw);
+watch(() => [props.player.x, props.player.z, props.player.yaw, props.waypoint?.x, props.waypoint?.z], draw);
 onMounted(draw);
 </script>
 

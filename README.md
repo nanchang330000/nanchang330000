@@ -30,7 +30,7 @@ make world             # 容器内重建世界包 world-build/
 make images            # 构建 api / gateway 镜像
 make deploy ENV=beta TAG=<sha>   # 服务器部署：拉镜像、迁移、启动、冒烟、失败回滚
 make backup            # 服务器 PostgreSQL 备份（保留 14 天）
-make ui-smoke          # 宿主机 Playwright 浏览器冒烟（19 项检查；需要本机 python playwright）
+make ui-smoke          # 宿主机 Playwright 浏览器冒烟（22 项检查；需要本机 python playwright）
 make load-api          # 压测：200 RPS 混合读写（load-auth / load-saves / load-room / load-reconnect / load-soak 同理）
 ```
 
@@ -60,5 +60,6 @@ world-build/  管线产物（gitignore，由 make world 生成）
 - 存档 `player_saves.state` 为 JSONB，带 revision 乐观锁；所有权字段由服务端写入；钱包流水按幂等键去重；15 位居民号 = 6 位区划码 + 2 位年份 + 3 位年内天数 + 3 位当日序号 + Luhn 校验位（每区每日 1,000 个，9 个区县码合计 9,000）。
 - 前端 800 米瓦片流式加载（11×9 瓦片）、OSM 真实建筑轮廓转带朝向的外接矩形并用 InstancedMesh 渲染、程序化地标（滕王阁、八一大桥、秋水广场喷泉、南昌之星摩天轮等 12 处）、OBB 碰撞、12 组键位、三种离线 PNG 分享图（居民证、护照盖章页、滕王阁明信片）、Web Audio 语音播放（地铁报站、过早摊结算、滕王阁答对、喷泉预告、升旗观礼、设置页 20 条试听）。
 - 界面视觉：加载页品牌 splash、品牌锁定区、进度段任务卡、图标停靠栏与纸张/朱金/青绿设计系统，面板与 toast 使用 160–240 ms 缓出过渡并尊重 reduced-motion；3D 场景为黄昏天空穹顶、暖光、带窗格与屋顶的立面、行道树、动态赣江水面与人物投影。
+- 可用性：任务卡「带路」与地图 POI「导航」在街面升起金色光柱、小地图画虚线并在底部显示随镜头旋转的方向胶囊，8 米内自动到达；触屏窄屏自动进入「请在电脑上打开 3D 城市」降级页并可查看居民证；1024 宽隐藏键位条避免重叠。
 - presence 为按线自动分房的 WebSocket：`line_core_0` 至 `line_core_7`，每线 300 人（总容量 2,400），10 Hz 状态、100 米兴趣半径、单客户端同屏上限 50 人；1,000 与 2,000 CCU 压测通过。
 - 埋点直接写 `analytics_events`，后台「Gate 指标」页按方案口径复算注册、次日留存、首进加载 P50/P90、分享率。

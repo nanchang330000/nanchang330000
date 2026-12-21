@@ -4,8 +4,8 @@ import MiniMap from './MiniMap.vue';
 import { useSessionStore } from '../stores/session';
 
 const store = useSessionStore();
-defineProps<{ player: { x: number; z: number; yaw: number } }>();
-const emit = defineEmits<{ (e: 'close'): void }>();
+defineProps<{ player: { x: number; z: number; yaw: number }; waypoint?: { x: number; z: number } | null }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'waypoint', target: { x: number; z: number; name: string }): void }>();
 const filter = ref('all');
 
 const items = computed(() => {
@@ -43,7 +43,7 @@ const tabs = [
       <div class="panel-head">
         <div>
           <h2>南昌探索地图</h2>
-          <div class="sub">约 8.8 × 7.2 公里核心区（OSM 真实数据）· 一江两岸 · 点击空白处或按 Esc 关闭</div>
+          <div class="sub">约 8.8 × 7.2 公里核心区 · 点「导航」设为带路目标 · 按 Esc 关闭</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -51,12 +51,15 @@ const tabs = [
         <button v-for="t in tabs" :key="t.id" :class="{ active: filter === t.id }" @click="filter = t.id">{{ t.label }}</button>
       </div>
       <div v-if="store.manifest && store.content" style="max-width: 640px; margin: 0 auto">
-        <MiniMap :manifest="store.manifest" :content="store.content" :player="player" :size="640" />
+        <MiniMap :manifest="store.manifest" :content="store.content" :player="player" :waypoint="waypoint" :size="640" />
       </div>
       <div class="poi-list">
         <div v-for="it in items" :key="it.id" class="poi-row">
-          <span><span class="chip sm">{{ it.kind }}</span>&nbsp; <b>{{ it.name }}</b> · {{ it.text }}</span>
-          <span class="mono muted">{{ Math.round(it.pos.x) }}, {{ Math.round(it.pos.z) }}</span>
+          <span><span class="chip">{{ it.kind }}</span>&nbsp; <b>{{ it.name }}</b> · {{ it.text }}</span>
+          <span class="row" style="gap: 8px; flex: none">
+            <span class="mono muted">{{ Math.round(it.pos.x) }}, {{ Math.round(it.pos.z) }}</span>
+            <button class="btn ghost sm" @click="emit('waypoint', { x: it.pos.x, z: it.pos.z, name: it.name })">导航</button>
+          </span>
         </div>
       </div>
     </div>
