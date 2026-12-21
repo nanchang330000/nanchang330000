@@ -23,6 +23,9 @@ type Config struct {
 	AdminUsername     string
 	AdminPassword     string
 	LogLevel          string
+
+	PresenceRoomCapacity int
+	PresenceMaxRooms     int
 }
 
 func Load() Config {
@@ -40,6 +43,15 @@ func Load() Config {
 		AdminUsername:     env("ADMIN_USERNAME", "admin"),
 		AdminPassword:     env("ADMIN_PASSWORD", "admin123456"),
 		LogLevel:          env("LOG_LEVEL", "info"),
+
+		PresenceRoomCapacity: envInt("PRESENCE_ROOM_CAPACITY", 300),
+		PresenceMaxRooms:     envInt("PRESENCE_MAX_ROOMS", 8),
+	}
+	if cfg.PresenceRoomCapacity <= 0 {
+		cfg.PresenceRoomCapacity = 300
+	}
+	if cfg.PresenceMaxRooms <= 0 {
+		cfg.PresenceMaxRooms = 8
 	}
 	if cfg.Port == "" {
 		cfg.Port = "8080"
@@ -82,6 +94,18 @@ func envBool(key string, def bool) bool {
 		return def
 	}
 	return b
+}
+
+func envInt(key string, def int) int {
+	v := os.Getenv(key)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return def
+	}
+	return n
 }
 
 func splitList(v string) []string {

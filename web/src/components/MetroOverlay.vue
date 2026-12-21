@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
 import type { Station } from '../game/contentTypes';
 import { useSessionStore } from '../stores/session';
+import { playVoice, resolveVoiceUrl } from '../game/audio';
 
 const props = defineProps<{ station: Station }>();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'arrived', exit: { station_id: string; x: number; z: number }): void }>();
@@ -40,6 +41,9 @@ async function go(to: Station): Promise<void> {
     subtitle.value = s.subtitle;
     timers.push(setTimeout(() => {
       phase.value = 'riding';
+      const seg = store.content?.metro.rideable_segments.find((x) => x.from === props.station.id && x.to === to.id);
+      const url = resolveVoiceUrl(store.content?.voices ?? [], seg?.audio_id ?? null);
+      void playVoice(url, store.saveState?.settings.voice !== false);
       progress.value = 0;
       const rideStart = performance.now();
       const tick = (now: number) => {

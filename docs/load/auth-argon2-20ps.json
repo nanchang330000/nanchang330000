@@ -1,0 +1,20 @@
+{
+  "scenario": "auth (argon2id login)",
+  "base": "http://api:8080",
+  "duration_s": 60,
+  "params": {
+    "target_hashes_per_s": 20,
+    "users": 40
+  },
+  "summary": {
+    "achieved_per_s": 19.9,
+    "error_rate": 0,
+    "max_ms": 489.28,
+    "p50_ms": 298.75,
+    "p95_ms": 386.36,
+    "p99_ms": 487.61,
+    "pass_criteria": "no queueing beyond 10 s, error rate \u003c 0.5%",
+    "requests": 1196
+  },
+  "verdict": "PASS"
+}

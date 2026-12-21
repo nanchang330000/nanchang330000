@@ -11,7 +11,7 @@ export interface Metro { lines: { id: string; name: string; color: string }[]; s
 export interface Street { id: string; name: string; pos: Pos; intro: string; food_ids: string[] }
 export interface Food { id: string; name: string; pos: Pos; intro: string }
 export interface Uniform { id: string; school_name: string; palette: string[]; pattern: string; is_default_owned: boolean }
-export interface Voice { id: string; category: string; subtitle: string; meaning: string; reviewed_by: string }
+export interface Voice { id: string; category: string; subtitle: string; meaning: string; reviewed_by: string; audio_url?: string; audio_source?: string; audio_voice?: string }
 export interface Vehicle { id: string; name: string; price: number; max_speed_kmh: number; kind: string; is_default_owned: boolean }
 export interface Apartment { id: string; name: string; price: number; spawn: { x: number; z: number; yaw: number }; is_default_owned: boolean }
 export interface Quest { id: string; title: string; description: string; reward: number; order: number; trigger: string }
@@ -43,6 +43,7 @@ export interface ContentPack {
   landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
   dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
   economy: Economy; early_stalls: EarlyStall[]; extra_pois: ExtraPOI[]; attribution: Record<string, string>;
+  voice_audio_note?: string;
 }
 
 export interface TileBuilding { x: number; z: number; w: number; d: number; h: number; yaw?: number }

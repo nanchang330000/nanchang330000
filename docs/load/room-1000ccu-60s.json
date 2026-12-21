@@ -1,0 +1,61 @@
+{
+  "scenario": "room",
+  "base": "http://api:8080",
+  "duration_s": 60,
+  "params": {
+    "ccu": 1000,
+    "grid_spacing_m": 35,
+    "hz": 10
+  },
+  "summary": {
+    "api_cpu_pct_of_one_core": 60,
+    "avg_gap_ms": 99.5,
+    "avg_peers_in_aoi": 15.7,
+    "avg_server_skew_ms": 15.5,
+    "ccu": 1000,
+    "connect_max_ms": 31.3,
+    "connect_p50_ms": 3.9,
+    "connected": 1000,
+    "goroutines_after": 1254,
+    "goroutines_before": 17,
+    "hz": 10,
+    "max_gap_ms": 196,
+    "msg_per_client_s": 10,
+    "pass_criteria": "all connected + welcome, no read errors, RSS growth \u003c 50%, peers within 100 m AOI",
+    "read_errors": 0,
+    "rss_after_mb": 117.7,
+    "rss_before_mb": 471.8,
+    "rss_growth_pct": -75.06,
+    "welcome_ok": 1000
+  },
+  "samples": [
+    {
+      "cpu_s": 61.1,
+      "goroutines": 3016,
+      "rss_mb": 114.6,
+      "t_s": 15
+    },
+    {
+      "cpu_s": 70,
+      "goroutines": 3015,
+      "rss_mb": 112.1,
+      "t_s": 30
+    },
+    {
+      "cpu_s": 79.2,
+      "goroutines": 3016,
+      "rss_mb": 118.1,
+      "t_s": 45
+    },
+    {
+      "cpu_s": 88,
+      "goroutines": 3015,
+      "rss_mb": 117.5,
+      "t_s": 60
+    }
+  ],
+  "verdict": "PASS",
+  "notes": [
+    "bots run in one process on the same machine; latency is loopback only; grid spacing keeps AOI peers realistic"
+  ]
+}

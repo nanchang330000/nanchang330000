@@ -98,16 +98,19 @@ func (s *Server) handleRegister(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
-	areaCode := "360113"
+	// District codes rotate when a district's 1,000 daily slots collide.
+	// 红谷滩 first (default landing bank), then 东湖、西湖, then the other core districts.
+	areaCodes := []string{"360113", "360102", "360103", "360104", "360111", "360112", "360121", "360123", "360124"}
+	areaCode := areaCodes[0]
 	var residentNo string
-	for attempt := 0; attempt < 60; attempt++ {
-		candidate := makeResidentNo(areaCode, now, int(detRand(accountID, attempt)))
+	for attempt := 0; attempt < 120; attempt++ {
+		candidateArea := areaCodes[attempt%len(areaCodes)]
+		candidate := makeResidentNo(candidateArea, now, int(detRand(accountID, attempt)))
 		var inserted string
-		// ON CONFLICT keeps the transaction usable when the 100-slot daily
-		// suffix collides with another registration.
+		// ON CONFLICT keeps the transaction usable when a daily suffix collides.
 		err := tx.QueryRow(ctx, `INSERT INTO residents (account_id, resident_no, nickname, title_id, uniform_id, area_code, created_at)
 			VALUES ($1, $2, $3, 'title_new_resident', NULL, $4, $5)
-			ON CONFLICT (resident_no) DO NOTHING RETURNING account_id::text`, accountID, candidate, req.Nickname, areaCode, now).Scan(&inserted)
+			ON CONFLICT (resident_no) DO NOTHING RETURNING account_id::text`, accountID, candidate, req.Nickname, candidateArea, now).Scan(&inserted)
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -116,8 +119,10 @@ func (s *Server) handleRegister(c *gin.Context) {
 			return
 		}
 		residentNo = candidate
+		areaCode = candidateArea
 		break
 	}
+	_ = areaCode
 	if residentNo == "" {
 		failErr(c, errors.New("could not allocate resident number"))
 		return
@@ -188,7 +193,7 @@ func detRand(id string, attempt int) int64 {
 	}
 	sum ^= uint64(attempt) * 0x9e3779b97f4a7c15
 	sum ^= sum >> 33
-	return int64(sum % 100)
+	return int64(sum % 1000)
 }
 
 // mergeGuestTx merges verified guest progress into a brand-new account once.

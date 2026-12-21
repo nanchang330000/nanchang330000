@@ -1,9 +1,21 @@
 <script setup lang="ts">
-import { reactive } from 'vue';
+import { reactive, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { playVoice } from '../game/audio';
 
 const store = useSessionStore();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'open-panel', panel: string): void }>();
+const previewId = ref(store.content?.voices[0]?.id ?? '');
+const previewStatus = ref('');
+
+async function previewVoice(): Promise<void> {
+  const v = store.content?.voices.find((x) => x.id === previewId.value);
+  if (!v) return;
+  if (!local.voice) { previewStatus.value = '语音已关闭'; return; }
+  previewStatus.value = '播放中…';
+  const played = await playVoice(v.audio_url, true);
+  previewStatus.value = played ? `正在播放：${v.subtitle}` : '播放失败，仅显示字幕';
+}
 const local = reactive({ quality: store.saveState?.settings.quality ?? 'auto', music: store.saveState?.settings.music !== false, ambient: store.saveState?.settings.ambient !== false, voice: store.saveState?.settings.voice !== false });
 
 function apply(): void {
@@ -49,6 +61,15 @@ const keys = [
         <label class="row" style="gap: 4px"><input v-model="local.ambient" type="checkbox" @change="apply" /> 环境声</label>
         <label class="row" style="gap: 4px"><input v-model="local.voice" type="checkbox" @change="apply" /> 方言语音</label>
       </div>
+      <h3>语音试听（{{ store.content?.voices.length ?? 0 }} 条）</h3>
+      <div class="row wrap">
+        <select v-model="previewId" style="max-width: 260px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px">
+          <option v-for="v in store.content?.voices ?? []" :key="v.id" :value="v.id">{{ v.id }} · {{ v.subtitle }}</option>
+        </select>
+        <button class="btn ghost sm" @click="previewVoice">播放</button>
+        <span class="hint">{{ previewStatus }}</span>
+      </div>
+      <p class="hint" v-if="store.content?.voice_audio_note">{{ store.content.voice_audio_note }}</p>
       <h3>键位（12 组）</h3>
       <div class="kv" style="grid-template-columns: 90px 1fr; font-size: 12px">
         <template v-for="k in keys" :key="k[0]">

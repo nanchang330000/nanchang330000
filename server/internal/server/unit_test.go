@@ -58,7 +58,7 @@ func TestGradeForScore(t *testing.T) {
 func TestResidentNumber(t *testing.T) {
 	day := time.Date(2026, 12, 21, 10, 0, 0, 0, cst)
 	seen := map[string]bool{}
-	for seq := 0; seq < 100; seq++ {
+	for seq := 0; seq < 1000; seq++ {
 		no := makeResidentNo("360113", day, seq)
 		if len(no) != 15 {
 			t.Fatalf("resident no %q has length %d, want 15", no, len(no))
@@ -66,7 +66,8 @@ func TestResidentNumber(t *testing.T) {
 		if !luhnValid(no) {
 			t.Errorf("resident no %q fails luhn", no)
 		}
-		if !strings.HasPrefix(no, "360113261221") {
+		// 360113 + YY(26) + day-of-year(355) + seq(3)
+		if !strings.HasPrefix(no, "36011326355") {
 			t.Errorf("unexpected prefix for %q", no)
 		}
 		if seen[no] {
@@ -234,6 +235,27 @@ func TestSanitizeSaveState(t *testing.T) {
 	incoming.Inventory.ActiveUniform = &bad
 	if _, err := s.sanitizeSaveState(cur, incoming); err == nil {
 		t.Error("expected error for unknown uniform")
+	}
+}
+
+func TestAssignRoom(t *testing.T) {
+	names := roomNames(3)
+	if len(names) != 3 || names[0] != "line_core_0" || names[2] != "line_core_2" {
+		t.Fatalf("unexpected room names: %v", names)
+	}
+	counts := map[string]int{"line_core_0": 300, "line_core_1": 299, "line_core_2": 0}
+	room, ok := assignRoom(counts, names, 300)
+	if !ok || room != "line_core_1" {
+		t.Fatalf("expected overflow to line_core_1, got %q ok=%v", room, ok)
+	}
+	counts["line_core_1"] = 300
+	room, ok = assignRoom(counts, names, 300)
+	if !ok || room != "line_core_2" {
+		t.Fatalf("expected line_core_2, got %q ok=%v", room, ok)
+	}
+	counts["line_core_2"] = 300
+	if _, ok := assignRoom(counts, names, 300); ok {
+		t.Fatal("expected all rooms full")
 	}
 }
 

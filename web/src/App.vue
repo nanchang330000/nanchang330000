@@ -17,6 +17,7 @@ import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown } from './game/events';
+import { unlockAudio } from './game/audio';
 
 const store = useSessionStore();
 const canvasEl = ref<HTMLCanvasElement | null>(null);
@@ -59,6 +60,7 @@ const presenceLabel = computed(() => {
     default: return store.isLoggedIn ? '同屏未开启' : '登录后可见其他居民';
   }
 });
+const presenceDot = computed(() => (ui.presence === 'connected' ? 'on' : ui.presence === 'connecting' ? 'wait' : ''));
 const infoPayload = computed(() => {
   const p = (ui.payload ?? {}) as Record<string, any>;
   return {
@@ -66,6 +68,7 @@ const infoPayload = computed(() => {
     tags: p.tags as string[] | undefined, event: p.event as string | undefined,
     targetId: p.targetId as string | undefined, targetNickname: p.targetNickname as string | undefined,
     zoneId: p.zoneId as string | undefined, station: p.station, stallName: p.stall?.name as string | undefined,
+    stallVoiceId: p.stall?.voice_id as string | undefined,
     landmarkName: (p.landmark?.name as string | undefined) ?? '史料卡片',
   };
 });
@@ -144,6 +147,7 @@ onMounted(async () => {
   window.addEventListener('error', onWindowError);
   window.addEventListener('unhandledrejection', onUnhandledRejection);
   window.addEventListener('keydown', onKeyDownGlobal);
+  window.addEventListener('pointerdown', unlockAudio, { once: true });
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   await store.init();
   if (store.error) return;
@@ -187,27 +191,39 @@ window.addEventListener('beforeunload', handleUnload);
 </script>
 
 <template>
-  <div v-if="store.error" class="fade-screen">
-    <div class="box card">
-      <h1>网上南昌</h1>
-      <p>加载失败：{{ store.error }}</p>
-      <p class="hint">请确认服务已启动，刷新页面重试。</p>
+  <div v-if="store.error" class="fade-screen splash">
+    <div class="splash-inner">
+      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
+      <div class="splash-seal">昌</div>
+      <h1>加载未完成<small>LOAD FAILED</small></h1>
+      <p class="splash-tagline">{{ store.error }}</p>
+      <p class="splash-status">请确认本地服务已启动，然后刷新页面重试。</p>
     </div>
   </div>
 
-  <div v-else-if="!store.ready" class="fade-screen">
-    <div class="box">
-      <h1>网上南昌</h1>
-      <p>NANCHANG ONLINE · 正在加载一江两岸…</p>
+  <div v-else-if="!store.ready" class="fade-screen splash">
+    <div class="splash-inner">
+      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
+      <div class="splash-seal">昌</div>
+      <h1>网上南昌<small>NANCHANG ONLINE</small></h1>
+      <p class="splash-tagline">一座可以进去过日子的南昌。30 分钟认得出它，3 小时走得完一条生活线，30 天后还记得那碗拌粉。</p>
+      <svg class="splash-river" viewBox="0 0 460 70" aria-hidden="true">
+        <path d="M6 22 C 90 4, 150 44, 240 26 S 390 8, 454 30" stroke="#0f7a6a" stroke-width="3" opacity=".7" />
+        <path d="M6 42 C 100 24, 170 62, 262 44 S 400 28, 454 50" stroke="#f2c14e" stroke-width="3" />
+        <path d="M6 58 C 110 44, 180 72, 280 58 S 410 44, 454 64" stroke="#c8402e" stroke-width="2.4" opacity=".55" />
+      </svg>
+      <div class="splash-bar"><i></i></div>
+      <p class="splash-status">正在加载一江两岸…</p>
+      <div class="splash-meta"><span>真实 OSM 街区</span><span>一江两岸</span><span>12 处地标</span></div>
     </div>
   </div>
 
-  <div v-else-if="!webglSupported" class="fade-screen">
-    <div class="box card" style="pointer-events: auto">
-      <h1>网上南昌</h1>
-      <p><b>当前浏览器不支持 WebGL2，3D 城市无法启动。</b></p>
-      <p class="hint">请使用最近两个大版本的 Chrome、Edge 或 Safari 在电脑上打开。你仍可以查看居民证信息。</p>
-      <div class="kv" style="text-align: left; max-width: 360px; margin: 14px auto">
+  <div v-else-if="!webglSupported" class="fade-screen splash">
+    <div class="fallback-card">
+      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
+      <h1 style="font-family: var(--serif); font-size: 30px; margin: 0 0 6px">当前浏览器不支持 WebGL2</h1>
+      <p>3D 城市无法启动。请使用最近两个大版本的 Chrome、Edge 或 Safari 在电脑上打开。你仍可以查看居民证信息。</p>
+      <div class="kv" style="margin: 14px 0 12px">
         <span class="k">昵称</span><span>{{ store.nickname }}</span>
         <span class="k">居民号</span><span class="mono">{{ store.residentNo }}</span>
         <span class="k">称号</span><span>{{ store.titleName }}</span>
@@ -220,41 +236,55 @@ window.addEventListener('beforeunload', handleUnload);
   <template v-else>
     <canvas ref="canvasEl" class="scene-canvas" />
 
-    <div v-if="!booted" class="fade-screen" style="background: rgba(20, 22, 26, .82); color: var(--paper)">
-      <div class="box">
-        <h1 style="color: var(--paper)">网上南昌</h1>
-        <p style="color: #b9c0c8">正在铺开赣江两岸…</p>
+    <div v-if="!booted" class="fade-screen splash">
+      <div class="splash-inner">
+        <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
+        <div class="splash-seal">昌</div>
+        <h1>网上南昌<small>NANCHANG ONLINE</small></h1>
+        <p class="splash-tagline">正在铺开赣江两岸的街巷与江风…</p>
+        <div class="splash-bar"><i></i></div>
+        <p class="splash-status">载入核心区瓦片 · 建筑 · 地标</p>
       </div>
     </div>
 
     <div class="hud" :class="{ 'hidden-hud': ui.hudHidden }">
-      <!-- top-left minimap -->
+      <!-- top-left brand + minimap -->
       <div class="hud-topleft">
-        <div class="minimap-wrap card" style="width: 190px">
-          <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :size="176" />
+        <div class="brand-lockup">
+          <span class="brand-seal">昌</span>
+          <div>
+            <div class="brand-cn">网上南昌</div>
+            <div class="brand-en">NANCHANG ONLINE</div>
+          </div>
+        </div>
+        <div class="minimap-wrap" style="width: 196px">
+          <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :size="182" />
+          <span class="compass">N</span>
         </div>
       </div>
 
       <!-- top-right quest tracker -->
       <div class="hud-topright">
-        <div class="quest-card card" @click="openPanel('quests')" style="cursor: pointer">
-          <div class="row between">
-            <span class="chip gold">新手任务 {{ questDone }}/{{ questTotal }}</span>
-            <span class="hint">J</span>
+        <div class="quest-card card" @click="openPanel('quests')">
+          <div class="q-top">
+            <span class="label">今日任务 · {{ questDone }}/{{ questTotal }}</span>
+            <span class="q-progress" aria-hidden="true">
+              <i v-for="n in questTotal" :key="n" :class="{ on: n <= questDone }"></i>
+            </span>
           </div>
           <template v-if="currentQuest">
-            <div class="q-title" style="margin-top: 6px">{{ currentQuest.title }}</div>
+            <div class="q-title">{{ currentQuest.title }}</div>
             <div class="q-desc">{{ currentQuest.description }}</div>
-            <div class="q-desc" style="margin-top: 4px; color: #6b4b00">奖励 +{{ currentQuest.reward }} 洪城币</div>
+            <div class="q-reward"><i></i>完成奖励 +{{ currentQuest.reward }} 洪城币</div>
           </template>
           <template v-else>
-            <div class="q-title" style="margin-top: 6px">新手任务全部完成</div>
+            <div class="q-title">新手任务全部完成</div>
             <div class="q-desc">集齐 6 枚印章即可升级为“新南昌人”。</div>
           </template>
         </div>
-        <div class="card" style="padding: 8px 10px; display: flex; justify-content: space-between; align-items: center">
-          <span class="muted" style="font-size: 12px">洪城币</span>
-          <b class="mono" style="font-size: 18px">{{ store.balance }}</b>
+        <div class="wallet-card card">
+          <span class="k">洪城币</span>
+          <span class="v mono">{{ store.balance }}<small>HCC</small></span>
         </div>
       </div>
 
@@ -268,7 +298,7 @@ window.addEventListener('beforeunload', handleUnload);
       </div>
 
       <!-- banners -->
-      <div v-if="ui.dignity" class="hud-banner" style="top: auto; bottom: 168px">
+      <div v-if="ui.dignity" class="hud-banner" style="top: auto; bottom: 172px">
         <span>庄重区 · {{ ui.dignity.name }} · 只做观礼与史料讲解</span>
         <button class="btn gold sm" @click="openPanel('dignity', { zoneId: ui.dignity.id })">查看史料</button>
       </div>
@@ -296,35 +326,49 @@ window.addEventListener('beforeunload', handleUnload);
         </div>
       </div>
 
-      <!-- bottom-right action buttons -->
+      <!-- bottom-right identity chips + dock -->
       <div class="hud-bottomright">
         <div class="bubble">
           <span v-if="store.isLoggedIn">居民 <b>{{ store.nickname }}</b> · {{ store.titleName }} · 印章 {{ store.stamps.length }}/6</span>
           <span v-else>游客模式 · <b>注册可领居民证</b></span>
         </div>
-        <div class="bubble" style="opacity: .9">{{ presenceLabel }}</div>
-        <div class="hud-actions">
-          <button class="btn ghost sm" @click="openPanel('map')">地图 M</button>
-          <button class="btn ghost sm" @click="openPanel('quests')">任务 J</button>
-          <button class="btn ghost sm" @click="openPanel('passport')">护照 P</button>
-          <button class="btn gold sm" @click="openPanel('resident')">{{ store.isLoggedIn ? '居民证 C' : '注册 / 登录' }}</button>
-          <button class="btn ghost sm" @click="openPanel('shop')">车库 G</button>
-          <button class="btn ghost sm" @click="openPanel('settings')">设置 Esc</button>
-        </div>
+        <div class="bubble"><span class="presence-dot" :class="presenceDot"></span>{{ presenceLabel }}</div>
+        <nav class="dock" aria-label="主要功能">
+          <button class="dock-btn" @click="openPanel('map')" title="地图">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+            <span>地图</span><kbd>M</kbd>
+          </button>
+          <button class="dock-btn" @click="openPanel('quests')" title="任务">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><path d="m3.5 6 1.4 1.4L7 5M3.5 12l1.4 1.4L7 11M3.5 18l1.4 1.4L7 17"/></svg>
+            <span>任务</span><kbd>J</kbd>
+          </button>
+          <button class="dock-btn" @click="openPanel('passport')" title="十桥护照">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 17a2 2 0 0 1 2-2h11"/><circle cx="12" cy="9" r="2.2"/></svg>
+            <span>护照</span><kbd>P</kbd>
+          </button>
+          <button class="dock-btn" @click="openPanel('shop')" title="车库与公寓">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v3h2v-2h12v2h2v-3l-1.6-5.2A2 2 0 0 0 16.5 8h-9a2 2 0 0 0-1.9 1.8L4 15Z"/><circle cx="7.5" cy="15" r="1.3"/><circle cx="16.5" cy="15" r="1.3"/></svg>
+            <span>车库</span><kbd>G</kbd>
+          </button>
+          <button class="dock-cta" @click="openPanel('resident')" title="居民证">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 14h3"/></svg>
+            <span>{{ store.isLoggedIn ? '居民证' : '注册 / 登录' }}</span><kbd>C</kbd>
+          </button>
+          <span class="dock-sep" aria-hidden="true"></span>
+          <button class="dock-btn" @click="openPanel('settings')" title="设置" aria-label="设置">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+            <span>设置</span><kbd>Esc</kbd>
+          </button>
+        </nav>
       </div>
 
       <!-- bottom key bar -->
-      <div class="hud-keybar">
-        <span><b>WASD</b>移动</span>
-        <span><b>Shift</b>加速</span>
-        <span><b>E</b>交互</span>
-        <span><b>V</b>载具</span>
-        <span><b>M</b>地图</span>
-        <span><b>J</b>任务</span>
-        <span><b>P</b>护照</span>
-        <span><b>C</b>居民证</span>
-        <span><b>G</b>车库</span>
-        <span><b>H</b>隐藏界面</span>
+      <div class="hud-keybar" aria-hidden="true">
+        <span class="kb"><b>WASD</b>移动</span>
+        <span class="kb"><b>Shift</b>加速</span>
+        <span class="kb"><b>E</b>交互</span>
+        <span class="kb"><b>V</b>载具</span>
+        <span class="kb"><b>H</b>隐藏界面</span>
       </div>
 
       <!-- panels -->
@@ -336,7 +380,7 @@ window.addEventListener('beforeunload', handleUnload);
       <ResidentCardPanel v-else-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ShopPanel v-else-if="ui.panel === 'shop'" @close="closePanel" />
       <SettingsPanel v-else-if="ui.panel === 'settings'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
-      <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" @close="closePanel" />
+      <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
       <MetroOverlay v-else-if="ui.panel === 'metro' && infoPayload.station" :station="(ui.payload as any).station" @close="closePanel" @arrived="onMetroArrived" />
       <PoemPanel v-else-if="ui.panel === 'poem'" @close="closePanel" />
       <AuthModal v-else-if="ui.panel === 'auth'" @close="closePanel" />
@@ -420,8 +464,8 @@ window.addEventListener('beforeunload', handleUnload);
       </div>
     </div>
 
-    <div class="toasts">
+    <TransitionGroup name="toast" tag="div" class="toasts">
       <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
-    </div>
+    </TransitionGroup>
   </template>
 </template>

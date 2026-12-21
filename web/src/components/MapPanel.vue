@@ -43,7 +43,7 @@ const tabs = [
       <div class="panel-head">
         <div>
           <h2>南昌探索地图</h2>
-          <div class="sub">6 × 6 公里核心区 · 一江两岸 · 点击空白处或按 Esc 关闭</div>
+          <div class="sub">约 8.8 × 7.2 公里核心区（OSM 真实数据）· 一江两岸 · 点击空白处或按 Esc 关闭</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

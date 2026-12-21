@@ -49,8 +49,14 @@ def main():
         page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(BASE, wait_until="load", timeout=60000)
-        page.wait_for_timeout(6500)
-        check("booted 3d canvas", page.evaluate("() => !!document.querySelector('canvas.scene-canvas') && !document.body.innerText.includes('正在铺开赣江两岸')"))
+        booted = False
+        for _ in range(48):
+            page.wait_for_timeout(500)
+            booted = page.evaluate("() => !!document.querySelector('canvas.scene-canvas') && !document.body.innerText.includes('正在铺开赣江两岸')")
+            if booted:
+                break
+        page.wait_for_timeout(700)
+        check("booted 3d canvas", booted)
         shot(page, "ui-initial.png")
 
         # register through the real modal
@@ -67,14 +73,14 @@ def main():
         body = page.locator("body").inner_text()
         check("registered, HUD shows resident", f"界面{stamp[-4:]}" in body and "游客模式" not in body, body[:200])
 
-        page.locator("button", has_text="护照 P").first.click()
+        page.locator("button", has_text="护照").first.click()
         page.wait_for_timeout(300)
         panel = page.locator("body").inner_text()
         check("passport panel opens", "十桥护照" in panel and "已盖印章" in panel)
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
 
-        page.locator("button", has_text="居民证 C").first.click()
+        page.locator("button", has_text="居民证").first.click()
         page.wait_for_timeout(300)
         panel_text = page.locator(".panel").inner_text()
         check("resident panel shows resident number", "居民号" in panel_text and len([c for c in panel_text if c.isdigit()]) >= 15, panel_text[:200])
@@ -91,7 +97,7 @@ def main():
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
 
-        page.locator("button", has_text="地图 M").first.click()
+        page.locator("button", has_text="地图").first.click()
         page.wait_for_timeout(300)
         check("map panel opens", "南昌探索地图" in page.locator("body").inner_text())
         shot(page, "ui-map.png")
@@ -114,13 +120,28 @@ def main():
         check("vehicle + downstairs quest", ("1/4" in body) or ("任务完成：下楼取车" in body), body[:300])
         check("wallet increased to 10", "洪城币\n10" in body or "\n10\n" in body, body[:300])
 
-        page.locator("button", has_text="车库 G").first.click()
+        page.locator("button", has_text="车库").first.click()
         page.wait_for_timeout(300)
         check("shop panel opens", "车库与公寓" in page.locator("body").inner_text() and "洪城小卡" in page.locator("body").inner_text())
         page.locator(".panel-close").first.click()
-        page.locator("button", has_text="设置 Esc").first.click()
+        page.locator("button", has_text="设置").first.click()
         page.wait_for_timeout(300)
-        check("settings panel opens", "暂停与设置" in page.locator("body").inner_text() and "地图数据来自 OpenStreetMap" in page.locator("body").inner_text())
+        settings_text = page.locator("body").inner_text()
+        check("settings panel opens", "暂停与设置" in settings_text and "地图数据来自 OpenStreetMap" in settings_text)
+        check("settings lists 20 voice clips", "语音试听（20 条）" in settings_text, settings_text[:300])
+        voice_ok = page.evaluate("() => fetch('/voices/voice_metro_01.m4a').then(r => r.ok && r.headers.get('content-type') || 'missing')")
+        check("voice clip served", voice_ok not in (False, 'missing', None), voice_ok)
+        decoded = page.evaluate("""async () => {
+            try {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AC();
+                const buf = await (await fetch('/voices/voice_metro_01.m4a')).arrayBuffer();
+                const audio = await ctx.decodeAudioData(buf);
+                await ctx.close();
+                return audio.duration;
+            } catch (e) { return 'decode-error: ' + e; }
+        }""")
+        check("voice clip decodes with Web Audio", isinstance(decoded, (int, float)) and decoded > 0.5, decoded)
         page.locator(".panel-close").first.click()
 
         check("no uncaught page errors", len(errors) == 0, errors[:3])
