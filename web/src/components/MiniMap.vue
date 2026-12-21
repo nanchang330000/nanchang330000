@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import type { ContentPack, Manifest } from '../game/contentTypes';
+import { spanX, spanZ } from '../game/worldMath';
 
 const props = defineProps<{
   manifest: Manifest;
@@ -11,27 +12,29 @@ const props = defineProps<{
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const px = () => props.size ?? 190;
+const py = () => Math.round(px() * spanZ(props.manifest) / spanX(props.manifest));
 
 function draw(): void {
   const el = canvas.value;
   if (!el) return;
   const ctx = el.getContext('2d');
   if (!ctx) return;
-  const size = px();
-  const span = props.manifest.world_span_m;
-  const s = size / span;
-  ctx.clearRect(0, 0, size, size);
+  const w = px();
+  const h = py();
+  const sx = w / spanX(props.manifest);
+  const sy = h / spanZ(props.manifest);
+  ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#e9e2d2';
-  ctx.fillRect(0, 0, size, size);
+  ctx.fillRect(0, 0, w, h);
 
   const fillPoly = (poly: number[][], color: string) => {
     ctx.beginPath();
-    poly.forEach(([x, z], i) => { if (i === 0) ctx.moveTo(x * s, z * s); else ctx.lineTo(x * s, z * s); });
+    poly.forEach(([x, z], i) => { if (i === 0) ctx.moveTo(x * sx, z * sy); else ctx.lineTo(x * sx, z * sy); });
     ctx.closePath();
     ctx.fillStyle = color;
     ctx.fill();
   };
-  fillPoly(props.manifest.water.river.polygon, '#9cc4e4');
+  for (const poly of props.manifest.water.river.polygons) fillPoly(poly, '#9cc4e4');
   for (const lake of props.manifest.water.lakes) fillPoly(lake.polygon, '#9cc4e4');
 
   ctx.lineWidth = 1.2;
@@ -39,21 +42,21 @@ function draw(): void {
   for (const road of props.manifest.roads) {
     if (road.crossing_id) continue;
     ctx.beginPath();
-    road.points.forEach(([x, z], i) => { if (i === 0) ctx.moveTo(x * s, z * s); else ctx.lineTo(x * s, z * s); });
+    road.points.forEach(([x, z], i) => { if (i === 0) ctx.moveTo(x * sx, z * sy); else ctx.lineTo(x * sx, z * sy); });
     ctx.stroke();
   }
   ctx.lineWidth = 2.4;
   ctx.strokeStyle = '#c8402e';
   for (const b of props.manifest.bridges) {
     ctx.beginPath();
-    ctx.moveTo(b.x1 * s, b.z1 * s);
-    ctx.lineTo(b.x2 * s, b.z2 * s);
+    ctx.moveTo(b.x1 * sx, b.z1 * sy);
+    ctx.lineTo(b.x2 * sx, b.z2 * sy);
     ctx.stroke();
   }
   // POI dots
   const dot = (x: number, z: number, color: string, r: number) => {
     ctx.beginPath();
-    ctx.arc(x * s, z * s, r, 0, Math.PI * 2);
+    ctx.arc(x * sx, z * sy, r, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   };
@@ -63,8 +66,8 @@ function draw(): void {
     dot(lm.pos.x, lm.pos.z, lm.level === 'L2' ? '#0f7a6a' : '#6c6a60', lm.level === 'L2' ? 3 : 2);
   }
   // player marker
-  const cx = props.player.x * s;
-  const cz = props.player.z * s;
+  const cx = props.player.x * sx;
+  const cz = props.player.z * sy;
   ctx.save();
   ctx.translate(cx, cz);
   ctx.rotate(Math.PI - props.player.yaw);
@@ -87,5 +90,5 @@ onMounted(draw);
 </script>
 
 <template>
-  <canvas ref="canvas" :width="px()" :height="px()" class="mini-map-canvas" />
+  <canvas ref="canvas" :width="px()" :height="py()" class="mini-map-canvas" />
 </template>

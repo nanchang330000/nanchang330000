@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Fetch and compact OpenStreetMap data for the 网上南昌 core area.
+
+Source: OpenStreetMap via the Overpass API (mirror overpass.openstreetmap.fr).
+Data © OpenStreetMap contributors, ODbL.
+
+Writes compact JSON under pipeline/data/:
+  osm_buildings.json  building footprints (lon/lat rings, rounded to 5 decimals)
+  osm_roads.json      road polylines with highway class, name, bridge/tunnel flags
+  osm_water.json      assembled outer rings for rivers, lakes and canals clipped to bbox
+  osm_meta.json       fetch timestamp, bbox, crossing endpoints derived from bridge ways
+
+Run: python3 pipeline/fetch_osm.py
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT / "pipeline" / "data"
+
+# Core bbox (WGS84). Origin for world coordinates is the north-west corner.
+ORIGIN = {"lat": 28.7059, "lon": 115.8350}
+SPAN_X_M = 8800.0
+SPAN_Z_M = 7200.0
+M_PER_DEG_LAT = 111194.9
+M_PER_DEG_LON = 97549.0
+BBOX = {
+    "south": round(ORIGIN["lat"] - SPAN_Z_M / M_PER_DEG_LAT, 4),
+    "west": ORIGIN["lon"],
+    "north": ORIGIN["lat"],
+    "east": round(ORIGIN["lon"] + SPAN_X_M / M_PER_DEG_LON, 4),
+}
+BBOX_STR = f"{BBOX['south']},{BBOX['west']},{BBOX['north']},{BBOX['east']}"
+
+MIRRORS = [
+    "https://overpass.openstreetmap.fr/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+]
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+
+def overpass(query: str, timeout: int = 180) -> dict:
+    last_err: Exception | None = None
+    for mirror in MIRRORS:
+        try:
+            body = urllib.parse.urlencode({"data": query}).encode("utf-8")
+            req = urllib.request.Request(mirror, data=body, headers={"User-Agent": UA, "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                raw = resp.read().decode("utf-8")
+            doc = json.loads(raw)
+            if "elements" in doc:
+                print(f"  mirror ok: {mirror} ({len(doc['elements'])} elements)", flush=True)
+                return doc
+            last_err = RuntimeError(f"{mirror}: unexpected response")
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+            print(f"  mirror failed: {mirror}: {exc}", flush=True)
+    raise RuntimeError(f"all Overpass mirrors failed: {last_err}")
+
+
+def r5(v: float) -> float:
+    return round(v, 5)
+
+
+def clip_ring(ring: list[tuple[float, float]], west: float, south: float, east: float, north: float) -> list[tuple[float, float]]:
+    """Sutherland-Hodgman clip of a lon/lat polygon against the bbox rectangle."""
+    def clip_edge(pts: list[tuple[float, float]], inside, intersect) -> list[tuple[float, float]]:
+        out: list[tuple[float, float]] = []
+        if not pts:
+            return out
+        prev = pts[-1]
+        for cur in pts:
+            cur_in, prev_in = inside(cur), inside(prev)
+            if cur_in:
+                if not prev_in:
+                    out.append(intersect(prev, cur))
+                out.append(cur)
+            elif prev_in:
+                out.append(intersect(prev, cur))
+            prev = cur
+        return out
+
+    def ix(x0: float):
+        def f(a, b):
+            t = (x0 - a[0]) / (b[0] - a[0])
+            return (x0, a[1] + t * (b[1] - a[1]))
+        return f
+
+    def iz(z0: float):
+        def f(a, b):
+            t = (z0 - a[1]) / (b[1] - a[1])
+            return (a[0] + t * (b[0] - a[0]), z0)
+        return f
+
+    pts = list(ring)
+    pts = clip_edge(pts, lambda p: p[0] >= west, ix(west))
+    pts = clip_edge(pts, lambda p: p[0] <= east, ix(east))
+    pts = clip_edge(pts, lambda p: p[1] >= south, iz(south))
+    pts = clip_edge(pts, lambda p: p[1] <= north, iz(north))
+    return pts
+
+
+def approx_area_m2(ring: list[tuple[float, float]]) -> float:
+    if len(ring) < 4:
+        return 0.0
+    x0 = sum(p[0] for p in ring) / len(ring)
+    y0 = sum(p[1] for p in ring) / len(ring)
+    pts = [((p[0] - x0) * M_PER_DEG_LON, (p[1] - y0) * M_PER_DEG_LAT) for p in ring]
+    s = 0.0
+    for (ax, ay), (bx, by) in zip(pts, pts[1:] + pts[:1]):
+        s += ax * by - bx * ay
+    return abs(s) / 2.0
+
+
+def stitch_rings(members: list[dict]) -> list[list[tuple[float, float]]]:
+    """Join multipolygon member ways (role outer or empty) into closed rings."""
+    pending: list[list[tuple[float, float]]] = []
+    for m in members:
+        if m.get("type") != "way" or m.get("role") not in ("outer", "", None):
+            continue
+        geom = m.get("geometry") or []
+        pts = [(p["lon"], p["lat"]) for p in geom if p and "lon" in p and "lat" in p]
+        if len(pts) >= 2:
+            pending.append(pts)
+    rings: list[list[tuple[float, float]]] = []
+    while pending:
+        ring = pending.pop(0)
+        closed = ring[0] == ring[-1]
+        guard = 0
+        while not closed and guard < 500:
+            guard += 1
+            best_i, best_rev, best_d = -1, False, 1e-3
+            for i, w in enumerate(pending):
+                for rev, pt in ((False, w[0]), (True, w[-1])):
+                    d = math.hypot(pt[0] - ring[-1][0], pt[1] - ring[-1][1])
+                    if d < best_d:
+                        best_i, best_rev, best_d = i, rev, d
+            if best_i < 0:
+                break
+            w = pending.pop(best_i)
+            if best_rev:
+                w = list(reversed(w))
+            ring = ring + w[1:]
+            closed = ring[0] == ring[-1]
+        if len(ring) >= 4:
+            if ring[0] != ring[-1]:
+                ring.append(ring[0])
+            rings.append(ring)
+    return rings
+
+
+def fetch_buildings() -> list[dict]:
+    query = f'[out:json][timeout:150];way["building"]({BBOX_STR});out geom;'
+    doc = overpass(query)
+    out = []
+    for el in doc["elements"]:
+        tags = el.get("tags", {})
+        btype = tags.get("building", "yes")
+        if btype in ("no", "roof"):
+            continue
+        geom = el.get("geometry") or []
+        ring = [[r5(p["lon"]), r5(p["lat"])] for p in geom if p and "lon" in p and "lat" in p]
+        if len(ring) < 4:
+            continue
+        entry: dict = {"id": el["id"], "type": btype, "ring": ring}
+        if "height" in tags:
+            try:
+                entry["height"] = float("".join(c for c in str(tags["height"]) if c.isdigit() or c == "."))
+            except ValueError:
+                pass
+        if "building:levels" in tags:
+            try:
+                entry["levels"] = int(float(str(tags["building:levels"]).strip()))
+            except ValueError:
+                pass
+        out.append(entry)
+    return out
+
+
+def fetch_roads() -> list[dict]:
+    query = (
+        f'[out:json][timeout:150];'
+        f'way["highway"~"^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|'
+        f'motorway_link|trunk_link|primary_link|secondary_link)$"]({BBOX_STR});out geom;'
+    )
+    doc = overpass(query)
+    out = []
+    for el in doc["elements"]:
+        tags = el.get("tags", {})
+        pts = [[r5(p["lon"]), r5(p["lat"])] for p in (el.get("geometry") or []) if p and "lon" in p and "lat" in p]
+        if len(pts) < 2:
+            continue
+        out.append({
+            "id": el["id"],
+            "class": tags.get("highway", "residential"),
+            "name": tags.get("name", ""),
+            "bridge": tags.get("bridge") == "yes",
+            "tunnel": tags.get("tunnel") == "yes",
+            "pts": pts,
+        })
+    return out
+
+
+def fetch_water() -> list[dict]:
+    query = (
+        f'[out:json][timeout:150];'
+        f'(way["natural"="water"]({BBOX_STR});relation["natural"="water"]({BBOX_STR});'
+        f'way["waterway"="riverbank"]({BBOX_STR});relation["waterway"="riverbank"]({BBOX_STR}););out geom;'
+    )
+    doc = overpass(query)
+    polygons = []
+    west, south, east, north = BBOX["west"], BBOX["south"], BBOX["east"], BBOX["north"]
+    for el in doc["elements"]:
+        tags = el.get("tags", {})
+        name = tags.get("name", "")
+        water = tags.get("water", "")
+        kind = "river" if (water == "river" or tags.get("waterway") == "riverbank") else (water or "water")
+        rings: list[list[tuple[float, float]]] = []
+        if el["type"] == "way":
+            geom = el.get("geometry") or []
+            pts = [(p["lon"], p["lat"]) for p in geom if p and "lon" in p and "lat" in p]
+            if len(pts) >= 4 and pts[0] == pts[-1]:
+                rings.append(pts)
+        elif el["type"] == "relation":
+            rings = stitch_rings(el.get("members") or [])
+        for ring in rings:
+            clipped = clip_ring(ring, west, south, east, north)
+            if len(clipped) < 4:
+                continue
+            area = approx_area_m2(clipped)
+            if kind != "river" and area < 1500:
+                continue
+            if kind == "river" and area < 5000:
+                continue
+            polygons.append({
+                "kind": kind, "name": name,
+                "ring": [[r5(lon), r5(lat)] for lon, lat in clipped],
+            })
+    polygons.sort(key=lambda p: (p["kind"] != "river", -approx_area_m2([(c[0], c[1]) for c in p["ring"]])))
+    return polygons
+
+
+def derive_crossings(roads: list[dict]) -> dict:
+    """Bridge/tunnel carriageways -> rough centre line endpoints (west->east)."""
+    names = ["八一大桥", "南昌大桥", "朝阳大桥", "红谷隧道"]
+    half_widths = {"八一大桥": 32.0, "南昌大桥": 34.0, "朝阳大桥": 28.0, "红谷隧道": 20.0}
+    out = {}
+    for name in names:
+        pts: list[tuple[float, float]] = []
+        for r in roads:
+            if r.get("name") != name:
+                continue
+            if not (r.get("bridge") or r.get("tunnel") or name == "红谷隧道"):
+                continue
+            pts.extend((p[0], p[1]) for p in r["pts"])
+        if not pts:
+            continue
+        west_pt = min(pts, key=lambda p: p[0])
+        east_pt = max(pts, key=lambda p: p[0])
+        mid_z = (west_pt[1] + east_pt[1]) / 2
+        # average latitude of carriageways near the west/east ends keeps the line straight
+        west_z = sum(p[1] for p in pts if abs(p[0] - west_pt[0]) < 0.0004) / max(1, sum(1 for p in pts if abs(p[0] - west_pt[0]) < 0.0004))
+        east_z = sum(p[1] for p in pts if abs(p[0] - east_pt[0]) < 0.0004) / max(1, sum(1 for p in pts if abs(p[0] - east_pt[0]) < 0.0004))
+        out[name] = {
+            "a": [r5(mid_z if west_z != mid_z else west_z), r5(west_pt[0])],
+            "b": [r5(east_z), r5(east_pt[0])],
+            "half_width": half_widths.get(name, 30.0),
+        }
+    return out
+
+
+def main() -> int:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    print("fetching buildings...", flush=True)
+    buildings = fetch_buildings()
+    print(f"  kept {len(buildings)} building ways", flush=True)
+    print("fetching roads...", flush=True)
+    roads = fetch_roads()
+    print(f"  kept {len(roads)} road ways", flush=True)
+    print("fetching water...", flush=True)
+    water = fetch_water()
+    print(f"  kept {len(water)} water polygons", flush=True)
+    crossings = derive_crossings(roads)
+
+    (DATA_DIR / "osm_buildings.json").write_text(
+        json.dumps({"source": "openstreetmap", "license": "ODbL", "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "bbox": BBOX, "buildings": buildings}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (DATA_DIR / "osm_roads.json").write_text(
+        json.dumps({"source": "openstreetmap", "license": "ODbL", "bbox": BBOX, "roads": roads}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (DATA_DIR / "osm_water.json").write_text(
+        json.dumps({"source": "openstreetmap", "license": "ODbL", "bbox": BBOX, "polygons": water}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (DATA_DIR / "osm_meta.json").write_text(
+        json.dumps({"fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "bbox": BBOX, "origin": ORIGIN,
+                    "span_x_m": SPAN_X_M, "span_z_m": SPAN_Z_M, "crossings": crossings}, ensure_ascii=False, indent=1), encoding="utf-8")
+    sizes = {p.name: p.stat().st_size for p in DATA_DIR.glob("osm_*.json")}
+    print("wrote:", sizes)
+    print("crossings:", json.dumps(crossings, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

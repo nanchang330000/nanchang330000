@@ -7,7 +7,7 @@ function miniManifest(): Manifest {
     schema_version: 1, world_version: 't', content_version: 't', generated_at: '', source: 'test',
     tile_size_m: 800, grid: { cols: 8, rows: 8 }, world_span_m: 6000, budgets: {},
     stats: { buildings: 0, road_segments: 0, water_bodies: 1, pois: 0 }, tiles: [], roads: [],
-    water: { river: { name: '赣江', polygon: [[1000, 0], [1400, 0], [1400, 1000], [1000, 1000]] }, lakes: [] },
+    water: { river: { name: '赣江', polygons: [[[1000, 0], [1400, 0], [1400, 1000], [1000, 1000]]] }, lakes: [] },
     bridges: [{ id: 'b1', name: '桥', kind: 'bridge', stamp_id: 's1', x1: 900, z1: 500, x2: 1500, z2: 500, half_width: 30 }],
     landmarks: [], spawn: { id: 'x', x: 100, z: 100, yaw: 0 }, allowed_ids: [], attribution: {},
   };
@@ -51,6 +51,15 @@ describe('worldMath', () => {
     expect(inside.x).toBeCloseTo(6);
     const free = pushCircleOut(20, 20, 1, box);
     expect(free).toEqual({ x: 20, z: 20 });
+  });
+
+  it('pushCircleOut supports rotated boxes', () => {
+    const rotated = [{ x: 0, z: 0, w: 10, d: 2, h: 10, yaw: Math.PI / 2 }]; // long axis now along z
+    const pushed = pushCircleOut(0, 4.5, 1, rotated); // inside the long side, near z end
+    expect(pushed.z).toBeCloseTo(6, 5);
+    expect(pushed.x).toBeCloseTo(0, 5);
+    const side = pushCircleOut(1.4, 0, 1, rotated); // 1.4 m along x: box half width is 1
+    expect(side.x).toBeCloseTo(2, 5);
   });
 
   it('zoneAt detects dignity zone membership', () => {

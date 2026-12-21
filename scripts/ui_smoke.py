@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Headed-capable browser smoke for 网上南昌 (Playwright + Chromium).
+
+Runs on the host (macOS Metal or desktop Chromium), not inside Linux containers:
+containers have no GPU and the 3D scene is too slow under software rendering.
+
+Requirements: python playwright (pip install playwright) with chromium installed,
+and a running stack (make up). Usage:
+  ADMIN_PASSWORD=<from deploy/.env> python3 scripts/ui_smoke.py [base_url]
+Env:
+  NC_BASE        default http://localhost:8088
+  ADMIN_USERNAME default admin
+  ADMIN_PASSWORD required for the admin section (skipped when empty)
+  HEADED=1       run with a visible browser window
+  SHOTS_DIR      optional directory for screenshots
+"""
+import os
+import sys
+import time
+
+from playwright.sync_api import sync_playwright
+
+BASE = (sys.argv[1] if len(sys.argv) > 1 else os.environ.get("NC_BASE", "http://localhost:8088")).rstrip("/")
+ADMIN_USER = os.environ.get("ADMIN_USERNAME", "admin")
+ADMIN_PASS = os.environ.get("ADMIN_PASSWORD", "")
+SHOTS_DIR = os.environ.get("SHOTS_DIR", "")
+HEADED = os.environ.get("HEADED") == "1"
+stamp = str(int(time.time()))[-6:]
+errors, logs, fails = [], [], []
+
+
+def check(name, cond, detail=""):
+    print(("ok   " if cond else "FAIL ") + name + ("" if cond else " :: " + str(detail)[:200]))
+    if not cond:
+        fails.append(name)
+
+
+def shot(page, name):
+    if SHOTS_DIR:
+        os.makedirs(SHOTS_DIR, exist_ok=True)
+        page.screenshot(path=os.path.join(SHOTS_DIR, name))
+
+
+def main():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=not HEADED, args=["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"])
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN", accept_downloads=True)
+        page = ctx.new_page()
+        page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(BASE, wait_until="load", timeout=60000)
+        page.wait_for_timeout(6500)
+        check("booted 3d canvas", page.evaluate("() => !!document.querySelector('canvas.scene-canvas') && !document.body.innerText.includes('正在铺开赣江两岸')"))
+        shot(page, "ui-initial.png")
+
+        # register through the real modal
+        page.locator("button", has_text="注册 / 登录").first.click()
+        page.wait_for_timeout(400)
+        page.locator("button", has_text="注册 / 登录领居民证").first.click()
+        page.wait_for_timeout(400)
+        fields = page.locator(".panel form .field input")
+        fields.nth(0).fill(f"ui_{stamp}")
+        fields.nth(1).fill(f"界面{stamp[-4:]}")
+        fields.nth(2).fill("UiSmoke123456")
+        page.locator("button", has_text="注册并领证").first.click()
+        page.wait_for_timeout(1500)
+        body = page.locator("body").inner_text()
+        check("registered, HUD shows resident", f"界面{stamp[-4:]}" in body and "游客模式" not in body, body[:200])
+
+        page.locator("button", has_text="护照 P").first.click()
+        page.wait_for_timeout(300)
+        panel = page.locator("body").inner_text()
+        check("passport panel opens", "十桥护照" in panel and "已盖印章" in panel)
+        page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
+        page.locator("button", has_text="居民证 C").first.click()
+        page.wait_for_timeout(300)
+        panel_text = page.locator(".panel").inner_text()
+        check("resident panel shows resident number", "居民号" in panel_text and len([c for c in panel_text if c.isdigit()]) >= 15, panel_text[:200])
+        with page.expect_download(timeout=8000) as dl:
+            page.locator("button", has_text="导出居民证 PNG").first.click()
+        res_path = "/tmp/nc-ui-resident.png"
+        dl.value.save_as(res_path)
+        check("resident card PNG downloaded", os.path.getsize(res_path) > 15000, os.path.getsize(res_path))
+        with page.expect_download(timeout=8000) as dl2:
+            page.locator("button", has_text="导出滕王阁明信片 PNG").first.click()
+        post_path = "/tmp/nc-ui-postcard.png"
+        dl2.value.save_as(post_path)
+        check("postcard PNG downloaded", os.path.getsize(post_path) > 10000, os.path.getsize(post_path))
+        page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
+        page.locator("button", has_text="地图 M").first.click()
+        page.wait_for_timeout(300)
+        check("map panel opens", "南昌探索地图" in page.locator("body").inner_text())
+        shot(page, "ui-map.png")
+        page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
+        # movement, call a shared e-bike, mount it -> q_downstairs completes
+        page.locator("canvas.scene-canvas").click(position={"x": 720, "y": 450})
+        page.wait_for_timeout(200)
+        page.keyboard.down("w")
+        page.wait_for_timeout(900)
+        page.keyboard.up("w")
+        page.wait_for_timeout(300)
+        page.keyboard.press("v")
+        page.wait_for_timeout(500)
+        page.keyboard.press("e")
+        page.wait_for_timeout(1500)
+        body = page.locator("body").inner_text()
+        shot(page, "ui-after-move.png")
+        check("vehicle + downstairs quest", ("1/4" in body) or ("任务完成：下楼取车" in body), body[:300])
+        check("wallet increased to 10", "洪城币\n10" in body or "\n10\n" in body, body[:300])
+
+        page.locator("button", has_text="车库 G").first.click()
+        page.wait_for_timeout(300)
+        check("shop panel opens", "车库与公寓" in page.locator("body").inner_text() and "洪城小卡" in page.locator("body").inner_text())
+        page.locator(".panel-close").first.click()
+        page.locator("button", has_text="设置 Esc").first.click()
+        page.wait_for_timeout(300)
+        check("settings panel opens", "暂停与设置" in page.locator("body").inner_text() and "地图数据来自 OpenStreetMap" in page.locator("body").inner_text())
+        page.locator(".panel-close").first.click()
+
+        check("no uncaught page errors", len(errors) == 0, errors[:3])
+        real_errors = [l for l in logs if l.startswith("error:") and "401" not in l]
+        check("no console errors besides expected 401", len(real_errors) == 0, real_errors[:3])
+
+        if ADMIN_PASS:
+            actx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN")
+            apage = actx.new_page()
+            aerrs = []
+            apage.on("pageerror", lambda e: aerrs.append(str(e)))
+            apage.goto(BASE + "/admin/", wait_until="load", timeout=60000)
+            apage.wait_for_timeout(1200)
+            apage.get_by_placeholder("管理员账号").fill(ADMIN_USER)
+            apage.get_by_placeholder("密码").fill(ADMIN_PASS)
+            apage.get_by_role("button", name="登录").click()
+            apage.wait_for_timeout(1500)
+            atext = apage.locator("body").inner_text()
+            check("admin logged in, tabs visible", "举报队列" in atext and "玩家管理" in atext and "Gate 指标" in atext, atext[:200])
+            shot(apage, "ui-admin.png")
+            apage.get_by_role("tab", name="Gate 指标").click()
+            apage.wait_for_timeout(900)
+            gtext = apage.locator("body").inner_text()
+            check("admin gates tab loads metrics", "首进加载 P50" in gtext and "分享率" in gtext, gtext[:200])
+            shot(apage, "ui-admin-gates.png")
+            check("admin no page errors", len(aerrs) == 0, aerrs[:3])
+        browser.close()
+
+    print("FAILS:", fails)
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

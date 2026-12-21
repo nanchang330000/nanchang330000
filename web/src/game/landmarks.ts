@@ -266,9 +266,12 @@ export function buildStationSign(lineColor: string): THREE.Group {
 }
 
 export function buildBridgeDeck(bridge: { x1: number; z1: number; x2: number; z2: number; half_width: number; kind: string }): THREE.Mesh {
-  const len = Math.hypot(bridge.x2 - bridge.x1, bridge.z2 - bridge.z1) + 60;
+  const dx = bridge.x2 - bridge.x1;
+  const dz = bridge.z2 - bridge.z1;
+  const len = Math.hypot(dx, dz) + 80;
   const w = bridge.half_width * 2;
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(len, 0.5, w), mat(bridge.kind === 'tunnel' ? 0x3b3936 : 0x7b7468));
   mesh.position.set((bridge.x1 + bridge.x2) / 2, 0.12, (bridge.z1 + bridge.z2) / 2);
+  mesh.rotation.y = -Math.atan2(dz, dx);
   return mesh;
 }
