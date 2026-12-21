@@ -4,7 +4,7 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildBridgeDeck, buildCruiseDock, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
 import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, spanX, spanZ, zoneAt } from './worldMath';
-import { createAvatar, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
+import { createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
@@ -74,7 +74,8 @@ export class Engine {
   private colliderTile = '';
 
   private player = new THREE.Group();
-  private avatar!: Avatar;
+  private avatar: Avatar | null = null;
+  private lookKey = '';
   private blob: THREE.Mesh | null = null;
   private facadeGeo!: THREE.BoxGeometry;
   private facadeMat!: THREE.MeshLambertMaterial;
@@ -623,17 +624,11 @@ export class Engine {
     this.yaw = spawn.yaw;
     this.camYaw = spawn.yaw;
 
-    this.avatar = createAvatar();
-    this.player.add(this.avatar.group);
     this.player.position.set(this.pos.x, 0, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.scene.add(this.player);
 
-    const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(0.62, 24),
-      new THREE.MeshBasicMaterial({ color: 0x1d1a16, transparent: true, opacity: 0.22, depthWrite: false }),
-    );
-    blob.rotation.x = -Math.PI / 2;
+    const blob = createBlobShadow();
     blob.position.set(this.pos.x, 0.058, this.pos.z);
     this.blob = blob;
     this.scene.add(blob);
@@ -647,9 +642,17 @@ export class Engine {
     const c = this.content;
     const active = this.store.activeUniformId;
     const uniform = c.uniforms.find((u) => u.id === active);
-    const color = uniform?.palette?.[0] ?? DEFAULT_PRIMARY;
-    const accent = uniform?.palette?.[1] ?? DEFAULT_ACCENT;
-    this.avatar.setColors(color, accent);
+    this.lookKey = active ?? '';
+    if (this.avatar) {
+      this.player.remove(this.avatar.group);
+      this.avatar.dispose();
+    }
+    this.avatar = createAvatar(
+      uniform?.palette?.[0] ?? DEFAULT_PRIMARY,
+      uniform?.palette?.[1] ?? DEFAULT_ACCENT,
+      uniform?.pattern,
+    );
+    this.player.add(this.avatar.group);
     this.rebuildVehicleMesh();
   }
 
@@ -1205,6 +1208,7 @@ export class Engine {
         const avatar = createAvatar(
           uniform?.palette?.[0] ?? '#3a6ea5',
           uniform?.palette?.[1] ?? DEFAULT_ACCENT,
+          uniform?.pattern,
         );
         const group = avatar.group;
         this.scene.add(group);
@@ -1225,6 +1229,7 @@ export class Engine {
     for (const [id, vis] of this.peerVisuals) {
       if (!this.peers.has(id)) {
         this.scene.remove(vis.group);
+        vis.avatar.dispose();
         this.peerVisuals.delete(id);
       }
     }
@@ -1385,6 +1390,7 @@ export class Engine {
 
   private update(dt: number, now: number): void {
     this.elapsed += dt;
+    if ((this.store.activeUniformId ?? '') !== this.lookKey) this.applyUniformColor();
     this.adaptQuality(dt);
     if (this.waterTex) {
       this.waterTex.offset.x += dt * 0.006;
@@ -1583,7 +1589,7 @@ export class Engine {
     const rideHeight = this.riding ? (this.vehicleKind === 'car' ? 0.9 : 0.5) : 0;
     this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
     this.player.rotation.y = this.yaw;
-    this.avatar.pose(this.elapsed, this.anim, this.riding);
+    this.avatar?.pose(this.elapsed, this.anim, this.riding);
     if (this.vehicleMesh) {
       this.vehicleMesh.visible = this.vehicleReady;
       if (this.vehicleReady) {
