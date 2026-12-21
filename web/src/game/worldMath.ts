@@ -30,8 +30,18 @@ export function inCrossing(x: number, z: number, b: Bridge): boolean {
   return distToSegment(x, z, b.x1, b.z1, b.x2, b.z2) <= b.half_width;
 }
 
+export function spanX(m: Manifest): number {
+  return m.world_span_x_m ?? m.world_span_m;
+}
+
+export function spanZ(m: Manifest): number {
+  return m.world_span_z_m ?? m.world_span_m;
+}
+
 export function inWater(x: number, z: number, manifest: Manifest): boolean {
-  if (pointInPolygon(x, z, manifest.water.river.polygon)) return true;
+  for (const poly of manifest.water.river.polygons) {
+    if (pointInPolygon(x, z, poly)) return true;
+  }
   for (const lake of manifest.water.lakes) {
     if (pointInPolygon(x, z, lake.polygon)) return true;
   }
@@ -43,42 +53,53 @@ export function onCrossing(x: number, z: number, manifest: Manifest): boolean {
 }
 
 export function canStand(x: number, z: number, manifest: Manifest): boolean {
-  if (x < 15 || z < 15 || x > manifest.world_span_m - 15 || z > manifest.world_span_m - 15) return false;
+  if (x < 15 || z < 15 || x > spanX(manifest) - 15 || z > spanZ(manifest) - 15) return false;
   if (inWater(x, z, manifest) && !onCrossing(x, z, manifest)) return false;
   return true;
 }
 
-export interface Collider { x: number; z: number; w: number; d: number; h: number }
+export interface Collider { x: number; z: number; w: number; d: number; h: number; yaw?: number }
 
-// pushCircleOut resolves a circle against axis-aligned building boxes.
+// pushCircleOut resolves a circle against oriented building boxes.
 export function pushCircleOut(x: number, z: number, radius: number, colliders: Collider[]): { x: number; z: number } {
   let px = x;
   let pz = z;
   for (const c of colliders) {
+    const yaw = c.yaw ?? 0;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const dx = px - c.x;
+    const dz = pz - c.z;
+    // world -> building local frame
+    let lx = dx * cos - dz * sin;
+    let lz = dx * sin + dz * cos;
     const hw = c.w / 2;
     const hd = c.d / 2;
-    const nearestX = Math.max(c.x - hw, Math.min(px, c.x + hw));
-    const nearestZ = Math.max(c.z - hd, Math.min(pz, c.z + hd));
-    const dx = px - nearestX;
-    const dz = pz - nearestZ;
-    const d2 = dx * dx + dz * dz;
+    const nearestX = Math.max(-hw, Math.min(lx, hw));
+    const nearestZ = Math.max(-hd, Math.min(lz, hd));
+    const ddx = lx - nearestX;
+    const ddz = lz - nearestZ;
+    const d2 = ddx * ddx + ddz * ddz;
     if (d2 >= radius * radius) continue;
     if (d2 > 1e-6) {
       const d = Math.sqrt(d2);
-      px = nearestX + (dx / d) * radius;
-      pz = nearestZ + (dz / d) * radius;
+      lx = nearestX + (ddx / d) * radius;
+      lz = nearestZ + (ddz / d) * radius;
     } else {
-      // center is inside the box: push out along the shallowest axis
-      const left = px - (c.x - hw);
-      const right = c.x + hw - px;
-      const top = pz - (c.z - hd);
-      const bottom = c.z + hd - pz;
+      // center is inside the box: push out along the shallowest local axis
+      const left = lx + hw;
+      const right = hw - lx;
+      const top = lz + hd;
+      const bottom = hd - lz;
       const m = Math.min(left, right, top, bottom);
-      if (m === left) px = c.x - hw - radius;
-      else if (m === right) px = c.x + hw + radius;
-      else if (m === top) pz = c.z - hd - radius;
-      else pz = c.z + hd + radius;
+      if (m === left) lx = -hw - radius;
+      else if (m === right) lx = hw + radius;
+      else if (m === top) lz = -hd - radius;
+      else lz = hd + radius;
     }
+    // building local frame -> world
+    px = c.x + lx * cos + lz * sin;
+    pz = c.z - lx * sin + lz * cos;
   }
   return { x: px, z: pz };
 }

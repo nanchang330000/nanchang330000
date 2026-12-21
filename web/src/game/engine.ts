@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildBridgeDeck, buildLandmark, buildStall, buildStationSign } from './landmarks';
-import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, zoneAt } from './worldMath';
+import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, spanX, spanZ, zoneAt } from './worldMath';
 import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
@@ -165,14 +165,15 @@ export class Engine {
   // ---------- world construction ----------
 
   private buildStaticWorld(): void {
-    const span = this.manifest.world_span_m;
+    const sx = spanX(this.manifest);
+    const sz = spanZ(this.manifest);
 
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(span, span),
+      new THREE.PlaneGeometry(sx, sz),
       new THREE.MeshLambertMaterial({ color: 0xd8d1c1 }),
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(span / 2, -0.03, span / 2);
+    ground.position.set(sx / 2, -0.03, sz / 2);
     this.scene.add(ground);
 
     this.scene.add(new THREE.HemisphereLight(0xf5f8ff, 0x8a8272, 1.15));
@@ -192,19 +193,25 @@ export class Engine {
       mesh.position.y = 0.07;
       this.scene.add(mesh);
     };
-    addWater(this.manifest.water.river.polygon);
+    for (const poly of this.manifest.water.river.polygons) addWater(poly);
     for (const lake of this.manifest.water.lakes) addWater(lake.polygon);
 
-    // roads
+    // roads: merge every ribbon into one geometry per class to keep draw calls low
     const roadMats: Record<string, THREE.MeshLambertMaterial> = {
       arterial: new THREE.MeshLambertMaterial({ color: 0x9d9689 }),
+      local: new THREE.MeshLambertMaterial({ color: 0xb3ab9b }),
       bridge: new THREE.MeshLambertMaterial({ color: 0x8b8477 }),
       tunnel: new THREE.MeshLambertMaterial({ color: 0x56524c }),
     };
+    const roadPositions: Record<string, number[]> = {};
+    const roadIndices: Record<string, number[]> = {};
     for (const road of this.manifest.roads) {
       if (road.crossing_id) continue;
-      const positions: number[] = [];
-      const indices: number[] = [];
+      const cls = road.class === 'bridge' || road.class === 'tunnel' || road.class === 'local' ? road.class : 'arterial';
+      if (!roadPositions[cls]) { roadPositions[cls] = []; roadIndices[cls] = []; }
+      const pos = roadPositions[cls];
+      const idx = roadIndices[cls];
+      const base = pos.length / 3;
       const hw = road.width / 2;
       road.points.forEach(([x, z], i) => {
         const prev = road.points[Math.max(0, i - 1)];
@@ -214,17 +221,19 @@ export class Engine {
         const len = Math.hypot(dx, dz) || 1;
         const px = (-dz / len) * hw;
         const pz = (dx / len) * hw;
-        positions.push(x + px, 0.045, z + pz, x - px, 0.045, z - pz);
+        pos.push(x + px, 0.045, z + pz, x - px, 0.045, z - pz);
         if (i < road.points.length - 1) {
-          const a = i * 2;
-          indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          const a = base + i * 2;
+          idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         }
       });
+    }
+    for (const cls of Object.keys(roadPositions)) {
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-      geo.setIndex(indices);
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions[cls], 3));
+      geo.setIndex(roadIndices[cls]);
       geo.computeVertexNormals();
-      this.scene.add(new THREE.Mesh(geo, roadMats[road.class] ?? roadMats.arterial));
+      this.scene.add(new THREE.Mesh(geo, roadMats[cls] ?? roadMats.arterial));
     }
 
     // bridges & tunnel deck
@@ -306,7 +315,7 @@ export class Engine {
       new THREE.BoxGeometry(22, 42, 16),
       new THREE.MeshLambertMaterial({ color: 0xb7c2cc }),
     );
-    aptMesh.position.set(apt.spawn.x - 2, 21, apt.spawn.z - 10);
+    aptMesh.position.set(apt.spawn.x - 6, 21, apt.spawn.z + 14);
     this.scene.add(aptMesh);
     this.addMarker(apt.spawn.x, apt.spawn.z, 0xf2c14e, 4);
     this.interactables.push({
@@ -499,10 +508,16 @@ export class Engine {
       const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
       const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, count));
       const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const e = new THREE.Euler();
+      const pos = new THREE.Vector3();
+      const scale = new THREE.Vector3();
       const color = new THREE.Color();
       doc.buildings.forEach((b, i) => {
-        m.makeScale(b.w, b.h, b.d);
-        m.setPosition(b.x, b.h / 2, b.z);
+        pos.set(b.x, b.h / 2, b.z);
+        q.setFromEuler(e.set(0, b.yaw ?? 0, 0));
+        scale.set(b.w, b.h, b.d);
+        m.compose(pos, q, scale);
         mesh.setMatrixAt(i, m);
         const idx = Math.floor(hash2(b.x, b.z) * BUILDING_COLORS.length) % BUILDING_COLORS.length;
         color.setHex(BUILDING_COLORS[idx]);
@@ -1048,7 +1063,8 @@ export class Engine {
             const t = this.tiles.get(this.tileKey(pc + dc, pr + dr));
             if (!t) continue;
             for (const b of t.buildings) {
-              if (Math.abs(b.x - this.pos.x) < b.w / 2 + 30 && Math.abs(b.z - this.pos.z) < b.d / 2 + 30) near.push(b);
+              const reach = Math.hypot(b.w, b.d) / 2 + 4;
+              if (Math.abs(b.x - this.pos.x) < reach && Math.abs(b.z - this.pos.z) < reach) near.push(b);
             }
           }
         }

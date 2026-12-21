@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
-"""Build the world pack (manifest + 8x8 tiles + content copy) for 网上南昌.
+"""Build the world pack (manifest + 11x9 tiles + content copy) for 网上南昌.
 
-The core area is a schematic 6x6 km frame around the Gan River (赣江).
-Positions in content/content.json are world metres in this frame:
-x east from the west edge, z south from the north edge.
+Inputs:
+  content/content.json           POIs, landmarks, stamps, events, economy (world metres)
+  pipeline/data/osm_*.json       OpenStreetMap extract produced by pipeline/fetch_osm.py
 
-Source note: public Overpass mirrors were unavailable when this pack was
-built, so buildings, roads and water come from the deterministic schematic
-generator below. The same output contract (manifest.json + tiles/*.json +
-content.json under world-build/) is what an OSM-sourced pipeline must produce.
+World frame: origin at north-west corner (lat 28.7059, lon 115.8350),
+x east, z south, metres. Tiles are 800 m; 11 columns x 9 rows cover 8800 x 7200 m.
+
+Outputs under world-build/:
+  manifest.json   version hashes, grid, stats, roads, water, bridges, landmarks, spawn
+  tiles/t_{col}_{row}.json   oriented building boxes {x,z,w,d,h,yaw}
+  content.json    content pack stamped with content_version
+
+OSM data © OpenStreetMap contributors, ODbL.
 """
 from __future__ import annotations
 
@@ -21,213 +26,248 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT_PATH = ROOT / "content" / "content.json"
+DATA_DIR = ROOT / "pipeline" / "data"
 OUT_DIR = ROOT / "world-build"
 
 TILE_SIZE = 800
-GRID_COLS = 8
-GRID_ROWS = 8
-WORLD_SPAN = 6000.0
-BBOX = {"south": 28.6520, "west": 115.8520, "north": 28.7059, "east": 115.9134}
-ORIGIN = {"lat": 28.7059, "lon": 115.8520, "corner": "NW"}
+LAT0 = 28.7059
+LON0 = 115.8350
 M_PER_DEG_LAT = 111194.9
-M_PER_DEG_LON = 97574.0
-GENERATED_AT = "2026-12-21T16:00:00+08:00"
-SOURCE = "schematic-fallback"
+M_PER_DEG_LON = 97549.0
+SPAN_X = 8800.0
+SPAN_Z = 7200.0
+GRID_COLS = int(SPAN_X // TILE_SIZE)  # 11
+GRID_ROWS = int(SPAN_Z // TILE_SIZE)  # 9
+BBOX = {
+    "south": round(LAT0 - SPAN_Z / M_PER_DEG_LAT, 4),
+    "west": LON0,
+    "north": LAT0,
+    "east": round(LON0 + SPAN_X / M_PER_DEG_LON, 4),
+}
+ORIGIN = {"lat": LAT0, "lon": LON0, "corner": "NW"}
+GENERATED_AT = "2026-12-21T16:30:00+08:00"
 
-# Gan River centreline from north (z=0) to south (z=6000).
-RIVER_CENTRE = [
-    (3600.0, 0.0), (3420.0, 700.0), (3180.0, 1500.0), (2980.0, 2200.0),
-    (2760.0, 3000.0), (2450.0, 3800.0), (1950.0, 4600.0), (1450.0, 5400.0),
-    (1000.0, 6000.0),
-]
-LAKES = [
-    {"name": "东湖", "cx": 3950.0, "cz": 1900.0, "rx": 130.0, "rz": 85.0},
-    {"name": "青山湖", "cx": 4950.0, "cz": 520.0, "rx": 170.0, "rz": 110.0},
-    {"name": "象湖", "cx": 3250.0, "cz": 4750.0, "rx": 150.0, "rz": 90.0},
-]
-VERTICAL_ROADS_X = [600.0, 1200.0, 1800.0, 2400.0, 3000.0, 3600.0, 4200.0, 4800.0, 5400.0]
-HORIZONTAL_ROADS_Z = [600.0, 1200.0, 1800.0, 2400.0, 3000.0, 3600.0, 4200.0, 4800.0, 5400.0]
-CBD_CENTRES = [(2100.0, 1700.0, 620.0), (2650.0, 1150.0, 480.0)]
-OLD_TOWN = (4050.0, 2600.0, 650.0)
-
-
-def river_centre_x(z: float) -> float:
-    for (x1, z1), (x2, z2) in zip(RIVER_CENTRE, RIVER_CENTRE[1:]):
-        if z1 <= z <= z2:
-            t = (z - z1) / (z2 - z1)
-            return x1 + (x2 - x1) * t
-    return RIVER_CENTRE[0][0] if z <= 0 else RIVER_CENTRE[-1][0]
-
-
-def river_half(z: float) -> float:
-    return 215.0 + 35.0 * math.sin(z / 900.0)
+ROAD_STYLE = {
+    "motorway": ("arterial", 18.0), "trunk": ("arterial", 18.0), "primary": ("arterial", 14.0),
+    "secondary": ("arterial", 10.5), "tertiary": ("local", 8.0), "residential": ("local", 6.0),
+    "unclassified": ("local", 6.0), "motorway_link": ("local", 5.5), "trunk_link": ("local", 5.5),
+    "primary_link": ("local", 5.5), "secondary_link": ("local", 5.5),
+}
+HEIGHT_BY_TYPE = {
+    "apartments": (18.0, 16.0), "residential": (9.0, 9.0), "commercial": (14.0, 18.0),
+    "train_station": (12.0, 4.0), "school": (10.0, 6.0), "university": (12.0, 8.0),
+    "industrial": (10.0, 8.0), "hospital": (16.0, 10.0), "hotel": (20.0, 16.0),
+    "retail": (9.0, 8.0), "office": (18.0, 22.0), "public": (12.0, 10.0), "civic": (12.0, 10.0),
+}
 
 
-def in_river(x: float, z: float, margin: float = 0.0) -> bool:
-    return abs(x - river_centre_x(z)) < river_half(z) + margin
-
-
-def in_lake(x: float, z: float, margin: float = 0.0) -> bool:
-    for lake in LAKES:
-        dx = (x - lake["cx"]) / (lake["rx"] + margin)
-        dz = (z - lake["cz"]) / (lake["rz"] + margin)
-        if dx * dx + dz * dz < 1.0:
-            return True
-    return False
-
-
-def in_water(x: float, z: float, margin: float = 0.0) -> bool:
-    return in_river(x, z, margin) or in_lake(x, z, margin)
-
-
-def point_in_polygon(x: float, z: float, poly: list[list[float]]) -> bool:
-    inside = False
-    n = len(poly)
-    j = n - 1
-    for i in range(n):
-        xi, zi = poly[i]
-        xj, zj = poly[j]
-        if ((zi > z) != (zj > z)) and (x < (xj - xi) * (z - zi) / (zj - zi + 1e-12) + xi):
-            inside = not inside
-        j = i
-    return inside
-
-
-def det(seed: str) -> float:
-    """Deterministic float in [0, 1) from a string key."""
-    h = hashlib.sha256(seed.encode("utf-8")).digest()
+def h01(key: str) -> float:
+    h = hashlib.sha256(key.encode("utf-8")).digest()
     return int.from_bytes(h[:6], "big") / float(1 << 48)
 
 
-def river_polygon() -> list[list[float]]:
-    left, right = [], []
-    for x, z in RIVER_CENTRE:
-        half = river_half(z)
-        left.append([round(x - half, 1), round(z, 1)])
-        right.append([round(x + half, 1), round(z, 1)])
-    return left + list(reversed(right))
+def to_world(lon: float, lat: float) -> tuple[float, float]:
+    return (lon - LON0) * M_PER_DEG_LON, (LAT0 - lat) * M_PER_DEG_LAT
 
 
-def lake_polygon(lake: dict, steps: int = 18) -> list[list[float]]:
-    pts = []
-    for i in range(steps):
-        a = 2 * math.pi * i / steps
-        pts.append([round(lake["cx"] + lake["rx"] * math.cos(a), 1), round(lake["cz"] + lake["rz"] * math.sin(a), 1)])
+def clip_polygon(pts: list[tuple[float, float]], x0: float, z0: float, x1: float, z1: float) -> list[tuple[float, float]]:
+    def clip(pts_, inside, intersect):
+        out = []
+        if not pts_:
+            return out
+        prev = pts_[-1]
+        for cur in pts_:
+            ci, pi = inside(cur), inside(prev)
+            if ci:
+                if not pi:
+                    out.append(intersect(prev, cur))
+                out.append(cur)
+            elif pi:
+                out.append(intersect(prev, cur))
+            prev = cur
+        return out
+
+    def ix(xv):
+        return lambda a, b: (xv, a[1] + (b[1] - a[1]) * (xv - a[0]) / (b[0] - a[0] + 1e-12))
+
+    def iz(zv):
+        return lambda a, b: (a[0] + (b[0] - a[0]) * (zv - a[1]) / (b[1] - a[1] + 1e-12), zv)
+
+    pts = list(pts)
+    pts = clip(pts, lambda p: p[0] >= x0, ix(x0))
+    pts = clip(pts, lambda p: p[0] <= x1, ix(x1))
+    pts = clip(pts, lambda p: p[1] >= z0, iz(z0))
+    pts = clip(pts, lambda p: p[1] <= z1, iz(z1))
     return pts
 
 
-def split_polyline(points: list[list[float]]) -> list[list[list[float]]]:
-    """Split a polyline into contiguous pieces that do not enter water."""
-    pieces: list[list[list[float]]] = []
-    current: list[list[float]] = []
-    for x, z in points:
-        if in_water(x, z, 4.0):
-            if len(current) >= 2:
-                pieces.append(current)
-            current = []
-        else:
-            current.append([round(x, 1), round(z, 1)])
-    if len(current) >= 2:
-        pieces.append(current)
-    return pieces
+def polygon_area(pts: list[tuple[float, float]]) -> float:
+    if len(pts) < 3:
+        return 0.0
+    s = 0.0
+    for (ax, az), (bx, bz) in zip(pts, pts[1:] + pts[:1]):
+        s += ax * bz - bx * az
+    return abs(s) / 2.0
 
 
-def build_roads(crossings: list[dict]) -> list[dict]:
-    roads: list[dict] = []
-    for x in VERTICAL_ROADS_X:
-        pts = [[x, float(z)] for z in range(0, 6001, 50)]
-        for piece in split_polyline(pts):
-            roads.append({"class": "arterial", "width": 14.0, "points": piece})
-    for z in HORIZONTAL_ROADS_Z:
-        pts = [[float(x), z] for x in range(0, 6001, 50)]
-        for piece in split_polyline(pts):
-            roads.append({"class": "arterial", "width": 14.0, "points": piece})
-    for crossing in crossings:
-        t = crossing["trigger"]
-        z = float(t["z1"])
-        kind = crossing.get("kind", "bridge")
-        roads.append({
-            "class": "tunnel" if kind == "tunnel" else "bridge",
-            "width": float(t["half_width"]) * 2.0,
-            "crossing_id": crossing["id"],
-            "points": [[float(t["x1"]), z], [float(t["x2"]), z]],
-        })
-    return roads
+def oriented_box(pts: list[tuple[float, float]]) -> tuple[float, float, float, float, float]:
+    """Minimum-area oriented rectangle -> centre x,z, width, depth, rotationY yaw."""
+    pts = pts[:-1] if len(pts) > 1 and pts[0] == pts[-1] else pts
+    best = None
+    n = len(pts)
+    angles = []
+    for i in range(n):
+        ax, az = pts[i]
+        bx, bz = pts[(i + 1) % n]
+        if abs(bx - ax) + abs(bz - az) > 1e-6:
+            angles.append(math.atan2(bz - az, bx - ax))
+    if not angles:
+        angles = [0.0]
+    for theta in angles:
+        ux, uz = math.cos(theta), math.sin(theta)
+        vx, vz = -uz, ux
+        us = [p[0] * ux + p[1] * uz for p in pts]
+        vs = [p[0] * vx + p[1] * vz for p in pts]
+        umin, umax, vmin, vmax = min(us), max(us), min(vs), max(vs)
+        area = (umax - umin) * (vmax - vmin)
+        if best is None or area < best[0] - 1e-9:
+            cu, cv = (umin + umax) / 2, (vmin + vmax) / 2
+            cx = cu * ux + cv * vx
+            cz = cu * uz + cv * vz
+            best = (area, cx, cz, umax - umin, vmax - vmin, theta)
+    assert best is not None
+    _, cx, cz, w, d, theta = best
+    yaw = -theta
+    # normalise to (-pi/2, pi/2]; keep axis-aligned boxes exactly at 0
+    while yaw > math.pi / 2:
+        yaw -= math.pi
+    while yaw <= -math.pi / 2:
+        yaw += math.pi
+    if abs(yaw) < 1e-4:
+        yaw = 0.0
+    return cx, cz, w, d, round(yaw, 4)
 
 
-def near_road(x: float, z: float, half_w: float, half_d: float) -> bool:
-    for rx in VERTICAL_ROADS_X:
-        if abs(x - rx) < half_w + 10.0:
-            return True
-    for rz in HORIZONTAL_ROADS_Z:
-        if abs(z - rz) < half_d + 10.0:
-            return True
-    return False
+def building_height(tags: dict, btype: str, key: str) -> float:
+    if tags.get("height"):
+        try:
+            v = float(tags["height"])
+            if 3.0 <= v <= 180.0:
+                return round(v, 1)
+        except (TypeError, ValueError):
+            pass
+    if tags.get("levels"):
+        try:
+            v = float(tags["levels"]) * 3.2
+            if 3.0 <= v <= 180.0:
+                return round(v, 1)
+        except (TypeError, ValueError):
+            pass
+    base, span = HEIGHT_BY_TYPE.get(btype, (8.0, 6.0))
+    return round(base + h01(key) * span, 1)
 
 
-def build_buildings(content: dict) -> dict[str, list[dict]]:
-    tiles: dict[str, list[dict]] = {}
-    landmark_exclusions = [(lm["pos"]["x"], lm["pos"]["z"], lm["radius_m"] + 26.0) for lm in content["landmarks"]]
-    poi_exclusions = []
-    for group in ("early_stalls", "extra_pois", "foods", "streets"):
-        for item in content[group]:
-            poi_exclusions.append((item["pos"]["x"], item["pos"]["z"], 16.0))
+def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, dict]:
+    buildings_doc = json.loads((DATA_DIR / "osm_buildings.json").read_text(encoding="utf-8"))
+    roads_doc = json.loads((DATA_DIR / "osm_roads.json").read_text(encoding="utf-8"))
+    water_doc = json.loads((DATA_DIR / "osm_water.json").read_text(encoding="utf-8"))
+    meta = json.loads((DATA_DIR / "osm_meta.json").read_text(encoding="utf-8"))
+
+    exclusions: list[tuple[float, float, float]] = []
+    for lm in content["landmarks"]:
+        exclusions.append((lm["pos"]["x"], lm["pos"]["z"], max(12.0, lm["radius_m"] * 0.8)))
     for st in content["metro"]["stations"]:
-        poi_exclusions.append((st["pos"]["x"], st["pos"]["z"], 22.0))
-    for apt in content["apartments"]:
-        poi_exclusions.append((apt["spawn"]["x"], apt["spawn"]["z"], 38.0))
+        exclusions.append((st["pos"]["x"], st["pos"]["z"], 14.0))
+    for st in content["early_stalls"]:
+        exclusions.append((st["pos"]["x"], st["pos"]["z"], 9.0))
+    for f in content["foods"]:
+        exclusions.append((f["pos"]["x"], f["pos"]["z"], 5.0))
+    for p in content["extra_pois"]:
+        exclusions.append((p["pos"]["x"], p["pos"]["z"], 8.0))
+    spawn = content["apartments"][0]["spawn"]
+    exclusions.append((spawn["x"], spawn["z"], 24.0))
+
+    tiles: dict[str, list[dict]] = {f"t_{c}_{r}": [] for c in range(GRID_COLS) for r in range(GRID_ROWS)}
+    kept = 0
+    for b in buildings_doc["buildings"]:
+        tags = {"height": b.get("height"), "levels": b.get("levels")}
+        ring_w = [to_world(lon, lat) for lon, lat in b["ring"]]
+        ring_w = clip_polygon(ring_w, 2.0, 2.0, SPAN_X - 2.0, SPAN_Z - 2.0)
+        if len(ring_w) < 3:
+            continue
+        area = polygon_area(ring_w)
+        if area < 20.0 or area > 40000.0:
+            continue
+        cx, cz, w, d, yaw = oriented_box(ring_w)
+        if w < 3.0 or d < 3.0:
+            continue
+        skip = False
+        for ex, ez, er in exclusions:
+            if math.hypot(cx - ex, cz - ez) < er + max(w, d) * 0.25:
+                skip = True
+                break
+        if skip:
+            continue
+        h = building_height(tags, b.get("type", "yes"), f"b-{b['id']}")
+        col = min(GRID_COLS - 1, max(0, int(cx // TILE_SIZE)))
+        row = min(GRID_ROWS - 1, max(0, int(cz // TILE_SIZE)))
+        tiles[f"t_{col}_{row}"].append({
+            "x": round(cx, 1), "z": round(cz, 1), "w": round(w, 1), "d": round(d, 1),
+            "h": h, "yaw": yaw,
+        })
+        kept += 1
+
+    crossing_names = {c["name"] for c in content["crossings"]}
+    roads: list[dict] = []
+    for r in roads_doc["roads"]:
+        name = r.get("name", "")
+        if name in crossing_names:
+            continue  # replaced by the explicit crossing triggers below
+        cls, width = ROAD_STYLE.get(r.get("class", "residential"), ("local", 6.0))
+        if r.get("bridge"):
+            cls, width = "bridge", 8.0
+        elif r.get("tunnel"):
+            cls, width = "tunnel", 8.0
+        pts = []
+        for lon, lat in r["pts"]:
+            x, z = to_world(lon, lat)
+            pts.append([round(min(max(x, 0.0), SPAN_X), 1), round(min(max(z, 0.0), SPAN_Z), 1)])
+        if len(pts) < 2:
+            continue
+        length = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
+        if length < 8.0:
+            continue
+        roads.append({"class": cls, "width": width, "name": name, "points": pts})
     for c in content["crossings"]:
         t = c["trigger"]
-        poi_exclusions.append(((t["x1"] + t["x2"]) / 2.0, t["z1"], 0.0))
-    zones = content["dignity_zones"]
-    crossings = content["crossings"]
-    step = 46.0
-    for col in range(GRID_COLS):
-        for row in range(GRID_ROWS):
-            seed = f"nanchang-v1-{col}-{row}"
-            x0, z0 = col * TILE_SIZE, row * TILE_SIZE
-            buildings: list[dict] = []
-            for ix in range(17):
-                for iz in range(17):
-                    cx = x0 + 18.0 + ix * step + (det(f"{seed}-jx-{ix}-{iz}") - 0.5) * 10.0
-                    cz = z0 + 18.0 + iz * step + (det(f"{seed}-jz-{ix}-{iz}") - 0.5) * 10.0
-                    if cx < 20 or cz < 20 or cx > WORLD_SPAN - 20 or cz > WORLD_SPAN - 20:
-                        continue
-                    if det(f"{seed}-keep-{ix}-{iz}") > 0.74:
-                        continue
-                    w = 18.0 + det(f"{seed}-w-{ix}-{iz}") * 22.0
-                    d = 14.0 + det(f"{seed}-d-{ix}-{iz}") * 20.0
-                    if cx - w / 2 < x0 + 4 or cx + w / 2 > x0 + TILE_SIZE - 4:
-                        continue
-                    if cz - d / 2 < z0 + 4 or cz + d / 2 > z0 + TILE_SIZE - 4:
-                        continue
-                    if in_water(cx, cz, 26.0 + max(w, d) / 2):
-                        continue
-                    if near_road(cx, cz, w / 2, d / 2):
-                        continue
-                    if any(abs(cz - float(c["trigger"]["z1"])) < float(c["trigger"]["half_width"]) + 26.0 for c in crossings):
-                        continue
-                    if any(math.hypot(cx - ex, cz - ez) < er for ex, ez, er in landmark_exclusions):
-                        continue
-                    if any(math.hypot(cx - ex, cz - ez) < er for ex, ez, er in poi_exclusions if er > 0):
-                        continue
-                    if any(point_in_polygon(cx, cz, z["polygon"]) for z in zones):
-                        continue
-                    r_h = det(f"{seed}-h-{ix}-{iz}")
-                    h = 8.0 + r_h * 16.0
-                    for gx, gz, gr in CBD_CENTRES:
-                        if math.hypot(cx - gx, cz - gz) < gr:
-                            h = 22.0 + r_h * 62.0
-                            break
-                    else:
-                        if math.hypot(cx - OLD_TOWN[0], cz - OLD_TOWN[1]) < OLD_TOWN[2]:
-                            h = 10.0 + r_h * 24.0
-                    buildings.append({
-                        "x": round(cx, 1), "z": round(cz, 1),
-                        "w": round(w, 1), "d": round(d, 1), "h": round(h, 1),
-                    })
-            tiles[f"t_{col}_{row}"] = buildings
-    return tiles
+        roads.append({
+            "class": "tunnel" if c.get("kind") == "tunnel" else "bridge",
+            "width": float(t["half_width"]) * 2.0,
+            "name": c["name"],
+            "crossing_id": c["id"],
+            "points": [[t["x1"], t["z1"]], [t["x2"], t["z2"]]],
+        })
+
+    river_polys: list[list[list[float]]] = []
+    lakes: list[dict] = []
+    for p in water_doc["polygons"]:
+        if p["kind"] == "reservoir":
+            continue  # fountain basin and small garden reservoirs are not blocking water
+        pts = [to_world(lon, lat) for lon, lat in p["ring"]]
+        pts = clip_polygon(pts, 0.0, 0.0, SPAN_X, SPAN_Z)
+        if len(pts) < 3 or polygon_area(pts) < 1200.0:
+            continue
+        poly = [[round(x, 1), round(z, 1)] for x, z in pts]
+        if p["kind"] == "river":
+            river_polys.append(poly)
+        else:
+            lakes.append({"name": p.get("name", ""), "kind": p.get("kind", "water"), "polygon": poly})
+    river_polys.sort(key=lambda poly: -polygon_area([(x, z) for x, z in poly]))
+    water = {"river": {"name": "赣江", "polygons": river_polys}, "lakes": lakes}
+    stats = {"buildings": kept, "road_segments": len(roads), "water_bodies": len(river_polys) + len(lakes),
+             "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(buildings_doc["buildings"]),
+             "osm_roads": len(roads_doc["roads"]), "osm_fetched_at": meta.get("fetched_at")}
+    return tiles, roads, water, stats
 
 
 def validate_content(content: dict) -> list[str]:
@@ -306,12 +346,16 @@ def main() -> int:
         for e in errors:
             print("content error:", e, file=sys.stderr)
         return 1
+    for name in ("osm_buildings.json", "osm_roads.json", "osm_water.json", "osm_meta.json"):
+        if not (DATA_DIR / name).exists():
+            print(f"missing pipeline/data/{name}; run python3 pipeline/fetch_osm.py first", file=sys.stderr)
+            return 1
 
     content_canonical = json.dumps(strip_content_version(content), ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     content_version = hashlib.sha256(content_canonical.encode("utf-8")).hexdigest()[:12]
     content["content_version"] = content_version
 
-    tile_buildings = build_buildings(content)
+    tile_buildings, roads, water, stats = build_osm(content)
     total_buildings = sum(len(v) for v in tile_buildings.values())
     if not (8000 <= total_buildings <= 12000):
         print(f"building count {total_buildings} outside target 8000..12000", file=sys.stderr)
@@ -321,23 +365,20 @@ def main() -> int:
         print(f"poi count {pois} != 60", file=sys.stderr)
         return 1
 
-    roads = build_roads(content["crossings"])
-
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     tiles_dir = OUT_DIR / "tiles"
     tiles_dir.mkdir(parents=True, exist_ok=True)
+    for old in tiles_dir.glob("t_*.json"):
+        old.unlink()
     manifest_tiles = []
     for col in range(GRID_COLS):
         for row in range(GRID_ROWS):
             tid = f"t_{col}_{row}"
             buildings = tile_buildings[tid]
             tile_doc = {
-                "schema_version": 1,
-                "id": tid,
-                "col": col,
-                "row": row,
+                "schema_version": 1, "id": tid, "col": col, "row": row,
                 "bounds": {"x0": col * TILE_SIZE, "z0": row * TILE_SIZE,
-                           "x1": min((col + 1) * TILE_SIZE, WORLD_SPAN), "z1": min((row + 1) * TILE_SIZE, WORLD_SPAN)},
+                           "x1": min((col + 1) * TILE_SIZE, SPAN_X), "z1": min((row + 1) * TILE_SIZE, SPAN_Z)},
                 "buildings": buildings,
             }
             rel = f"tiles/{tid}.json"
@@ -352,25 +393,23 @@ def main() -> int:
         "world_version": "",
         "content_version": content_version,
         "generated_at": GENERATED_AT,
-        "source": SOURCE,
+        "source": "openstreetmap+content",
         "bbox": BBOX,
         "origin": ORIGIN,
         "tile_size_m": TILE_SIZE,
         "grid": {"cols": GRID_COLS, "rows": GRID_ROWS},
-        "world_span_m": WORLD_SPAN,
+        "world_span_m": SPAN_X,
+        "world_span_x_m": SPAN_X,
+        "world_span_z_m": SPAN_Z,
         "budgets": {
             "first_load_bytes": 3145728, "first_load_requests": 80,
             "first_screen_script_gzip_bytes": 1572864, "total_js_gzip_bytes": 5242880,
             "tile_max_triangles": 150000, "tile_max_textures": 2, "texture_max_size": 2048,
         },
-        "stats": {"buildings": total_buildings, "road_segments": len(roads),
-                  "water_bodies": 1 + len(LAKES), "pois": pois},
+        "stats": {**stats, "pois": pois},
         "tiles": manifest_tiles,
         "roads": roads,
-        "water": {
-            "river": {"name": "赣江", "polygon": river_polygon(), "half_width": 215.0},
-            "lakes": [{"name": l["name"], "polygon": lake_polygon(l)} for l in LAKES],
-        },
+        "water": water,
         "bridges": [
             {"id": c["id"], "name": c["name"], "kind": c["kind"], "stamp_id": c["stamp_id"], **c["trigger"]}
             for c in content["crossings"]
@@ -394,7 +433,8 @@ def main() -> int:
     (OUT_DIR / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
 
     print(f"world_version={world_version} content_version={content_version} buildings={total_buildings} "
-          f"roads={len(roads)} water={manifest['stats']['water_bodies']} pois={pois} source={SOURCE}")
+          f"roads={len(roads)} water={manifest['stats']['water_bodies']} "
+          f"(river={stats['river_polygons']}, lakes={stats['lake_polygons']}) pois={pois} grid={GRID_COLS}x{GRID_ROWS}")
     return 0
 
 
