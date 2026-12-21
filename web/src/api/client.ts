@@ -1,0 +1,57 @@
+import type { Profile, SaveState } from '../game/contentTypes';
+
+export class ApiError extends Error {
+  status: number;
+  code: string;
+  body: unknown;
+  constructor(status: number, code: string, message: string, body?: unknown) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.body = body;
+  }
+}
+
+async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { ...(opts.headers as Record<string, string> | undefined) };
+  if (opts.body !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+  const res = await fetch('/api/v1' + path, { credentials: 'same-origin', ...opts, headers });
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try { data = JSON.parse(text); } catch { data = text; }
+  }
+  if (!res.ok) {
+    const body = data as { code?: string; message?: string } | null;
+    throw new ApiError(res.status, body?.code || 'http_error', body?.message || `请求失败 (${res.status})`, data);
+  }
+  return data as T;
+}
+
+function post<T>(path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
+  return request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body), headers });
+}
+
+export interface GuestProgress { balance: number; quests: string[]; stamps: string[]; best_score: number }
+
+export const api = {
+  meta: () => request<import('../game/contentTypes').Meta>('/meta'),
+  guest: () => post<{ guest_token: string; expires_at: string }>('/guest'),
+  register: (payload: { username: string; password: string; nickname: string; invite_code?: string; guest_token?: string; guest_progress?: GuestProgress }) => post<{ profile: Profile }>('/auth/register', payload),
+  login: (username: string, password: string) => post<{ profile: Profile }>('/auth/login', { username, password }),
+  logout: () => post<void>('/auth/logout'),
+  me: () => request<Profile>('/me'),
+  save: (base_revision: number, state: SaveState) => post<{ revision: number; state: SaveState }>('/save', { base_revision, state }),
+  completeQuest: (questId: string) => post<{ quest_id: string; completed: boolean; reward: number; wallet: { balance: number } }>(`/quests/${questId}/complete`, undefined, { 'Idempotency-Key': crypto.randomUUID() }),
+  minigameStart: (gameId: string) => post<{ session_id: string; seed: number; expires_at: string; rules_version: string }>('/minigame/sessions', { game_id: gameId }),
+  minigameSubmit: (sessionId: string, score: number, steps: unknown[]) => post<{ accepted: boolean; score: number; grade: string; reward: number; best_score: number; rewarded_rounds_today: number; wallet: { balance: number }; quest_completed?: string }>(`/minigame/sessions/${sessionId}/submit`, { score, steps }, { 'Idempotency-Key': crypto.randomUUID() }),
+  grantStamp: (stampId: string, source: string) => post<{ granted: boolean; stamp_id: string; reward: number; wallet: { balance: number }; title_id: string; quest_completed?: string }>(`/stamps/${stampId}`, { source }, { 'Idempotency-Key': crypto.randomUUID() }),
+  poem: (answers: number[]) => post<{ correct: number; passed: boolean; stamp_granted: boolean; reward: number; wallet: { balance: number }; title_id?: string; quest_completed?: string }>('/landmarks/tengwangge/poem', { answers }),
+  metroStart: (from_station: string, to_station: string) => post<{ ride_id: string; started_at: string; min_complete_after_s: number; duration_s: number; subtitle: string; audio_id: string }>('/metro/rides', { from_station, to_station }),
+  metroComplete: (rideId: string) => post<{ completed: boolean; exit: { station_id: string; x: number; z: number }; reward: number; wallet: { balance: number }; quest_completed?: string }>(`/metro/rides/${rideId}/complete`, undefined, { 'Idempotency-Key': crypto.randomUUID() }),
+  fountainAttend: () => post<{ granted: boolean; reward: number; wallet: { balance: number }; stamp_granted: boolean; title_id?: string; quest_completed?: string }>('/events/fountain/attend', undefined, { 'Idempotency-Key': crypto.randomUUID() }),
+  purchase: (itemId: string) => post<{ item_id: string; wallet: { balance: number }; save: { revision: number; state: SaveState } }>('/shop/purchase', { item_id: itemId }, { 'Idempotency-Key': crypto.randomUUID() }),
+  report: (target_player_id: string, reason: string, detail: string) => post<{ report_id: string; status: string }>('/reports', { target_player_id, reason, detail }),
+  trackEvents: (anon_id: string, events: { event_id: string; name: string; anon_id: string; client_ts: string; props: Record<string, unknown> }[]) => post<{ accepted: number; duplicates: number }>('/analytics/events', { anon_id, events }),
+  clientError: (payload: { message: string; stack: string; app_build: string; world_version: string; actor?: string; fatal?: boolean }) => post<void>('/client-errors', payload),
+};

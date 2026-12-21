@@ -1,0 +1,89 @@
+export interface Pos { x: number; z: number }
+export interface Landmark {
+  id: string; name: string; side: string; level: 'L1' | 'L2'; pos: Pos; radius_m: number;
+  interaction?: string; poi_text: string; tags: string[];
+}
+export interface Crossing { id: string; name: string; kind: string; stamp_id: string; trigger: { x1: number; z1: number; x2: number; z2: number; half_width: number } }
+export interface Stamp { id: string; name: string; category: string; grant: string; reward: number; description: string; unlocked_in_mvp: boolean }
+export interface Station { id: string; name: string; line: string; pos: Pos; rideable: boolean; intro: string }
+export interface MetroSegment { from: string; to: string; duration_s: number; audio_id: string; subtitle: string }
+export interface Metro { lines: { id: string; name: string; color: string }[]; stations: Station[]; rideable_segments: MetroSegment[] }
+export interface Street { id: string; name: string; pos: Pos; intro: string; food_ids: string[] }
+export interface Food { id: string; name: string; pos: Pos; intro: string }
+export interface Uniform { id: string; school_name: string; palette: string[]; pattern: string; is_default_owned: boolean }
+export interface Voice { id: string; category: string; subtitle: string; meaning: string; reviewed_by: string }
+export interface Vehicle { id: string; name: string; price: number; max_speed_kmh: number; kind: string; is_default_owned: boolean }
+export interface Apartment { id: string; name: string; price: number; spawn: { x: number; z: number; yaw: number }; is_default_owned: boolean }
+export interface Quest { id: string; title: string; description: string; reward: number; order: number; trigger: string }
+export interface Question { prompt: string; options: string[]; answer_index: number }
+export interface LandmarkTask { id: string; landmark_id: string; type: string; pass_correct: number; stamp_id: string; questions: Question[] }
+export interface MinigameConfig {
+  duration_s: number; step_window_ms: number; soup_window_ms: number; steps: string[]; keys: string[];
+  ingredients: string[]; reward_bands: [number, number][]; daily_rewarded_rounds: number;
+}
+export interface GameEvent {
+  id: string; name: string; kind: 'fountain' | 'flag'; days: string[]; start: string; duration_s: number;
+  landmark_id: string; radius_m: number; min_stay_s: number; reward: number; flag: string;
+}
+export interface DignityZone { id: string; name: string; speed_limit_mps: number; polygon: [number, number][] }
+export interface DignityContent { id: string; zone_id: string; title: string; body: string; reviewed_by: string; reviewed_at: string }
+export interface ShopItem { item_id: string; kind: string; price: number; currency: string; name: string }
+export interface TitleDef { id: string; name: string; unlock: string }
+export interface EarlyStall { id: string; name: string; pos: Pos; voice_id: string }
+export interface ExtraPOI { id: string; name: string; kind: string; pos: Pos; poi_text: string }
+export interface Economy {
+  currency: string; max_balance: number; quest_rewards: Record<string, number>; stamp_reward: number;
+  minigame: Record<string, { duration_s: number; reward_bands: [number, number][]; daily_rewarded_rounds: number }>;
+  fountain_daily: { reward: number; radius_m: number; min_stay_s: number };
+}
+export interface ContentPack {
+  schema_version: number; content_version: string;
+  landmarks: Landmark[]; crossings: Crossing[]; stamps: Stamp[]; metro: Metro; streets: Street[]; foods: Food[];
+  uniforms: Uniform[]; voices: Voice[]; vehicles: Vehicle[]; apartments: Apartment[]; quests: Quest[];
+  landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
+  dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
+  economy: Economy; early_stalls: EarlyStall[]; extra_pois: ExtraPOI[]; attribution: Record<string, string>;
+}
+
+export interface TileBuilding { x: number; z: number; w: number; d: number; h: number }
+export interface TileDoc { id: string; col: number; row: number; buildings: TileBuilding[] }
+export interface Road { class: string; width: number; points: [number, number][]; crossing_id?: string }
+export interface Bridge { id: string; name: string; kind: string; stamp_id: string; x1: number; z1: number; x2: number; z2: number; half_width: number }
+export interface Manifest {
+  schema_version: number; world_version: string; content_version: string; generated_at: string; source: string;
+  tile_size_m: number; grid: { cols: number; rows: number }; world_span_m: number;
+  budgets: Record<string, number>;
+  stats: { buildings: number; road_segments: number; water_bodies: number; pois: number };
+  tiles: { id: string; col: number; row: number; file: string; buildings: number; bytes: number }[];
+  roads: Road[];
+  water: { river: { name: string; polygon: number[][] }; lakes: { name: string; polygon: number[][] }[] };
+  bridges: Bridge[];
+  landmarks: { id: string; name: string; side: string; level: string; interaction?: string; pos: Pos; radius_m: number }[];
+  spawn: { id: string; x: number; z: number; yaw: number };
+  allowed_ids: string[];
+  attribution: Record<string, string>;
+}
+
+export interface SaveState {
+  schema_version: number;
+  tutorial: { step: string; seen_hints: string[] };
+  home: { apartment_id: string };
+  inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; active_vehicle: string; active_uniform: string | null };
+  settings: { quality?: string; music?: boolean; ambient?: boolean; voice?: boolean } & Record<string, unknown>;
+}
+
+export interface Profile {
+  account: { id: string; username: string; status: string; created_at: string };
+  resident: { resident_no: string; nickname: string; title_id: string; uniform_id: string | null; area_code: string; created_at: string };
+  wallet: { balance: number };
+  stamps: string[];
+  quests: string[];
+  save: { revision: number; state: SaveState };
+  best_scores: Record<string, number>;
+}
+
+export interface Meta {
+  server_time: string; app_build: string; world_version: string; content_version: string;
+  assets_base_url: string; flags: Record<string, boolean>;
+  announcements: { id: string; title: string; body: string; starts_at: string; ends_at: string }[];
+}

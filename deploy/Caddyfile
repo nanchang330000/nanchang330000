@@ -1,0 +1,32 @@
+{
+	admin off
+	auto_https off
+}
+:8080 {
+	encode zstd gzip
+
+	@api path /api/* /admin/api/* /ws/* /healthz /metrics
+	handle @api {
+		reverse_proxy api:8080
+	}
+
+	handle /admin {
+		redir * /admin/ 308
+	}
+	handle_path /admin/* {
+		root * /srv/admin
+		try_files {path} /index.html
+		file_server
+	}
+
+	handle_path /world/* {
+		root * /srv/world
+		file_server
+	}
+
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}

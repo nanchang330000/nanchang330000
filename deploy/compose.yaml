@@ -1,0 +1,113 @@
+name: online-nanchang
+
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-nanchang}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-nanchang}
+      POSTGRES_DB: ${POSTGRES_DB:-nanchang}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nanchang} -d ${POSTGRES_DB:-nanchang}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [nc_net]
+
+  redis:
+    image: redis:7
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [nc_net]
+
+  migrate:
+    image: online-nanchang/api:dev
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    command: ["migrate", "up"]
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    networks: [nc_net]
+
+  api:
+    image: online-nanchang/api:dev
+    command: ["serve"]
+    env_file: .env
+    environment:
+      CONTENT_PATH: /app/world/content.json
+      WORLD_MANIFEST_PATH: /app/world/manifest.json
+      PORT: "8080"
+    volumes:
+      - ../content:/app/content:ro
+      - ../world-build:/app/world:ro
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/app/server", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    networks: [nc_net]
+
+  gateway:
+    image: online-nanchang/gateway:dev
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.gateway
+    ports:
+      - "127.0.0.1:8088:8080"
+    volumes:
+      - ../world-build:/srv/world:ro
+    read_only: true
+    tmpfs: [/tmp, /config, /data]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [nc_net]
+
+  tools:
+    profiles: ["tools"]
+    image: online-nanchang/tools:dev
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.tools
+    env_file: .env
+    working_dir: /src
+    volumes:
+      - ..:/src
+    environment:
+      GOPROXY: https://goproxy.cn,direct
+    networks: [nc_net]
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  nc_net:
+    driver: bridge

@@ -1,0 +1,11 @@
+.git
+.env
+deploy/.env
+web/node_modules
+admin/node_modules
+web/dist
+admin/dist
+world-build
+docs
+*.log
+server/bin

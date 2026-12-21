@@ -1,0 +1,58 @@
+# 网上南昌 · NANCHANG ONLINE
+
+把一座 667 万人的城市做成能走进去的产品。首版 MVP：6×6 公里核心区，一江两岸，12 个地标，过早摊、地铁过江与十桥护照、滕王阁诗词印章三个玩法，一条南昌一日线。
+
+产品方案见 [产品方案/README.md](产品方案/README.md)，实现状态、验证记录与已知偏差见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)。
+
+## 快速开始
+
+宿主机只需要 Docker Engine 或 Docker Desktop（Compose v2）。
+
+```bash
+make up        # 构建并启动 gateway / api / postgres / redis / migrate
+make smoke     # 检查页面、/api/v1/meta、/healthz、/world/manifest.json 与 WSS 路由
+make smoke-api # 在容器网络内跑完整 API 业务流（游客、注册、小游戏、地铁、印章、举报、封禁、后台）
+```
+
+- 游戏：<http://localhost:8088>（本机 8080 常被 Docker Desktop 占用，本地网关统一用 8088）
+- 城主后台：<http://localhost:8088/admin/>，账号密码在 `deploy/.env` 的 `ADMIN_USERNAME` / `ADMIN_PASSWORD`
+- 常用命令：`make help`
+
+其他命令：
+
+```bash
+make dev               # 本地热重载：Vite 5173 / 后台 5174 + Go 源码容器
+make down              # 停止本地栈，保留数据卷
+make test              # 容器内 Go 单测 + Web 单测
+make test-integration  # 临时 PostgreSQL/Redis 上跑集成测试（含 50 并发 presence 测试）
+make verify            # 容器内一条龙：内容校验、OpenAPI、gofmt、vet、单测、构建、体积门禁
+make world             # 容器内重建世界包 world-build/
+make images            # 构建 api / gateway 镜像
+make deploy ENV=beta TAG=<sha>   # 服务器部署：拉镜像、迁移、启动、冒烟、失败回滚
+make backup            # 服务器 PostgreSQL 备份（保留 14 天）
+```
+
+## 仓库结构
+
+```
+web/          Vue 3 + TypeScript + Vite + Pinia + three.js 客户端（3D 城市场景、HUD、小游戏、分享图）
+admin/        Vue 3 + Element Plus 城主后台
+server/       Go 1.24 全栈单体（Gin、coder/websocket、pgx、PostgreSQL 15+、Redis 7）
+              cmd/server（serve / migrate up / healthcheck）、internal/{config,content,server}、migrations
+api/          OpenAPI 3.1 契约；scripts/verify_openapi.py 校验与 router.go 一致
+pipeline/     Python 城市数据管线：content/content.json → world-build/（manifest + 8×8 瓦片）
+content/      content.json（地标、街区、美食、校服、方言字幕、任务、事件、庄重区、经济数值）
+deploy/       docker compose（本地 / 开发 / 测试 / 生产）、Dockerfile、Caddyfile、部署与备份脚本
+scripts/      verify-content、verify_openapi、budget-check、api_flow、verify.sh、test-integration.sh
+产品方案/     产品定义与范围、功能规格 F1–F13、数据与接口契约、开发计划与验收
+docs/         实现状态与验证记录
+world-build/  管线产物（gitignore，由 make world 生成）
+```
+
+## 技术要点
+
+- 后端按业务域分文件（platform、player、gameplay、minigame、transit、events、safety、admin、analytics、presence），编译为一个 distroless 二进制（约 20 MB）。
+- 存档 `player_saves.state` 为 JSONB，带 revision 乐观锁；所有权字段由服务端写入；钱包流水按幂等键去重。
+- 前端 800 米瓦片流式加载、InstancedMesh 建筑、程序化地标（滕王阁、八一大桥、秋水广场喷泉、南昌之星摩天轮等 12 处）、径向碰撞、12 组键位、三种离线 PNG 分享图（居民证、护照盖章页、滕王阁明信片）。
+- presence 为单房间 WebSocket：10 Hz 状态、100 米兴趣半径、50 人上限、房间满员/封禁关闭码。
+- 埋点直接写 `analytics_events`，后台「Gate 指标」页按方案口径复算注册、次日留存、首进加载 P50/P90、分享率。

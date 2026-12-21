@@ -1,0 +1,370 @@
+openapi: 3.1.0
+info:
+  title: 网上南昌 API
+  version: 0.1.0
+  description: MVP contract for the resident API and the admin API. Source of truth for request and response shapes is 产品方案/03-数据与接口契约.md.
+servers:
+  - url: /
+paths:
+  /healthz:
+    get:
+      summary: liveness
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /metrics:
+    get:
+      summary: prometheus
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/meta:
+    get:
+      summary: meta + flags + announcements
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/guest:
+    post:
+      summary: issue guest token
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/auth/register:
+    post:
+      summary: register resident
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/auth/login:
+    post:
+      summary: login
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/auth/logout:
+    post:
+      summary: logout
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/me:
+    get:
+      summary: profile
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/save:
+    post:
+      summary: save with revision lock
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/quests/{quest_id}/complete:
+    post:
+      summary: complete q_downstairs
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/minigame/sessions:
+    post:
+      summary: issue minigame session
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/minigame/sessions/{id}/submit:
+    post:
+      summary: submit minigame score
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/stamps/{stamp_id}:
+    post:
+      summary: grant client stamp
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/landmarks/tengwangge/poem:
+    post:
+      summary: grade tengwangge poem task
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/metro/rides:
+    post:
+      summary: start metro ride
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/metro/rides/{id}/complete:
+    post:
+      summary: complete metro ride
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/events/fountain/attend:
+    post:
+      summary: claim fountain attendance
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/shop/purchase:
+    post:
+      summary: purchase shop item
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/reports:
+    post:
+      summary: submit report
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/analytics/events:
+    post:
+      summary: ingest analytics events
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/client-errors:
+    post:
+      summary: report client error
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /ws/v1/presence:
+    get:
+      summary: presence websocket
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/auth/login:
+    post:
+      summary: admin login
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/auth/logout:
+    post:
+      summary: admin logout
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/reports:
+    get:
+      summary: reports queue
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/reports/{id}/resolve:
+    post:
+      summary: resolve report
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/players:
+    get:
+      summary: search players
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/players/{resident_id}:
+    get:
+      summary: player detail
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/players/{resident_id}/sanctions:
+    post:
+      summary: create sanction
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/players/{resident_id}/sanctions/{sid}/lift:
+    post:
+      summary: lift sanction
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/players/{resident_id}/rollback:
+    post:
+      summary: rollback save
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/flags:
+    get:
+      summary: list flags
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/flags/{key}:
+    put:
+      summary: set flag
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/announcements:
+    get:
+      summary: list announcements
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+    post:
+      summary: create announcement
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/announcements/{id}:
+    patch:
+      summary: update announcement
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/errors:
+    get:
+      summary: aggregate client errors
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/invites:
+    get:
+      summary: list invites
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+    post:
+      summary: create invite
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/invites/{code}:
+    delete:
+      summary: revoke invite
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/metrics/gates:
+    get:
+      summary: gate metrics
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+components:
+  securitySchemes:
+    residentSessionCookie: {type: apiKey, in: cookie, name: nc_sid}
+    adminSessionCookie: {type: apiKey, in: cookie, name: nc_admin_sid}

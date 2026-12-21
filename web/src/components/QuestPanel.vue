@@ -1,0 +1,33 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useSessionStore } from '../stores/session';
+
+const store = useSessionStore();
+const emit = defineEmits<{ (e: 'close'): void }>();
+const quests = computed(() => [...(store.content?.quests ?? [])].sort((a, b) => a.order - b.order));
+const doneCount = computed(() => quests.value.filter((q) => store.quests.includes(q.id)).length);
+</script>
+
+<template>
+  <div class="panel-layer" @click.self="emit('close')">
+    <div class="panel card narrow">
+      <div class="panel-head">
+        <div>
+          <h2>新手任务</h2>
+          <div class="sub">已完成 {{ doneCount }} / {{ quests.length }} · 按 J 打开</div>
+        </div>
+        <button class="panel-close" @click="emit('close')">×</button>
+      </div>
+      <div class="list">
+        <div v-for="q in quests" :key="q.id" class="list-item" :class="{ done: store.quests.includes(q.id) }">
+          <div>
+            <div style="font-weight: 800">{{ store.quests.includes(q.id) ? '✓ ' : '' }}{{ q.title }}</div>
+            <div class="muted" style="font-size: 12px">{{ q.description }}</div>
+          </div>
+          <span class="chip gold">+{{ q.reward }} 洪城币</span>
+        </div>
+      </div>
+      <p class="hint" style="margin-top: 12px">提示：靠近过早摊按 E 开始小游戏；在秋水广场站按 E 坐地铁过江；在滕王阁按 E 答诗词盖第一枚章。</p>
+    </div>
+  </div>
+</template>

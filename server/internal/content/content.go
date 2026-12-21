@@ -1,0 +1,547 @@
+package content
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+)
+
+// Pack mirrors content/content.json. Positions are world metres in the
+// schematic 6x6 km core frame (x east, z south).
+type Pack struct {
+	SchemaVersion  int                 `json:"schema_version"`
+	ContentVersion string              `json:"content_version"`
+	Landmarks      []Landmark          `json:"landmarks"`
+	Crossings      []Crossing          `json:"crossings"`
+	Stamps         []Stamp             `json:"stamps"`
+	Metro          Metro               `json:"metro"`
+	Streets        []Street            `json:"streets"`
+	Foods          []Food              `json:"foods"`
+	Uniforms       []Uniform           `json:"uniforms"`
+	Voices         []Voice             `json:"voices"`
+	Vehicles       []Vehicle           `json:"vehicles"`
+	Apartments     []Apartment         `json:"apartments"`
+	Quests         []Quest             `json:"quests"`
+	LandmarkTasks  []LandmarkTask      `json:"landmark_tasks"`
+	Minigames      map[string]Minigame `json:"minigames"`
+	Events         []Event             `json:"events"`
+	DignityZones   []DignityZone       `json:"dignity_zones"`
+	DignityContent []DignityContent    `json:"dignity_content"`
+	Shop           []ShopItem          `json:"shop"`
+	Titles         []Title             `json:"titles"`
+	Economy        Economy             `json:"economy"`
+	EarlyStalls    []EarlyStall        `json:"early_stalls"`
+	ExtraPOIs      []ExtraPOI          `json:"extra_pois"`
+	Attribution    map[string]string   `json:"attribution"`
+}
+
+type Pos struct {
+	X float64 `json:"x"`
+	Z float64 `json:"z"`
+}
+
+type Landmark struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Side        string   `json:"side"`
+	Level       string   `json:"level"`
+	Pos         Pos      `json:"pos"`
+	RadiusM     float64  `json:"radius_m"`
+	Interaction string   `json:"interaction,omitempty"`
+	PoiText     string   `json:"poi_text"`
+	Tags        []string `json:"tags"`
+}
+
+type Trigger struct {
+	X1        float64 `json:"x1"`
+	Z1        float64 `json:"z1"`
+	X2        float64 `json:"x2"`
+	Z2        float64 `json:"z2"`
+	HalfWidth float64 `json:"half_width"`
+}
+
+type Crossing struct {
+	ID      string  `json:"id"`
+	Name    string  `json:"name"`
+	Kind    string  `json:"kind"`
+	StampID string  `json:"stamp_id"`
+	Trigger Trigger `json:"trigger"`
+}
+
+type Stamp struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Category      string `json:"category"`
+	Grant         string `json:"grant"`
+	Reward        int    `json:"reward"`
+	Description   string `json:"description"`
+	UnlockedInMVP bool   `json:"unlocked_in_mvp"`
+}
+
+type Metro struct {
+	Lines            []MetroLine    `json:"lines"`
+	Stations         []Station      `json:"stations"`
+	RideableSegments []MetroSegment `json:"rideable_segments"`
+}
+
+type MetroLine struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+type Station struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Line     string `json:"line"`
+	Pos      Pos    `json:"pos"`
+	Rideable bool   `json:"rideable"`
+	Intro    string `json:"intro"`
+}
+
+type MetroSegment struct {
+	From      string `json:"from"`
+	To        string `json:"to"`
+	DurationS int    `json:"duration_s"`
+	AudioID   string `json:"audio_id"`
+	Subtitle  string `json:"subtitle"`
+}
+
+type Street struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Pos     Pos      `json:"pos"`
+	Intro   string   `json:"intro"`
+	FoodIDs []string `json:"food_ids"`
+}
+
+type Food struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Pos   Pos    `json:"pos"`
+	Intro string `json:"intro"`
+}
+
+type Uniform struct {
+	ID             string   `json:"id"`
+	SchoolName     string   `json:"school_name"`
+	Palette        []string `json:"palette"`
+	Pattern        string   `json:"pattern"`
+	IsDefaultOwned bool     `json:"is_default_owned"`
+}
+
+type Voice struct {
+	ID         string `json:"id"`
+	Category   string `json:"category"`
+	Subtitle   string `json:"subtitle"`
+	Meaning    string `json:"meaning"`
+	ReviewedBy string `json:"reviewed_by"`
+}
+
+type Vehicle struct {
+	ID             string  `json:"id"`
+	Name           string  `json:"name"`
+	Price          int     `json:"price"`
+	MaxSpeedKmh    float64 `json:"max_speed_kmh"`
+	Kind           string  `json:"kind"`
+	IsDefaultOwned bool    `json:"is_default_owned"`
+}
+
+type Apartment struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Price          int    `json:"price"`
+	Spawn          Spawn  `json:"spawn"`
+	IsDefaultOwned bool   `json:"is_default_owned"`
+}
+
+type Spawn struct {
+	X   float64 `json:"x"`
+	Z   float64 `json:"z"`
+	Yaw float64 `json:"yaw"`
+}
+
+type Quest struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Reward      int    `json:"reward"`
+	Order       int    `json:"order"`
+	Trigger     string `json:"trigger"`
+}
+
+type LandmarkTask struct {
+	ID          string     `json:"id"`
+	LandmarkID  string     `json:"landmark_id"`
+	Type        string     `json:"type"`
+	PassCorrect int        `json:"pass_correct"`
+	StampID     string     `json:"stamp_id"`
+	Questions   []Question `json:"questions"`
+}
+
+type Question struct {
+	Prompt      string   `json:"prompt"`
+	Options     []string `json:"options"`
+	AnswerIndex int      `json:"answer_index"`
+}
+
+type Minigame struct {
+	DurationS           int      `json:"duration_s"`
+	StepWindowMs        int      `json:"step_window_ms"`
+	SoupWindowMs        int      `json:"soup_window_ms"`
+	Steps               []string `json:"steps"`
+	Keys                []string `json:"keys"`
+	Ingredients         []string `json:"ingredients"`
+	RewardBands         [][2]int `json:"reward_bands"`
+	DailyRewardedRounds int      `json:"daily_rewarded_rounds"`
+}
+
+type Event struct {
+	ID         string   `json:"id"`
+	Name       string   `json:"name"`
+	Kind       string   `json:"kind"`
+	Days       []string `json:"days"`
+	Start      string   `json:"start"`
+	DurationS  int      `json:"duration_s"`
+	LandmarkID string   `json:"landmark_id"`
+	RadiusM    float64  `json:"radius_m"`
+	MinStayS   int      `json:"min_stay_s"`
+	Reward     int      `json:"reward"`
+	Flag       string   `json:"flag"`
+}
+
+type DignityZone struct {
+	ID            string       `json:"id"`
+	Name          string       `json:"name"`
+	SpeedLimitMPS float64      `json:"speed_limit_mps"`
+	Polygon       [][2]float64 `json:"polygon"`
+}
+
+type DignityContent struct {
+	ID         string `json:"id"`
+	ZoneID     string `json:"zone_id"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	ReviewedBy string `json:"reviewed_by"`
+	ReviewedAt string `json:"reviewed_at"`
+}
+
+type ShopItem struct {
+	ItemID   string `json:"item_id"`
+	Kind     string `json:"kind"`
+	Price    int    `json:"price"`
+	Currency string `json:"currency"`
+	Name     string `json:"name"`
+}
+
+type Title struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Unlock string `json:"unlock"`
+}
+
+type Economy struct {
+	Currency     string         `json:"currency"`
+	MaxBalance   int            `json:"max_balance"`
+	QuestRewards map[string]int `json:"quest_rewards"`
+	StampReward  int            `json:"stamp_reward"`
+	Minigame     map[string]struct {
+		DurationS           int      `json:"duration_s"`
+		RewardBands         [][2]int `json:"reward_bands"`
+		DailyRewardedRounds int      `json:"daily_rewarded_rounds"`
+	} `json:"minigame"`
+	FountainDaily struct {
+		Reward   int     `json:"reward"`
+		RadiusM  float64 `json:"radius_m"`
+		MinStayS int     `json:"min_stay_s"`
+	} `json:"fountain_daily"`
+}
+
+type EarlyStall struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Pos     Pos    `json:"pos"`
+	VoiceID string `json:"voice_id"`
+}
+
+type ExtraPOI struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Pos     Pos    `json:"pos"`
+	PoiText string `json:"poi_text"`
+}
+
+var (
+	usernameRe = regexp.MustCompile(`^[A-Za-z0-9_\p{Han}]{3,16}$`)
+	nicknameRe = regexp.MustCompile(`^[A-Za-z0-9\p{Han}]{3,16}$`)
+)
+
+func ValidUsername(v string) bool { return usernameRe.MatchString(v) }
+func ValidNickname(v string) bool { return nicknameRe.MatchString(v) }
+
+func Load(path string) (*Pack, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read content: %w", err)
+	}
+	var p Pack
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, fmt.Errorf("parse content: %w", err)
+	}
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// Validate checks IDs, references and review fields the server depends on.
+func (p *Pack) Validate() error {
+	ids := map[string]bool{}
+	add := func(id string) error {
+		if id == "" {
+			return fmt.Errorf("content: empty id")
+		}
+		if ids[id] {
+			return fmt.Errorf("content: duplicate id %s", id)
+		}
+		ids[id] = true
+		return nil
+	}
+	for _, x := range p.Landmarks {
+		if err := add(x.ID); err != nil {
+			return err
+		}
+	}
+	for _, x := range p.Crossings {
+		if err := add(x.ID); err != nil {
+			return err
+		}
+	}
+	landmarkIDs := map[string]bool{}
+	for _, x := range p.Landmarks {
+		landmarkIDs[x.ID] = true
+	}
+	stampIDs := map[string]bool{}
+	for _, x := range p.Stamps {
+		if err := add(x.ID); err != nil {
+			return err
+		}
+		stampIDs[x.ID] = true
+	}
+	for _, x := range p.Crossings {
+		if !stampIDs[x.StampID] {
+			return fmt.Errorf("content: crossing %s references unknown stamp %s", x.ID, x.StampID)
+		}
+	}
+	for _, x := range p.Metro.Stations {
+		if err := add(x.ID); err != nil {
+			return err
+		}
+	}
+	for _, x := range p.Metro.RideableSegments {
+		if !ids[x.From] || !ids[x.To] {
+			return fmt.Errorf("content: segment references unknown station")
+		}
+	}
+	groups := [][]string{}
+	for _, s := range p.Streets {
+		groups = append(groups, []string{s.ID})
+	}
+	for _, f := range p.Foods {
+		groups = append(groups, []string{f.ID})
+	}
+	for _, u := range p.Uniforms {
+		groups = append(groups, []string{u.ID})
+	}
+	for _, v := range p.Voices {
+		groups = append(groups, []string{v.ID})
+	}
+	for _, v := range p.Vehicles {
+		groups = append(groups, []string{v.ID})
+	}
+	for _, a := range p.Apartments {
+		groups = append(groups, []string{a.ID})
+	}
+	for _, q := range p.Quests {
+		groups = append(groups, []string{q.ID})
+	}
+	for _, e := range p.Events {
+		groups = append(groups, []string{e.ID})
+		if !landmarkIDs[e.LandmarkID] {
+			return fmt.Errorf("content: event %s references unknown landmark", e.ID)
+		}
+	}
+	zoneIDs := map[string]bool{}
+	for _, z := range p.DignityZones {
+		groups = append(groups, []string{z.ID})
+		zoneIDs[z.ID] = true
+	}
+	for _, d := range p.DignityContent {
+		groups = append(groups, []string{d.ID})
+		if d.ReviewedBy == "" || d.ReviewedAt == "" {
+			return fmt.Errorf("content: dignity content %s missing reviewed_by or reviewed_at", d.ID)
+		}
+		if !zoneIDs[d.ZoneID] {
+			return fmt.Errorf("content: dignity content %s references unknown zone", d.ID)
+		}
+	}
+	for _, s := range p.EarlyStalls {
+		groups = append(groups, []string{s.ID})
+	}
+	for _, e := range p.ExtraPOIs {
+		groups = append(groups, []string{e.ID})
+	}
+	for _, t := range p.Titles {
+		groups = append(groups, []string{t.ID})
+	}
+	for _, g := range groups {
+		if err := add(g[0]); err != nil {
+			return err
+		}
+	}
+	for _, t := range p.LandmarkTasks {
+		if !landmarkIDs[t.LandmarkID] || !stampIDs[t.StampID] {
+			return fmt.Errorf("content: task %s has bad reference", t.ID)
+		}
+		if len(t.Questions) == 0 || t.PassCorrect > len(t.Questions) {
+			return fmt.Errorf("content: task %s invalid questions", t.ID)
+		}
+		for _, q := range t.Questions {
+			if q.AnswerIndex < 0 || q.AnswerIndex >= len(q.Options) {
+				return fmt.Errorf("content: task %s answer out of range", t.ID)
+			}
+		}
+	}
+	return nil
+}
+
+func (p *Pack) Stamp(id string) (Stamp, bool) {
+	for _, s := range p.Stamps {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Stamp{}, false
+}
+
+func (p *Pack) Quest(id string) (Quest, bool) {
+	for _, q := range p.Quests {
+		if q.ID == id {
+			return q, true
+		}
+	}
+	return Quest{}, false
+}
+
+func (p *Pack) Vehicle(id string) (Vehicle, bool) {
+	for _, v := range p.Vehicles {
+		if v.ID == id {
+			return v, true
+		}
+	}
+	return Vehicle{}, false
+}
+
+func (p *Pack) Apartment(id string) (Apartment, bool) {
+	for _, a := range p.Apartments {
+		if a.ID == id {
+			return a, true
+		}
+	}
+	return Apartment{}, false
+}
+
+func (p *Pack) ShopItem(id string) (ShopItem, bool) {
+	for _, it := range p.Shop {
+		if it.ItemID == id {
+			return it, true
+		}
+	}
+	return ShopItem{}, false
+}
+
+func (p *Pack) Station(id string) (Station, bool) {
+	for _, s := range p.Metro.Stations {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Station{}, false
+}
+
+// RibableSegment returns the rideable segment for from->to.
+func (p *Pack) RideableSegment(from, to string) (MetroSegment, bool) {
+	for _, s := range p.Metro.RideableSegments {
+		if s.From == from && s.To == to {
+			return s, true
+		}
+	}
+	return MetroSegment{}, false
+}
+
+func (p *Pack) Event(id string) (Event, bool) {
+	for _, e := range p.Events {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return Event{}, false
+}
+
+// UnlockedMVPStampIDs returns the six stamps live in the MVP.
+func (p *Pack) UnlockedMVPStampIDs() []string {
+	out := []string{}
+	for _, s := range p.Stamps {
+		if s.UnlockedInMVP {
+			out = append(out, s.ID)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// DefaultUniformIDs returns the six school uniforms granted at registration.
+func (p *Pack) DefaultUniformIDs() []string {
+	out := []string{}
+	for _, u := range p.Uniforms {
+		if u.IsDefaultOwned {
+			out = append(out, u.ID)
+		}
+	}
+	return out
+}
+
+// DefaultVehicles returns default owned vehicle ids.
+func (p *Pack) DefaultVehicles() []string {
+	out := []string{}
+	for _, v := range p.Vehicles {
+		if v.IsDefaultOwned {
+			out = append(out, v.ID)
+		}
+	}
+	return out
+}
+
+// DefaultApartments returns default owned apartment ids.
+func (p *Pack) DefaultApartments() []string {
+	out := []string{}
+	for _, a := range p.Apartments {
+		if a.IsDefaultOwned {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
+// TengwanggePoemTask finds the poem task.
+func (p *Pack) TengwanggePoemTask() (LandmarkTask, bool) {
+	for _, t := range p.LandmarkTasks {
+		if t.ID == "task_tengwangge_poem" {
+			return t, true
+		}
+	}
+	return LandmarkTask{}, false
+}
