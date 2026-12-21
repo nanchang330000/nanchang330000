@@ -17,12 +17,18 @@ OSM data © OpenStreetMap contributors, ODbL.
 """
 from __future__ import annotations
 
+import concurrent.futures
 import copy
 import hashlib
 import json
 import math
+import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+
+import glb_writer
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT_PATH = ROOT / "content" / "content.json"
@@ -270,6 +276,57 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     return tiles, roads, water, stats
 
 
+
+def draco_compress_tiles(manifest_tiles: list[dict], out_dir: Path) -> None:
+    """Compress tile GLBs with gltf-transform (Draco) when npx is available.
+
+    The uncompressed GLB stays in place if the tool is missing or offline, and
+    each manifest entry records glb_draco so the result is inspectable.
+    """
+    tiles = [t for t in manifest_tiles if t.get("glb")]
+    if not tiles:
+        return
+    if os.environ.get("NC_SKIP_DRACO") == "1" or not (shutil.which("gltf-transform") or shutil.which("npx")):
+        print("draco: skipped (npx unavailable or NC_SKIP_DRACO=1)")
+        for t in tiles:
+            t["glb_draco"] = False
+        return
+
+    def run(t: dict) -> bool:
+        src = out_dir / t["glb"]
+        tmp = out_dir / (t["id"] + ".draco.glb")
+        try:
+            tool = ["gltf-transform"] if shutil.which("gltf-transform") else ["npx", "--yes", "@gltf-transform/cli@4.5.1"]
+            proc = subprocess.run(
+                tool + ["draco", str(src), str(tmp)],
+                capture_output=True, text=True, timeout=180,
+            )
+            if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
+                os.replace(tmp, src)
+                t["glb_draco"] = True
+                t["glb_bytes"] = src.stat().st_size
+                return True
+        except Exception:
+            pass
+        if tmp.exists():
+            tmp.unlink()
+        t["glb_draco"] = False
+        return False
+
+    # first tile warms the npx cache; abort the pass if the tool cannot run
+    if not run(tiles[0]):
+        print("draco: first tile failed, keeping uncompressed GLBs")
+        for t in tiles[1:]:
+            t["glb_draco"] = False
+        return
+    ok = 1
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        for good in pool.map(run, tiles[1:]):
+            ok += 1 if good else 0
+    total_kb = sum(t.get("glb_bytes", 0) for t in tiles) / 1024.0
+    print(f"draco: compressed {ok}/{len(tiles)} tiles, total {total_kb:.0f} KB")
+
+
 def validate_content(content: dict) -> list[str]:
     errors: list[str] = []
     ids: set[str] = set()
@@ -368,8 +425,9 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     tiles_dir = OUT_DIR / "tiles"
     tiles_dir.mkdir(parents=True, exist_ok=True)
-    for old in tiles_dir.glob("t_*.json"):
+    for old in list(tiles_dir.glob("t_*.json")) + list(tiles_dir.glob("t_*.glb")):
         old.unlink()
+    facade_png = glb_writer.facade_png()
     manifest_tiles = []
     for col in range(GRID_COLS):
         for row in range(GRID_ROWS):
@@ -383,10 +441,17 @@ def main() -> int:
             }
             rel = f"tiles/{tid}.json"
             (OUT_DIR / rel).write_text(json.dumps(tile_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            manifest_tiles.append({
+            entry = {
                 "id": tid, "col": col, "row": row, "file": rel,
                 "buildings": len(buildings), "bytes": (OUT_DIR / rel).stat().st_size,
-            })
+            }
+            glb = glb_writer.build_tile_glb(tid, buildings, facade_png)
+            if glb is not None:
+                rel_glb = f"tiles/{tid}.glb"
+                (OUT_DIR / rel_glb).write_bytes(glb)
+                entry["glb"] = rel_glb
+                entry["glb_bytes"] = len(glb)
+            manifest_tiles.append(entry)
 
     manifest = {
         "schema_version": 1,
@@ -426,6 +491,10 @@ def main() -> int:
                               | {s["id"] for s in content["stamps"]}
                               | {st["id"] for st in content["metro"]["stations"]}),
     }
+    draco_compress_tiles(manifest_tiles, OUT_DIR)
+    manifest["stats"]["glb_tiles"] = sum(1 for t in manifest_tiles if t.get("glb"))
+    manifest["stats"]["glb_bytes"] = sum(t.get("glb_bytes", 0) for t in manifest_tiles)
+
     canon = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     world_version = hashlib.sha256(canon.encode("utf-8")).hexdigest()[:12]
     manifest["world_version"] = world_version

@@ -174,7 +174,12 @@ function closePanel(): void {
 
 watch(() => ui.panel, (p) => {
   engine.value?.setPanelOpen(!!p);
+  engine.value?.setPresenceSuspended(p === 'metro');
   if (p && document.pointerLockElement) document.exitPointerLock?.();
+});
+
+watch(() => store.saveState?.settings.quality, (q) => {
+  if (q && engine.value) engine.value.setQuality(String(q));
 });
 
 function onMetroArrived(exit: { x: number; z: number }): void {

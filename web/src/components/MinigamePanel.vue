@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
-import { playVoice, resolveVoiceUrl } from '../game/audio';
+import { playTone, playVoice, resolveVoiceUrl } from '../game/audio';
 
 const props = defineProps<{ stallName?: string; voiceId?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -95,7 +95,9 @@ function pressStep(code: string): void {
   if (i < 0 || S.steps[i].state !== 'pending') return;
   const expected = cfg.value.keys[i] ?? 'F';
   const key = code.replace('Key', '');
-  S.steps[i].state = key === expected ? 'hit' : 'partial';
+  const hit = key === expected;
+  S.steps[i].state = hit ? 'hit' : 'partial';
+  playTone(hit ? 780 : 220, hit ? 90 : 130, hit ? 'triangle' : 'sawtooth', 0.09);
   // recompute active step immediately so a second press cannot hit the same step
   S.activeStep = -1;
   cfg.value.steps.forEach((_, j) => {
@@ -109,6 +111,7 @@ function pressSoup(): void {
   if (phase.value !== 'playing' || !soupPhase.value || S.soupState !== 'pending') return;
   const d = Math.abs(S.soupPos - 50);
   S.soupState = d <= 10 ? 'hit' : d <= 24 ? 'partial' : 'miss';
+  playTone(S.soupState === 'hit' ? 920 : S.soupState === 'partial' ? 480 : 180, 140, 'triangle', 0.1);
 }
 
 function onKey(e: KeyboardEvent): void {

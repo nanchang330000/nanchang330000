@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 TEST_COMPOSE := docker compose -f deploy/compose.test.yaml
 TOOLS := $(COMPOSE) --profile tools run --rm -T tools
 
-.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect
+.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static
 
 help:
 	@echo "网上南昌 · 常用命令"
@@ -120,3 +120,6 @@ load-reconnect: load-build
 
 load-soak: load-build
 	$(TOOLS) bash -lc './server/bin/loadtest -scenario soak -base http://api:8080 -duration 30m -ccu 50 -hz 10 -output /src/docs/load/soak-50ccu-30m.json'
+
+load-static: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario static -base http://gateway:8080 -duration 20s -rate 500 -output /src/docs/load/static-500upm.json'

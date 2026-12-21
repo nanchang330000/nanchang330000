@@ -1,0 +1,23 @@
+{
+  "scenario": "static first load (3x3 tiles + draco decoder)",
+  "base": "http://gateway:8080",
+  "duration_s": 20,
+  "params": {
+    "new_users_per_minute": 500
+  },
+  "summary": {
+    "achieved_per_minute": 498,
+    "avg_bytes_per_user": 563.8,
+    "avg_kb_per_user": 563.8,
+    "avg_requests_per_user": 23,
+    "error_rate": 0,
+    "p50_ms": 44,
+    "p95_ms": 46.3,
+    "pass_criteria": "error rate 0, P95 \u003c 8 s (local single-origin Caddy, no CDN)",
+    "simulated_users": 166
+  },
+  "verdict": "PASS",
+  "notes": [
+    "local Caddy only: no CDN hit ratio or origin bandwidth separation; values are gzip/zstd transfer bytes for a cold visitor loading the shell, manifest, content, 3x3 tiles and the Draco decoder"
+  ]
+}
