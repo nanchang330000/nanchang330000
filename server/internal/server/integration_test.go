@@ -1,0 +1,564 @@
+//go:build integration
+
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"online-nanchang/server/internal/config"
+	"online-nanchang/server/internal/content"
+	"online-nanchang/server/migrations"
+)
+
+type wsPeer struct {
+	ID       string `json:"id"`
+	Nickname string `json:"nickname"`
+}
+
+type testEnv struct {
+	srv  *Server
+	http *httptest.Server
+	base string
+	pool *pgxpool.Pool
+	rdb  *redis.Client
+	cfg  config.Config
+	ctx  context.Context
+	pack *content.Pack
+}
+
+func newTestEnv(t *testing.T) *testEnv {
+	t.Helper()
+	dbURL := os.Getenv("TEST_DATABASE_URL")
+	redisAddr := os.Getenv("TEST_REDIS_ADDR")
+	if dbURL == "" || redisAddr == "" {
+		t.Skip("TEST_DATABASE_URL / TEST_REDIS_ADDR not set; run via make test-integration")
+	}
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("pool: %v", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		t.Fatalf("ping pg: %v", err)
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: redisAddr})
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		t.Fatalf("ping redis: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`); err != nil {
+		t.Fatalf("reset schema: %v", err)
+	}
+	entries, err := migrations.Files.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		raw, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, string(raw)); err != nil {
+			t.Fatalf("migration %s: %v", name, err)
+		}
+	}
+	for _, key := range []string{"presence_enabled", "fountain_event_enabled", "flag_ceremony_enabled", "dignity_mode_enabled"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO feature_flags (key, value) VALUES ($1, 'true'::jsonb)`, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO feature_flags (key, value) VALUES ('invite_required', 'false'::jsonb), ('content_safety_api', 'false'::jsonb)`); err != nil {
+		t.Fatal(err)
+	}
+	adminHash, err := hashPassword("Admin12345")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO admin_users (id, username, password_hash) VALUES (gen_random_uuid(), 'admin', $1)`, adminHash); err != nil {
+		t.Fatal(err)
+	}
+	pack, err := content.Load(filepath.Join("..", "..", "..", "content", "content.json"))
+	if err != nil {
+		t.Fatalf("content: %v", err)
+	}
+	cfg := config.Config{SessionSecret: "integration-secret", ContentPath: "content/content.json", AdminUsername: "admin", AdminPassword: "Admin12345"}
+	s := New(cfg, pool, rdb, pack, "testworld")
+	hs := httptest.NewServer(s.Router())
+	env := &testEnv{srv: s, http: hs, base: hs.URL, pool: pool, rdb: rdb, cfg: cfg, ctx: ctx, pack: pack}
+	t.Cleanup(func() {
+		hs.Close()
+		pool.Close()
+		_ = rdb.Close()
+	})
+	return env
+}
+
+type httpResult struct {
+	status int
+	body   map[string]any
+	raw    string
+}
+
+func (e *testEnv) newClient(t *testing.T) *http.Client {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	return &http.Client{Jar: jar, Timeout: 20 * time.Second}
+}
+
+func (e *testEnv) call(t *testing.T, c *http.Client, method, path string, body any, headers map[string]string) httpResult {
+	t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rdr = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, e.base+path, rdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	out := httpResult{status: resp.StatusCode, raw: string(raw)}
+	_ = json.Unmarshal(raw, &out.body)
+	return out
+}
+
+func (e *testEnv) register(t *testing.T, c *http.Client, username, nickname, ip string, extra map[string]any) httpResult {
+	t.Helper()
+	payload := map[string]any{"username": username, "password": "Test12345", "nickname": nickname}
+	for k, v := range extra {
+		payload[k] = v
+	}
+	return e.call(t, c, "POST", "/api/v1/auth/register", payload, map[string]string{"X-Forwarded-For": ip})
+}
+
+func mustStatus(t *testing.T, name string, r httpResult, want int) {
+	t.Helper()
+	if r.status != want {
+		t.Fatalf("%s: status %d want %d body=%s", name, r.status, want, r.raw)
+	}
+}
+
+func TestIntegrationFullFlow(t *testing.T) {
+	env := newTestEnv(t)
+	anon := env.newClient(t)
+
+	r := env.call(t, anon, "GET", "/api/v1/meta", nil, nil)
+	mustStatus(t, "meta", r, 200)
+	if r.body["world_version"] != "testworld" {
+		t.Errorf("meta world_version = %v", r.body["world_version"])
+	}
+	if flags, ok := r.body["flags"].(map[string]any); !ok || flags["presence_enabled"] != true {
+		t.Errorf("meta flags missing presence_enabled: %v", r.body["flags"])
+	}
+	r = env.call(t, anon, "POST", "/api/v1/guest", nil, nil)
+	mustStatus(t, "guest", r, 201)
+	guestToken, _ := r.body["guest_token"].(string)
+	if guestToken == "" {
+		t.Fatal("empty guest token")
+	}
+
+	a := env.newClient(t)
+	r = env.register(t, a, "alice_01", "南昌小艾", "10.0.0.1", map[string]any{
+		"guest_token":    guestToken,
+		"guest_progress": map[string]any{"balance": 60, "quests": []string{"q_downstairs"}, "stamps": []string{"stamp_qiushui"}, "best_score": 50},
+	})
+	mustStatus(t, "register", r, 201)
+	profile := r.body["profile"].(map[string]any)
+	resident := profile["resident"].(map[string]any)
+	rno, _ := resident["resident_no"].(string)
+	if len(rno) != 15 || !luhnValid(rno) {
+		t.Errorf("resident_no %q invalid", rno)
+	}
+	if bal := profile["wallet"].(map[string]any)["balance"].(float64); bal != 60 {
+		t.Errorf("guest merge balance = %v, want 60", bal)
+	}
+	stamps := fmt.Sprint(profile["stamps"])
+	if !strings.Contains(stamps, "stamp_qiushui") {
+		t.Errorf("guest stamps not merged: %v", profile["stamps"])
+	}
+	accountID := profile["account"].(map[string]any)["id"].(string)
+
+	// duplicate username rejected case-insensitively
+	r = env.register(t, env.newClient(t), "ALICE_01", "另一个人", "10.0.0.2", nil)
+	if r.status != 409 || r.body["code"] != "username_taken" {
+		t.Errorf("duplicate username: %d %s", r.status, r.raw)
+	}
+	// bad nickname rejected
+	r = env.register(t, env.newClient(t), "badnick_1", "<script>", "10.0.0.3", nil)
+	if r.status != 409 || r.body["code"] != "nickname_invalid" {
+		t.Errorf("bad nickname: %d %s", r.status, r.raw)
+	}
+
+	// save revision flow
+	save := profile["save"].(map[string]any)
+	rev := int64(save["revision"].(float64))
+	state := save["state"].(map[string]any)
+	r = env.call(t, a, "POST", "/api/v1/save", map[string]any{"base_revision": rev, "state": state}, nil)
+	mustStatus(t, "save ok", r, 200)
+	if int64(r.body["revision"].(float64)) != rev+1 {
+		t.Errorf("save revision = %v want %d", r.body["revision"], rev+1)
+	}
+	r = env.call(t, a, "POST", "/api/v1/save", map[string]any{"base_revision": rev, "state": state}, nil)
+	if r.status != 409 || r.body["code"] != "revision_conflict" || r.body["save"] == nil {
+		t.Errorf("save conflict: %d %s", r.status, r.raw)
+	}
+	// client cannot set unowned vehicle
+	badState := fmt.Sprintf(`{"schema_version":1,"tutorial":{"step":"x","seen_hints":[]},"home":{"apartment_id":"apt_1802"},"inventory":{"vehicles":["vh_hongcheng_car"],"uniforms":[],"apartments":["apt_1802"],"active_vehicle":"vh_hongcheng_car","active_uniform":null},"settings":{}}`)
+	r = env.call(t, a, "POST", "/api/v1/save", map[string]any{"base_revision": rev + 1, "state": json.RawMessage(badState)}, nil)
+	if r.status != 400 {
+		t.Errorf("unowned vehicle save should be 400, got %d %s", r.status, r.raw)
+	}
+
+	// quests
+	r = env.call(t, a, "POST", "/api/v1/quests/q_downstairs/complete", nil, map[string]string{"Idempotency-Key": "q1"})
+	mustStatus(t, "downstairs", r, 200)
+	if r.body["completed"] != false {
+		t.Errorf("q_downstairs should already be merged done: %v", r.body)
+	}
+	r = env.call(t, a, "POST", "/api/v1/quests/q_metro/complete", nil, nil)
+	if r.status != 409 || r.body["code"] != "quest_not_client_completable" {
+		t.Errorf("quest guard: %d %s", r.status, r.raw)
+	}
+
+	// minigame
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_breakfast"}, nil)
+	mustStatus(t, "minigame session", r, 200)
+	sessionID := r.body["session_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
+	mustStatus(t, "minigame submit", r, 200)
+	if r.body["grade"] != "S" || r.body["reward"].(float64) != 25 || r.body["quest_completed"] != "q_breakfast" {
+		t.Errorf("minigame result unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
+	if r.status != 409 || r.body["code"] != "already_completed" {
+		t.Errorf("minigame double submit: %d %s", r.status, r.raw)
+	}
+
+	// metro ride
+	r = env.call(t, a, "POST", "/api/v1/metro/rides", map[string]any{"from_station": "ms_qiushui", "to_station": "ms_tengwangge"}, nil)
+	mustStatus(t, "metro start", r, 200)
+	rideID := r.body["ride_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/metro/rides/"+rideID+"/complete", nil, nil)
+	if r.status != 409 || r.body["code"] != "ride_too_short" {
+		t.Errorf("metro too short: %d %s", r.status, r.raw)
+	}
+	time.Sleep(15300 * time.Millisecond)
+	r = env.call(t, a, "POST", "/api/v1/metro/rides/"+rideID+"/complete", nil, map[string]string{"Idempotency-Key": "ride1"})
+	mustStatus(t, "metro complete", r, 200)
+	if r.body["quest_completed"] != "q_metro" || r.body["exit"].(map[string]any)["station_id"] != "ms_tengwangge" {
+		t.Errorf("metro result unexpected: %s", r.raw)
+	}
+
+	// stamps + poem
+	r = env.call(t, a, "POST", "/api/v1/stamps/stamp_bridge_bayi", map[string]any{"source": "crossing"}, map[string]string{"Idempotency-Key": "st1"})
+	mustStatus(t, "stamp", r, 200)
+	if r.body["granted"] != true || r.body["reward"].(float64) != 50 || r.body["quest_completed"] != "q_first_stamp" {
+		t.Errorf("stamp result unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/stamps/stamp_bridge_bayi", map[string]any{"source": "crossing"}, map[string]string{"Idempotency-Key": "st2"})
+	if r.status != 200 || r.body["granted"] != false || r.body["reward"].(float64) != 0 {
+		t.Errorf("stamp idempotent failed: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/stamps/stamp_tengwangge", nil, nil)
+	if r.status != 400 || r.body["code"] != "stamp_not_client_grantable" {
+		t.Errorf("poem stamp via client endpoint: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/landmarks/tengwangge/poem", map[string]any{"answers": []int{0, 0, 0}}, nil)
+	mustStatus(t, "poem pass", r, 200)
+	if r.body["passed"] != true || r.body["stamp_granted"] != true || r.body["reward"].(float64) != 20 {
+		t.Errorf("poem pass unexpected: %s", r.raw)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	r = env.call(t, a, "POST", "/api/v1/landmarks/tengwangge/poem", map[string]any{"answers": []int{1, 1, 1}}, nil)
+	if r.status != 200 || r.body["passed"] != false || r.body["stamp_granted"] != false {
+		t.Errorf("poem fail unexpected: %s", r.raw)
+	}
+
+	// shop insufficient funds
+	r = env.call(t, a, "POST", "/api/v1/shop/purchase", map[string]any{"item_id": "vh_hongcheng_car"}, map[string]string{"Idempotency-Key": "buy1"})
+	if r.status != 409 || r.body["code"] != "insufficient_funds" {
+		t.Errorf("purchase insufficient: %d %s", r.status, r.raw)
+	}
+
+	// fountain outside window (or granted inside window)
+	r = env.call(t, a, "POST", "/api/v1/events/fountain/attend", nil, nil)
+	if r.status != 200 && r.status != 409 {
+		t.Errorf("fountain attend status %d", r.status)
+	}
+
+	// profile consistency after actions
+	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
+	mustStatus(t, "me", r, 200)
+	me := r.body
+	if bal := me["wallet"].(map[string]any)["balance"].(float64); bal != 175 {
+		t.Errorf("final balance = %v want 175 (60+25+20+50+20)", bal)
+	}
+
+	// second player, report flow
+	b := env.newClient(t)
+	r = env.register(t, b, "bob_01", "南昌小博", "10.0.0.4", nil)
+	mustStatus(t, "register bob", r, 201)
+	bobID := r.body["profile"].(map[string]any)["account"].(map[string]any)["id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/reports", map[string]any{"target_player_id": bobID, "reason": "nickname", "detail": "自动测试举报"}, nil)
+	mustStatus(t, "report", r, 201)
+	reportID := r.body["report_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/reports", map[string]any{"target_player_id": bobID, "reason": "other", "detail": "重复举报"}, nil)
+	if r.status != 200 || r.body["duplicate"] != true || r.body["report_id"] != reportID {
+		t.Errorf("report dedup: %d %s", r.status, r.raw)
+	}
+
+	// analytics dedupe + client errors
+	r = env.call(t, anon, "POST", "/api/v1/analytics/events", map[string]any{"anon_id": "anon-it", "events": []map[string]any{
+		{"event_id": "ev-it-1", "name": "boot_ready", "client_ts": time.Now().UTC().Format(time.RFC3339), "props": map[string]any{"load_ms": 1234}},
+		{"event_id": "ev-it-1", "name": "boot_ready", "client_ts": time.Now().UTC().Format(time.RFC3339), "props": map[string]any{"load_ms": 1234}},
+	}}, nil)
+	mustStatus(t, "analytics", r, 200)
+	if r.body["accepted"].(float64) != 1 || r.body["duplicates"].(float64) != 1 {
+		t.Errorf("analytics dedupe: %s", r.raw)
+	}
+	r = env.call(t, anon, "POST", "/api/v1/client-errors", map[string]any{"message": "integration test error", "stack": "stack", "app_build": "test", "world_version": "testworld"}, nil)
+	mustStatus(t, "client-errors", r, 204)
+
+	// admin flow
+	admin := env.newClient(t)
+	r = env.call(t, admin, "POST", "/admin/api/v1/auth/login", map[string]any{"username": "admin", "password": "Admin12345"}, nil)
+	mustStatus(t, "admin login", r, 200)
+	r = env.call(t, a, "GET", "/admin/api/v1/reports", nil, nil)
+	if r.status != 401 {
+		t.Errorf("resident using admin endpoint should be 401, got %d", r.status)
+	}
+	r = env.call(t, admin, "GET", "/admin/api/v1/reports?status=open", nil, nil)
+	mustStatus(t, "admin reports", r, 200)
+	if !strings.Contains(r.raw, reportID) {
+		t.Errorf("report %s not in admin list", reportID)
+	}
+	r = env.call(t, admin, "POST", "/admin/api/v1/reports/"+reportID+"/resolve", map[string]any{"action": "ban", "note": "测试封禁"}, nil)
+	mustStatus(t, "resolve ban", r, 200)
+	r = env.call(t, b, "GET", "/api/v1/me", nil, nil)
+	if r.status != 401 && r.status != 403 {
+		t.Errorf("banned session should be rejected, got %d", r.status)
+	}
+	b2 := env.newClient(t)
+	r = env.call(t, b2, "POST", "/api/v1/auth/login", map[string]any{"username": "bob_01", "password": "Test12345"}, nil)
+	if r.status != 403 || r.body["code"] != "account_banned" {
+		t.Errorf("banned login should be 403 account_banned: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, admin, "GET", "/admin/api/v1/players/"+bobID, nil, nil)
+	mustStatus(t, "player detail", r, 200)
+	var sanctionID string
+	for _, s := range r.body["sanctions"].([]any) {
+		sm := s.(map[string]any)
+		if sm["lifted_at"] == nil && sm["type"] == "ban" {
+			sanctionID = sm["id"].(string)
+		}
+	}
+	if sanctionID == "" {
+		t.Fatal("ban sanction not found")
+	}
+	r = env.call(t, admin, "POST", "/admin/api/v1/players/"+bobID+"/sanctions/"+sanctionID+"/lift", nil, nil)
+	mustStatus(t, "lift", r, 200)
+	r = env.call(t, b2, "POST", "/api/v1/auth/login", map[string]any{"username": "bob_01", "password": "Test12345"}, nil)
+	mustStatus(t, "login after lift", r, 200)
+
+	// rollback save for alice to revision 1
+	r = env.call(t, admin, "POST", "/admin/api/v1/players/"+accountID+"/rollback", map[string]any{"revision": 1}, nil)
+	mustStatus(t, "rollback", r, 200)
+	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
+	mustStatus(t, "me after rollback", r, 200)
+	if r.body["wallet"].(map[string]any)["balance"].(float64) != 175 {
+		t.Errorf("rollback must not change wallet: %v", r.body["wallet"])
+	}
+	if r.body["save"].(map[string]any)["revision"].(float64) != float64(rev+2) {
+		t.Errorf("save revision after rollback = %v want %d", r.body["save"].(map[string]any)["revision"], rev+2)
+	}
+
+	// flags, errors, invites, gates
+	r = env.call(t, admin, "PUT", "/admin/api/v1/flags/presence_enabled", map[string]any{"value": true}, nil)
+	mustStatus(t, "set flag", r, 200)
+	r = env.call(t, admin, "GET", "/admin/api/v1/errors", nil, nil)
+	mustStatus(t, "errors", r, 200)
+	if !strings.Contains(r.raw, "integration test error") {
+		t.Errorf("client error not aggregated: %s", r.raw)
+	}
+	r = env.call(t, admin, "POST", "/admin/api/v1/invites", map[string]any{"max_uses": 5}, nil)
+	mustStatus(t, "invite create", r, 201)
+	code := r.body["code"].(string)
+	r = env.call(t, admin, "DELETE", "/admin/api/v1/invites/"+code, nil, nil)
+	mustStatus(t, "invite revoke", r, 204)
+	r = env.call(t, admin, "GET", "/admin/api/v1/metrics/gates", nil, nil)
+	mustStatus(t, "gates", r, 200)
+	if r.body["registrations"].(float64) < 2 {
+		t.Errorf("gates registrations = %v", r.body["registrations"])
+	}
+
+	// logout invalidates session
+	r = env.call(t, a, "POST", "/api/v1/auth/logout", nil, nil)
+	mustStatus(t, "logout", r, 204)
+	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
+	mustStatus(t, "me after logout", r, 401)
+}
+
+func TestPresenceBots(t *testing.T) {
+	env := newTestEnv(t)
+	const bots = 50
+	cookies := make([]string, 0, bots+1)
+	for i := 0; i < bots+1; i++ {
+		c := env.newClient(t)
+		ip := fmt.Sprintf("10.1.%d.%d", i/200, i%200+1)
+		r := env.register(t, c, fmt.Sprintf("bot_%03d", i), fmt.Sprintf("居民%03d", i), ip, nil)
+		if r.status != 201 {
+			t.Fatalf("register bot %d: %d %s", i, r.status, r.raw)
+		}
+		// extract cookie from jar
+		u, _ := url.Parse(env.base)
+		var token string
+		for _, ck := range c.Jar.Cookies(u) {
+			if ck.Name == "nc_sid" {
+				token = ck.Value
+			}
+		}
+		if token == "" {
+			t.Fatalf("bot %d missing session cookie", i)
+		}
+		cookies = append(cookies, "nc_sid="+token)
+	}
+	wsURL := "ws" + strings.TrimPrefix(env.base, "http") + "/ws/v1/presence"
+
+	type botConn struct {
+		conn  *websocket.Conn
+		mu    sync.Mutex
+		peers []wsPeer
+		last  []byte
+	}
+	conns := make([]*botConn, 0, bots)
+	for i := 0; i < bots; i++ {
+		ctx, cancel := context.WithTimeout(env.ctx, 10*time.Second)
+		conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookies[i]}}})
+		cancel()
+		if err != nil {
+			t.Fatalf("bot %d dial: %v", i, err)
+		}
+		bc := &botConn{conn: conn}
+		conns = append(conns, bc)
+		go func(bc *botConn) {
+			for {
+				_, data, err := bc.conn.Read(env.ctx)
+				if err != nil {
+					return
+				}
+				var msg struct {
+					T       string   `json:"t"`
+					Players []wsPeer `json:"players"`
+				}
+				if json.Unmarshal(data, &msg) == nil {
+					bc.mu.Lock()
+					bc.last = data
+					if msg.T == "peers" {
+						bc.peers = msg.Players
+					}
+					bc.mu.Unlock()
+				}
+			}
+		}(bc)
+	}
+	defer func() {
+		for _, bc := range conns {
+			_ = bc.conn.Close(websocket.StatusNormalClosure, "")
+		}
+	}()
+	// all bots stand within 30 m of each other near the spawn point
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, bc := range conns {
+		wg.Add(1)
+		go func(i int, bc *botConn) {
+			defer wg.Done()
+			tk := time.NewTicker(100 * time.Millisecond)
+			defer tk.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-tk.C:
+					msg, _ := json.Marshal(map[string]any{
+						"t": "state", "seq": i, "x": 2350 + float64(i%10), "y": 0, "z": 1900 + float64(i/10),
+						"yaw": 0.0, "anim": "idle",
+					})
+					wctx, cancel := context.WithTimeout(env.ctx, 2*time.Second)
+					_ = bc.conn.Write(wctx, websocket.MessageText, msg)
+					cancel()
+				}
+			}
+		}(i, bc)
+	}
+	deadline := time.Now().Add(6 * time.Second)
+	var maxPeers int
+	for time.Now().Before(deadline) {
+		conns[0].mu.Lock()
+		n := len(conns[0].peers)
+		conns[0].mu.Unlock()
+		if n > maxPeers {
+			maxPeers = n
+		}
+		if maxPeers >= bots-1 {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if maxPeers < bots-1 {
+		t.Fatalf("client 0 saw %d peers, want %d", maxPeers, bots-1)
+	}
+	close(stop)
+	wg.Wait()
+
+	// 51st connection is rejected with room_full and close 4001
+	ctx, cancel := context.WithTimeout(env.ctx, 5*time.Second)
+	extra, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookies[bots]}}})
+	cancel()
+	if err != nil {
+		t.Fatalf("extra dial: %v", err)
+	}
+	rctx, rcancel := context.WithTimeout(env.ctx, 3*time.Second)
+	_, data, err := extra.Read(rctx)
+	rcancel()
+	if err != nil || !strings.Contains(string(data), "room_full") {
+		t.Fatalf("51st client expected room_full, got err=%v data=%s", err, string(data))
+	}
+	_ = extra.Close(websocket.StatusNormalClosure, "")
+}

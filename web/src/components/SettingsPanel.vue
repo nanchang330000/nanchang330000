@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import { reactive } from 'vue';
+import { useSessionStore } from '../stores/session';
+
+const store = useSessionStore();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'open-panel', panel: string): void }>();
+const local = reactive({ quality: store.saveState?.settings.quality ?? 'auto', music: store.saveState?.settings.music !== false, ambient: store.saveState?.settings.ambient !== false, voice: store.saveState?.settings.voice !== false });
+
+function apply(): void {
+  store.updateSave((s) => {
+    s.settings = { ...s.settings, quality: local.quality, music: local.music, ambient: local.ambient, voice: local.voice };
+  });
+}
+const keys = [
+  ['W A S D', '移动 / 驾驶'], ['鼠标', '视角与转向'], ['Shift', '跑 / 加速'], ['Space', '跳跃 / 手刹'],
+  ['E', '交互：上下车、进站、盖章、登楼'], ['V', '呼叫或收起载具'], ['M', '地图'], ['J', '任务'],
+  ['P', '护照'], ['C', '居民证'], ['H', '隐藏界面（拍照）'], ['Esc', '暂停与设置'],
+];
+</script>
+
+<template>
+  <div class="panel-layer" @click.self="emit('close')">
+    <div class="panel card">
+      <div class="panel-head">
+        <div>
+          <h2>暂停与设置</h2>
+          <div class="sub">网上南昌 · NANCHANG ONLINE · 按 Esc 关闭</div>
+        </div>
+        <button class="panel-close" @click="emit('close')">×</button>
+      </div>
+      <div class="row wrap" style="margin-bottom: 12px">
+        <button class="btn ghost sm" @click="emit('open-panel', 'shop')">车库与公寓</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'quests')">任务</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'passport')">十桥护照</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'resident')">居民证</button>
+      </div>
+      <h3>设置</h3>
+      <div class="row wrap">
+        <div class="field" style="min-width: 150px">
+          <label>画质</label>
+          <select v-model="local.quality" @change="apply">
+            <option value="auto">自动</option>
+            <option value="high">高</option>
+            <option value="medium">中</option>
+            <option value="low">低</option>
+          </select>
+        </div>
+        <label class="row" style="gap: 4px"><input v-model="local.music" type="checkbox" @change="apply" /> 音乐</label>
+        <label class="row" style="gap: 4px"><input v-model="local.ambient" type="checkbox" @change="apply" /> 环境声</label>
+        <label class="row" style="gap: 4px"><input v-model="local.voice" type="checkbox" @change="apply" /> 方言语音</label>
+      </div>
+      <h3>键位（12 组）</h3>
+      <div class="kv" style="grid-template-columns: 90px 1fr; font-size: 12px">
+        <template v-for="k in keys" :key="k[0]">
+          <span class="mono" style="font-weight: 700">{{ k[0] }}</span><span>{{ k[1] }}</span>
+        </template>
+      </div>
+      <h3>关于</h3>
+      <p class="hint">{{ store.content?.attribution.osm }}<br />{{ store.content?.attribution.disclaimer }}<br />世界版本 {{ store.manifest?.world_version }} · 内容版本 {{ store.content?.content_version }} · 构建 {{ store.meta?.app_build }}</p>
+      <div class="row between" style="margin-top: 14px">
+        <button class="btn ghost sm" @click="emit('close')">继续逛南昌</button>
+        <button class="btn" @click="emit('open-panel', 'auth')">{{ store.isLoggedIn ? '切换账号' : '注册 / 登录' }}</button>
+      </div>
+    </div>
+  </div>
+</template>

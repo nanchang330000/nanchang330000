@@ -1,0 +1,16 @@
+# local env and build output
+deploy/.env
+.env
+world-build/
+web/node_modules/
+node_modules/
+web/dist/
+admin/node_modules/
+admin/dist/
+server/bin/
+*.log
+.DS_Store
+web/playwright-report/
+web/test-results/
+pipeline/.venv/
+__pycache__/

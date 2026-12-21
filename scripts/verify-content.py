@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Validate content/content.json before build: IDs, references, review fields."""
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+path = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "content" / "content.json"
+content = json.loads(path.read_text(encoding="utf-8"))
+errors = []
+ids = set()
+
+def add_id(value, where):
+    if not isinstance(value, str) or not value:
+        errors.append(f"{where}: missing id")
+        return
+    if value in ids:
+        errors.append(f"duplicate id: {value}")
+    ids.add(value)
+
+groups = ["landmarks", "crossings", "stamps", "streets", "foods", "uniforms", "voices",
+          "vehicles", "apartments", "quests", "events", "dignity_zones", "dignity_content",
+          "early_stalls", "extra_pois", "titles"]
+for g in groups:
+    items = content.get(g)
+    if not items:
+        errors.append(f"missing group: {g}")
+        continue
+    for item in items:
+        add_id(item.get("id"), g)
+for st in content["metro"]["stations"]:
+    add_id(st["id"], "metro.stations")
+for t in content["landmark_tasks"]:
+    add_id(t["id"], "landmark_tasks")
+
+landmark_ids = {x["id"] for x in content["landmarks"]}
+stamp_ids = {x["id"] for x in content["stamps"]}
+station_ids = {s["id"] for s in content["metro"]["stations"]}
+line_ids = {l["id"] for l in content["metro"]["lines"]}
+zone_ids = {z["id"] for z in content["dignity_zones"]}
+street_ids = {s["id"] for s in content["streets"]}
+
+for c in content["crossings"]:
+    if c["stamp_id"] not in stamp_ids:
+        errors.append(f"crossing {c['id']}: unknown stamp {c['stamp_id']}")
+for s in content["metro"]["stations"]:
+    if s["line"] not in line_ids:
+        errors.append(f"station {s['id']}: unknown line")
+for seg in content["metro"]["rideable_segments"]:
+    if seg["from"] not in station_ids or seg["to"] not in station_ids:
+        errors.append("rideable segment references unknown station")
+for t in content["landmark_tasks"]:
+    if t["landmark_id"] not in landmark_ids or t["stamp_id"] not in stamp_ids:
+        errors.append(f"task {t['id']}: bad reference")
+    if not t.get("questions") or t.get("pass_correct", 99) > len(t["questions"]):
+        errors.append(f"task {t['id']}: invalid questions")
+    for q in t.get("questions", []):
+        if not (0 <= q.get("answer_index", -1) < len(q.get("options", []))):
+            errors.append(f"task {t['id']}: answer_index out of range")
+for e in content["events"]:
+    if e["landmark_id"] not in landmark_ids:
+        errors.append(f"event {e['id']}: unknown landmark")
+for d in content["dignity_content"]:
+    if not d.get("reviewed_by") or not d.get("reviewed_at"):
+        errors.append(f"{d.get('id')}: missing reviewed_by or reviewed_at")
+    if d["zone_id"] not in zone_ids:
+        errors.append(f"{d['id']}: unknown zone {d['zone_id']}")
+for f in content["foods"]:
+    if f.get("street_id") and f["street_id"] not in street_ids:
+        errors.append(f"food {f['id']}: unknown street")
+for s in content["streets"]:
+    for fid in s.get("food_ids", []):
+        if fid not in {f["id"] for f in content["foods"]}:
+            errors.append(f"street {s['id']}: unknown food {fid}")
+
+poi_count = (len(content["landmarks"]) + len(content["metro"]["stations"]) + len(content["streets"])
+             + len(content["foods"]) + len(content["early_stalls"]) + len(content["crossings"])
+             + len(content["apartments"]) + len(content["extra_pois"]) + 1)
+if poi_count != 60:
+    errors.append(f"poi count {poi_count} != 60")
+
+evil = re.compile(r"[<>/\"'`]")
+for key in ("nickname",):
+    pass
+
+if errors:
+    for e in errors:
+        print("content error:", e, file=sys.stderr)
+    sys.exit(1)
+print(f"content ok: ids={len(ids)} landmarks={len(content['landmarks'])} stamps={len(content['stamps'])} "
+      f"pois={poi_count} voices={len(content['voices'])} uniforms={len(content['uniforms'])}")

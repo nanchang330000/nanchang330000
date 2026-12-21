@@ -1,0 +1,1141 @@
+import * as THREE from 'three';
+import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
+import { buildBridgeDeck, buildLandmark, buildStall, buildStationSign } from './landmarks';
+import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, zoneAt } from './worldMath';
+import { eventWindow, formatCountdown } from './events';
+import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
+import { useSessionStore } from '../stores/session';
+import { track } from '../analytics/track';
+
+export interface Interactable {
+  id: string;
+  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra';
+  title: string;
+  action: string;
+  x: number;
+  z: number;
+  radius: number;
+  data: Record<string, unknown>;
+}
+
+export interface PromptInfo { title: string; action: string }
+export interface ScreenPeer { id: string; nickname: string; sx: number; sy: number; distance: number }
+export interface MinimapState { x: number; z: number; yaw: number }
+export interface EngineCallbacks {
+  onOpenPanel(panel: string, payload?: unknown): void;
+  onPrompt(info: PromptInfo | null): void;
+  onMinimap(s: MinimapState): void;
+  onDignity(zone: DignityZone | null): void;
+  onPeersScreen(peers: ScreenPeer[]): void;
+  onPresenceStatus(status: PresenceStatus): void;
+  onEventHint(text: string | null): void;
+  onFountainWindow(active: boolean): void;
+  onFlagWindow(active: boolean): void;
+  onFerris(active: boolean): void;
+  onBootReady(loadMs: number): void;
+}
+
+interface TileVisual { mesh: THREE.InstancedMesh; buildings: TileBuilding[] }
+interface PeerVisual { group: THREE.Group; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
+
+const FERRIS_MS = 12000;
+const BUILDING_COLORS = [0xd9d2c2, 0xcfc6b3, 0xc4baa6, 0xbdb5a5, 0xd6c9b4, 0xa9a294, 0xc9bfae, 0xbfc5cc];
+
+export class Engine {
+  private store = useSessionStore();
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private raf = 0;
+  private lastT = 0;
+  private disposed = false;
+  private inputEnabled = true;
+  private keys = new Set<string>();
+  private dragging = false;
+  private pointerLocked = false;
+
+  private manifest!: Manifest;
+  private content!: ContentPack;
+  private tiles = new Map<string, TileVisual>();
+  private loadingTiles = new Set<string>();
+  private colliders: TileBuilding[] = [];
+  private colliderTile = '';
+
+  private player = new THREE.Group();
+  private playerBody!: THREE.Mesh;
+  private pos = { x: 0, z: 0 };
+  private yaw = 0;
+  private camYaw = 0;
+  private camPitch = 0.32;
+  private camDist = 9;
+  private jumpY = 0;
+  private velY = 0;
+  private anim = 'idle';
+  private riding = false;
+  private vehicleReady = false;
+  private vehiclePos = { x: 0, z: 0 };
+  private vehicleMesh: THREE.Group | null = null;
+  private vehicleKind = 'ebike';
+  private moving = false;
+
+  private interactables: Interactable[] = [];
+  private nearest: Interactable | null = null;
+  private landmarkGroups = new Map<string, THREE.Group>();
+  private fountainJets: THREE.Group | null = null;
+  private ferrisWheel: THREE.Group | null = null;
+  private ferris = { active: false, startedAt: 0, savedX: 0, savedZ: 0 };
+
+  private dignityZone: DignityZone | null = null;
+  private dignitySince = 0;
+  private crossingCheckAt = 0;
+  private fountain = { inRadiusSince: 0, attendedKey: '', hint: '' };
+  private flag = { dwellStart: 0, watchedKey: '' };
+  private eventCheckAt = 0;
+  private streamAt = 0;
+  private minimapAt = 0;
+  private booted = false;
+  private bootStart = typeof performance !== 'undefined' ? performance.now() : 0;
+  private apartmentLeft = false;
+
+  private presence: PresenceClient | null = null;
+  private presenceCheckAt = 0;
+  private presenceSendAt = 0;
+  private presenceStatus: PresenceStatus = 'disabled';
+  private peers = new Map<string, PeerState>();
+  private peerVisuals = new Map<string, PeerVisual>();
+  private presenceSeq = 0;
+
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    manifest: Manifest,
+    content: ContentPack,
+    private cb: EngineCallbacks,
+  ) {
+    this.manifest = manifest;
+    this.content = content;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
+    this.camera = new THREE.PerspectiveCamera(62, (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight), 0.3, 5200);
+    this.scene.background = new THREE.Color(0xc9dce8);
+    this.scene.fog = new THREE.Fog(0xc9dce8, 650, 2400);
+  }
+
+  start(): void {
+    this.buildStaticWorld();
+    this.initPlayer();
+    this.bindInput();
+    this.lastT = performance.now();
+    const loop = (t: number) => {
+      if (this.disposed) return;
+      const dt = Math.min(0.05, Math.max(0.001, (t - this.lastT) / 1000));
+      this.lastT = t;
+      this.update(dt, t);
+      this.renderer.render(this.scene, this.camera);
+      this.raf = requestAnimationFrame(loop);
+    };
+    this.raf = requestAnimationFrame(loop);
+    this.prewarm();
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.unbindInput();
+    this.presence?.close();
+    this.presence = null;
+    for (const tile of this.tiles.values()) {
+      this.scene.remove(tile.mesh);
+      tile.mesh.geometry.dispose();
+    }
+    this.tiles.clear();
+    (this.renderer as unknown as { dispose?: () => void }).dispose?.();
+  }
+
+  setInputEnabled(flag: boolean): void {
+    this.inputEnabled = flag;
+    if (!flag) this.keys.clear();
+  }
+
+  refreshInputFocus(): void {
+    if (this.inputEnabled) this.requestPointerLockSafe();
+  }
+
+  // ---------- world construction ----------
+
+  private buildStaticWorld(): void {
+    const span = this.manifest.world_span_m;
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(span, span),
+      new THREE.MeshLambertMaterial({ color: 0xd8d1c1 }),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(span / 2, -0.03, span / 2);
+    this.scene.add(ground);
+
+    this.scene.add(new THREE.HemisphereLight(0xf5f8ff, 0x8a8272, 1.15));
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
+    sun.position.set(1200, 1800, 600);
+    this.scene.add(sun);
+
+    // water
+    const waterMat = new THREE.MeshLambertMaterial({ color: 0x4f86b5, transparent: true, opacity: 0.92 });
+    const addWater = (polygon: number[][] | number[][][]) => {
+      const pts = polygon as number[][];
+      const shape = new THREE.Shape();
+      pts.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z); });
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, waterMat);
+      mesh.position.y = 0.07;
+      this.scene.add(mesh);
+    };
+    addWater(this.manifest.water.river.polygon);
+    for (const lake of this.manifest.water.lakes) addWater(lake.polygon);
+
+    // roads
+    const roadMats: Record<string, THREE.MeshLambertMaterial> = {
+      arterial: new THREE.MeshLambertMaterial({ color: 0x9d9689 }),
+      bridge: new THREE.MeshLambertMaterial({ color: 0x8b8477 }),
+      tunnel: new THREE.MeshLambertMaterial({ color: 0x56524c }),
+    };
+    for (const road of this.manifest.roads) {
+      if (road.crossing_id) continue;
+      const positions: number[] = [];
+      const indices: number[] = [];
+      const hw = road.width / 2;
+      road.points.forEach(([x, z], i) => {
+        const prev = road.points[Math.max(0, i - 1)];
+        const next = road.points[Math.min(road.points.length - 1, i + 1)];
+        const dx = next[0] - prev[0];
+        const dz = next[1] - prev[1];
+        const len = Math.hypot(dx, dz) || 1;
+        const px = (-dz / len) * hw;
+        const pz = (dx / len) * hw;
+        positions.push(x + px, 0.045, z + pz, x - px, 0.045, z - pz);
+        if (i < road.points.length - 1) {
+          const a = i * 2;
+          indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setIndex(indices);
+      geo.computeVertexNormals();
+      this.scene.add(new THREE.Mesh(geo, roadMats[road.class] ?? roadMats.arterial));
+    }
+
+    // bridges & tunnel deck
+    for (const bridge of this.manifest.bridges) {
+      this.scene.add(buildBridgeDeck(bridge));
+    }
+
+    // landmarks
+    for (const lm of this.content.landmarks) {
+      const group = buildLandmark(lm.id);
+      if (group) {
+        group.position.set(lm.pos.x, 0, lm.pos.z);
+        this.scene.add(group);
+        this.landmarkGroups.set(lm.id, group);
+        if (lm.id === 'lm_qiushui_square') {
+          const jets = group.userData.fountainJets as THREE.Group | undefined;
+          if (jets) { this.fountainJets = jets; jets.visible = false; }
+        }
+        if (lm.id === 'lm_nc_star') {
+          const wheel = group.userData.wheel as THREE.Group | undefined;
+          if (wheel) this.ferrisWheel = wheel;
+        }
+      }
+      this.addMarker(lm.pos.x, lm.pos.z, 0xf2c14e, lm.radius_m * 0.35);
+      this.interactables.push({
+        id: lm.id, kind: 'landmark', title: lm.name,
+        action: lm.level === 'L2' ? '交互' : '查看',
+        x: lm.pos.x, z: lm.pos.z,
+        radius: lm.level === 'L2' ? 26 : 18,
+        data: { landmark: lm },
+      });
+    }
+
+    // metro station entrances
+    const lineColors = new Map(this.content.metro.lines.map((l) => [l.id, l.color]));
+    for (const st of this.content.metro.stations) {
+      const sign = buildStationSign(lineColors.get(st.line) ?? '#c8402e');
+      sign.position.set(st.pos.x, 0, st.pos.z);
+      this.scene.add(sign);
+      this.addMarker(st.pos.x, st.pos.z, 0xc8402e, 3.2);
+      this.interactables.push({
+        id: st.id, kind: 'station', title: st.name + '站',
+        action: st.rideable ? '乘车' : '查看站点',
+        x: st.pos.x, z: st.pos.z, radius: 10,
+        data: { station: st },
+      });
+    }
+
+    // early breakfast stalls
+    for (const stall of this.content.early_stalls) {
+      const g = buildStall();
+      g.position.set(stall.pos.x, 0, stall.pos.z);
+      this.scene.add(g);
+      this.addMarker(stall.pos.x, stall.pos.z, 0xf2c14e, 3.6);
+      this.interactables.push({
+        id: stall.id, kind: 'stall', title: stall.name, action: '开始过早摊',
+        x: stall.pos.x, z: stall.pos.z, radius: 7,
+        data: { stall },
+      });
+    }
+
+    // streets, foods, extra POIs
+    for (const s of this.content.streets) {
+      this.addMarker(s.pos.x, s.pos.z, 0x0f7a6a, 4.5);
+      this.interactables.push({ id: s.id, kind: 'street', title: s.name, action: '查看街区', x: s.pos.x, z: s.pos.z, radius: 14, data: { street: s } });
+    }
+    for (const f of this.content.foods) {
+      this.addMarker(f.pos.x, f.pos.z, 0xc8402e, 2.4);
+      this.interactables.push({ id: f.id, kind: 'food', title: f.name, action: '查看美食', x: f.pos.x, z: f.pos.z, radius: 9, data: { food: f } });
+    }
+    for (const e of this.content.extra_pois) {
+      this.addMarker(e.pos.x, e.pos.z, 0x2f62c9, 2.4);
+      this.interactables.push({ id: e.id, kind: 'extra', title: e.name, action: '查看', x: e.pos.x, z: e.pos.z, radius: 9, data: { poi: e } });
+    }
+
+    // apartment building
+    const apt = this.content.apartments[0];
+    const aptMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(22, 42, 16),
+      new THREE.MeshLambertMaterial({ color: 0xb7c2cc }),
+    );
+    aptMesh.position.set(apt.spawn.x - 2, 21, apt.spawn.z - 10);
+    this.scene.add(aptMesh);
+    this.addMarker(apt.spawn.x, apt.spawn.z, 0xf2c14e, 4);
+    this.interactables.push({
+      id: 'apt_1802', kind: 'apartment', title: '江景公寓 1802 室', action: '查看住所',
+      x: apt.spawn.x, z: apt.spawn.z, radius: 8, data: { apartment: apt },
+    });
+  }
+
+  private addMarker(x: number, z: number, color: number, radius: number): void {
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(Math.max(1.2, radius * 0.7), Math.max(1.7, radius * 0.86), 24),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, 0.09, z);
+    this.scene.add(ring);
+  }
+
+  private initPlayer(): void {
+    const spawn = this.manifest.spawn;
+    this.pos.x = spawn.x;
+    this.pos.z = spawn.z;
+    this.yaw = spawn.yaw;
+    this.camYaw = spawn.yaw;
+
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x0f7a6a });
+    this.playerBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.85, 4, 10), bodyMat);
+    this.playerBody.position.y = 1.1;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), new THREE.MeshLambertMaterial({ color: 0xf0c9a6 }));
+    head.position.y = 1.98;
+    this.player.add(this.playerBody, head);
+    this.player.position.set(this.pos.x, 0, this.pos.z);
+    this.player.rotation.y = this.yaw;
+    this.scene.add(this.player);
+    this.applyUniformColor();
+
+    this.vehiclePos.x = this.pos.x + 2;
+    this.vehiclePos.z = this.pos.z + 1;
+  }
+
+  private applyUniformColor(): void {
+    const c = this.content;
+    const active = this.store.activeUniformId;
+    const uniform = c.uniforms.find((u) => u.id === active);
+    const color = uniform?.palette?.[0] ?? '#0f7a6a';
+    (this.playerBody.material as THREE.MeshLambertMaterial).color.set(color);
+    this.rebuildVehicleMesh();
+  }
+
+  private rebuildVehicleMesh(): void {
+    if (this.vehicleMesh) {
+      this.scene.remove(this.vehicleMesh);
+      this.vehicleMesh = null;
+    }
+    const vid = this.store.activeVehicleId;
+    const v = this.content.vehicles.find((x) => x.id === vid) ?? this.content.vehicles[0];
+    this.vehicleKind = v?.kind ?? 'ebike';
+    const g = new THREE.Group();
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(this.vehicleKind === 'car' ? 3.6 : 1.5, this.vehicleKind === 'car' ? 1.1 : 0.55, this.vehicleKind === 'car' ? 1.8 : 0.55),
+      new THREE.MeshLambertMaterial({ color: this.vehicleKind === 'car' ? 0xc8402e : 0xf2c14e }),
+    );
+    frame.position.y = this.vehicleKind === 'car' ? 1.0 : 0.78;
+    g.add(frame);
+    if (this.vehicleKind === 'car') {
+      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 1.6), new THREE.MeshLambertMaterial({ color: 0x2c3a47 }));
+      cabin.position.set(-0.2, 1.9, 0);
+      g.add(cabin);
+    }
+    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x24262a });
+    const wheelGeo = new THREE.CylinderGeometry(this.vehicleKind === 'car' ? 0.42 : 0.34, this.vehicleKind === 'car' ? 0.42 : 0.34, 0.22, 10);
+    const offsets = this.vehicleKind === 'car' ? [[-1.2, 1.0, 0.9], [1.2, 1.0, 0.9], [-1.2, 1.0, -0.9], [1.2, 1.0, -0.9]] : [[0.62, 0.42, 0], [-0.62, 0.42, 0]];
+    for (const [wx, wy, wz] of offsets) {
+      const w = new THREE.Mesh(wheelGeo, wheelMat);
+      w.rotation.x = Math.PI / 2;
+      w.position.set(wx, wy, wz);
+      g.add(w);
+    }
+    g.visible = false;
+    this.vehicleMesh = g;
+    this.scene.add(g);
+  }
+
+  // ---------- input ----------
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (!this.inputEnabled) return;
+    const code = e.code;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+    this.keys.add(code);
+    if (e.repeat) return;
+    switch (code) {
+      case 'KeyE': this.onInteractKey(); break;
+      case 'KeyV': this.toggleVehicle(); break;
+      case 'KeyM': this.cb.onOpenPanel('map'); break;
+      case 'KeyJ': this.cb.onOpenPanel('quests'); break;
+      case 'KeyP': this.cb.onOpenPanel('passport'); break;
+      case 'KeyC': this.cb.onOpenPanel('resident'); break;
+      case 'KeyG': this.cb.onOpenPanel('shop'); break;
+      case 'Escape': this.cb.onOpenPanel('settings'); break;
+      default: break;
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => { this.keys.delete(e.code); };
+  private onBlur = (): void => { this.keys.clear(); };
+  private onMouseMove = (e: MouseEvent): void => {
+    if (!this.inputEnabled) return;
+    if (!this.pointerLocked && !this.dragging) return;
+    const dx = e.movementX ?? 0;
+    const dy = e.movementY ?? 0;
+    this.camYaw -= dx * 0.0026;
+    this.camPitch = Math.max(0.06, Math.min(1.15, this.camPitch + dy * 0.0022));
+  };
+  private onMouseDown = (e: MouseEvent): void => { if (e.button === 0) this.dragging = true; };
+  private onMouseUp = (): void => { this.dragging = false; };
+  private onWheel = (e: WheelEvent): void => {
+    if (!this.inputEnabled) return;
+    this.camDist = Math.max(3.5, Math.min(14, this.camDist + e.deltaY * 0.01));
+  };
+  private onPointerLockChange = (): void => { this.pointerLocked = document.pointerLockElement === this.canvas; };
+  private requestPointerLockSafe(): void {
+    if (this.pointerLocked) return;
+    try {
+      const maybe = (this.canvas as HTMLCanvasElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock?.();
+      if (maybe && typeof (maybe as Promise<void>).catch === 'function') (maybe as Promise<void>).catch(() => undefined);
+    } catch { /* pointer lock is optional */ }
+  }
+
+  private onCanvasClick = (): void => {
+    if (!this.inputEnabled) return;
+    this.requestPointerLockSafe();
+  };
+  private onResize = (): void => {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  };
+
+  private bindInput(): void {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mouseup', this.onMouseUp);
+    this.canvas.addEventListener('mousedown', this.onMouseDown);
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: true });
+    this.canvas.addEventListener('click', this.onCanvasClick);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    window.addEventListener('resize', this.onResize);
+  }
+
+  private unbindInput(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    this.canvas.removeEventListener('mousedown', this.onMouseDown);
+    this.canvas.removeEventListener('wheel', this.onWheel);
+    this.canvas.removeEventListener('click', this.onCanvasClick);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    window.removeEventListener('resize', this.onResize);
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
+  }
+
+  // ---------- tiles & streaming ----------
+
+  private tileKey(col: number, row: number): string { return `t_${col}_${row}`; }
+
+  private async loadTile(col: number, row: number): Promise<void> {
+    const { cols, rows } = this.manifest.grid;
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return;
+    const key = this.tileKey(col, row);
+    if (this.tiles.has(key) || this.loadingTiles.has(key)) return;
+    const info = this.manifest.tiles.find((t) => t.id === key);
+    if (!info) return;
+    this.loadingTiles.add(key);
+    try {
+      const res = await fetch(`/world/${info.file}`, { cache: 'force-cache' });
+      if (!res.ok) throw new Error('tile ' + key);
+      const doc = (await res.json()) as TileDoc;
+      if (this.disposed || this.tiles.has(key)) return;
+      const count = doc.buildings.length;
+      const geo = new THREE.BoxGeometry(1, 1, 1);
+      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, count));
+      const m = new THREE.Matrix4();
+      const color = new THREE.Color();
+      doc.buildings.forEach((b, i) => {
+        m.makeScale(b.w, b.h, b.d);
+        m.setPosition(b.x, b.h / 2, b.z);
+        mesh.setMatrixAt(i, m);
+        const idx = Math.floor(hash2(b.x, b.z) * BUILDING_COLORS.length) % BUILDING_COLORS.length;
+        color.setHex(BUILDING_COLORS[idx]);
+        mesh.setColorAt(i, color);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      this.scene.add(mesh);
+      this.tiles.set(key, { mesh, buildings: doc.buildings });
+    } catch {
+      // tile fetch failure leaves the tile empty; the next stream tick retries
+    } finally {
+      this.loadingTiles.delete(key);
+    }
+  }
+
+  private updateStreaming(now: number, force = false): void {
+    if (!force && now - this.streamAt < 300) return;
+    this.streamAt = now;
+    const size = this.manifest.tile_size_m;
+    const pc = Math.floor(this.pos.x / size);
+    const pr = Math.floor(this.pos.z / size);
+    for (let dc = -2; dc <= 2; dc++) {
+      for (let dr = -2; dr <= 2; dr++) {
+        void this.loadTile(pc + dc, pr + dr);
+      }
+    }
+    for (const [key, visual] of this.tiles) {
+      const [, c, r] = key.split('_');
+      const col = Number(c);
+      const row = Number(r);
+      if (Math.abs(col - pc) > 3 || Math.abs(row - pr) > 3) {
+        this.scene.remove(visual.mesh);
+        visual.mesh.geometry.dispose();
+        this.tiles.delete(key);
+      }
+    }
+    const nearKey = this.tileKey(pc, pr);
+    if (nearKey !== this.colliderTile) {
+      this.colliderTile = nearKey;
+      const list: TileBuilding[] = [];
+      for (let dc = -1; dc <= 1; dc++) {
+        for (let dr = -1; dr <= 1; dr++) {
+          const t = this.tiles.get(this.tileKey(pc + dc, pr + dr));
+          if (t) list.push(...t.buildings);
+        }
+      }
+      this.colliders = list;
+    }
+  }
+
+  private prewarm(): void {
+    this.updateStreaming(performance.now(), true);
+    const check = () => {
+      if (this.disposed || this.booted) return;
+      const size = this.manifest.tile_size_m;
+      const pc = Math.floor(this.pos.x / size);
+      const pr = Math.floor(this.pos.z / size);
+      if (this.tiles.has(this.tileKey(pc, pr))) {
+        this.booted = true;
+        this.cb.onBootReady(Math.round(performance.now()));
+      } else {
+        setTimeout(check, 50);
+      }
+    };
+    setTimeout(check, 30);
+  }
+
+  // ---------- interactions ----------
+
+  private findNearest(): Interactable | null {
+    let best: Interactable | null = null;
+    let bestD = Infinity;
+    for (const it of this.interactables) {
+      const d = dist(this.pos.x, this.pos.z, it.x, it.z);
+      if (d <= it.radius && d < bestD) {
+        // skip vehicle pickup prompt when it is the player's own parked vehicle
+        best = it;
+        bestD = d;
+      }
+    }
+    return best;
+  }
+
+  private interact(): void {
+    if (this.ferris.active) return;
+    const it = this.nearest;
+    if (!it) return;
+    if (this.riding) { this.dismount(); return; }
+    switch (it.kind) {
+      case 'apartment':
+        this.cb.onOpenPanel('info', {
+          subtitle: '住所',
+          title: it.title,
+          body: '这是你在南昌的家。楼下可以取共享电单车，出门向东就是赣江与秋水广场。按 C 查看居民证。',
+        });
+        break;
+      case 'stall':
+        this.cb.onOpenPanel('minigame', { stall: it.data.stall });
+        break;
+      case 'station': {
+        const st = it.data.station as { rideable: boolean; name: string; intro: string };
+        if (st.rideable) this.cb.onOpenPanel('metro', { station: it.data.station });
+        else this.cb.onOpenPanel('info', { subtitle: '地铁站', title: it.title, body: st.intro });
+        break;
+      }
+      case 'landmark': {
+        const lm = it.data.landmark as Landmark;
+        if (lm.interaction === 'poem') {
+          this.cb.onOpenPanel('poem', { landmark: lm });
+        } else if (lm.interaction === 'ferris') {
+          this.startFerris();
+        } else if (lm.interaction === 'flag' || lm.interaction === 'museum') {
+          const zoneId = lm.id === 'lm_bayi_square' ? 'zone_dignity_bayi_square' : 'zone_dignity_bayi_memorial';
+          this.cb.onOpenPanel('dignity', { zoneId, landmark: lm });
+        } else if (lm.interaction === 'fountain') {
+          void this.claimStamp('stamp_qiushui', 'arrive').then(() => {
+            this.cb.onOpenPanel('info', { subtitle: '地标 · 秋水广场', title: lm.name, body: lm.poi_text, event: 'ev_fountain_daily' });
+          });
+        } else {
+          this.cb.onOpenPanel('info', { subtitle: '地标', title: lm.name, body: lm.poi_text, tags: lm.tags });
+        }
+        break;
+      }
+      case 'street': {
+        const s = it.data.street as { name: string; intro: string };
+        this.cb.onOpenPanel('info', { subtitle: '街区', title: s.name, body: s.intro });
+        break;
+      }
+      case 'food': {
+        const f = it.data.food as { name: string; intro: string };
+        this.cb.onOpenPanel('info', { subtitle: '美食', title: f.name, body: f.intro });
+        break;
+      }
+      case 'extra': {
+        const p = it.data.poi as { name: string; poi_text: string };
+        this.cb.onOpenPanel('info', { subtitle: '南昌生活点', title: p.name, body: p.poi_text });
+        break;
+      }
+      default: break;
+    }
+  }
+
+  private async claimStamp(stampId: string, source: string): Promise<void> {
+    if (this.store.stamps.includes(stampId)) return;
+    try {
+      const res = await this.store.grantStamp(stampId, source);
+      if (!res.granted) return;
+      const stamp = this.content.stamps.find((s) => s.id === stampId);
+      this.store.toast(`获得印章：${stamp?.name ?? stampId}，洪城币 +${res.reward}`, 'success');
+      if (res.quest_completed) this.toastQuest(res.quest_completed);
+    } catch {
+      // offline or rate limited; retried when the player passes the trigger again
+    }
+  }
+
+  private toastQuest(questId: string): void {
+    const q = this.content.quests.find((x) => x.id === questId);
+    if (q) this.store.toast(`任务完成：${q.title}，奖励 ${q.reward} 洪城币`, 'success');
+  }
+
+  private async completeDownstairsOnce(): Promise<void> {
+    if (this.store.quests.includes('q_downstairs')) return;
+    try {
+      const res = await this.store.completeDownstairs();
+      if (res) this.store.toast(`任务完成：下楼取车，奖励 ${res.reward} 洪城币`, 'success');
+    } catch { /* retry next time */ }
+  }
+
+  private toggleVehicle(): void {
+    if (this.ferris.active) return;
+    if (this.riding) { this.dismount(); return; }
+    const zone = this.dignityActiveZone();
+    if (zone) { this.store.toast('庄重区内请步行，不使用载具', 'warn'); return; }
+    if (!this.vehicleReady) {
+      const fx = Math.sin(this.yaw);
+      const fz = Math.cos(this.yaw);
+      this.vehiclePos.x = this.pos.x + fx * 2.4;
+      this.vehiclePos.z = this.pos.z + fz * 2.4;
+      if (!canStand(this.vehiclePos.x, this.vehiclePos.z, this.manifest)) {
+        this.vehiclePos.x = this.pos.x;
+        this.vehiclePos.z = this.pos.z;
+      }
+      this.vehicleReady = true;
+      this.store.toast(`已呼叫${this.currentVehicleName()}`, 'info');
+      void this.completeDownstairsOnce();
+      return;
+    }
+    // bring the vehicle next to the player
+    this.vehiclePos.x = this.pos.x + Math.sin(this.yaw) * 2.4;
+    this.vehiclePos.z = this.pos.z + Math.cos(this.yaw) * 2.4;
+    this.store.toast(`${this.currentVehicleName()}已停到身边，按 E 上车`, 'info');
+  }
+
+  private currentVehicleName(): string {
+    const v = this.content.vehicles.find((x) => x.id === this.store.activeVehicleId);
+    return v?.name ?? '共享电单车';
+  }
+
+  private currentVehicleSpeed(): number {
+    const v = this.content.vehicles.find((x) => x.id === this.store.activeVehicleId);
+    return (v?.max_speed_kmh ?? 25) / 3.6;
+  }
+
+  private mount(): void {
+    if (!this.vehicleReady || this.riding) return;
+    const zone = this.dignityActiveZone();
+    if (zone) { this.store.toast('庄重区内请步行，不使用载具', 'warn'); return; }
+    this.riding = true;
+    void this.completeDownstairsOnce();
+  }
+
+  private dismount(auto = false): void {
+    if (!this.riding) return;
+    this.riding = false;
+    // place the vehicle a couple of metres to the side
+    this.vehiclePos.x = this.pos.x + Math.cos(this.yaw) * 2.2;
+    this.vehiclePos.z = this.pos.z - Math.sin(this.yaw) * 2.2;
+    if (!canStand(this.vehiclePos.x, this.vehiclePos.z, this.manifest)) {
+      this.vehiclePos.x = this.pos.x;
+      this.vehiclePos.z = this.pos.z;
+    }
+    if (!auto) this.store.toast('已下车', 'info');
+  }
+
+  private dignityActiveZone(): DignityZone | null {
+    if (this.store.flags.dignity_mode_enabled === false) return null;
+    return zoneAt(this.pos.x, this.pos.z, this.content.dignity_zones);
+  }
+
+  private startFerris(): void {
+    if (this.ferris.active) return;
+    if (this.riding) this.dismount(true);
+    this.ferris = { active: true, startedAt: performance.now(), savedX: this.pos.x, savedZ: this.pos.z };
+    this.cb.onFerris(true);
+    this.store.toast('登上南昌之星，看一江两岸灯光', 'info');
+  }
+
+  teleportTo(x: number, z: number): void {
+    this.pos.x = x;
+    this.pos.z = z;
+    this.jumpY = 0;
+    this.velY = 0;
+  }
+
+  skipFerris(): void {
+    if (!this.ferris.active) return;
+    this.ferris.active = false;
+    this.pos.x = this.ferris.savedX;
+    this.pos.z = this.ferris.savedZ;
+    this.cb.onFerris(false);
+  }
+
+  private updateFerris(now: number): void {
+    const star = this.content.landmarks.find((l) => l.id === 'lm_nc_star');
+    if (!star) return;
+    const elapsed = now - this.ferris.startedAt;
+    if (elapsed >= FERRIS_MS) {
+      this.skipFerris();
+      return;
+    }
+    const a = (elapsed / FERRIS_MS) * Math.PI * 2;
+    const radius = 44;
+    this.camera.position.set(star.pos.x + Math.cos(a) * radius, 52 + Math.sin(a * 2) * 5, star.pos.z + Math.sin(a) * radius);
+    this.camera.lookAt(star.pos.x, 44, star.pos.z);
+  }
+
+  // ---------- presence ----------
+
+  private updatePresence(now: number): void {
+    if (now - this.presenceCheckAt > 2000) {
+      this.presenceCheckAt = now;
+      const want = this.store.isLoggedIn && this.store.flags.presence_enabled !== false;
+      if (want && !this.presence) {
+        this.presence = new PresenceClient({
+          onPeers: (peers) => { this.peers.clear(); peers.forEach((p) => this.peers.set(p.id, p)); },
+          onStatus: (status) => {
+            this.presenceStatus = status;
+            this.cb.onPresenceStatus(status);
+            if (status === 'connected') track('presence_connected', { peers: this.peers.size });
+            if (status === 'disconnected') track('presence_disconnected', { reason: 'socket_closed' });
+          },
+          onEvent: () => undefined,
+        });
+        this.presence.connect();
+      } else if (!want && this.presence) {
+        this.presence.close();
+        this.presence = null;
+        this.peers.clear();
+        this.presenceStatus = 'disabled';
+        this.cb.onPresenceStatus('disabled');
+      } else if (!want && this.presenceStatus !== 'disabled') {
+        this.presenceStatus = 'disabled';
+        this.cb.onPresenceStatus('disabled');
+      }
+    }
+    if (this.presence && now - this.presenceSendAt >= 100) {
+      this.presenceSendAt = now;
+      this.presenceSeq += 1;
+      this.presence.sendState({
+        x: Math.round(this.pos.x * 100) / 100, y: 0, z: Math.round(this.pos.z * 100) / 100,
+        yaw: Math.round(this.yaw * 1000) / 1000, anim: this.anim,
+        vehicle: this.riding ? this.store.activeVehicleId : null,
+        uniform: this.store.activeUniformId,
+      });
+    }
+  }
+
+  private updatePeerVisuals(dt: number): void {
+    for (const [id, peer] of this.peers) {
+      let vis = this.peerVisuals.get(id);
+      if (!vis) {
+        const group = new THREE.Group();
+        const uniform = this.content.uniforms.find((u) => u.id === peer.uniform);
+        const color = uniform?.palette?.[0] ?? '#3a6ea5';
+        const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.4, 0.8, 4, 8), new THREE.MeshLambertMaterial({ color }));
+        body.position.y = 1.05;
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshLambertMaterial({ color: 0xf0c9a6 }));
+        head.position.y = 1.9;
+        group.add(body, head);
+        this.scene.add(group);
+        vis = { group, x: peer.x, z: peer.z, yaw: peer.yaw, targetX: peer.x, targetZ: peer.z, targetYaw: peer.yaw };
+        this.peerVisuals.set(id, vis);
+      }
+      vis.targetX = peer.x;
+      vis.targetZ = peer.z;
+      vis.targetYaw = peer.yaw;
+      const k = Math.min(1, dt * 12);
+      vis.x += (vis.targetX - vis.x) * k;
+      vis.z += (vis.targetZ - vis.z) * k;
+      vis.yaw += (vis.targetYaw - vis.yaw) * k;
+      vis.group.position.set(vis.x, 0, vis.z);
+      vis.group.rotation.y = vis.yaw;
+    }
+    for (const [id, vis] of this.peerVisuals) {
+      if (!this.peers.has(id)) {
+        this.scene.remove(vis.group);
+        this.peerVisuals.delete(id);
+      }
+    }
+  }
+
+  private emitPeerLabels(): void {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    const out: ScreenPeer[] = [];
+    const v = new THREE.Vector3();
+    for (const [id, vis] of this.peerVisuals) {
+      v.set(vis.x, 2.5, vis.z).project(this.camera);
+      if (v.z > 1 || v.z < -1) continue;
+      const peer = this.peers.get(id);
+      if (!peer) continue;
+      const d = dist(this.pos.x, this.pos.z, vis.x, vis.z);
+      if (d > 100) continue;
+      out.push({ id, nickname: peer.nickname, sx: (v.x * 0.5 + 0.5) * w, sy: (-v.y * 0.5 + 0.5) * h, distance: d });
+    }
+    out.sort((a, b) => a.distance - b.distance);
+    this.cb.onPeersScreen(out.slice(0, 30));
+  }
+
+  // ---------- events ----------
+
+  private updateEvents(now: number): void {
+    if (now - this.eventCheckAt < 1000) return;
+    this.eventCheckAt = now;
+    const serverNow = this.store.serverNow();
+    const flags = this.store.flags;
+
+    // fountain
+    const fountainEv = this.content.events.find((e) => e.kind === 'fountain') as GameEvent | undefined;
+    let hint = '';
+    if (fountainEv && flags.fountain_event_enabled !== false) {
+      const win = eventWindow(fountainEv, serverNow);
+      const active = win.active;
+      if (this.fountainJets) this.fountainJets.visible = active;
+      this.cb.onFountainWindow(active);
+      const lm = this.content.landmarks.find((l) => l.id === fountainEv.landmark_id);
+      const d = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) : Infinity;
+      if (active) {
+        hint = `秋水广场喷泉进行中 · 还剩 ${formatCountdown(win.endsInMs)}`;
+        if (lm && d <= fountainEv.radius_m) {
+          if (!this.fountain.inRadiusSince) this.fountain.inRadiusSince = Date.now();
+          const dayKey = `${fountainEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
+          if (Date.now() - this.fountain.inRadiusSince >= fountainEv.min_stay_s * 1000 && this.fountain.attendedKey !== dayKey) {
+            this.fountain.attendedKey = dayKey;
+            void this.attendFountain();
+          }
+        } else {
+          this.fountain.inRadiusSince = 0;
+        }
+      } else {
+        this.fountain.inRadiusSince = 0;
+        if (win.dayMatches && win.startsInMs > 0 && win.startsInMs <= 5 * 60 * 1000) {
+          hint = `秋水广场喷泉 ${formatCountdown(win.startsInMs)} 后开始`;
+        }
+      }
+    } else {
+      if (this.fountainJets) this.fountainJets.visible = false;
+      this.cb.onFountainWindow(false);
+    }
+    if (hint !== this.fountain.hint) {
+      this.fountain.hint = hint;
+      this.cb.onEventHint(hint || null);
+    }
+
+    // flag ceremony
+    const flagEv = this.content.events.find((e) => e.kind === 'flag');
+    let flagActive = false;
+    if (flagEv && flags.flag_ceremony_enabled !== false) {
+      const win = eventWindow(flagEv, serverNow);
+      const lm = this.content.landmarks.find((l) => l.id === flagEv.landmark_id);
+      const near = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) <= flagEv.radius_m : false;
+      if (win.active && near) {
+        flagActive = true;
+        const key = `${flagEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
+        if (!this.flag.dwellStart) this.flag.dwellStart = Date.now();
+        if (Date.now() - this.flag.dwellStart >= flagEv.min_stay_s * 1000 && this.flag.watchedKey !== key) {
+          this.flag.watchedKey = key;
+          track('flag_ceremony_watched', { event_id: flagEv.id, dwell_ms: Date.now() - this.flag.dwellStart });
+        }
+      } else {
+        this.flag.dwellStart = 0;
+      }
+    } else {
+      this.flag.dwellStart = 0;
+    }
+    this.cb.onFlagWindow(flagActive);
+  }
+
+  private async attendFountain(): Promise<void> {
+    try {
+      const res = await this.store.attendFountain();
+      if (res.granted) {
+        this.store.toast(`秋水广场喷泉到场奖励，洪城币 +${res.reward}`, 'success');
+        if (res.stamp_granted) this.store.toast('获得印章：秋水广场', 'success');
+        if (res.quest_completed) this.toastQuest(res.quest_completed);
+      }
+    } catch {
+      this.fountain.attendedKey = '';
+    }
+  }
+
+  // ---------- frame update ----------
+
+  private update(dt: number, now: number): void {
+    if (this.ferris.active) {
+      this.updateFerris(now);
+      if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.25;
+      this.emitPeerLabels();
+      return;
+    }
+
+    this.handleMovement(dt);
+    this.updateStreaming(now);
+    this.updatePresence(now);
+    this.updatePeerVisuals(dt);
+    this.updateEvents(now);
+
+    if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.06;
+    if (this.fountainJets?.visible) {
+      const t = now / 1000;
+      this.fountainJets.children.forEach((child, i) => {
+        const s = 0.75 + 0.25 * Math.sin(t * 2.2 + i * 0.9);
+        child.scale.y = s;
+      });
+    }
+
+    // nearest interactable prompt
+    const near = this.findNearest();
+    const promptChanged = (near?.id ?? '') !== (this.nearest?.id ?? '');
+    this.nearest = near;
+    if (promptChanged) {
+      this.cb.onPrompt((() => {
+        if (this.riding) return { title: this.currentVehicleName(), action: '下车' };
+        if (!near) return null;
+        return { title: near.title, action: near.action };
+      })());
+    }
+
+    if (this.blockedByPanel) {
+      this.keys.clear();
+    }
+
+    // crossing stamps
+    if (now - this.crossingCheckAt > 400) {
+      this.crossingCheckAt = now;
+      for (const bridge of this.manifest.bridges) {
+        if (!this.store.stamps.includes(bridge.stamp_id) && inCrossing(this.pos.x, this.pos.z, bridge)) {
+          void this.claimStamp(bridge.stamp_id, 'crossing');
+        }
+      }
+    }
+
+    // minimap
+    if (now - this.minimapAt > 100) {
+      this.minimapAt = now;
+      this.cb.onMinimap({ x: this.pos.x, z: this.pos.z, yaw: this.camYaw });
+      this.emitPeerLabels();
+    }
+  }
+
+  private blockedByPanel = false;
+
+  setPanelOpen(open: boolean): void {
+    this.blockedByPanel = open;
+    this.setInputEnabled(!open);
+  }
+
+  private handleMovement(dt: number): void {
+    const moving = this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD');
+    const fx = Math.sin(this.camYaw);
+    const fz = Math.cos(this.camYaw);
+    const rx = -Math.cos(this.camYaw);
+    const rz = Math.sin(this.camYaw);
+    let wx = 0;
+    let wz = 0;
+    if (this.keys.has('KeyW')) { wx += fx; wz += fz; }
+    if (this.keys.has('KeyS')) { wx -= fx; wz -= fz; }
+    if (this.keys.has('KeyD')) { wx += rx; wz += rz; }
+    if (this.keys.has('KeyA')) { wx -= rx; wz -= rz; }
+    const len = Math.hypot(wx, wz);
+    if (len > 0) { wx /= len; wz /= len; }
+
+    const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    let speed = this.riding ? this.currentVehicleSpeed() * (shift ? 1.2 : 1) : (shift ? 4.5 : 1.8);
+    const zone = this.dignityActiveZone();
+    if (zone) speed = Math.min(speed, zone.speed_limit_mps);
+
+    if (len > 0) {
+      const nx = this.pos.x + wx * speed * dt;
+      const nz = this.pos.z + wz * speed * dt;
+      if (canStand(nx, this.pos.z, this.manifest)) this.pos.x = nx;
+      if (canStand(this.pos.x, nz, this.manifest)) this.pos.z = nz;
+      // building collisions (only when not on a bridge deck)
+      if (!onCrossing(this.pos.x, this.pos.z, this.manifest)) {
+        const size = this.manifest.tile_size_m;
+        const pc = Math.floor(this.pos.x / size);
+        const pr = Math.floor(this.pos.z / size);
+        const near: TileBuilding[] = [];
+        for (let dc = -1; dc <= 1; dc++) {
+          for (let dr = -1; dr <= 1; dr++) {
+            const t = this.tiles.get(this.tileKey(pc + dc, pr + dr));
+            if (!t) continue;
+            for (const b of t.buildings) {
+              if (Math.abs(b.x - this.pos.x) < b.w / 2 + 30 && Math.abs(b.z - this.pos.z) < b.d / 2 + 30) near.push(b);
+            }
+          }
+        }
+        const pushed = pushCircleOut(this.pos.x, this.pos.z, 0.65, near);
+        if (canStand(pushed.x, pushed.z, this.manifest)) {
+          this.pos.x = pushed.x;
+          this.pos.z = pushed.z;
+        }
+      }
+      this.yaw = Math.atan2(wx, wz);
+    }
+
+    // jump
+    if (!this.riding && this.keys.has('Space') && this.jumpY <= 0.001) this.velY = 5.2;
+    if (this.jumpY > 0 || this.velY > 0) {
+      this.velY -= 15 * dt;
+      this.jumpY = Math.max(0, this.jumpY + this.velY * dt);
+      if (this.jumpY === 0) this.velY = 0;
+    }
+
+    // dignity zone transitions
+    const curZone = this.dignityActiveZone();
+    if ((curZone?.id ?? '') !== (this.dignityZone?.id ?? '')) {
+      if (this.dignityZone) {
+        track('dignity_zone_exit', { zone_id: this.dignityZone.id, dwell_ms: Date.now() - this.dignitySince });
+      }
+      this.dignityZone = curZone;
+      if (curZone) {
+        this.dignitySince = Date.now();
+        track('dignity_zone_enter', { zone_id: curZone.id });
+      }
+      this.cb.onDignity(curZone);
+    }
+    if (curZone && this.riding) this.dismount(true);
+
+    // apartment-left tracking for q_downstairs
+    const spawnX = this.manifest.spawn.x;
+    const spawnZ = this.manifest.spawn.z;
+    if (!this.apartmentLeft && dist(this.pos.x, this.pos.z, spawnX, spawnZ) > 10) {
+      this.apartmentLeft = true;
+    }
+
+    // mount when close to a called vehicle on foot
+    if (!this.riding && this.vehicleReady && this.keys.has('KeyE')) {
+      // handled by keydown interact; this branch is intentionally unused
+    }
+
+    this.moving = len > 0;
+    this.anim = !moving ? 'idle' : (this.riding || speed > 3.5 ? 'run' : 'walk');
+
+    // player & vehicle transforms
+    const rideHeight = this.riding ? (this.vehicleKind === 'car' ? 0.9 : 0.5) : 0;
+    this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
+    this.player.rotation.y = this.yaw;
+    if (this.vehicleMesh) {
+      this.vehicleMesh.visible = this.vehicleReady;
+      if (this.vehicleReady) {
+        const vx = this.riding ? this.pos.x : this.vehiclePos.x;
+        const vz = this.riding ? this.pos.z : this.vehiclePos.z;
+        this.vehicleMesh.position.set(vx, 0, vz);
+        this.vehicleMesh.rotation.y = this.riding ? this.yaw : 0.8;
+      }
+    }
+
+    // camera follow
+    const target = new THREE.Vector3(this.pos.x, 1.7 + this.jumpY, this.pos.z);
+    const cp = Math.cos(this.camPitch);
+    const sp = Math.sin(this.camPitch);
+    this.camera.position.set(
+      target.x - Math.sin(this.camYaw) * cp * this.camDist,
+      target.y + sp * this.camDist,
+      target.z - Math.cos(this.camYaw) * cp * this.camDist,
+    );
+    this.camera.lookAt(target);
+  }
+
+  // mount the parked vehicle on E when not standing on an interactable
+  private tryMountNearVehicle(): boolean {
+    if (this.riding || !this.vehicleReady) return false;
+    return dist(this.pos.x, this.pos.z, this.vehiclePos.x, this.vehiclePos.z) <= 3.2;
+  }
+
+  onInteractKey(): void {
+    if (this.tryMountNearVehicle()) {
+      this.mount();
+      return;
+    }
+    this.interact();
+  }
+}

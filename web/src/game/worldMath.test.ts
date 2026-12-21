@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { canStand, compassLabel, distToSegment, hash2, inCrossing, pointInPolygon, pushCircleOut, zoneAt } from './worldMath';
+import type { Manifest } from './contentTypes';
+
+function miniManifest(): Manifest {
+  return {
+    schema_version: 1, world_version: 't', content_version: 't', generated_at: '', source: 'test',
+    tile_size_m: 800, grid: { cols: 8, rows: 8 }, world_span_m: 6000, budgets: {},
+    stats: { buildings: 0, road_segments: 0, water_bodies: 1, pois: 0 }, tiles: [], roads: [],
+    water: { river: { name: '赣江', polygon: [[1000, 0], [1400, 0], [1400, 1000], [1000, 1000]] }, lakes: [] },
+    bridges: [{ id: 'b1', name: '桥', kind: 'bridge', stamp_id: 's1', x1: 900, z1: 500, x2: 1500, z2: 500, half_width: 30 }],
+    landmarks: [], spawn: { id: 'x', x: 100, z: 100, yaw: 0 }, allowed_ids: [], attribution: {},
+  };
+}
+
+describe('worldMath', () => {
+  it('pointInPolygon handles inside and outside', () => {
+    const poly = [[0, 0], [10, 0], [10, 10], [0, 10]];
+    expect(pointInPolygon(5, 5, poly)).toBe(true);
+    expect(pointInPolygon(15, 5, poly)).toBe(false);
+    expect(pointInPolygon(-1, -1, poly)).toBe(false);
+  });
+
+  it('distToSegment measures perpendicular and endpoint distance', () => {
+    expect(distToSegment(5, 3, 0, 0, 10, 0)).toBeCloseTo(3);
+    expect(distToSegment(-3, 4, 0, 0, 10, 0)).toBeCloseTo(5);
+    expect(distToSegment(13, 4, 0, 0, 10, 0)).toBeCloseTo(5);
+  });
+
+  it('river blocks standing except on bridge corridors', () => {
+    const m = miniManifest();
+    expect(canStand(1200, 200, m)).toBe(false);
+    expect(canStand(1200, 500, m)).toBe(true);
+    expect(canStand(1200, 540, m)).toBe(false);
+    expect(canStand(300, 300, m)).toBe(true);
+    expect(canStand(5, 5, m)).toBe(false);
+  });
+
+  it('inCrossing checks trigger distance', () => {
+    const m = miniManifest();
+    expect(inCrossing(1200, 500, m.bridges[0])).toBe(true);
+    expect(inCrossing(1200, 531, m.bridges[0])).toBe(false);
+  });
+
+  it('pushCircleOut resolves penetration', () => {
+    const box = [{ x: 0, z: 0, w: 10, d: 10, h: 20 }];
+    const pushed = pushCircleOut(4.5, 0, 1, box);
+    expect(pushed.x).toBeCloseTo(6);
+    expect(pushed.z).toBeCloseTo(0);
+    const inside = pushCircleOut(1, 0, 1, box);
+    expect(inside.x).toBeCloseTo(6);
+    const free = pushCircleOut(20, 20, 1, box);
+    expect(free).toEqual({ x: 20, z: 20 });
+  });
+
+  it('zoneAt detects dignity zone membership', () => {
+    const zones = [{ id: 'z', name: '庄重区', speed_limit_mps: 1.2, polygon: [[0, 0], [10, 0], [10, 10], [0, 10]] as [number, number][] }];
+    expect(zoneAt(5, 5, zones)?.id).toBe('z');
+    expect(zoneAt(50, 5, zones)).toBeNull();
+  });
+
+  it('hash2 is deterministic and in range', () => {
+    expect(hash2(12, 34)).toBe(hash2(12, 34));
+    const v = hash2(1234.5, 6789.1);
+    expect(v).toBeGreaterThanOrEqual(0);
+    expect(v).toBeLessThan(1);
+  });
+
+  it('compassLabel maps yaw', () => {
+    expect(typeof compassLabel(0)).toBe('string');
+  });
+});

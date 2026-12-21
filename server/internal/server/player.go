@@ -1,0 +1,384 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+type guestProgress struct {
+	Balance   int      `json:"balance"`
+	Quests    []string `json:"quests"`
+	Stamps    []string `json:"stamps"`
+	BestScore int      `json:"best_score"`
+}
+
+type registerReq struct {
+	Username      string         `json:"username"`
+	Password      string         `json:"password"`
+	Nickname      string         `json:"nickname"`
+	InviteCode    string         `json:"invite_code"`
+	GuestToken    string         `json:"guest_token"`
+	GuestProgress *guestProgress `json:"guest_progress"`
+}
+
+func (s *Server) handleRegister(c *gin.Context) {
+	ctx := c.Request.Context()
+	if !s.allow(ctx, "register:"+c.ClientIP(), 10, time.Minute) {
+		fail(c, 429, "rate_limited", "操作过于频繁，请稍后再试")
+		return
+	}
+	var req registerReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	req.Username = strings.TrimSpace(req.Username)
+	req.Nickname = strings.TrimSpace(req.Nickname)
+	if !validUsername(req.Username) {
+		fail(c, 400, "invalid_param", "用户名需为 3 至 16 位中英文、数字或下划线")
+		return
+	}
+	if !validNickname(req.Nickname) || hasSensitive(req.Nickname) {
+		fail(c, 409, "nickname_invalid", "该昵称不可用")
+		return
+	}
+	if !validPassword(req.Password) {
+		fail(c, 400, "invalid_param", "密码至少 8 位，且同时包含字母与数字")
+		return
+	}
+	hash, err := hashPassword(req.Password)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	inviteRequired := s.flagBool(ctx, "invite_required")
+
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	if inviteRequired {
+		var maxUses, used int
+		var active bool
+		err := tx.QueryRow(ctx, `SELECT max_uses, used_count, active FROM invite_codes WHERE code = $1 FOR UPDATE`, req.InviteCode).Scan(&maxUses, &used, &active)
+		if err != nil || !active || used >= maxUses {
+			fail(c, 409, "invite_invalid", "邀请码无效或已用完")
+			return
+		}
+	}
+
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM accounts WHERE username = $1)`, req.Username).Scan(&exists); err != nil {
+		failErr(c, err)
+		return
+	}
+	if exists {
+		fail(c, 409, "username_taken", "用户名已被使用")
+		return
+	}
+
+	accountID := newID()
+	now := time.Now()
+	if _, err := tx.Exec(ctx, `INSERT INTO accounts (id, username, password_hash, status, created_at) VALUES ($1, $2, $3, 'active', $4)`,
+		accountID, req.Username, hash, now); err != nil {
+		if isUniqueViolation(err) {
+			fail(c, 409, "username_taken", "用户名已被使用")
+			return
+		}
+		failErr(c, err)
+		return
+	}
+	areaCode := "360113"
+	var residentNo string
+	for attempt := 0; attempt < 60; attempt++ {
+		candidate := makeResidentNo(areaCode, now, int(detRand(accountID, attempt)))
+		var inserted string
+		// ON CONFLICT keeps the transaction usable when the 100-slot daily
+		// suffix collides with another registration.
+		err := tx.QueryRow(ctx, `INSERT INTO residents (account_id, resident_no, nickname, title_id, uniform_id, area_code, created_at)
+			VALUES ($1, $2, $3, 'title_new_resident', NULL, $4, $5)
+			ON CONFLICT (resident_no) DO NOTHING RETURNING account_id::text`, accountID, candidate, req.Nickname, areaCode, now).Scan(&inserted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			failErr(c, err)
+			return
+		}
+		residentNo = candidate
+		break
+	}
+	if residentNo == "" {
+		failErr(c, errors.New("could not allocate resident number"))
+		return
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO wallets (resident_id, balance) VALUES ($1, 0)`, accountID); err != nil {
+		failErr(c, err)
+		return
+	}
+	def := s.defaultSaveState()
+	stateRaw, _ := json.Marshal(def)
+	if _, err := tx.Exec(ctx, `INSERT INTO player_saves (resident_id, state, revision) VALUES ($1, $2, 1)`, accountID, stateRaw); err != nil {
+		failErr(c, err)
+		return
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO save_revisions (resident_id, revision, state) VALUES ($1, 1, $2)`, accountID, stateRaw); err != nil {
+		failErr(c, err)
+		return
+	}
+	if inviteRequired {
+		if _, err := tx.Exec(ctx, `UPDATE invite_codes SET used_count = used_count + 1 WHERE code = $1`, req.InviteCode); err != nil {
+			failErr(c, err)
+			return
+		}
+	}
+
+	anonID := ""
+	merged := false
+	if gid, ok := s.verifyGuestToken(req.GuestToken); ok {
+		anonID = anonIDFromGuestToken(req.GuestToken)
+		_ = gid
+		if req.GuestProgress != nil {
+			s.mergeGuestTx(ctx, tx, accountID, anonID, req.GuestProgress)
+			merged = true
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		failErr(c, err)
+		return
+	}
+
+	token, err := s.createResidentSession(ctx, accountID)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	s.setResidentCookie(c, token, 30*24*3600)
+	s.trackClientOrServer(ctx, "register_complete", anonID, &accountID, map[string]any{"invited": inviteRequired, "merged_guest": merged})
+
+	profile, err := s.loadProfile(ctx, s.db, accountID)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"profile": profile})
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// detRand derives a deterministic small integer from an id and attempt.
+func detRand(id string, attempt int) int64 {
+	sum := uint64(1469598103934665603)
+	for i := 0; i < len(id); i++ {
+		sum ^= uint64(id[i])
+		sum *= 1099511628211
+	}
+	sum ^= uint64(attempt) * 0x9e3779b97f4a7c15
+	sum ^= sum >> 33
+	return int64(sum % 100)
+}
+
+// mergeGuestTx merges verified guest progress into a brand-new account once.
+func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string, gp *guestProgress) {
+	for _, q := range gp.Quests {
+		if _, ok := s.content.Quest(q); !ok {
+			continue
+		}
+		_, _ = tx.Exec(ctx, `INSERT INTO quest_completions (resident_id, quest_id, reward_granted)
+			VALUES ($1, $2, false) ON CONFLICT (resident_id, quest_id) DO NOTHING`, rid, q)
+	}
+	for _, st := range gp.Stamps {
+		cs, ok := s.content.Stamp(st)
+		if !ok || !cs.UnlockedInMVP {
+			continue
+		}
+		_, _ = tx.Exec(ctx, `INSERT INTO stamp_grants (resident_id, stamp_id, source)
+			VALUES ($1, $2, 'guest_merge') ON CONFLICT (resident_id, stamp_id) DO NOTHING`, rid, st)
+	}
+	bal := gp.Balance
+	if bal < 0 {
+		bal = 0
+	}
+	if bal > 500 {
+		bal = 500
+	}
+	if bal > 0 {
+		_, _ = s.grantCoinsTx(ctx, tx, rid, bal, "guest_merge", "guest", anonID)
+	}
+	if gp.BestScore > 0 && gp.BestScore <= 100 {
+		_, _ = tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, 'mg_breakfast', $2)
+			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gp.BestScore)
+	}
+	mvp := s.content.UnlockedMVPStampIDs()
+	var count int
+	_ = tx.QueryRow(ctx, `SELECT count(*) FROM stamp_grants WHERE resident_id = $1 AND stamp_id = ANY($2)`, rid, mvp).Scan(&count)
+	if count >= len(mvp) {
+		_, _ = tx.Exec(ctx, `UPDATE residents SET title_id = 'title_new_nanchang' WHERE account_id = $1 AND title_id <> 'title_new_nanchang'`, rid)
+	}
+}
+
+type loginReq struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func (s *Server) handleLogin(c *gin.Context) {
+	ctx := c.Request.Context()
+	if !s.allow(ctx, "login:"+c.ClientIP(), 10, time.Minute) {
+		fail(c, 429, "rate_limited", "操作过于频繁，请稍后再试")
+		return
+	}
+	var req loginReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	username := strings.ToLower(strings.TrimSpace(req.Username))
+	failKey := "loginfail:" + username
+	if n, _ := s.rdb.Get(ctx, failKey).Int(); n >= 5 {
+		fail(c, 429, "rate_limited", "尝试次数过多，请 15 分钟后再试")
+		return
+	}
+	var accountID, passwordHash, status string
+	var banExpires *time.Time
+	err := s.db.QueryRow(ctx, `SELECT a.id::text, a.password_hash, a.status,
+		(SELECT max(s.expires_at) FROM sanctions s WHERE s.resident_id = a.id AND s.type = 'ban' AND s.lifted_at IS NULL)
+		FROM accounts a WHERE a.username = $1`, req.Username).Scan(&accountID, &passwordHash, &status, &banExpires)
+	if err != nil || !verifyPassword(req.Password, passwordHash) {
+		pipe := s.rdb.TxPipeline()
+		pipe.Incr(ctx, failKey)
+		pipe.Expire(ctx, failKey, 15*time.Minute)
+		_, _ = pipe.Exec(ctx)
+		fail(c, 401, "unauthorized", "用户名或密码不正确")
+		return
+	}
+	if status == "banned" {
+		if banExpires == nil || banExpires.After(time.Now()) {
+			if banExpires != nil {
+				fail(c, 403, "account_banned", "账号已被封禁至 "+banExpires.In(cst).Format("2006-01-02"))
+			} else {
+				fail(c, 403, "account_banned", "账号已被封禁")
+			}
+			return
+		}
+		// expired ban: restore the account
+		_, _ = s.db.Exec(ctx, `UPDATE accounts SET status = 'active' WHERE id = $1`, accountID)
+	}
+	_ = s.rdb.Del(ctx, failKey).Err()
+	_, _ = s.db.Exec(ctx, `UPDATE accounts SET last_login_at = now() WHERE id = $1`, accountID)
+	token, err := s.createResidentSession(ctx, accountID)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	s.setResidentCookie(c, token, 30*24*3600)
+	s.trackClientOrServer(ctx, "login_complete", "", &accountID, nil)
+	profile, err := s.loadProfile(ctx, s.db, accountID)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"profile": profile})
+}
+
+func (s *Server) handleLogout(c *gin.Context) {
+	ctx := c.Request.Context()
+	if token, _ := c.Get("session_token"); token != nil {
+		if t, ok := token.(string); ok && t != "" {
+			_ = s.rdb.Del(ctx, "sess:"+t).Err()
+			_ = s.rdb.SRem(ctx, "rsess:"+residentID(c), t).Err()
+		}
+	}
+	s.setResidentCookie(c, "", -1)
+	c.Status(http.StatusNoContent)
+}
+
+func (s *Server) handleMe(c *gin.Context) {
+	profile, err := s.loadProfile(c.Request.Context(), s.db, residentID(c))
+	if err != nil {
+		fail(c, 401, "unauthorized", "登录已失效，请重新登录")
+		return
+	}
+	c.JSON(http.StatusOK, profile)
+}
+
+type saveReq struct {
+	BaseRevision int64           `json:"base_revision"`
+	State        json.RawMessage `json:"state"`
+}
+
+func (s *Server) handleSave(c *gin.Context) {
+	ctx := c.Request.Context()
+	var req saveReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	rid := residentID(c)
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+
+	var currentRaw []byte
+	var revision int64
+	if err := tx.QueryRow(ctx, `SELECT state, revision FROM player_saves WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&currentRaw, &revision); err != nil {
+		failErr(c, err)
+		return
+	}
+	if req.BaseRevision != revision {
+		c.JSON(http.StatusConflict, gin.H{
+			"code": "revision_conflict", "message": "存档已在其他设备更新",
+			"request_id": c.GetString("request_id"),
+			"save":       gin.H{"revision": revision, "state": json.RawMessage(currentRaw)},
+		})
+		return
+	}
+	var current, incoming SaveState
+	if err := json.Unmarshal(currentRaw, &current); err != nil {
+		failErr(c, err)
+		return
+	}
+	if err := json.Unmarshal(req.State, &incoming); err != nil {
+		fail(c, 400, "invalid_param", "存档格式不正确")
+		return
+	}
+	clean, err := s.sanitizeSaveState(current, incoming)
+	if err != nil {
+		fail(c, 400, "invalid_param", "存档字段无效："+err.Error())
+		return
+	}
+	raw, _ := json.Marshal(clean)
+	newRev := revision + 1
+	if _, err := tx.Exec(ctx, `UPDATE player_saves SET state = $1, revision = $2, updated_at = now() WHERE resident_id = $3`, raw, newRev, rid); err != nil {
+		failErr(c, err)
+		return
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO save_revisions (resident_id, revision, state) VALUES ($1, $2, $3)`, rid, newRev, raw); err != nil {
+		failErr(c, err)
+		return
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM save_revisions WHERE resident_id = $1 AND id NOT IN (
+		SELECT id FROM save_revisions WHERE resident_id = $1 ORDER BY revision DESC LIMIT 20)`, rid); err != nil {
+		failErr(c, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		failErr(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"revision": newRev, "state": json.RawMessage(raw)})
+}
