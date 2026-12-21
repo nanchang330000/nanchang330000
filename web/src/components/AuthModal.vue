@@ -66,7 +66,7 @@ async function submit(): Promise<void> {
         <div v-if="error" class="error-text" style="margin-bottom: 8px">{{ error }}</div>
         <div class="row between">
           <span class="hint">{{ tab === 'register' ? '登录名与 15 位居民号是两回事。' : '忘记密码？内测阶段请联系城主。' }}</span>
-          <button class="btn coral" type="submit" :disabled="busy">{{ busy ? '请稍候…' : (tab === 'register' ? '注册并领证' : '登录') }}</button>
+          <button class="btn gold" type="submit" :disabled="busy">{{ busy ? '请稍候…' : (tab === 'register' ? '注册并领证' : '登录') }}</button>
         </div>
       </form>
       <p class="hint" style="margin-top: 12px">注册即表示同意《隐私说明》：我们只收集用户名、昵称、密码哈希与必要的访问日志，不收集手机号与真实姓名。</p>

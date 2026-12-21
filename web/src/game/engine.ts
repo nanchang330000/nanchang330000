@@ -798,7 +798,7 @@ export class Engine {
     if (!this.gltfLoader) {
       const loader = new GLTFLoader();
       const draco = new DRACOLoader();
-      draco.setDecoderPath('/draco/');
+      draco.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
       loader.setDRACOLoader(draco);
       this.gltfLoader = loader;
     }
@@ -826,8 +826,8 @@ export class Engine {
     this.loadingTiles.add(key);
     try {
       const [res, glbRes] = await Promise.all([
-        fetch(`/world/${info.file}`, { cache: 'force-cache' }),
-        info.glb ? fetch(`/world/${info.glb}`, { cache: 'force-cache' }) : Promise.resolve(null),
+        fetch(`${import.meta.env.BASE_URL}world/${info.file}`, { cache: 'force-cache' }),
+        info.glb ? fetch(`${import.meta.env.BASE_URL}world/${info.glb}`, { cache: 'force-cache' }) : Promise.resolve(null),
       ]);
       if (!res.ok) throw new Error('tile ' + key);
       const doc = (await res.json()) as TileDoc;

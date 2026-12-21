@@ -56,7 +56,7 @@ const tabs = [
       <div class="tabs">
         <button v-for="t in tabs" :key="t.id" :class="{ active: filter === t.id }" @click="filter = t.id">{{ t.label }}</button>
       </div>
-      <div v-if="store.manifest && store.content" style="max-width: 640px; margin: 0 auto">
+      <div v-if="store.manifest && store.content" class="map-view">
         <MiniMap :manifest="store.manifest" :content="store.content" :player="player" :waypoint="waypoint" :size="640" />
       </div>
       <div class="poi-list">

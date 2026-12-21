@@ -61,6 +61,16 @@
 | 浏览器冒烟 | `make ui-smoke`（`scripts/ui_smoke.py`，headless Chromium，1440×900 + 390×844 手机视口） | 40 项通过：首屏 3D 渲染、注册、居民证与明信片 PNG、居民证选择南昌大学并母校打卡（+5 洪城币）、地图导航按钮、排行榜面板三榜与个人排名块、城市活动日历列出喷泉/升旗/周末烟花、传送到蛤蟆街夜市按 E 打开摆摊面板并端对一位客人、传送到滕王阁码头乘船到秋水广场码头并领每日首航 +10 洪城币、周末烟花预览横幅与 3D 粒子、载具任务 +10（累计 25 洪城币）、带路设置与取消、设置页列出 24 条语音、画质档位作用于渲染器、语音文件经网关可取、浏览器 Web Audio 可解码语音、后台登录与 Gate 指标页、手机视口显示 2D 导览页（未创建 3D canvas）并可切换夜市与游船、选中 POI、打开登录面板；无页面异常 |
 | 本地容器栈 | `make up` | gateway、api、postgres、redis、migrate 全部 healthy；`/api/v1/meta` 与 `/world/manifest.json` 的 `world_version`、`content_version` 一致 |
 
+## 中转页与子路径部署（2026-12-21）
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 子路径构建 | `VITE_PUBLIC_BASE=/nanchang333000/ npm run build`（web、admin） | web index 资源引用 `/nanchang333000/assets/...`，admin 引用 `/nanchang333000/admin/assets/...`；API、world、draco、语音、WebSocket、admin API 均带 `BASE_URL` 前缀；默认 `/` 构建与 `make verify`（含 24 项 Vitest、预算门禁）全部通过 |
+| 中转页静态预览 | Playwright 截图 1440×900、1920×1080、390×844、360×640 | 无横向溢出、无页面异常；桌面一屏内展示，移动端顶栏与 CTA 按钮完整可见；CTA `href=https://oldbird.run/nanchang333000/` |
+| 子路径 Nginx 仿真 | 本机 nginx:stable-alpine 套用 `deploy/nginx/nanchang333000.conf` 反代本地 8088 网关 + 本机静态 dist | `/nanchang333000` 301 相对跳转到 `/nanchang333000/`；web/admin/admin API/healthz/world/draco/voices 全部 200；WS 无会话 401；`scripts/ui_smoke.py http://127.0.0.1:18089/nanchang333000` 39/40 通过，唯一失败项 `voice clip decodes with Web Audio` 在本地默认 `http://localhost:8088` 基线同样失败（本机 Chromium AudioContext 环境问题），语音文件经子路径返回 200 且独立解码成功 |
+| 中转页发布 | `make launch-publish` | `launch/CNAME`、canonical、发布脚本与文档统一为 `nanchang330000.com`；已推送到 `nanchang333000/nanchang333000.github.io` 的 `main`，Pages 自定义域名与构建正常，Let's Encrypt 证书覆盖 apex 与 www，`https://nanchang330000.com/` 返回 200、`www` 301 到 apex，已开启 Enforce HTTPS |
+| OldBird 服务器部署配置 | `docker compose -f deploy/compose.oldbird.yaml config`、`deploy/scripts/oldbird-env-init.sh` 临时目录试跑、`nginx -t`（仿真） | Compose 配置有效；首次生成 600 权限 `.env`（随机 POSTGRES/SESSION/ADMIN 密钥，COOKIE_SECURE=true，ALLOWED_ORIGINS=https://oldbird.run），重复执行不覆盖；服务端 API 镜像为 linux/amd64 scratch（约 7.9 MB）；Nginx 使用相对 301、`proxy_cache off`、WS 独立 Upgrade 配置；`make deploy-oldbird` 已部署，实际运行 tag `5b481b4`；`https://oldbird.run/nanchang333000` 相对 301 到 `/nanchang333000/`，`smoke.sh` 6 项全过；Playwright 线上 1.5 秒完成 3D 启动、无页面错误、无失败请求，后台登录壳正常；脚本已补 Nginx reload 后 `/healthz` 等待与 tar 排除 macOS `._*` 元数据 |
+
 ## 尚未完成的事项
 
 - KTX2 贴图（立面贴图目前为内嵌 64×64 PNG）与 Blender 地标模型（地标仍为 three.js 程序化低模）。

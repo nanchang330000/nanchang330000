@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-else-if="phase === 'result' && S.result">
-        <div class="mg-result-big">{{ S.result.grade }}</div>
+        <div class="mg-result"><div class="mg-result-big">{{ S.result.grade }}</div></div>
         <p style="text-align: center; margin-top: 4px"><b style="font-size: 22px">{{ S.result.score }}</b> 分 · 洪城币 +{{ S.result.reward }}</p>
         <p v-if="S.result.hotspot_applied" class="chip gold" style="display: table; margin: 0 auto">夜市热点 ×{{ S.result.hotspot_multiplier }} · 基础奖励 {{ S.result.base_reward }} 洪城币</p>
         <div class="row between" style="margin-top: 10px">

@@ -45,12 +45,20 @@ async function loadBuffer(url: string): Promise<AudioBuffer | null> {
   return p;
 }
 
+export function assetUrl(url: string): string;
+export function assetUrl(url: string | null | undefined): string | null;
+export function assetUrl(url: string | null | undefined): string | null {
+  if (!url) return url;
+  if (!url.startsWith('/') || url.startsWith('//')) return url;
+  return `${import.meta.env.BASE_URL}${url.slice(1)}`;
+}
+
 export async function playVoice(url: string | null | undefined, enabled = true, volume = 0.85): Promise<boolean> {
   if (!enabled || !url) return false;
   try {
     const c = ensureCtx();
     if (!c) return false;
-    const buf = await loadBuffer(url);
+    const buf = await loadBuffer(assetUrl(url));
     if (!buf) return false;
     const src = c.createBufferSource();
     src.buffer = buf;
@@ -69,7 +77,7 @@ export interface VoiceEntry { id: string; audio_url?: string }
 export function resolveVoiceUrl(voices: VoiceEntry[], id: string | null | undefined): string | null {
   if (!id) return null;
   const v = voices.find((x) => x.id === id);
-  return v?.audio_url ?? null;
+  return assetUrl(v?.audio_url ?? null);
 }
 
 /** Short synthesized UI / minigame feedback tone. Silently ignored without audio. */

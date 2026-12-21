@@ -112,7 +112,7 @@ async function doLogout(): Promise<void> {
       <template v-else>
         <p>你正在以游客身份逛南昌。注册后可云存档、领取 15 位居民号、导出居民证，并看到同屏的其他居民。游客进度会在注册时合并。</p>
         <div class="row" style="margin: 12px 0">
-          <button class="btn coral" @click="emit('open-panel', 'auth')">注册 / 登录领居民证</button>
+          <button class="btn gold" @click="emit('open-panel', 'auth')">注册 / 登录领居民证</button>
         </div>
       </template>
 
@@ -121,7 +121,7 @@ async function doLogout(): Promise<void> {
         <button class="swatch" :class="{ active: !store.activeUniformId }" @click="pickUniform(null)">便装</button>
         <button v-for="u in uniformList" :key="u.id" class="swatch"
                 :class="{ active: store.activeUniformId === u.id, checked: store.alumniCheckins.includes(u.id) }" @click="pickUniform(u.id)">
-          <span :style="{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: u.palette[0], marginRight: '5px' }"></span>{{ u.school_name }}<template v-if="store.alumniCheckins.includes(u.id)"> ✓</template>
+          <span class="swatch-dot" :style="{ background: u.palette[0] }"></span>{{ u.school_name }}<template v-if="store.alumniCheckins.includes(u.id)"> ✓</template>
         </button>
       </div>
       <div class="alumni-checkin card">

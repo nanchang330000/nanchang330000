@@ -34,22 +34,28 @@ make ui-smoke          # 宿主机 Playwright 浏览器冒烟（40 项检查；�
 make load-api          # 压测：200 RPS 混合读写（load-auth / load-saves / load-room / load-reconnect / load-soak / load-static 同理）
 ```
 
+## 中转页与线上部署
+
+- 中转页：[`launch/`](launch/README.md) → <https://nanchang330000.com>，主按钮跳转游戏；发布用 `make launch-publish`。
+- 游戏本体：`make deploy-oldbird` 调用 `deploy/scripts/deploy-oldbird.sh`，以 `VITE_PUBLIC_BASE=/nanchang333000/` 构建 web/admin，交叉编译 linux/amd64 的 Go API 为 scratch 镜像推到 OldBird 服务器；宿主机宝塔 Nginx 托管静态并反代 `/nanchang333000/api/`、`/admin/api/`、`/ws/`、`/healthz`，Docker Compose 只运行 postgres / redis / migrate / api。服务器密钥首次部署自动生成于 `/opt/nanchang333000/deploy/.env`。完整步骤与文件布局见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+
 ## 仓库结构
 
 ```
-web/          Vue 3 + TypeScript + Vite + Pinia + three.js 客户端（3D 城市场景、HUD、小游戏、分享图、Web Audio 语音）
+web/          Vue 3 + TypeScript + Vite + Pinia + three.js 客户端（3D 城市场景、HUD、小游戏、分享图、Web Audio 语音；支持 VITE_PUBLIC_BASE 子路径构建）
 web/public/voices/  24 条语音（当前为普通话 TTS 占位，见 docs/IMPLEMENTATION.md）
 admin/        Vue 3 + Element Plus 城主后台
+launch/       中转页静态子项目（GitHub Pages → https://nanchang330000.com）
 server/       Go 1.24 全栈单体（Gin、coder/websocket、pgx、PostgreSQL 15+、Redis 7）
               cmd/server（serve / migrate up / healthcheck）、cmd/loadtest（压测工具）、internal/{config,content,server}、migrations
 api/          OpenAPI 3.1 契约；scripts/verify_openapi.py 校验与 router.go 一致
 pipeline/     Python 城市数据管线：fetch_osm.py 抓取并紧凑化 OSM（pipeline/data/，ODbL）→ apply_places.py 对齐内容坐标 →
               glb_writer.py 写出 GLB 瓦片并做 Draco 压缩；build_world.py 生成 world-build/（manifest + 11×9 瓦片 + 带版本的内容包）；make_voice_audio.py 生成占位语音
 content/      content.json（地标、街区、美食、15 套高校校服、方言字幕与音频、任务、活动、游船航线、庄重区、经济数值；坐标基于 OSM 锚点）
-deploy/       docker compose（本地 / 开发 / 测试 / 生产）、Dockerfile、Caddyfile、部署与备份脚本
-scripts/      verify-content、verify_openapi、budget-check、api_flow、verify.sh、test-integration.sh、ui_smoke.py
+deploy/       docker compose（本地 / 开发 / 测试 / 生产 / oldbird 宿主机 Nginx 方案）、Dockerfile、Caddyfile、Nginx 子路径配置、部署与备份脚本
+scripts/      verify-content、verify_openapi、budget-check、api_flow、verify.sh、test-integration.sh、ui_smoke.py、publish-launch.sh
 产品方案/     产品定义与范围、功能规格 F1–F13、数据与接口契约、开发计划与验收
-docs/         实现状态与验证记录；docs/load/ 压测报告
+docs/         实现状态与验证记录、部署说明；docs/load/ 压测报告
 world-build/  管线产物（gitignore，由 make world 生成）
 .github/workflows/ci.yml  CI：verify + 集成测试（ubuntu），浏览器冒烟（macOS）
 ```

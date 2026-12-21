@@ -177,8 +177,8 @@ export const useSessionStore = defineStore('session', {
         this.meta = meta;
         this.serverOffsetMs = Date.parse(meta.server_time) - Date.now();
         const [manifestRes, contentRes] = await Promise.all([
-          fetch('/world/manifest.json', { cache: 'no-store' }),
-          fetch('/world/content.json', { cache: 'no-store' }),
+          fetch(`${import.meta.env.BASE_URL}world/manifest.json`, { cache: 'no-store' }),
+          fetch(`${import.meta.env.BASE_URL}world/content.json`, { cache: 'no-store' }),
         ]);
         if (!manifestRes.ok || !contentRes.ok) throw new Error('世界数据加载失败');
         this.manifest = (await manifestRes.json()) as Manifest;

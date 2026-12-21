@@ -15,7 +15,7 @@ export class ApiError extends Error {
 async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...(opts.headers as Record<string, string> | undefined) };
   if (opts.body !== undefined && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-  const res = await fetch('/api/v1' + path, { credentials: 'same-origin', ...opts, headers });
+  const res = await fetch(`${import.meta.env.BASE_URL}api/v1${path}`, { credentials: 'same-origin', ...opts, headers });
   const text = await res.text();
   let data: unknown = null;
   if (text) {
