@@ -48,7 +48,7 @@ async function loadBuffer(url: string): Promise<AudioBuffer | null> {
 export function assetUrl(url: string): string;
 export function assetUrl(url: string | null | undefined): string | null;
 export function assetUrl(url: string | null | undefined): string | null {
-  if (!url) return url;
+  if (!url) return url ?? null;
   if (!url.startsWith('/') || url.startsWith('//')) return url;
   return `${import.meta.env.BASE_URL}${url.slice(1)}`;
 }

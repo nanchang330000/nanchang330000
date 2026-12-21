@@ -49,7 +49,10 @@ export interface ContentPack {
   uniforms: Uniform[]; voices: Voice[]; vehicles: Vehicle[]; apartments: Apartment[]; quests: Quest[];
   landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
   dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
-  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; extra_pois: ExtraPOI[]; cruises?: Cruise[]; attribution: Record<string, string>;
+  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; extra_pois: ExtraPOI[]; cruises?: Cruise[];
+  tourism_passes?: { id: string; name: string; intro: string; price: number; coupons: string[] }[];
+  merchant_coupons?: { id: string; name: string; merchant: string; intro: string; reward: number }[];
+  attribution: Record<string, string>;
   voice_audio_note?: string;
 }
 
@@ -109,4 +112,67 @@ export interface Meta {
   server_time: string; app_build: string; world_version: string; content_version: string;
   assets_base_url: string; flags: Record<string, boolean>;
   announcements: { id: string; title: string; body: string; starts_at: string; ends_at: string }[];
+  economy_multiplier?: number;
+}
+
+export interface MailItem {
+  id: string; title: string; body: string; coins: number; created_at: string;
+  claimed: boolean; claimed_at?: string | null; reward?: number;
+}
+
+export interface WorldCommand {
+  id: string; kind: 'fireworks' | 'banner' | string; message: string; duration_s: number; created_at?: string; expires_at?: string;
+}
+
+export interface LeagueTeam {
+  rank: number; uniform_id: string; school_name: string; palette: string[]; points: number; members: number;
+}
+export interface LeaguePlayer {
+  rank: number; resident_id: string; nickname: string; uniform_id: string; school_name: string; points: number;
+}
+export interface LeagueData {
+  season: { id: string; name: string; starts_at: string; ends_at: string } | null;
+  teams: LeagueTeam[];
+  players: LeaguePlayer[];
+  total_players: number;
+  me: { rank: number; points: number; uniform_id: string; school_name: string; team_rank: number } | null;
+}
+
+export interface SocialFriend {
+  id: string; nickname: string; resident_no: string; uniform_id: string; school_name: string;
+  online: boolean; unread: number; last_message: string; last_message_at?: string | null;
+}
+export interface SocialRequest {
+  id: string; created_at: string;
+  from?: { id: string; nickname: string; resident_no: string };
+  to?: { id: string; nickname: string; resident_no: string };
+}
+export interface SocialMessage {
+  id: string; from_id: string; to_id: string; body: string; created_at: string; mine: boolean;
+}
+export interface SocialOverview {
+  friends: SocialFriend[];
+  incoming: SocialRequest[];
+  outgoing: SocialRequest[];
+  ride_invite: { id: string; created_at: string; expires_at: string; from: { id: string; nickname: string } } | null;
+  active_ride: { id: string; role: 'driver' | 'passenger'; expires_at: string; partner: { id: string; nickname: string } } | null;
+}
+
+export interface PassCouponView {
+  id: string; name: string; merchant: string; intro: string; reward: number;
+  owned: boolean; claimed: boolean; source_pass?: string;
+}
+export interface TourismPassView {
+  id: string; name: string; intro: string; price: number; owned: boolean; coupons: PassCouponView[];
+}
+export interface PassData { passes: TourismPassView[]; coupons: PassCouponView[] }
+
+export interface SuburbanRouteView {
+  id: string; name: string; destination: string; intro: string; eta: string; reward: number; visited: boolean;
+  question: { prompt: string; options: string[]; answer_index: number };
+}
+export interface CreatorSubmissionView {
+  id: string; kind: 'route' | 'shop' | 'uniform' | string; title: string;
+  payload: Record<string, unknown>; status?: string; review_note?: string; created_at: string;
+  author?: { nickname: string; resident_no: string };
 }

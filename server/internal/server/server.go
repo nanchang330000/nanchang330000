@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -498,6 +499,11 @@ func (s *Server) grantCoinsTx(ctx context.Context, tx pgx.Tx, rid string, delta 
 	if err := tx.QueryRow(ctx, `SELECT id FROM wallet_ledger WHERE idempotency_key = $1`, idem).Scan(&prior); err == nil {
 		return bal, nil
 	}
+	baseDelta := delta
+	delta = s.applyEconomyMultiplierTx(ctx, tx, delta, reason)
+	if err := s.awardSeasonPointsTx(ctx, tx, rid, baseDelta, reason); err != nil {
+		return 0, err
+	}
 	newBal := bal + delta
 	if newBal < 0 {
 		return 0, errInsufficientFunds
@@ -513,6 +519,26 @@ func (s *Server) grantCoinsTx(ctx context.Context, tx pgx.Tx, rid string, delta 
 		return 0, err
 	}
 	return newBal, nil
+}
+
+// applyEconomyMultiplierTx scales gameplay earnings only; purchases and wallet
+// restores are never multiplied. The multiplier lives in ops_settings.
+func (s *Server) applyEconomyMultiplierTx(ctx context.Context, q DBTX, delta int, reason string) int {
+	if delta <= 0 {
+		return delta
+	}
+	if !isEarningReason(reason) {
+		return delta
+	}
+	var raw []byte
+	if err := q.QueryRow(ctx, `SELECT value FROM ops_settings WHERE key = 'economy_multiplier'`).Scan(&raw); err != nil {
+		return delta
+	}
+	var m float64
+	if json.Unmarshal(raw, &m) != nil || m <= 0 || m == 1 {
+		return delta
+	}
+	return int(math.Round(float64(delta) * m))
 }
 
 func (s *Server) walletBalanceTx(ctx context.Context, tx pgx.Tx, rid string) (int, error) {

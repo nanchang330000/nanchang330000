@@ -681,3 +681,234 @@ func TestPresenceBots(t *testing.T) {
 	}
 	_ = extra.Close(websocket.StatusNormalClosure, "")
 }
+
+func TestIntegrationExtensions(t *testing.T) {
+	env := newTestEnv(t)
+	alice := env.newClient(t)
+	bob := env.newClient(t)
+	admin := env.newClient(t)
+
+	ra := env.register(t, alice, "ext_alice", "扩展甲", "10.0.0.31", nil)
+	mustStatus(t, "register alice", ra, 201)
+	rb := env.register(t, bob, "ext_bob", "扩展乙", "10.0.0.32", nil)
+	mustStatus(t, "register bob", rb, 201)
+	aliceProfile := ra.body["profile"].(map[string]any)
+	bobProfile := rb.body["profile"].(map[string]any)
+	aliceID := aliceProfile["account"].(map[string]any)["id"].(string)
+	bobID := bobProfile["account"].(map[string]any)["id"].(string)
+	bobNo := bobProfile["resident"].(map[string]any)["resident_no"].(string)
+
+	r := env.call(t, admin, "POST", "/admin/api/v1/auth/login", map[string]any{"username": "admin", "password": "Admin12345"}, nil)
+	mustStatus(t, "admin login", r, 200)
+
+	// --- mail: targeted + broadcast, coin attachment, duplicate claim ---
+	r = env.call(t, admin, "POST", "/admin/api/v1/mails", map[string]any{"title": "欢迎信", "body": "调整后的第一封邮件", "coins": 12, "recipient_id": bobNo}, nil)
+	mustStatus(t, "send targeted mail", r, 201)
+	r = env.call(t, admin, "POST", "/admin/api/v1/mails", map[string]any{"title": "全城公告信", "body": "大家都能收到", "coins": 3}, nil)
+	mustStatus(t, "send broadcast mail", r, 201)
+
+	r = env.call(t, bob, "GET", "/api/v1/mail", nil, nil)
+	mustStatus(t, "bob mail list", r, 200)
+	if len(r.body["mails"].([]any)) != 2 {
+		t.Fatalf("bob should see 2 mails, got %s", r.raw)
+	}
+	var targetedID string
+	for _, m := range r.body["mails"].([]any) {
+		mm := m.(map[string]any)
+		if mm["title"] == "欢迎信" {
+			targetedID = mm["id"].(string)
+		}
+	}
+	if targetedID == "" {
+		t.Fatal("targeted mail not found")
+	}
+	r = env.call(t, alice, "GET", "/api/v1/mail", nil, nil)
+	mustStatus(t, "alice mail list", r, 200)
+	if len(r.body["mails"].([]any)) != 1 {
+		t.Fatalf("alice should only see broadcast mail, got %s", r.raw)
+	}
+	r = env.call(t, alice, "POST", "/api/v1/mail/"+targetedID+"/claim", nil, nil)
+	if r.status != 404 {
+		t.Fatalf("alice must not claim bob's targeted mail: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/mail/"+targetedID+"/claim", nil, nil)
+	mustStatus(t, "bob claim mail", r, 200)
+	if r.body["reward"].(float64) != 12 || r.body["duplicate"].(bool) {
+		t.Fatalf("claim mail unexpected: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/mail/"+targetedID+"/claim", nil, nil)
+	mustStatus(t, "bob duplicate claim", r, 200)
+	if r.body["reward"].(float64) != 0 || !r.body["duplicate"].(bool) {
+		t.Fatalf("duplicate claim unexpected: %s", r.raw)
+	}
+
+	// --- economy multiplier + season points ---
+	r = env.call(t, admin, "PUT", "/admin/api/v1/ops/settings", map[string]any{"economy_multiplier": 2.0}, nil)
+	mustStatus(t, "set multiplier", r, 200)
+	r = env.call(t, bob, "GET", "/api/v1/meta", nil, nil)
+	mustStatus(t, "meta multiplier", r, 200)
+	if r.body["economy_multiplier"].(float64) != 2 {
+		t.Fatalf("meta multiplier = %v", r.body["economy_multiplier"])
+	}
+	r = env.call(t, bob, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_breakfast"}, nil)
+	mustStatus(t, "minigame session", r, 200)
+	sessionID := r.body["session_id"].(string)
+	r = env.call(t, bob, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, map[string]string{"Idempotency-Key": "ext-mg-1"})
+	mustStatus(t, "minigame submit multiplied", r, 200)
+	// 12 (mail) + (15 minigame + 10 breakfast quest)*2 = 62
+	if got := r.body["wallet"].(map[string]any)["balance"].(float64); got != 62 {
+		t.Fatalf("wallet after doubled reward = %v want 62 (%s)", got, r.raw)
+	}
+	// Season points are base rewards (25) and the seeded season should list bob.
+	r = env.call(t, bob, "GET", "/api/v1/league/current", nil, nil)
+	mustStatus(t, "league current", r, 200)
+	if r.body["season"] == nil {
+		t.Fatalf("seeded season missing: %s", r.raw)
+	}
+	me := r.body["me"].(map[string]any)
+	if me["points"].(float64) != 25 || me["rank"].(float64) < 1 {
+		t.Fatalf("league me unexpected: %s", r.raw)
+	}
+	r = env.call(t, admin, "POST", "/admin/api/v1/seasons", map[string]any{"name": "测试春季联赛", "ends_at": time.Now().AddDate(0, 1, 0).Format(time.RFC3339)}, nil)
+	mustStatus(t, "create season", r, 201)
+	r = env.call(t, bob, "GET", "/api/v1/league/current", nil, nil)
+	mustStatus(t, "league after rotate", r, 200)
+	if r.body["season"].(map[string]any)["name"] != "测试春季联赛" || r.body["me"] != nil {
+		t.Fatalf("new season should start empty: %s", r.raw)
+	}
+
+	// --- world director ---
+	r = env.call(t, admin, "POST", "/admin/api/v1/world/commands", map[string]any{"kind": "banner", "message": "测试全城广播", "duration_s": 15}, nil)
+	mustStatus(t, "world command", r, 201)
+	r = env.call(t, alice, "GET", "/api/v1/world/current", nil, nil)
+	mustStatus(t, "world current", r, 200)
+	if r.body["command"].(map[string]any)["message"] != "测试全城广播" {
+		t.Fatalf("world current unexpected: %s", r.raw)
+	}
+
+	// --- tourism pass + coupon ---
+	r = env.call(t, bob, "GET", "/api/v1/passes", nil, nil)
+	mustStatus(t, "passes list", r, 200)
+	if len(r.body["passes"].([]any)) < 2 {
+		t.Fatalf("expected passes catalog: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/passes/pass_ganjiang/purchase", nil, nil)
+	mustStatus(t, "buy pass", r, 200)
+	if r.body["wallet"].(map[string]any)["balance"].(float64) != 32 {
+		t.Fatalf("wallet after pass = %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/passes/pass_ganjiang/purchase", nil, nil)
+	mustStatus(t, "buy pass duplicate", r, 200)
+	if !r.body["duplicate"].(bool) {
+		t.Fatalf("duplicate pass purchase should be flagged: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)
+	mustStatus(t, "claim coupon", r, 200)
+	if r.body["reward"].(float64) != 5 || r.body["wallet"].(map[string]any)["balance"].(float64) != 37 {
+		t.Fatalf("claim coupon unexpected: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)
+	if r.status != 409 {
+		t.Fatalf("duplicate coupon claim should be 409: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, alice, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)
+	if r.status != 403 {
+		t.Fatalf("unowned coupon should be 403: %d %s", r.status, r.raw)
+	}
+
+	// --- suburban routes ---
+	r = env.call(t, bob, "GET", "/api/v1/suburban/routes", nil, nil)
+	mustStatus(t, "suburban routes", r, 200)
+	routes := r.body["routes"].([]any)
+	if len(routes) < 3 {
+		t.Fatalf("expected 3 suburban routes: %s", r.raw)
+	}
+	routeID := routes[0].(map[string]any)["id"].(string)
+	r = env.call(t, bob, "POST", "/api/v1/suburban/routes/"+routeID+"/visit", map[string]any{"answer_index": 1}, nil)
+	mustStatus(t, "suburban wrong", r, 200)
+	if r.body["correct"].(bool) {
+		t.Fatalf("wrong answer marked correct: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/suburban/routes/"+routeID+"/visit", map[string]any{"answer_index": 0}, nil)
+	mustStatus(t, "suburban right", r, 200)
+	if !r.body["correct"].(bool) || !r.body["first_visit"].(bool) || r.body["reward"].(float64) != 15 {
+		t.Fatalf("suburban visit unexpected: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/suburban/routes/"+routeID+"/visit", map[string]any{"answer_index": 0}, nil)
+	mustStatus(t, "suburban repeat", r, 200)
+	if r.body["reward"].(float64) != 0 {
+		t.Fatalf("repeat visit should not reward: %s", r.raw)
+	}
+
+	// --- creator submission + review ---
+	r = env.call(t, alice, "POST", "/api/v1/creator/submissions", map[string]any{"kind": "route", "title": "周末老城散步线", "payload": map[string]any{"stops": []string{"滕王阁", "万寿宫"}}}, nil)
+	mustStatus(t, "creator submit", r, 201)
+	subID := r.body["id"].(string)
+	r = env.call(t, admin, "GET", "/admin/api/v1/creator/submissions?status=pending", nil, nil)
+	mustStatus(t, "admin creator queue", r, 200)
+	if !strings.Contains(r.raw, subID) {
+		t.Fatalf("submission not in admin queue: %s", r.raw)
+	}
+	r = env.call(t, admin, "POST", "/admin/api/v1/creator/submissions/"+subID+"/review", map[string]any{"approve": true, "note": "路线清楚"}, nil)
+	mustStatus(t, "creator approve", r, 200)
+	if r.body["reward"].(float64) != 20 {
+		t.Fatalf("creator reward unexpected: %s", r.raw)
+	}
+	r = env.call(t, admin, "POST", "/admin/api/v1/creator/submissions/"+subID+"/review", map[string]any{"approve": true, "note": "重复"}, nil)
+	if r.status != 409 {
+		t.Fatalf("repeat review should be 409: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, bob, "GET", "/api/v1/creator/feed", nil, nil)
+	mustStatus(t, "creator feed", r, 200)
+	if !strings.Contains(r.raw, "周末老城散步线") {
+		t.Fatalf("approved submission not in feed: %s", r.raw)
+	}
+
+	// --- social: friends, dm, ride invite ---
+	r = env.call(t, bob, "POST", "/api/v1/social/friends/requests", map[string]any{"resident_no": bobNo}, nil)
+	if r.status != 400 {
+		t.Fatalf("self friend request should be 400: %d %s", r.status, r.raw)
+	}
+	r = env.call(t, alice, "POST", "/api/v1/social/friends/requests", map[string]any{"resident_no": bobNo}, nil)
+	mustStatus(t, "friend request", r, 201)
+	reqID := r.body["request_id"].(string)
+	r = env.call(t, bob, "GET", "/api/v1/social/overview", nil, nil)
+	mustStatus(t, "bob overview", r, 200)
+	if len(r.body["incoming"].([]any)) != 1 {
+		t.Fatalf("bob should have 1 incoming request: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/social/friends/requests/"+reqID+"/respond", map[string]any{"accept": true}, nil)
+	mustStatus(t, "accept friend", r, 200)
+	r = env.call(t, alice, "GET", "/api/v1/social/overview", nil, nil)
+	mustStatus(t, "alice overview", r, 200)
+	if len(r.body["friends"].([]any)) != 1 {
+		t.Fatalf("alice should have 1 friend: %s", r.raw)
+	}
+	r = env.call(t, alice, "POST", "/api/v1/social/messages", map[string]any{"to_id": bobID, "body": "晚上去秋水广场看喷泉吗"}, nil)
+	mustStatus(t, "send dm", r, 201)
+	r = env.call(t, bob, "GET", "/api/v1/social/messages?with="+aliceID, nil, nil)
+	mustStatus(t, "bob messages", r, 200)
+	if len(r.body["messages"].([]any)) != 1 {
+		t.Fatalf("bob should see 1 message: %s", r.raw)
+	}
+	r = env.call(t, alice, "POST", "/api/v1/social/rides", map[string]any{"to_id": bobID}, nil)
+	mustStatus(t, "ride invite", r, 201)
+	inviteID := r.body["invite_id"].(string)
+	r = env.call(t, bob, "GET", "/api/v1/social/overview", nil, nil)
+	mustStatus(t, "bob overview ride", r, 200)
+	if r.body["ride_invite"] == nil {
+		t.Fatalf("bob should see ride invite: %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/social/rides/"+inviteID+"/respond", map[string]any{"accept": true}, nil)
+	mustStatus(t, "ride accept", r, 200)
+	if r.body["status"] != "accepted" {
+		t.Fatalf("ride status = %s", r.raw)
+	}
+	r = env.call(t, bob, "POST", "/api/v1/social/rides/"+inviteID+"/end", nil, nil)
+	mustStatus(t, "ride end", r, 200)
+	r = env.call(t, alice, "GET", "/api/v1/social/overview", nil, nil)
+	mustStatus(t, "alice overview after ride", r, 200)
+	if r.body["active_ride"] != nil {
+		t.Fatalf("ride should be ended: %s", r.raw)
+	}
+}

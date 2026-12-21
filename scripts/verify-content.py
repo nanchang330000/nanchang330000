@@ -21,7 +21,7 @@ def add_id(value, where):
 
 groups = ["landmarks", "crossings", "stamps", "streets", "foods", "uniforms", "voices",
           "vehicles", "apartments", "quests", "events", "dignity_zones", "dignity_content",
-          "early_stalls", "night_markets", "extra_pois", "titles"]
+          "early_stalls", "night_markets", "extra_pois", "titles", "tourism_passes", "merchant_coupons", "suburban_routes"]
 for g in groups:
     items = content.get(g)
     if not items:
@@ -101,6 +101,20 @@ for gid, mg in content.get("economy", {}).get("minigame", {}).items():
     if gid not in content.get("minigames", {}):
         errors.append(f"economy.minigame {gid}: no matching minigame")
 landmark_ids_all = {x["id"] for x in content["landmarks"]}
+coupon_ids = {c["id"] for c in content.get("merchant_coupons", [])}
+for cp in content.get("merchant_coupons", []):
+    if cp.get("reward", 0) <= 0:
+        errors.append(f"coupon {cp.get('id')}: reward must be > 0")
+for sr in content.get("suburban_routes", []):
+    q = sr.get("question", {})
+    if sr.get("reward", -1) < 0 or len(q.get("options", [])) < 2 or not (0 <= q.get("answer_index", -1) < len(q.get("options", []))):
+        errors.append(f"suburban route {sr.get('id')}: invalid reward or question")
+for tp in content.get("tourism_passes", []):
+    if tp.get("price", -1) < 0 or not tp.get("coupons"):
+        errors.append(f"pass {tp.get('id')}: needs non-negative price and coupons")
+    for cid in tp.get("coupons", []):
+        if cid not in coupon_ids:
+            errors.append(f"pass {tp.get('id')}: unknown coupon {cid}")
 for e in content["events"]:
     if e.get("kind") not in ("fountain", "flag", "fireworks"):
         errors.append(f"event {e['id']}: unknown kind {e.get('kind')}")

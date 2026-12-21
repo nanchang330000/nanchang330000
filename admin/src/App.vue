@@ -28,6 +28,16 @@ const errors = ref<any[]>([]);
 const invites = ref<any[]>([]);
 const inviteForm = reactive({ code: '', max_uses: 50 });
 const gates = ref<any>(null);
+const opsSettings = reactive({ economy_multiplier: 1 });
+const worldForm = reactive({ kind: 'fireworks', message: '', duration_s: 10 });
+const worldCommands = ref<any[]>([]);
+const mailForm = reactive({ title: '', body: '', coins: 0, recipient_id: '' });
+const mails = ref<any[]>([]);
+const seasons = ref<any[]>([]);
+const seasonForm = reactive({ name: '', days: 30 });
+const creatorStatus = ref('pending');
+const creatorSubs = ref<any[]>([]);
+const creatorNotes = reactive<Record<string, string>>({});
 
 function errMsg(e: unknown): string {
   return e instanceof AdminApiError ? e.message : (e instanceof Error ? e.message : '操作失败');
@@ -63,6 +73,74 @@ async function loadInvites(): Promise<void> {
 async function loadGates(): Promise<void> {
   try { gates.value = await adminApi.gates(); } catch (e) { ElMessage.error(errMsg(e)); }
 }
+async function loadOps(): Promise<void> {
+  try { opsSettings.economy_multiplier = (await adminApi.opsSettings()).economy_multiplier; } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function loadWorld(): Promise<void> {
+  try { worldCommands.value = (await adminApi.worldCommands()).commands; } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function loadMails(): Promise<void> {
+  try { mails.value = (await adminApi.mails()).mails; } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function loadSeasons(): Promise<void> {
+  try { seasons.value = (await adminApi.seasons()).seasons; } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function createSeason(): Promise<void> {
+  if (!seasonForm.name.trim()) { ElMessage.warning('赛季名称必填'); return; }
+  try {
+    const ends = new Date(Date.now() + Number(seasonForm.days) * 86400 * 1000).toISOString();
+    await adminApi.createSeason({ name: seasonForm.name.trim(), ends_at: ends });
+    seasonForm.name = '';
+    ElMessage.success('新赛季已开启，旧赛季已自动结束');
+    await loadSeasons();
+  } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function endSeason(s: any): Promise<void> {
+  try { await adminApi.endSeason(s.id); ElMessage.success('赛季已结束'); await loadSeasons(); } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function loadCreator(): Promise<void> {
+  try { creatorSubs.value = (await adminApi.creatorSubmissions(creatorStatus.value)).submissions; } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function reviewCreator(s: any, approve: boolean): Promise<void> {
+  try {
+    const note = (creatorNotes[s.id] || '').trim();
+    const res = await adminApi.reviewCreator(s.id, approve, note);
+    ElMessage.success(approve ? `已通过并奖励作者 ${res.reward} 洪城币` : '已驳回');
+    await loadCreator();
+  } catch (e) { ElMessage.error(errMsg(e)); }
+}
+function payloadText(p: any): string {
+  if (!p) return '';
+  if (Array.isArray(p.stops)) return '站点：' + p.stops.join(' → ');
+  if (p.intro) return '介绍：' + p.intro;
+  if (Array.isArray(p.palette)) return '配色：' + p.palette.join(' ');
+  return JSON.stringify(p);
+}
+async function saveMultiplier(): Promise<void> {
+  try {
+    const res = await adminApi.setOpsSettings({ economy_multiplier: Number(opsSettings.economy_multiplier) });
+    opsSettings.economy_multiplier = res.economy_multiplier;
+    ElMessage.success(`经济倍率已设为 ×${res.economy_multiplier}`);
+  } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function sendWorldCommand(): Promise<void> {
+  if (worldForm.kind === 'banner' && !worldForm.message.trim()) { ElMessage.warning('广播文案必填'); return; }
+  try {
+    await adminApi.createWorldCommand({ kind: worldForm.kind, message: worldForm.message.trim(), duration_s: Number(worldForm.duration_s) || 10 });
+    worldForm.message = '';
+    ElMessage.success('世界指令已下发');
+    await loadWorld();
+  } catch (e) { ElMessage.error(errMsg(e)); }
+}
+async function sendMail(): Promise<void> {
+  if (!mailForm.title.trim() || !mailForm.body.trim()) { ElMessage.warning('邮件标题与正文必填'); return; }
+  try {
+    await adminApi.createMail({ title: mailForm.title.trim(), body: mailForm.body.trim(), coins: Number(mailForm.coins) || 0, recipient_id: mailForm.recipient_id.trim() || undefined });
+    mailForm.title = ''; mailForm.body = ''; mailForm.coins = 0; mailForm.recipient_id = '';
+    ElMessage.success('邮件已寄出');
+    await loadMails();
+  } catch (e) { ElMessage.error(errMsg(e)); }
+}
 
 async function refreshTab(): Promise<void> {
   if (tab.value === 'reports') await loadReports();
@@ -72,6 +150,10 @@ async function refreshTab(): Promise<void> {
   else if (tab.value === 'errors') await loadErrors();
   else if (tab.value === 'invites') await loadInvites();
   else if (tab.value === 'gates') await loadGates();
+  else if (tab.value === 'world') { await loadOps(); await loadWorld(); }
+  else if (tab.value === 'mail') await loadMails();
+  else if (tab.value === 'seasons') await loadSeasons();
+  else if (tab.value === 'creator') await loadCreator();
 }
 
 async function onTabChange(): Promise<void> { await refreshTab(); }
@@ -376,6 +458,100 @@ onMounted(async () => {
             <el-table-column label="状态" width="90"><template #default="{ row }">{{ row.active ? '有效' : '已作废' }}</template></el-table-column>
             <el-table-column label="创建时间" width="160"><template #default="{ row }">{{ fmt(row.created_at) }}</template></el-table-column>
             <el-table-column label="操作" width="90"><template #default="{ row }"><el-button v-if="row.active" size="small" @click="revokeInvite(row.code)">作废</el-button></template></el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <el-tab-pane label="世界导演" name="world">
+          <h4>全球经济倍率（0.5 至 3.0）</h4>
+          <p class="sub">仅作用于任务、印章、小游戏、活动、游船与母校打卡的正向收益；商店购买与游客合并钱包不受影响。</p>
+          <div class="inline-form" style="margin-bottom: 18px">
+            <el-input-number v-model="opsSettings.economy_multiplier" :min="0.5" :max="3" :step="0.1" :precision="1" style="width: 150px" />
+            <span class="sub">× 当前倍率</span>
+            <el-button size="small" type="primary" @click="saveMultiplier">保存倍率</el-button>
+          </div>
+          <h4>世界指令</h4>
+          <p class="sub">在线居民通过同屏 WebSocket 立即收到效果；20 秒内重连的居民会补发一次。</p>
+          <div class="inline-form" style="margin-bottom: 12px">
+            <el-select v-model="worldForm.kind" style="width: 140px">
+              <el-option label="赣江烟花" value="fireworks" />
+              <el-option label="全城横幅" value="banner" />
+            </el-select>
+            <el-input v-model="worldForm.message" :placeholder="worldForm.kind === 'fireworks' ? '烟花文案（留空用默认）' : '广播文案（必填）'" maxlength="80" style="width: 300px" />
+            <el-input-number v-model="worldForm.duration_s" :min="1" :max="60" style="width: 120px" />
+            <span class="sub">秒</span>
+            <el-button size="small" type="primary" @click="sendWorldCommand">发送指令</el-button>
+          </div>
+          <el-table :data="worldCommands" border size="small" empty-text="还没有世界指令">
+            <el-table-column prop="kind" label="类型" width="100" />
+            <el-table-column prop="message" label="文案" min-width="240" />
+            <el-table-column prop="duration_s" label="时长(秒)" width="90" />
+            <el-table-column label="下发时间" width="160"><template #default="{ row }">{{ fmt(row.created_at) }}</template></el-table-column>
+            <el-table-column label="过期时间" width="160"><template #default="{ row }">{{ fmt(row.expires_at) }}</template></el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <el-tab-pane label="邮件" name="mail">
+          <div class="inline-form" style="margin-bottom: 12px">
+            <el-input v-model="mailForm.title" placeholder="标题（≤40 字）" maxlength="40" style="width: 190px" />
+            <el-input v-model="mailForm.body" placeholder="正文（≤500 字）" maxlength="500" style="width: 300px" />
+            <el-input-number v-model="mailForm.coins" :min="0" :max="1000" style="width: 120px" />
+            <span class="sub">洪城币附件</span>
+            <el-input v-model="mailForm.recipient_id" placeholder="居民号或 UUID（留空全体）" style="width: 220px" />
+            <el-button size="small" type="primary" @click="sendMail">寄出邮件</el-button>
+          </div>
+          <el-table :data="mails" border size="small" empty-text="还没有寄出邮件">
+            <el-table-column prop="title" label="标题" width="160" />
+            <el-table-column prop="body" label="正文" min-width="240" />
+            <el-table-column prop="coins" label="洪城币" width="80" />
+            <el-table-column label="收件人" width="150"><template #default="{ row }">{{ row.recipient_id ? (row.recipient_nickname || row.recipient_id) : '全体居民' }}</template></el-table-column>
+            <el-table-column prop="claimed_count" label="已领/已读" width="90" />
+            <el-table-column label="寄出时间" width="160"><template #default="{ row }">{{ fmt(row.created_at) }}</template></el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <el-tab-pane label="赛季" name="seasons">
+          <div class="inline-form" style="margin-bottom: 12px">
+            <el-input v-model="seasonForm.name" placeholder="赛季名称（如 2027 春季校园联赛）" maxlength="40" style="width: 280px" />
+            <el-input-number v-model="seasonForm.days" :min="1" :max="365" style="width: 130px" />
+            <span class="sub">天后结束</span>
+            <el-button size="small" type="primary" @click="createSeason">开启新赛季</el-button>
+          </div>
+          <p class="sub">开启新赛季会结束当前进行中的赛季；玩家收益（任务、印章、小游戏、活动、游船、母校打卡）自动累计为赛季积分。</p>
+          <el-table :data="seasons" border size="small" empty-text="暂无赛季">
+            <el-table-column prop="name" label="赛季" min-width="200" />
+            <el-table-column label="开始" width="160"><template #default="{ row }">{{ fmt(row.starts_at) }}</template></el-table-column>
+            <el-table-column label="结束" width="160"><template #default="{ row }">{{ fmt(row.ends_at) }}</template></el-table-column>
+            <el-table-column label="状态" width="80"><template #default="{ row }">{{ row.active ? '进行中' : '已结束' }}</template></el-table-column>
+            <el-table-column label="操作" width="90"><template #default="{ row }"><el-button v-if="row.active" size="small" @click="endSeason(row)">结束</el-button></template></el-table-column>
+          </el-table>
+        </el-tab-pane>
+
+        <el-tab-pane label="创作审核" name="creator">
+          <div class="toolbar">
+            <el-radio-group v-model="creatorStatus" @change="loadCreator">
+              <el-radio-button label="pending">待审核</el-radio-button>
+              <el-radio-button label="approved">已通过</el-radio-button>
+              <el-radio-button label="rejected">已驳回</el-radio-button>
+              <el-radio-button label="all">全部</el-radio-button>
+            </el-radio-group>
+            <el-button size="small" @click="loadCreator">刷新</el-button>
+          </div>
+          <el-table :data="creatorSubs" border size="small" empty-text="暂无投稿">
+            <el-table-column label="类型" width="80"><template #default="{ row }">{{ row.kind }}</template></el-table-column>
+            <el-table-column prop="title" label="标题" width="170" />
+            <el-table-column label="内容" min-width="220"><template #default="{ row }">{{ payloadText(row.payload) }}</template></el-table-column>
+            <el-table-column label="作者" width="150"><template #default="{ row }">{{ row.author.nickname }}<br /><span class="mono">{{ row.author.resident_no }}</span></template></el-table-column>
+            <el-table-column prop="status" label="状态" width="80" />
+            <el-table-column label="备注 / 操作" width="230">
+              <template #default="{ row }">
+                <template v-if="row.status === 'pending'">
+                  <el-input v-model="creatorNotes[row.id]" placeholder="审核备注（可选）" size="small" style="margin-bottom: 6px" />
+                  <el-button size="small" type="primary" @click="reviewCreator(row, true)">通过 +20</el-button>
+                  <el-button size="small" @click="reviewCreator(row, false)">驳回</el-button>
+                </template>
+                <span v-else class="sub">{{ row.review_note || '—' }}</span>
+              </template>
+            </el-table-column>
           </el-table>
         </el-tab-pane>
 

@@ -1,4 +1,4 @@
-import type { LeaderboardData, Profile, SaveState } from '../game/contentTypes';
+import type { CreatorSubmissionView, LeaderboardData, LeagueData, MailItem, PassData, Profile, SaveState, SocialMessage, SocialOverview, SuburbanRouteView, WorldCommand } from '../game/contentTypes';
 
 export class ApiError extends Error {
   status: number;
@@ -46,6 +46,7 @@ export const api = {
   minigameStart: (gameId: string) => post<{ session_id: string; game_id?: string; seed: number; expires_at: string; rules_version: string; hotspot_active?: boolean; hotspot_multiplier?: number }>('/minigame/sessions', { game_id: gameId }),
   minigameSubmit: (sessionId: string, score: number, steps: unknown[]) => post<{ accepted: boolean; game_id?: string; score: number; grade: string; reward: number; base_reward?: number; hotspot_applied?: boolean; hotspot_multiplier?: number; best_score: number; rewarded_rounds_today: number; wallet: { balance: number }; quest_completed?: string }>(`/minigame/sessions/${sessionId}/submit`, { score, steps }, { 'Idempotency-Key': crypto.randomUUID() }),
   leaderboards: () => request<LeaderboardData>('/leaderboards'),
+  league: () => request<LeagueData>('/league/current'),
   grantStamp: (stampId: string, source: string) => post<{ granted: boolean; stamp_id: string; reward: number; wallet: { balance: number }; title_id: string; quest_completed?: string }>(`/stamps/${stampId}`, { source }, { 'Idempotency-Key': crypto.randomUUID() }),
   poem: (answers: number[]) => post<{ correct: number; passed: boolean; stamp_granted: boolean; reward: number; wallet: { balance: number }; title_id?: string; quest_completed?: string }>('/landmarks/tengwangge/poem', { answers }),
   metroStart: (from_station: string, to_station: string) => post<{ ride_id: string; started_at: string; min_complete_after_s: number; duration_s: number; subtitle: string; audio_id: string }>('/metro/rides', { from_station, to_station }),
@@ -57,6 +58,26 @@ export const api = {
   alumniCheckin: (uniformId: string) => post<{ checked_in: boolean; duplicate: boolean; uniform_id: string; school_name: string; reward: number; wallet: { balance: number } }>('/alumni/checkins', { uniform_id: uniformId }, { 'Idempotency-Key': crypto.randomUUID() }),
   purchase: (itemId: string) => post<{ item_id: string; wallet: { balance: number }; save: { revision: number; state: SaveState } }>('/shop/purchase', { item_id: itemId }, { 'Idempotency-Key': crypto.randomUUID() }),
   report: (target_player_id: string, reason: string, detail: string) => post<{ report_id: string; status: string }>('/reports', { target_player_id, reason, detail }),
+  mails: () => request<{ mails: MailItem[] }>('/mail'),
+  claimMail: (id: string) => post<{ mail_id: string; claimed: boolean; duplicate: boolean; reward: number; wallet: { balance: number } }>(`/mail/${id}/claim`),
+  worldCurrent: () => request<{ command: WorldCommand | null }>('/world/current'),
+  passes: () => request<PassData>('/passes'),
+  purchasePass: (id: string) => post<{ pass_id: string; duplicate: boolean; coupons_added: string[]; wallet: { balance: number } }>(`/passes/${id}/purchase`),
+  claimCoupon: (id: string) => post<{ coupon_id: string; claimed: boolean; reward: number; wallet: { balance: number } }>(`/passes/coupons/${id}/claim`),
+  socialOverview: () => request<SocialOverview>('/social/overview'),
+  sendFriendRequest: (resident_no: string) => post<{ status: string; request_id: string }>('/social/friends/requests', { resident_no }),
+  respondFriendRequest: (id: string, accept: boolean) => post<{ request_id: string; status: string }>(`/social/friends/requests/${id}/respond`, { accept }),
+  deleteFriend: (id: string) => request<void>(`/social/friends/${id}`, { method: 'DELETE' }),
+  socialMessages: (withId: string) => request<{ messages: SocialMessage[]; friend: { id: string; nickname: string; resident_no: string; school_name: string; online: boolean } }>(`/social/messages?with=${encodeURIComponent(withId)}`),
+  sendSocialMessage: (toId: string, body: string) => post<SocialMessage>('/social/messages', { to_id: toId, body }),
+  inviteRide: (toId: string) => post<{ invite_id: string; status: string }>('/social/rides', { to_id: toId }),
+  respondRide: (id: string, accept: boolean) => post<{ invite_id: string; status: string; from: { id: string; nickname: string }; driver?: { x: number; z: number; yaw: number; vehicle: string | null } }>(`/social/rides/${id}/respond`, { accept }),
+  endRide: (id: string) => post<{ invite_id: string; status: string }>(`/social/rides/${id}/end`),
+  suburbanRoutes: () => request<{ routes: SuburbanRouteView[] }>('/suburban/routes'),
+  visitSuburban: (id: string, answerIndex: number) => post<{ correct: boolean; first_visit: boolean; reward: number; wallet: { balance: number } }>(`/suburban/routes/${id}/visit`, { answer_index: answerIndex }),
+  creatorFeed: () => request<{ submissions: CreatorSubmissionView[] }>('/creator/feed'),
+  creatorMine: () => request<{ submissions: CreatorSubmissionView[] }>('/creator/submissions'),
+  creatorSubmit: (kind: string, title: string, payload: Record<string, unknown>) => post<{ id: string; status: string }>('/creator/submissions', { kind, title, payload }),
   trackEvents: (anon_id: string, events: { event_id: string; name: string; anon_id: string; client_ts: string; props: Record<string, unknown> }[]) => post<{ accepted: number; duplicates: number }>('/analytics/events', { anon_id, events }),
   clientError: (payload: { message: string; stack: string; app_build: string; world_version: string; actor?: string; fatal?: boolean }) => post<void>('/client-errors', payload),
 };

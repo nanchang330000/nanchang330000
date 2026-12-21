@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root {
+    --ink: #0b1015; --paper: #f4f0e6; --lime: #f2c14e; --jade: #39b8a3; --coral: #e0604a;
+    --serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --ease: cubic-bezier(.23, 1, .32, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    font-family: var(--sans); color: var(--paper); background: var(--ink);
+    background-image:
+      radial-gradient(1200px 760px at 50% 42%, rgba(28, 109, 124, .3), transparent 68%),
+      radial-gradient(900px 600px at 86% 100%, rgba(242, 193, 78, .13), transparent 66%),
+      linear-gradient(180deg, #0c131a 0%, #0b1015 58%, #090d12 100%);
+    position: relative;
+  }
+  .grid {
+    position: absolute; inset: 0; opacity: .6;
+    background-image:
+      linear-gradient(rgba(244, 240, 230, .045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(244, 240, 230, .045) 1px, transparent 1px);
+    background-size: 96px 96px;
+    mask-image: radial-gradient(ellipse at 50% 48%, #000 30%, transparent 78%);
+  }
+  .map { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; }
+  .river-flow { stroke-dasharray: 34 54; animation: flow 12s linear infinite; }
+  .river-flow.b { animation-duration: 9s; stroke-dasharray: 10 120; }
+  .ping { transform-box: fill-box; transform-origin: center; animation: ping 3.6s ease-out infinite; }
+  .ping.p2 { animation-delay: 1.2s; }
+  .ping.p3 { animation-delay: 2.1s; }
+  .ping.p4 { animation-delay: .6s; }
+
+  .content {
+    position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; padding-bottom: 26px;
+  }
+  .seal {
+    width: 68px; height: 68px; border-radius: 17px; display: grid; place-items: center; margin-bottom: 20px;
+    border: 1.5px solid rgba(242, 193, 78, .6); background: rgba(242, 193, 78, .1); color: var(--lime);
+    font: 900 34px/1 var(--serif); box-shadow: 0 0 44px rgba(242, 193, 78, .2);
+    opacity: 0; animation: rise .8s var(--ease) .12s forwards;
+  }
+  .eyebrow {
+    margin: 0 0 18px; font: 700 14px/1 var(--mono); letter-spacing: .34em; color: rgba(242, 193, 78, .86);
+    opacity: 0; animation: rise .8s var(--ease) .24s forwards;
+  }
+  h1 {
+    margin: 0; font-family: var(--serif); font-weight: 900; font-size: 116px; line-height: 1.08; letter-spacing: .06em;
+    color: #f9f5ea; text-shadow: 0 6px 40px rgba(0, 0, 0, .5);
+    opacity: 0; animation: rise 1s var(--ease) .32s forwards;
+  }
+  h1 small { display: block; margin-top: 14px; font: 800 16px/1 var(--mono); letter-spacing: .3em; color: var(--lime); }
+  .sub {
+    margin: 30px 0 0; font-family: var(--serif); font-size: 30px; line-height: 1.5; letter-spacing: .06em;
+    color: rgba(244, 240, 230, .82); opacity: 0; animation: rise .9s var(--ease) .55s forwards;
+  }
+  .chips {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 26px 0 0; max-width: 1240px;
+    opacity: 0; animation: rise .9s var(--ease) .7s forwards;
+  }
+  .chip {
+    padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(244, 240, 230, .16);
+    background: rgba(13, 18, 24, .55); font-size: 14px; font-weight: 600; color: rgba(244, 240, 230, .8);
+    letter-spacing: .04em;
+  }
+  .cta {
+    display: inline-flex; align-items: center; gap: 16px; margin-top: 40px; padding: 19px 36px 19px 40px;
+    border-radius: 16px; background: var(--lime); color: #15171a; font-weight: 800; font-size: 30px;
+    letter-spacing: .02em; box-shadow: 0 18px 48px rgba(242, 193, 78, .26);
+    opacity: 0; animation: cta .8s var(--ease) .86s forwards;
+  }
+  .cta small { font: 700 12px/1 var(--mono); letter-spacing: .14em; opacity: .7; }
+  .cta svg { width: 26px; height: 26px; }
+  .cta-note {
+    margin: 14px 0 0; font: 700 12px/1.5 var(--mono); letter-spacing: .14em; color: rgba(244, 240, 230, .52);
+    opacity: 0; animation: fadein .9s ease 1.04s forwards;
+  }
+  .foot {
+    position: absolute; left: 84px; right: 84px; bottom: 50px; display: flex; justify-content: space-between;
+    font: 700 11.5px/1.5 var(--mono); letter-spacing: .16em; color: rgba(244, 240, 230, .42);
+    opacity: 0; animation: fadein .9s ease 1.1s forwards;
+  }
+  .corner {
+    position: absolute; top: 58px; left: 86px; display: flex; align-items: center; gap: 12px; z-index: 3;
+    opacity: 0; animation: fadein .9s ease .2s forwards;
+  }
+  .corner .mini-seal {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center;
+    border: 1px solid rgba(242, 193, 78, .5); color: var(--lime); font: 900 17px/1 var(--serif);
+  }
+  .corner span { font: 700 12px/1.4 var(--mono); letter-spacing: .2em; color: rgba(244, 240, 230, .62); text-align: left; }
+  .corner b { display: block; color: #f6f1e6; letter-spacing: .14em; }
+  .corner-right {
+    position: absolute; top: 58px; right: 86px; z-index: 3; display: inline-flex; align-items: center; gap: 9px;
+    padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(244, 240, 230, .15);
+    font: 700 11px/1 var(--mono); letter-spacing: .14em; color: rgba(244, 240, 230, .65);
+    opacity: 0; animation: fadein .9s ease .3s forwards;
+  }
+  .corner-right i { width: 7px; height: 7px; border-radius: 50%; background: var(--jade); box-shadow: 0 0 0 4px rgba(57, 184, 163, .16); }
+
+  @keyframes rise { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+  @keyframes fadein { to { opacity: 1; } }
+  @keyframes cta { from { opacity: 0; transform: translateY(20px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes flow { to { stroke-dashoffset: -88; } }
+  @keyframes ping { 0% { transform: scale(.7); opacity: .9; } 70%, 100% { transform: scale(2.9); opacity: 0; } }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+  <svg class="map" viewBox="0 0 1920 1080" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="o-river" x1="0" y1="0" x2="0" y2="1080" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stop-color="#1a5d72"/><stop offset="50%" stop-color="#1f7a8f"/><stop offset="100%" stop-color="#15495e"/>
+      </linearGradient>
+      <radialGradient id="o-glow"><stop offset="0%" stop-color="#f6c95c" stop-opacity=".55"/><stop offset="100%" stop-color="#f6c95c" stop-opacity="0"/></radialGradient>
+    </defs>
+    <!-- 夜色赣江 -->
+    <path d="M760 -40 C 840 150, 1030 280, 970 480 C 920 660, 740 760, 810 940 C 830 1000, 870 1040, 900 1100" stroke="url(#o-river)" stroke-width="190" opacity=".5"/>
+    <path class="river-flow" d="M760 -40 C 840 150, 1030 280, 970 480 C 920 660, 740 760, 810 940 C 830 1000, 870 1040, 900 1100" stroke="#bde8f0" stroke-width="2" opacity=".35"/>
+    <path class="river-flow b" d="M760 -40 C 840 150, 1030 280, 970 480 C 920 660, 740 760, 810 940 C 830 1000, 870 1040, 900 1100" stroke="#f2c14e" stroke-width="1.8" opacity=".55"/>
+    <!-- 两岸道路 -->
+    <g stroke="#f2c14e" stroke-opacity=".17" stroke-width="1.6">
+      <path d="M520 40 C 640 280, 690 520, 600 760 C 560 880, 560 980, 590 1060"/>
+      <path d="M1120 20 C 1210 260, 1190 520, 1100 720 C 1060 830, 1080 960, 1130 1060"/>
+      <path d="M260 680 C 520 600, 800 660, 1080 700 C 1360 740, 1580 660, 1860 720"/>
+      <path d="M360 280 C 660 360, 920 320, 1180 380 C 1420 430, 1620 360, 1820 420"/>
+    </g>
+    <!-- 跨江桥 -->
+    <g stroke="#f2c14e" stroke-opacity=".42" stroke-width="2" stroke-linecap="round">
+      <path d="M840 360 L1080 330"/><path d="M800 600 L1030 572"/><path d="M740 820 L1000 792"/>
+    </g>
+    <!-- 地标灯点 -->
+    <g>
+      <g transform="translate(1140 400)"><circle r="26" fill="url(#o-glow)"/><circle class="ping" r="8" stroke="#f2c14e" stroke-width="1.6"/><circle r="3.4" fill="#ffd77a"/></g>
+      <g transform="translate(760 480)"><circle r="26" fill="url(#o-glow)"/><circle class="ping p2" r="8" stroke="#f2c14e" stroke-width="1.6"/><circle r="3.4" fill="#ffd77a"/></g>
+      <g transform="translate(1260 650)"><circle r="26" fill="url(#o-glow)"/><circle class="ping p3" r="8" stroke="#f2c14e" stroke-width="1.6"/><circle r="3.4" fill="#ffd77a"/></g>
+      <g transform="translate(680 760)"><circle r="26" fill="url(#o-glow)"/><circle class="ping p4" r="8" stroke="#f2c14e" stroke-width="1.6"/><circle r="3.4" fill="#ffd77a"/></g>
+    </g>
+  </svg>
+
+  <div class="corner">
+    <span class="mini-seal">昌</span>
+    <span><b>网上南昌</b>NANCHANG ONLINE</span>
+  </div>
+  <div class="corner-right"><i></i> 第一版本现已开放</div>
+
+  <main class="content">
+    <div class="seal">昌</div>
+    <p class="eyebrow">一座可以进去过日子的南昌</p>
+    <h1>现在就进洪城<small>ENTER NANCHANG ONLINE</small></h1>
+    <p class="sub">8.8 × 7.2 公里真实街区 · 一江两岸 · 12 处地标<br />浏览器即开即玩，手机也能用 2D 导览逛城</p>
+    <div class="chips">
+      <span class="chip">滕王阁诗词</span><span class="chip">赣江游船</span><span class="chip">十桥护照</span>
+      <span class="chip">过早摊 · 夜市摆摊</span><span class="chip">秋水广场烟花</span><span class="chip">15 所高校校服</span>
+      <span class="chip">校园联赛</span><span class="chip">街坊社交与同乘</span><span class="chip">PWA 离线可玩</span>
+    </div>
+    <div class="cta">
+      nanchang330000.com
+      <small>免费进入</small>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </div>
+    <p class="cta-note">或访问 oldbird.run/nanchang333000 · 第一版本 V1.0</p>
+  </main>
+
+  <footer class="foot">
+    <span>地图数据 © OpenStreetMap 贡献者 · 非精确比例</span>
+    <span>28.68°N · 115.86°E · 江西南昌</span>
+  </footer>
+</body>
+</html>

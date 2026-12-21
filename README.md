@@ -1,8 +1,8 @@
 # 网上南昌 · NANCHANG ONLINE
 
-把一座 667 万人的城市做成能走进去的产品。首版 MVP：按 OpenStreetMap 真实数据定稿约 8.8×7.2 公里核心区（9,082 栋建筑、2,123 条道路），一江两岸，12 个地标，过早摊、地铁过江与十桥护照、滕王阁诗词印章三个玩法，一条南昌一日线。后续阶段的功能已分批提前落地：夜市摆摊（蛤蟆街、羊子巷，20:00–23:00 热点收益 ×1.5）、三个排行榜（十桥打卡 / 拌粉速度 / 校友人气）、移动端 2D 导览页、赣江游船「滕王阁号」（滕王阁 / 秋水广场 / 南昌之星三座码头）、城市活动日历与周六 20:30 秋水广场周末烟花、15 所高校校服与母校打卡。
+把一座 667 万人的城市做成能走进去的产品。首版 MVP：按 OpenStreetMap 真实数据定稿约 8.8×7.2 公里核心区（9,082 栋建筑、2,123 条道路），一江两岸，12 个地标，过早摊、地铁过江与十桥护照、滕王阁诗词印章三个玩法，一条南昌一日线。后续阶段的功能已分批提前落地：夜市摆摊（蛤蟆街、羊子巷，20:00–23:00 热点收益 ×1.5）、三个排行榜（十桥打卡 / 拌粉速度 / 校友人气）、移动端 2D 导览页、赣江游船「滕王阁号」（滕王阁 / 秋水广场 / 南昌之星三座码头）、城市活动日历与周六 20:30 秋水广场周末烟花、15 所高校校服与母校打卡、好友 / 私信 / 同乘、校园联赛与赛季、文旅套票与商户券、近郊专线与创作者投稿、城主后台 v1（信箱 / 世界导演 / 经济倍率 / 赛季 / 创作审核）以及 PWA 离线壳。
 
-产品方案见 [产品方案/README.md](产品方案/README.md)，实现状态、验证记录与已知偏差见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)，压测记录见 [docs/load/README.md](docs/load/README.md)。
+产品方案见 [产品方案/README.md](产品方案/README.md)，实现状态、验证记录与已知偏差见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)，本轮功能收尾与逐项证据见 [docs/COMPLETION-LOG.md](docs/COMPLETION-LOG.md)，压测记录见 [docs/load/README.md](docs/load/README.md)。
 
 ## 快速开始
 
@@ -16,7 +16,7 @@ make smoke-api # 在容器网络内跑完整 API 业务流（游客、注册、�
 
 - 游戏：<http://localhost:8088>（本机 8080 常被 Docker Desktop 占用，本地网关统一用 8088）
 - 城主后台：<http://localhost:8088/admin/>，账号密码在 `deploy/.env` 的 `ADMIN_USERNAME` / `ADMIN_PASSWORD`
-- 常用命令：`make help`
+- 常用命令：`make help`（PWA 离线壳另见 `make verify-pwa`）
 
 其他命令：
 
@@ -65,7 +65,10 @@ world-build/  管线产物（gitignore，由 make world 生成）
 - 后端按业务域分文件（platform、player、gameplay、minigame、leaderboard、transit、events、safety、admin、analytics、presence），编译为一个 distroless 二进制（约 20 MB）。小游戏按 `game_id` 读取内容包配置（`mg_breakfast` 过早摊、`mg_stall` 夜市摆摊），热点时段倍率由服务端按北京时间判定并向下取整；游船、活动到场与母校打卡均为幂等服务端结算。
 - 存档 `player_saves.state` 为 JSONB，带 revision 乐观锁；所有权字段由服务端写入；钱包流水按幂等键去重；15 位居民号 = 6 位区划码 + 2 位年份 + 3 位年内天数 + 3 位当日序号 + Luhn 校验位（每区每日 1,000 个，9 个区县码合计 9,000）。
 - 前端 800 米瓦片流式加载（11×9 瓦片）、OSM 真实建筑以 GLB + Draco 瓦片经 GLTFLoader 渲染（JSON 瓦片保留作碰撞与回退）、画质低/中/高/自动四档按像素比、雾距与行道树调节并在自动档按帧率升降、程序化地标（滕王阁、八一大桥、秋水广场喷泉、南昌之星摩天轮等 12 处）与夜市摊位灯笼模型、游船码头与游船模型、周末烟花粒子、OBB 碰撞、13 组键位、三种离线 PNG 分享图（居民证、护照盖章页、滕王阁明信片）、Web Audio 语音播放（地铁报站、游船讲解、过早摊与夜市摆摊结算、滕王阁答对、喷泉预告、升旗观礼、设置页 24 条试听）。
-- 界面视觉：加载页品牌 splash、品牌锁定区、进度段任务卡、图标停靠栏与纸张/朱金/青绿设计系统，面板与 toast 使用 160–240 ms 缓出过渡并尊重 reduced-motion；3D 场景为黄昏天空穹顶、暖光、带窗格与屋顶的立面、行道树、动态赣江水面与人物投影。
+- 第一版本宣传片：[`promo/`](promo/README.md) → [`promo/output/nanchang-v1-promo.mp4`](promo/output/nanchang-v1-promo.mp4)（1080p / 42.6 秒，真实游戏录制 + 原创配乐，可一条命令重跑生成）。
+- 界面视觉：加载页为深色夜色洪城地图加居中加载进度环（大号百分比、阶段进度条、四阶段状态与转场小贴士，接入真实加载阶段），区别于中转页的纸色落霞天际线；HUD 为品牌锁定区、进度段任务卡、图标停靠栏与纸张/朱金/青绿设计系统，面板与 toast 使用 160–240 ms 缓出过渡并尊重 reduced-motion；3D 场景为黄昏天空穹顶、暖光、带窗格与屋顶的立面、行道树、动态赣江水面与人物投影。
+- PWA 离线壳：`web/public/manifest.webmanifest`、`web/public/sw.js` 与 `web/public/icons/`；生产构建注册 service worker，导航请求网络优先回退缓存 `index.html`，同源静态资源 stale-while-revalidate，不缓存 `/api/` 与 `/ws/`；支持默认 `/` 与 `VITE_PUBLIC_BASE` 子路径；`make verify-pwa` 用 Playwright 对两种构建做离线重载、深链接回退与缓存隔离校验。
+- 社交与运营扩展：信箱（`mail`、`mail_claims`）、世界导演指令（烟花 / 全城横幅，经 presence WebSocket 实时下发）、经济倍率（`ops_settings`，只放大玩法正向收益）；好友申请 / 私信 / 同乘邀请（`social.go`，同乘为跟随好友移动，可随时结束）；校园联赛赛季（`seasons`、`season_scores`，收益自动累积个人与母校战队积分）；文旅套票与商户券（用洪城币购买，无真实支付）；近郊专线定点传送讲解答题与创作者投稿审核（`creator_submissions`）。
 - 可用性：任务卡「带路」与地图 POI「导航」在街面升起金色光柱、小地图画虚线并在底部显示随镜头旋转的方向胶囊，8 米内自动到达；触屏窄屏自动进入 2D 导览页（不启动 3D 引擎，可查六类 POI 与距公寓距离、居民证、护照、排行榜，或手动选择继续 3D）；1024 宽隐藏键位条避免重叠。
 - presence 为按线自动分房的 WebSocket：`line_core_0` 至 `line_core_7`，每线 300 人（总容量 2,400），10 Hz 状态、100 米兴趣半径、单客户端同屏上限 50 人；1,000 与 2,000 CCU 压测通过。
 - 埋点直接写 `analytics_events`，后台「Gate 指标」页按方案口径复算注册、次日留存、首进加载 P50/P90、分享率。
