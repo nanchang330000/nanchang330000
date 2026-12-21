@@ -17,6 +17,7 @@ import LeaderboardPanel from './components/LeaderboardPanel.vue';
 import MobileGuide from './components/MobileGuide.vue';
 import CruiseOverlay from './components/CruiseOverlay.vue';
 import EventCalendarPanel from './components/EventCalendarPanel.vue';
+import SplashScreen from './components/SplashScreen.vue';
 import MetroOverlay from './components/MetroOverlay.vue';
 import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
@@ -322,32 +323,9 @@ window.addEventListener('beforeunload', handleUnload);
 </script>
 
 <template>
-  <div v-if="store.error" class="fade-screen splash">
-    <div class="splash-inner">
-      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
-      <div class="splash-seal">昌</div>
-      <h1>加载未完成<small>LOAD FAILED</small></h1>
-      <p class="splash-tagline">{{ store.error }}</p>
-      <p class="splash-status">请确认本地服务已启动，然后刷新页面重试。</p>
-    </div>
-  </div>
+  <SplashScreen v-if="store.error" variant="error" :error="store.error" />
 
-  <div v-else-if="!store.ready" class="fade-screen splash">
-    <div class="splash-inner">
-      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
-      <div class="splash-seal">昌</div>
-      <h1>网上南昌<small>NANCHANG ONLINE</small></h1>
-      <p class="splash-tagline">一座可以进去过日子的南昌。30 分钟认得出它，3 小时走得完一条生活线，30 天后还记得那碗拌粉。</p>
-      <svg class="splash-river" viewBox="0 0 460 70" aria-hidden="true">
-        <path d="M6 22 C 90 4, 150 44, 240 26 S 390 8, 454 30" stroke="#0f7a6a" stroke-width="3" opacity=".7" />
-        <path d="M6 42 C 100 24, 170 62, 262 44 S 400 28, 454 50" stroke="#f2c14e" stroke-width="3" />
-        <path d="M6 58 C 110 44, 180 72, 280 58 S 410 44, 454 64" stroke="#c8402e" stroke-width="2.4" opacity=".55" />
-      </svg>
-      <div class="splash-bar"><i></i></div>
-      <p class="splash-status">正在加载一江两岸…</p>
-      <div class="splash-meta"><span>真实 OSM 街区</span><span>一江两岸</span><span>12 处地标</span></div>
-    </div>
-  </div>
+  <SplashScreen v-else-if="!store.ready" variant="loading" />
 
   <div v-else-if="!webglSupported" class="fade-screen splash">
     <div class="fallback-card">
@@ -375,16 +353,7 @@ window.addEventListener('beforeunload', handleUnload);
   <template v-else>
     <canvas ref="canvasEl" class="scene-canvas" />
 
-    <div v-if="!booted" class="fade-screen splash">
-      <div class="splash-inner">
-        <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
-        <div class="splash-seal">昌</div>
-        <h1>网上南昌<small>NANCHANG ONLINE</small></h1>
-        <p class="splash-tagline">正在铺开赣江两岸的街巷与江风…</p>
-        <div class="splash-bar"><i></i></div>
-        <p class="splash-status">载入核心区瓦片 · 建筑 · 地标</p>
-      </div>
-    </div>
+    <SplashScreen v-if="!booted" variant="booting" />
 
     <div class="hud" :class="{ 'hidden-hud': ui.hudHidden }">
       <!-- top-left brand + minimap -->
