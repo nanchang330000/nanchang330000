@@ -136,6 +136,91 @@ func (h *Hub) KickResident(rid string) {
 	}
 }
 
+func (h *Hub) clientsOf(rid string) []*presenceClient {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var out []*presenceClient
+	for _, room := range h.rooms {
+		for c := range room {
+			if c.rid == rid {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
+func (h *Hub) SendToResident(rid string, payload map[string]any) {
+	clients := h.clientsOf(rid)
+	if len(clients) == 0 {
+		return
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	for _, c := range clients {
+		c.trySend(raw)
+	}
+}
+
+func (h *Hub) IsOnline(rid string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, room := range h.rooms {
+		for c := range room {
+			if c.rid == rid {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (h *Hub) PeekResident(rid string) (peerState, bool) {
+	h.mu.Lock()
+	var found *presenceClient
+	for _, room := range h.rooms {
+		for c := range room {
+			if c.rid == rid {
+				found = c
+				break
+			}
+		}
+		if found != nil {
+			break
+		}
+	}
+	h.mu.Unlock()
+	if found == nil {
+		return peerState{}, false
+	}
+	found.mu.Lock()
+	defer found.mu.Unlock()
+	if !found.hasState {
+		return peerState{}, false
+	}
+	return found.state, true
+}
+
+func (h *Hub) BroadcastEvent(kind, phase string, durationS int) {
+	if kind == "" {
+		return
+	}
+	payload, _ := json.Marshal(gin.H{"t": "event", "kind": kind, "phase": phase, "duration_s": durationS})
+	h.mu.Lock()
+	clients := make([]*presenceClient, 0, 64)
+	for _, room := range h.rooms {
+		for c := range room {
+			clients = append(clients, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range clients {
+		c.trySend(payload)
+	}
+}
+
 func (h *Hub) run() {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -272,6 +357,15 @@ func (s *Server) handlePresence(c *gin.Context) {
 
 	welcome, _ := json.Marshal(gin.H{"t": "welcome", "self_id": rid, "line": roomName, "tick_hz": 10, "peers": []peerState{}, "peer_count": peerCount})
 	client.trySend(welcome)
+	// Replay a very recent world-director command to clients that join right after it fired.
+	var wKind, wMsg string
+	var wDur int
+	if err := s.db.QueryRow(ctx, `SELECT kind, message, duration_s FROM world_commands
+		WHERE expires_at > now() AND created_at > now() - interval '20 seconds' ORDER BY created_at DESC LIMIT 1`).Scan(&wKind, &wMsg, &wDur); err == nil {
+		if ev, marshalErr := json.Marshal(gin.H{"t": "event", "kind": wKind, "phase": wMsg, "duration_s": wDur}); marshalErr == nil {
+			client.trySend(ev)
+		}
+	}
 
 	// writer goroutine serializes all writes to the connection
 	writeDone := make(chan struct{})

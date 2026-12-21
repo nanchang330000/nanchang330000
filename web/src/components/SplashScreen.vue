@@ -1,21 +1,135 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { LoadStep } from '../stores/session';
 
-const props = withDefaults(defineProps<{ variant?: 'loading' | 'booting' | 'error'; error?: string }>(), {
+const props = withDefaults(defineProps<{ variant?: 'loading' | 'booting' | 'error'; error?: string; step?: LoadStep }>(), {
   variant: 'loading',
   error: '',
+  step: 'meta',
 });
 
+interface LoadStage {
+  id: string;
+  label: string;
+  detail: string;
+  target: number;
+}
+
+const stages: LoadStage[] = [
+  { id: 'meta', label: '城市档案', detail: '正在读取城市档案与公告', target: 14 },
+  { id: 'world', label: '一江两岸', detail: '正在下载世界清单与街区内容', target: 38 },
+  { id: 'save', label: '居民档案', detail: '正在恢复居民档案与本地存档', target: 64 },
+  { id: 'tiles', label: '核心瓦片', detail: '载入核心区瓦片 · 建筑 · 地标', target: 92 },
+];
+const STEP_INDEX: Record<LoadStep, number> = { meta: 0, world: 1, save: 2, ready: 3 };
+
+const tips = [
+  '拌粉要配一罐瓦罐汤，才算在南昌过了早。',
+  '滕王阁因《滕王阁序》名满天下，是南昌的城市名片。',
+  '秋水广场的喷泉每晚 19:30 开场，周末还有烟花。',
+  '南昌之星就立在赣江边，坐上去能看一江两岸。',
+  '八一大桥横跨赣江，桥上还立着两只石狮。',
+  '十五所高校的校服，都能在居民证里换着穿。',
+];
+
+const RING_R = 92;
+const RING_C = 2 * Math.PI * RING_R;
+
 const isError = computed(() => props.variant === 'error');
-const tagline = computed(() => {
-  if (props.variant === 'error') return props.error || '加载未完成';
-  if (props.variant === 'booting') return '正在铺开赣江两岸的街巷与江风…';
-  return '一座可以进去过日子的南昌。30 分钟认得出它，3 小时走得完一条生活线，30 天后还记得那碗拌粉。';
+const isBooting = computed(() => props.variant === 'booting');
+const activeStage = computed(() => (isBooting.value ? stages.length - 1 : STEP_INDEX[props.step] ?? 0));
+
+const stateLabel = computed(() => {
+  if (isError.value) return '连接中断 · OFFLINE';
+  if (isBooting.value) return '铺展中 · BUILDING';
+  return '入城中 · ENTERING';
 });
-const statusText = computed(() => {
-  if (props.variant === 'booting') return '载入核心区瓦片 · 建筑 · 地标';
-  return '正在加载一江两岸…';
+const eyebrow = computed(() => {
+  if (isError.value) return 'CONNECTION LOST · 入城受阻';
+  if (isBooting.value) return 'BUILDING THE CITY · 铺展街巷';
+  return 'ENTERING THE CITY · 一江两岸';
 });
+const heading = computed(() => {
+  if (isError.value) return '未能进入城市';
+  if (isBooting.value) return '正在铺开赣江两岸';
+  return '正在进入洪城';
+});
+const headingEn = computed(() => {
+  if (isError.value) return 'FAILED TO ENTER';
+  if (isBooting.value) return 'OPENING THE RIVER BANKS';
+  return 'NANCHANG ONLINE';
+});
+const currentDetail = computed(() => {
+  if (isBooting.value) return stages[stages.length - 1].detail;
+  return stages[activeStage.value].detail;
+});
+const errorText = computed(() => props.error || '初始化未完成');
+
+const targetProgress = computed(() => {
+  if (isError.value) return 0;
+  const idx = isBooting.value ? stages.length - 1 : activeStage.value;
+  return stages[idx].target;
+});
+
+const shown = ref(0);
+const displayPercent = computed(() => Math.max(0, Math.min(99, Math.round(shown.value))));
+const ringOffset = computed(() => {
+  if (isError.value) return RING_C * 0.76;
+  return RING_C * (1 - Math.max(0, Math.min(100, shown.value)) / 100);
+});
+const tipsVisible = computed(() => !isError.value);
+const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+const tipIndex = ref(0);
+let tipTimer: number | undefined;
+let raf = 0;
+let lastT = 0;
+
+function tick(t: number): void {
+  if (!lastT) lastT = t;
+  const dt = Math.min(0.12, (t - lastT) / 1000);
+  lastT = t;
+  const goal = targetProgress.value;
+  if (shown.value < goal) {
+    const ease = (goal - shown.value) * Math.min(1, dt * (isBooting.value ? 2.2 : 6));
+    const creep = dt * (isBooting.value ? 1.6 : 2.4);
+    shown.value = Math.min(goal, shown.value + ease + creep);
+  } else if (shown.value > goal) {
+    shown.value = Math.min(shown.value, goal + 0.01);
+  }
+  raf = requestAnimationFrame(tick);
+}
+
+watch(targetProgress, (goal) => {
+  if (reduceMotion && !isError.value) shown.value = goal;
+});
+
+onMounted(() => {
+  // booting 紧接在 save 阶段之后，从 64% 续上，避免进度环倒退
+  const start = reduceMotion ? targetProgress.value : Math.min(isBooting.value ? stages[2].target : 6, targetProgress.value);
+  shown.value = start;
+  if (!reduceMotion) raf = requestAnimationFrame(tick);
+  if (tipsVisible.value) {
+    tipTimer = window.setInterval(() => {
+      tipIndex.value = (tipIndex.value + 1) % tips.length;
+    }, 3600);
+  }
+});
+
+onBeforeUnmount(() => {
+  if (raf) cancelAnimationFrame(raf);
+  if (tipTimer) clearInterval(tipTimer);
+});
+
+// 夜色地图上的地标标注：坐标对应 SVG viewBox 1440×900
+const pins = [
+  { name: '滕王阁', x: 932, y: 396, anchor: 'start' as const, d: '0s' },
+  { name: '八一广场', x: 1046, y: 498, anchor: 'start' as const, d: '.7s' },
+  { name: '绳金塔', x: 1014, y: 640, anchor: 'start' as const, d: '1.4s' },
+  { name: '绿地双子塔', x: 520, y: 300, anchor: 'start' as const, d: '2.1s' },
+  { name: '秋水广场', x: 624, y: 520, anchor: 'start' as const, d: '2.8s' },
+  { name: '南昌之星', x: 572, y: 636, anchor: 'start' as const, d: '3.5s' },
+];
 
 function reload(): void {
   window.location.reload();
@@ -23,180 +137,194 @@ function reload(): void {
 </script>
 
 <template>
-  <div class="fade-screen splash" :class="'splash-' + variant" role="status" aria-live="polite">
-    <div class="splash-scene" aria-hidden="true">
-      <svg class="splash-scene-svg" viewBox="0 0 1440 420" preserveAspectRatio="xMidYMax slice">
+  <div class="fade-screen game-splash" :class="'gs-' + variant" role="status" aria-live="polite">
+    <div class="gs-map" aria-hidden="true">
+      <svg class="gs-map-svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
         <defs>
-          <radialGradient id="sp-sun" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stop-color="#f6c95c" />
-            <stop offset="55%" stop-color="#f2b04e" stop-opacity=".75" />
-            <stop offset="100%" stop-color="#e8834e" stop-opacity="0" />
+          <linearGradient id="gs-river" x1="0" y1="0" x2="0" y2="900" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#1a5d72" />
+            <stop offset="45%" stop-color="#1f7a8f" />
+            <stop offset="100%" stop-color="#15495e" />
+          </linearGradient>
+          <linearGradient id="gs-river-hi" x1="0" y1="0" x2="0" y2="900" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#2c94a8" stop-opacity=".55" />
+            <stop offset="50%" stop-color="#3aa5b6" stop-opacity=".3" />
+            <stop offset="100%" stop-color="#1b6378" stop-opacity=".12" />
+          </linearGradient>
+          <radialGradient id="gs-glow">
+            <stop offset="0%" stop-color="#f6c95c" stop-opacity=".55" />
+            <stop offset="100%" stop-color="#f6c95c" stop-opacity="0" />
           </radialGradient>
-          <linearGradient id="sp-river" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#c3dce9" />
-            <stop offset="45%" stop-color="#9fc7dd" />
-            <stop offset="100%" stop-color="#e8f0ea" />
-          </linearGradient>
-          <linearGradient id="sp-haze" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#f4f0e6" stop-opacity="0" />
-            <stop offset="100%" stop-color="#f4f0e6" stop-opacity=".62" />
-          </linearGradient>
+          <pattern id="gs-blocks" width="104" height="76" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)">
+            <path d="M0 0H104M0 76H104M0 0V76M52 0V76" fill="none" stroke="#f4f0e6" stroke-opacity=".085" stroke-width="1" />
+          </pattern>
         </defs>
 
-        <!-- 落霞 -->
-        <circle cx="1060" cy="138" r="158" fill="url(#sp-sun)" opacity=".9" />
-        <circle cx="1060" cy="138" r="58" fill="#efa54b" opacity=".72" />
+        <!-- 街区肌理 -->
+        <rect width="1440" height="900" fill="url(#gs-blocks)" />
 
-        <!-- 孤鹜 -->
-        <g class="sp-birds" fill="none" stroke="#3a3f45" stroke-width="2.4" stroke-linecap="round" opacity=".62">
-          <path d="M900 118 q10 -10 20 0 q10 -10 20 0" />
-          <path d="M952 92 q7 -7 14 0 q7 -7 14 0" opacity=".8" />
-          <path d="M866 152 q6 -6 12 0 q6 -6 12 0" opacity=".6" />
+        <!-- 湖面与公园 -->
+        <g fill="#1b7a68" opacity=".16">
+          <ellipse cx="1120" cy="170" rx="96" ry="48" />
+          <ellipse cx="1210" cy="770" rx="120" ry="54" />
+          <ellipse cx="420" cy="760" rx="78" ry="38" />
+          <ellipse cx="360" cy="180" rx="64" ry="34" />
         </g>
 
-        <!-- 远山 -->
-        <path d="M0 322 C 140 274, 240 294, 360 308 C 500 324, 620 288, 760 304 C 900 320, 1040 282, 1180 300 C 1300 316, 1380 302, 1440 308 L1440 420 L0 420 Z" fill="#0f7a6a" opacity=".07" />
-
-        <!-- 远景楼群 -->
-        <g fill="#252a31" opacity=".11">
-          <rect x="40" y="262" width="30" height="60" /><rect x="76" y="240" width="22" height="82" />
-          <rect x="300" y="250" width="34" height="72" /><rect x="338" y="228" width="24" height="94" />
-          <rect x="520" y="238" width="34" height="84" /><rect x="560" y="214" width="26" height="108" />
-          <rect x="596" y="248" width="40" height="74" /><rect x="650" y="226" width="24" height="96" />
-          <rect x="740" y="252" width="38" height="70" /><rect x="790" y="236" width="22" height="86" />
-          <rect x="1088" y="244" width="34" height="78" /><rect x="1128" y="222" width="20" height="100" />
-          <rect x="1186" y="248" width="36" height="74" /><rect x="1240" y="232" width="24" height="90" />
-          <rect x="1300" y="254" width="42" height="68" /><rect x="1360" y="238" width="26" height="84" />
-        </g>
-
-        <!-- 南昌之星 -->
-        <g stroke="#252a31" fill="none" opacity=".62">
-          <g class="sp-wheel">
-            <circle cx="210" cy="228" r="64" stroke-width="3" />
-            <circle cx="210" cy="228" r="51" stroke-width="1.1" opacity=".55" />
-            <path d="M274 228H146M265.4 260 154.6 196M242 283.4 178 172.6M210 292V164M178 283.4 242 172.6M154.6 260 265.4 196" stroke-width="1.5" />
-            <g fill="#f2c14e" stroke="none">
-              <circle cx="274" cy="228" r="4" /><circle cx="265.4" cy="260" r="4" /><circle cx="242" cy="283.4" r="4" />
-              <circle cx="210" cy="292" r="4" /><circle cx="178" cy="283.4" r="4" /><circle cx="154.6" cy="260" r="4" />
-              <circle cx="146" cy="228" r="4" /><circle cx="154.6" cy="196" r="4" /><circle cx="178" cy="172.6" r="4" />
-              <circle cx="210" cy="164" r="4" /><circle cx="242" cy="172.6" r="4" /><circle cx="265.4" cy="196" r="4" />
-            </g>
-          </g>
-          <path d="M210 228 176 322M210 228 244 322M186 286H234" stroke-width="3" />
-        </g>
-
-        <!-- 滕王阁 -->
-        <g class="sp-pavilion" fill="#252a31" opacity=".84">
-          <rect x="366" y="306" width="156" height="16" rx="2" />
-          <rect x="382" y="292" width="124" height="14" />
-          <rect x="394" y="258" width="100" height="34" />
-          <path d="M380 258 Q 444 244 508 258 L 522 247 Q 478 236 444 241 Q 410 236 366 247 Z" />
-          <rect x="404" y="222" width="80" height="30" />
-          <path d="M392 222 Q 444 211 496 222 L 508 212 Q 474 203 444 207 Q 414 203 380 212 Z" />
-          <rect x="414" y="190" width="60" height="26" />
-          <path d="M402 190 Q 444 181 486 190 L 496 180 Q 468 173 444 177 Q 420 173 392 180 Z" />
-          <path d="M416 178 Q 444 146 472 178 Z" />
-          <rect x="442" y="136" width="4" height="20" rx="2" />
-          <g fill="#f2c14e" opacity=".9">
-            <rect x="408" y="268" width="7" height="11" rx="1" /><rect x="428" y="268" width="7" height="11" rx="1" />
-            <rect x="448" y="268" width="7" height="11" rx="1" /><rect x="468" y="268" width="7" height="11" rx="1" />
-            <rect x="420" y="232" width="6" height="9" rx="1" /><rect x="440" y="232" width="6" height="9" rx="1" />
-            <rect x="460" y="232" width="6" height="9" rx="1" />
-          </g>
-        </g>
-
-        <!-- 绳金塔 -->
-        <g class="sp-pagoda" fill="#252a31" opacity=".6">
-          <rect x="699" y="146" width="2.4" height="34" />
-          <path d="M684 180 L716 180 L710 186 L690 186 Z" /><rect x="688" y="186" width="24" height="16" />
-          <path d="M686 202 L714 202 L708 208 L692 208 Z" /><rect x="691" y="208" width="18" height="16" />
-          <path d="M688 224 L712 224 L706 230 L694 230 Z" /><rect x="693" y="230" width="14" height="16" />
-          <path d="M690 246 L710 246 L705 252 L695 252 Z" /><rect x="695" y="252" width="10" height="16" />
-          <path d="M692 268 L708 268 L704 274 L696 274 Z" /><rect x="696" y="274" width="8" height="48" />
-        </g>
-
-        <!-- 八一大桥 -->
-        <g class="sp-bridge" stroke="#252a31" fill="none" opacity=".58">
-          <path d="M760 300H1190" stroke-width="4" stroke-linecap="round" />
-          <path d="M900 300 912 204 924 300M904 252H920" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M1030 300 1042 204 1054 300M1034 252H1050" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
-          <path d="M912 208 846 300M912 208 866 300M912 208 886 300M912 208 944 300M912 208 966 300M912 208 990 300" stroke-width="1.3" opacity=".75" />
-          <path d="M1042 208 974 300M1042 208 996 300M1042 208 1016 300M1042 208 1074 300M1042 208 1096 300M1042 208 1120 300" stroke-width="1.3" opacity=".75" />
-        </g>
-
-        <!-- 近景楼群与绿地双子塔 -->
-        <g fill="#252a31" opacity=".2">
-          <rect x="0" y="270" width="44" height="52" /><rect x="50" y="288" width="30" height="34" />
-          <rect x="88" y="256" width="36" height="66" /><rect x="132" y="276" width="24" height="46" />
-          <rect x="292" y="280" width="40" height="42" /><rect x="336" y="264" width="24" height="58" />
-          <rect x="530" y="276" width="34" height="46" /><rect x="568" y="290" width="44" height="32" />
-          <rect x="620" y="268" width="22" height="54" /><rect x="728" y="280" width="40" height="42" />
-          <rect x="776" y="292" width="30" height="30" /><rect x="1092" y="288" width="44" height="34" />
-          <rect x="1190" y="274" width="34" height="48" /><rect x="1228" y="292" width="26" height="30" />
-          <rect x="1262" y="260" width="40" height="62" /><rect x="1308" y="284" width="30" height="38" />
-          <rect x="1344" y="268" width="44" height="54" /><rect x="1396" y="286" width="44" height="36" />
-          <path d="M1136 322V172l16 -14v164Z" /><path d="M1158 322V166l16 10v146Z" />
+        <!-- 主干道 -->
+        <g fill="none" stroke="#f2c14e" stroke-opacity=".2" stroke-width="2" stroke-linecap="round">
+          <path d="M 470 -20 C 560 180, 600 340, 560 520 C 530 650, 520 770, 560 920" />
+          <path d="M 900 -20 C 960 190, 950 400, 890 570 C 860 700, 880 820, 910 920" />
+          <path d="M 240 560 C 420 520, 540 480, 700 500 C 880 520, 1040 560, 1320 520" />
+          <path d="M 300 250 C 500 300, 640 280, 820 300 C 1000 320, 1180 290, 1380 330" />
+          <path d="M 980 40 C 1040 240, 1100 420, 1060 600 C 1030 740, 1080 820, 1140 900" />
         </g>
 
         <!-- 赣江 -->
-        <path d="M0 318 C 180 306, 300 330, 460 322 C 640 314, 760 332, 940 322 C 1120 312, 1280 328, 1440 318 L1440 420 L0 420 Z" fill="url(#sp-river)" />
-        <g fill="#f2c14e" opacity=".42">
-          <rect x="1010" y="336" width="100" height="3" rx="1.5" />
-          <rect x="1024" y="348" width="72" height="3" rx="1.5" opacity=".8" />
-          <rect x="1036" y="360" width="48" height="2.6" rx="1.3" opacity=".65" />
+        <g fill="none">
+          <path d="M 640 -40 C 700 130, 830 240, 790 420 C 755 580, 620 650, 680 810 C 700 860, 735 895, 760 940" stroke="#7fd2e2" stroke-opacity=".2" stroke-width="184" />
+          <path d="M 640 -40 C 700 130, 830 240, 790 420 C 755 580, 620 650, 680 810 C 700 860, 735 895, 760 940" stroke="url(#gs-river)" stroke-width="176" />
+          <path d="M 640 -40 C 700 130, 830 240, 790 420 C 755 580, 620 650, 680 810 C 700 860, 735 895, 760 940" stroke="url(#gs-river-hi)" stroke-width="104" />
+          <path class="gs-flow" d="M 640 -40 C 700 130, 830 240, 790 420 C 755 580, 620 650, 680 810 C 700 860, 735 895, 760 940" stroke="#d8f3f7" stroke-opacity=".4" stroke-width="1.6" stroke-dasharray="30 54" stroke-linecap="round" />
+          <path class="gs-flow-b" d="M 640 -40 C 700 130, 830 240, 790 420 C 755 580, 620 650, 680 810 C 700 860, 735 895, 760 940" stroke="#f2c14e" stroke-opacity=".45" stroke-width="1.4" stroke-dasharray="8 130" stroke-linecap="round" />
         </g>
-        <g class="sp-waves" fill="none" stroke-linecap="round">
-          <path class="w1" d="M-60 344 C 140 334, 260 356, 440 346 C 620 336, 760 358, 940 346 C 1120 334, 1280 354, 1500 344" stroke="#0f7a6a" stroke-width="2.4" opacity=".45" />
-          <path class="w2" d="M-60 368 C 160 358, 300 380, 480 370 C 660 360, 800 382, 980 370 C 1160 358, 1320 378, 1500 368" stroke="#f2c14e" stroke-width="2.4" opacity=".62" />
-          <path class="w3" d="M-60 392 C 180 384, 340 402, 520 394 C 700 386, 860 404, 1040 394 C 1220 384, 1360 400, 1500 392" stroke="#c8402e" stroke-width="2" opacity=".34" />
-          <path class="w-shine" d="M-60 368 C 160 358, 300 380, 480 370 C 660 360, 800 382, 980 370 C 1160 358, 1320 378, 1500 368" stroke="#fffdf8" stroke-width="2.6" opacity=".8" stroke-dasharray="70 720" />
+
+        <!-- 跨江大桥 -->
+        <g fill="none" stroke="#f2c14e" stroke-linecap="round">
+          <path d="M 680 342 L 934 320" stroke-opacity=".62" stroke-width="2.6" />
+          <path d="M 650 512 L 886 494" stroke-opacity=".45" stroke-width="2.2" />
+          <path d="M 548 678 L 792 656" stroke-opacity=".45" stroke-width="2.2" />
+          <path d="M 560 818 L 798 798" stroke-opacity=".38" stroke-width="2" />
         </g>
-        <!-- 江上小船 -->
-        <g transform="translate(984 346)">
-          <g class="sp-boat">
-            <path d="M0 12 L64 12 L54 24 L10 24 Z" fill="#252a31" opacity=".82" />
-            <rect x="20" y="0" width="26" height="12" fill="#f4f0e6" stroke="#252a31" stroke-width="2" />
-            <rect x="16" y="-4" width="34" height="4" rx="1" fill="#c8402e" />
-            <path d="M46 -4V-20" stroke="#252a31" stroke-width="2" />
-            <path d="M46 -20 58 -15 46 -11 Z" fill="#f2c14e" />
-            <path d="M-30 18 q10 -4 20 0" fill="none" stroke="#fffdf8" stroke-width="2" stroke-linecap="round" opacity=".7" />
-          </g>
+        <text class="gs-label gs-label-dim" x="944" y="318">八一大桥</text>
+
+        <!-- 南昌站 -->
+        <g transform="translate(1162 636)">
+          <rect x="-7" y="-7" width="14" height="14" rx="2" fill="none" stroke="#f4f0e6" stroke-opacity=".55" stroke-width="1.4" />
+          <circle r="2.4" fill="#f2c14e" />
+          <text class="gs-label gs-label-dim" x="14" y="4">南昌站</text>
         </g>
-        <rect x="0" y="330" width="1440" height="90" fill="url(#sp-haze)" />
+
+        <!-- 地标灯点 -->
+        <g v-for="pin in pins" :key="pin.name" class="gs-pin" :transform="`translate(${pin.x} ${pin.y})`" :style="{ '--d': pin.d }">
+          <circle r="20" fill="url(#gs-glow)" opacity=".8" />
+          <circle class="gs-ring-ping" r="7" fill="none" stroke="#f2c14e" stroke-width="1.4" />
+          <circle class="gs-dot" r="3" fill="#ffd77a" />
+          <text class="gs-label" :x="pin.anchor === 'start' ? 14 : -14" y="4" :text-anchor="pin.anchor">{{ pin.name }}</text>
+        </g>
+
+        <!-- 测绘准星 -->
+        <g class="gs-reticle" transform="translate(1296 286)" fill="none" stroke="#f4f0e6" stroke-opacity=".22">
+          <circle r="26" stroke-width="1" />
+          <circle r="2.6" fill="#f2c14e" fill-opacity=".7" stroke="none" />
+          <path d="M-36 0H-14M14 0H36M0 -36V-14M0 14V36" stroke-width="1" />
+        </g>
       </svg>
+      <div class="gs-scan"></div>
+      <div class="gs-map-shade"></div>
     </div>
 
-    <div class="splash-verse" aria-hidden="true">豫章故郡 · 洪都新府<span>昌</span></div>
+    <header class="gs-top">
+      <div class="gs-brand">
+        <span class="gs-seal" aria-hidden="true">昌</span>
+        <span class="gs-brand-text">
+          <strong>网上南昌</strong>
+          <small>NANCHANG ONLINE</small>
+        </span>
+      </div>
+      <div class="gs-state" :class="'is-' + variant">
+        <i aria-hidden="true"></i>
+        <span>{{ stateLabel }}</span>
+      </div>
+    </header>
 
-    <div class="splash-inner">
-      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
-      <div class="splash-seal">昌</div>
-      <template v-if="isError">
-        <h1>加载未完成<small>LOAD FAILED</small></h1>
-        <p class="splash-tagline">{{ tagline }}</p>
-        <p class="splash-status">请确认本地服务已启动，然后刷新页面重试。</p>
-        <button class="btn gold splash-retry" type="button" @click="reload">刷新重试</button>
-      </template>
-      <template v-else>
-        <h1>网上南昌<small>NANCHANG ONLINE</small></h1>
-        <p v-if="variant === 'loading'" class="splash-tagline">一座可以进去过日子的南昌。<br />30 分钟认得出它，3 小时走得完一条生活线，30 天后还记得那碗拌粉。</p>
-        <p v-else class="splash-tagline">{{ tagline }}</p>
-        <svg class="splash-river" viewBox="0 0 520 64" aria-hidden="true">
-          <path d="M10 22 C 90 6, 160 38, 250 22 S 410 8, 510 24" stroke="#0f7a6a" stroke-width="2.6" opacity=".7" />
-          <path d="M10 38 C 110 22, 180 54, 270 38 S 420 24, 510 40" stroke="#f2c14e" stroke-width="2.6" />
-          <path d="M10 52 C 120 38, 190 66, 290 52 S 430 40, 510 54" stroke="#c8402e" stroke-width="2.2" opacity=".5" />
-        </svg>
-        <div class="splash-bar"><i></i></div>
-        <p class="splash-status">{{ statusText }}</p>
-        <div class="splash-meta">
-          <span>真实 OSM 街区</span><span>一江两岸</span><span>12 处地标</span><span>游船 · 夜市 · 烟花</span>
+    <main class="gs-main">
+      <div class="gs-copy">
+        <p class="gs-eyebrow">{{ eyebrow }}</p>
+        <h1 class="gs-title">{{ heading }}<small>{{ headingEn }}</small></h1>
+
+        <div class="gs-loader" :class="{ 'is-error': isError }">
+          <svg class="gs-ring" viewBox="0 0 220 220" aria-hidden="true">
+            <defs>
+              <linearGradient id="gs-ring-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#35b6a2" />
+                <stop offset="55%" stop-color="#f2c14e" />
+                <stop offset="100%" stop-color="#ffe29a" />
+              </linearGradient>
+            </defs>
+            <circle class="gs-ring-ticks" cx="110" cy="110" r="104" />
+            <circle class="gs-ring-orbit" cx="110" cy="110" r="104" />
+            <circle class="gs-ring-track" cx="110" cy="110" r="92" />
+            <circle
+              class="gs-ring-fill"
+              cx="110"
+              cy="110"
+              r="92"
+              :stroke-dasharray="RING_C"
+              :stroke-dashoffset="ringOffset"
+              transform="rotate(-90 110 110)"
+            />
+          </svg>
+          <div class="gs-ring-center" aria-hidden="true">
+            <template v-if="isError">
+              <svg class="gs-ring-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9" /><path d="M12 7.5v5M12 16.2h.01" />
+              </svg>
+              <span class="gs-ring-label">连接中断</span>
+            </template>
+            <template v-else>
+              <span class="gs-ring-seal">昌</span>
+              <span class="gs-percent"><b>{{ displayPercent }}</b><small>%</small></span>
+              <span class="gs-ring-label">LOADING · 载入中</span>
+            </template>
+          </div>
         </div>
-      </template>
-    </div>
 
-    <div class="splash-foot" aria-hidden="true">
-      <span>赣江 · 滕王阁 · 八一大桥 · 南昌之星</span>
-      <span>28.68°N · 115.86°E</span>
-    </div>
+        <template v-if="isError">
+          <div class="gs-error-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 9v4M12 17h.01" /><path d="M10.3 3.9 2.1 17.4A2 2 0 0 0 3.8 20.5h16.4a2 2 0 0 0 1.7-3.1L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            </svg>
+            <div>
+              <b>错误详情</b>
+              <span>{{ errorText }}</span>
+            </div>
+          </div>
+          <p class="gs-hint">请确认服务已启动，然后刷新页面重试。</p>
+          <button class="gs-retry" type="button" @click="reload">
+            刷新重试
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </button>
+        </template>
+
+        <template v-else>
+          <div class="gs-status-row">
+            <span class="gs-status">{{ currentDetail }}</span>
+            <span class="gs-code">CORE · 11 × 09</span>
+          </div>
+          <div class="gs-bar" role="progressbar" aria-label="载入进度" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="displayPercent">
+            <i :style="{ width: displayPercent + '%' }"></i>
+          </div>
+          <ol class="gs-stages" aria-label="加载阶段">
+            <li v-for="(s, i) in stages" :key="s.id" :class="{ done: i < activeStage, active: i === activeStage }">
+              <i class="gs-stage-dot" aria-hidden="true"></i>
+              <span class="gs-stage-name">{{ s.label }}</span>
+              <small>{{ i < activeStage ? '完成' : i === activeStage ? '载入中' : '等待' }}</small>
+            </li>
+          </ol>
+          <p class="gs-tip" aria-hidden="true">
+            <b>小贴士</b>
+            <span>{{ tips[tipIndex] }}</span>
+          </p>
+        </template>
+      </div>
+    </main>
+
+    <footer class="gs-foot" aria-hidden="true">
+      <span>28.68°N · 115.86°E · 江西南昌</span>
+      <span>OSM 8.8 × 7.2 km · 9,082 栋建筑 · 12 处地标</span>
+    </footer>
   </div>
 </template>

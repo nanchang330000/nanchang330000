@@ -15,7 +15,8 @@ export type PresenceStatus = 'connecting' | 'connected' | 'disconnected' | 'room
 export interface PresenceCallbacks {
   onPeers(peers: PeerState[]): void;
   onStatus(status: PresenceStatus): void;
-  onEvent(kind: string, phase: string): void;
+  onEvent(kind: string, phase: string, durationS: number): void;
+  onSocial?(kind: string, data: Record<string, unknown>): void;
 }
 
 export class PresenceClient {
@@ -42,7 +43,7 @@ export class PresenceClient {
     this.ws = ws;
     ws.onopen = () => { this.connectedAt = Date.now(); };
     ws.onmessage = (ev) => {
-      let msg: { t?: string; players?: PeerState[]; code?: string; kind?: string; phase?: string };
+      let msg: { t?: string; players?: PeerState[]; code?: string; kind?: string; phase?: string; duration_s?: number } & Record<string, unknown>;
       try { msg = JSON.parse(String(ev.data)); } catch { return; }
       if (msg.t === 'welcome') {
         this.retry = 0;
@@ -50,7 +51,9 @@ export class PresenceClient {
       } else if (msg.t === 'peers' && Array.isArray(msg.players)) {
         this.callbacks.onPeers(msg.players);
       } else if (msg.t === 'event' && msg.kind) {
-        this.callbacks.onEvent(msg.kind, msg.phase || '');
+        this.callbacks.onEvent(msg.kind, msg.phase || '', Number(msg.duration_s) || 0);
+      } else if (msg.t === 'social' && msg.kind) {
+        this.callbacks.onSocial?.(msg.kind, msg);
       } else if (msg.t === 'error' && msg.code === 'room_full') {
         this.stopped = true;
         this.callbacks.onStatus('room_full');

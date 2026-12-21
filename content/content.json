@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "content_version": "dev",
+  "content_version": "576f81d4f967",
   "landmarks": [
     {
       "id": "lm_tengwangge",
@@ -1761,5 +1761,110 @@
     "disclaimer": "网上南昌为本地文化互动项目，地图与位置为示意，非精确比例。"
   },
   "position_source": "OpenStreetMap (ODbL) 2026-12-21 anchors + schematic offsets",
-  "voice_audio_note": "当前音频为普通话 TTS 占位（macOS say 生成），上线前由本地母语者录制并替换同名文件。"
+  "voice_audio_note": "当前音频为普通话 TTS 占位（macOS say 生成），上线前由本地母语者录制并替换同名文件。",
+  "tourism_passes": [
+    {
+      "id": "pass_ganjiang",
+      "name": "赣江一江两岸套票",
+      "intro": "含滕王阁号游船立减券与夜市小吃券，适合第一次进城的居民。",
+      "price": 30,
+      "coupons": [
+        "coupon_cruise_5",
+        "coupon_night_5"
+      ]
+    },
+    {
+      "id": "pass_oldtown",
+      "name": "老城烟火套票",
+      "intro": "含过早摊拌粉券与万寿宫茶饮券，沿着老城街巷慢慢逛。",
+      "price": 20,
+      "coupons": [
+        "coupon_breakfast_3",
+        "coupon_wanshou_3"
+      ]
+    }
+  ],
+  "merchant_coupons": [
+    {
+      "id": "coupon_cruise_5",
+      "name": "游船立减券",
+      "merchant": "滕王阁号游船",
+      "reward": 5,
+      "intro": "凭券可在游船消费中抵扣，直接兑换 5 洪城币补贴。"
+    },
+    {
+      "id": "coupon_night_5",
+      "name": "夜市小吃券",
+      "merchant": "蛤蟆街夜市",
+      "reward": 5,
+      "intro": "夜市小吃抵扣券，兑换 5 洪城币。"
+    },
+    {
+      "id": "coupon_breakfast_3",
+      "name": "拌粉早餐券",
+      "merchant": "老城过早摊",
+      "reward": 3,
+      "intro": "过早摊拌粉抵扣券，兑换 3 洪城币。"
+    },
+    {
+      "id": "coupon_wanshou_3",
+      "name": "万寿宫茶饮券",
+      "merchant": "万寿宫街区",
+      "reward": 3,
+      "intro": "万寿宫街区茶饮抵扣券，兑换 3 洪城币。"
+    }
+  ],
+  "suburban_routes": [
+    {
+      "id": "suburban_haihunhou",
+      "name": "海昏侯国遗址专线",
+      "destination": "海昏侯国遗址博物馆",
+      "intro": "城北约 40 公里的西汉列侯遗址，看马蹄金与简牍。",
+      "eta": "城北约 40 km",
+      "reward": 15,
+      "question": {
+        "prompt": "海昏侯墓出土的最著名金器之一是？",
+        "options": [
+          "马蹄金",
+          "青铜大立人",
+          "三星堆面具"
+        ],
+        "answer_index": 0
+      }
+    },
+    {
+      "id": "suburban_meiling",
+      "name": "梅岭山风专线",
+      "destination": "梅岭国家森林公园",
+      "intro": "城西的山林步道，夏天避暑、秋天看云。",
+      "eta": "城西约 25 km",
+      "reward": 15,
+      "question": {
+        "prompt": "梅岭位于南昌的哪个方向？",
+        "options": [
+          "城西",
+          "城东",
+          "城南"
+        ],
+        "answer_index": 0
+      }
+    },
+    {
+      "id": "suburban_poyang",
+      "name": "鄱阳湖观鸟专线",
+      "destination": "鄱阳湖南矶湿地",
+      "intro": "秋冬候鸟季，白鹤与东方白鹳成群飞过湖面。",
+      "eta": "城东北约 50 km",
+      "reward": 15,
+      "question": {
+        "prompt": "鄱阳湖观鸟季主要在什么季节？",
+        "options": [
+          "秋冬",
+          "盛夏",
+          "初春"
+        ],
+        "answer_index": 0
+      }
+    }
+  ]
 }

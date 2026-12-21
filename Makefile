@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 TEST_COMPOSE := docker compose -f deploy/compose.test.yaml
 TOOLS := $(COMPOSE) --profile tools run --rm -T tools
 
-.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
+.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content verify-pwa budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
 
 help:
 	@echo "网上南昌 · 常用命令"
@@ -20,6 +20,7 @@ help:
 	@echo "  make lint             容器内 gofmt/go vet/vue-tsc"
 	@echo "  make api              校验 router.go 与 api/openapi.yaml 一致"
 	@echo "  make verify           容器内一条龙校验（内容、契约、单测、构建、体积门禁）"
+	@echo "  make verify-pwa       宿主机验证 PWA 离线壳（默认 base 与子路径构建，Playwright）"
 	@echo "  make world            容器内重建世界包 world-build/"
 	@echo "  make images           构建 api / gateway 镜像 (dev 标签)"
 	@echo "  make deploy ENV=beta TAG=<sha>  服务器部署并自动回滚"
@@ -72,6 +73,9 @@ verify:
 
 verify-content:
 	$(TOOLS) python3 scripts/verify-content.py
+
+verify-pwa:
+	python3 scripts/verify_pwa.py
 
 budget-check:
 	$(TOOLS) node scripts/budget-check.mjs

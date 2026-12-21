@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { api, ApiError, type GuestProgress } from '../api/client';
-import type { ContentPack, LeaderboardData, Manifest, Meta, Profile, SaveState } from '../game/contentTypes';
+import type { ContentPack, LeaderboardData, LeagueData, MailItem, Manifest, Meta, PassData, Profile, SaveState } from '../game/contentTypes';
 import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotspot';
 import { eventWindow } from '../game/events';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
@@ -42,6 +42,8 @@ export interface Toast {
   text: string;
   kind: 'info' | 'success' | 'warn';
 }
+
+export type LoadStep = 'meta' | 'world' | 'save' | 'ready';
 
 let toastSeq = 1;
 
@@ -85,6 +87,7 @@ export const useSessionStore = defineStore('session', {
     profile: null as Profile | null,
     guest: null as GuestState | null,
     ready: false,
+    loadStep: 'meta' as LoadStep,
     error: '',
     toasts: [] as Toast[],
     serverOffsetMs: 0,
@@ -92,6 +95,9 @@ export const useSessionStore = defineStore('session', {
     saveTimer: 0 as unknown as ReturnType<typeof setTimeout> | 0,
     lastSaveError: '',
     leaderboards: null as LeaderboardData | null,
+    league: null as LeagueData | null,
+    passData: null as PassData | null,
+    mails: [] as MailItem[],
     leaderboardsAt: 0,
     booted: false,
   }),
@@ -172,10 +178,12 @@ export const useSessionStore = defineStore('session', {
     },
 
     async init(): Promise<void> {
+      this.loadStep = 'meta';
       try {
         const meta = await api.meta();
         this.meta = meta;
         this.serverOffsetMs = Date.parse(meta.server_time) - Date.now();
+        this.loadStep = 'world';
         const [manifestRes, contentRes] = await Promise.all([
           fetch(`${import.meta.env.BASE_URL}world/manifest.json`, { cache: 'no-store' }),
           fetch(`${import.meta.env.BASE_URL}world/content.json`, { cache: 'no-store' }),
@@ -183,6 +191,7 @@ export const useSessionStore = defineStore('session', {
         if (!manifestRes.ok || !contentRes.ok) throw new Error('世界数据加载失败');
         this.manifest = (await manifestRes.json()) as Manifest;
         this.content = (await contentRes.json()) as ContentPack;
+        this.loadStep = 'save';
 
         this.anonId = localStorage.getItem('nc_anon_id_v1') || '';
         if (!this.anonId) {
@@ -208,6 +217,7 @@ export const useSessionStore = defineStore('session', {
         } catch {
           this.profile = null;
         }
+        this.loadStep = 'ready';
         this.ready = true;
         this.track('session_start', { app_build: meta.app_build, world_version: meta.world_version });
       } catch (e) {
@@ -421,6 +431,38 @@ export const useSessionStore = defineStore('session', {
     async loadLeaderboards(): Promise<void> {
       this.leaderboards = await api.leaderboards();
       this.leaderboardsAt = Date.now();
+    },
+
+    async loadLeague(): Promise<void> {
+      this.league = await api.league();
+    },
+
+    async loadPasses(): Promise<void> {
+      this.passData = await api.passes();
+    },
+    async purchasePass(id: string): Promise<{ duplicate: boolean; coupons_added: string[] }> {
+      const res = await api.purchasePass(id);
+      this.applyWallet(res.wallet.balance);
+      await this.loadPasses();
+      return { duplicate: res.duplicate, coupons_added: res.coupons_added };
+    },
+    async claimCoupon(id: string): Promise<{ reward: number }> {
+      const res = await api.claimCoupon(id);
+      this.applyWallet(res.wallet.balance);
+      await this.loadPasses();
+      return { reward: res.reward };
+    },
+
+    async loadMails(): Promise<void> {
+      this.mails = (await api.mails()).mails;
+    },
+
+    async claimMail(id: string): Promise<{ claimed: boolean; duplicate: boolean; reward: number }> {
+      const res = await api.claimMail(id);
+      this.applyWallet(res.wallet.balance);
+      const m = this.mails.find((x) => x.id === id);
+      if (m) { m.claimed = true; if (res.reward > 0) m.reward = res.reward; }
+      return { claimed: res.claimed, duplicate: res.duplicate, reward: res.reward };
     },
 
     async readPoem(answers: number[]): Promise<{ correct: number; passed: boolean; stamp_granted: boolean; reward: number; wallet: { balance: number }; title_id?: string; quest_completed?: string }> {

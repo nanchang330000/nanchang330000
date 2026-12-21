@@ -11,32 +11,35 @@ import (
 // Pack mirrors content/content.json. Positions are world metres in the
 // schematic 6x6 km core frame (x east, z south).
 type Pack struct {
-	SchemaVersion  int                 `json:"schema_version"`
-	ContentVersion string              `json:"content_version"`
-	Landmarks      []Landmark          `json:"landmarks"`
-	Crossings      []Crossing          `json:"crossings"`
-	Stamps         []Stamp             `json:"stamps"`
-	Metro          Metro               `json:"metro"`
-	Streets        []Street            `json:"streets"`
-	Foods          []Food              `json:"foods"`
-	Uniforms       []Uniform           `json:"uniforms"`
-	Voices         []Voice             `json:"voices"`
-	Vehicles       []Vehicle           `json:"vehicles"`
-	Apartments     []Apartment         `json:"apartments"`
-	Quests         []Quest             `json:"quests"`
-	LandmarkTasks  []LandmarkTask      `json:"landmark_tasks"`
-	Minigames      map[string]Minigame `json:"minigames"`
-	Events         []Event             `json:"events"`
-	DignityZones   []DignityZone       `json:"dignity_zones"`
-	DignityContent []DignityContent    `json:"dignity_content"`
-	Shop           []ShopItem          `json:"shop"`
-	Titles         []Title             `json:"titles"`
-	Economy        Economy             `json:"economy"`
-	EarlyStalls    []EarlyStall        `json:"early_stalls"`
-	NightMarkets   []NightMarket       `json:"night_markets"`
-	ExtraPOIs      []ExtraPOI          `json:"extra_pois"`
-	Cruises        []Cruise            `json:"cruises"`
-	Attribution    map[string]string   `json:"attribution"`
+	SchemaVersion   int                 `json:"schema_version"`
+	ContentVersion  string              `json:"content_version"`
+	Landmarks       []Landmark          `json:"landmarks"`
+	Crossings       []Crossing          `json:"crossings"`
+	Stamps          []Stamp             `json:"stamps"`
+	Metro           Metro               `json:"metro"`
+	Streets         []Street            `json:"streets"`
+	Foods           []Food              `json:"foods"`
+	Uniforms        []Uniform           `json:"uniforms"`
+	Voices          []Voice             `json:"voices"`
+	Vehicles        []Vehicle           `json:"vehicles"`
+	Apartments      []Apartment         `json:"apartments"`
+	Quests          []Quest             `json:"quests"`
+	LandmarkTasks   []LandmarkTask      `json:"landmark_tasks"`
+	Minigames       map[string]Minigame `json:"minigames"`
+	Events          []Event             `json:"events"`
+	DignityZones    []DignityZone       `json:"dignity_zones"`
+	DignityContent  []DignityContent    `json:"dignity_content"`
+	Shop            []ShopItem          `json:"shop"`
+	Titles          []Title             `json:"titles"`
+	Economy         Economy             `json:"economy"`
+	EarlyStalls     []EarlyStall        `json:"early_stalls"`
+	NightMarkets    []NightMarket       `json:"night_markets"`
+	ExtraPOIs       []ExtraPOI          `json:"extra_pois"`
+	Cruises         []Cruise            `json:"cruises"`
+	TourismPasses   []TourismPass       `json:"tourism_passes"`
+	MerchantCoupons []MerchantCoupon    `json:"merchant_coupons"`
+	SuburbanRoutes  []SuburbanRoute     `json:"suburban_routes"`
+	Attribution     map[string]string   `json:"attribution"`
 }
 
 type Pos struct {
@@ -323,6 +326,38 @@ type CruiseSegment struct {
 	Subtitle  string `json:"subtitle"`
 }
 
+type TourismPass struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Intro   string   `json:"intro"`
+	Price   int      `json:"price"`
+	Coupons []string `json:"coupons"`
+}
+
+type MerchantCoupon struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Merchant string `json:"merchant"`
+	Intro    string `json:"intro"`
+	Reward   int    `json:"reward"`
+}
+
+type SuburbanQuestion struct {
+	Prompt      string   `json:"prompt"`
+	Options     []string `json:"options"`
+	AnswerIndex int      `json:"answer_index"`
+}
+
+type SuburbanRoute struct {
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Destination string           `json:"destination"`
+	Intro       string           `json:"intro"`
+	ETA         string           `json:"eta"`
+	Reward      int              `json:"reward"`
+	Question    SuburbanQuestion `json:"question"`
+}
+
 var (
 	usernameRe = regexp.MustCompile(`^[A-Za-z0-9_\p{Han}]{3,16}$`)
 	nicknameRe = regexp.MustCompile(`^[A-Za-z0-9\p{Han}]{3,16}$`)
@@ -521,6 +556,37 @@ func (p *Pack) Validate() error {
 	}
 	for _, e := range p.ExtraPOIs {
 		groups = append(groups, []string{e.ID})
+	}
+	couponIDs := map[string]bool{}
+	for _, cp := range p.MerchantCoupons {
+		if err := add(cp.ID); err != nil {
+			return err
+		}
+		if cp.Reward <= 0 {
+			return fmt.Errorf("content: coupon %s reward must be > 0", cp.ID)
+		}
+		couponIDs[cp.ID] = true
+	}
+	for _, sr := range p.SuburbanRoutes {
+		if err := add(sr.ID); err != nil {
+			return err
+		}
+		if sr.Reward < 0 || len(sr.Question.Options) < 2 || sr.Question.AnswerIndex < 0 || sr.Question.AnswerIndex >= len(sr.Question.Options) {
+			return fmt.Errorf("content: suburban route %s has invalid reward or question", sr.ID)
+		}
+	}
+	for _, tp := range p.TourismPasses {
+		if err := add(tp.ID); err != nil {
+			return err
+		}
+		if tp.Price < 0 || len(tp.Coupons) == 0 {
+			return fmt.Errorf("content: pass %s needs non-negative price and coupons", tp.ID)
+		}
+		for _, cid := range tp.Coupons {
+			if !couponIDs[cid] {
+				return fmt.Errorf("content: pass %s references unknown coupon %s", tp.ID, cid)
+			}
+		}
 	}
 	for _, t := range p.Titles {
 		groups = append(groups, []string{t.ID})
@@ -722,4 +788,31 @@ func (p *Pack) TengwanggePoemTask() (LandmarkTask, bool) {
 		}
 	}
 	return LandmarkTask{}, false
+}
+
+func (p *Pack) TourismPassByID(id string) (TourismPass, bool) {
+	for _, tp := range p.TourismPasses {
+		if tp.ID == id {
+			return tp, true
+		}
+	}
+	return TourismPass{}, false
+}
+
+func (p *Pack) MerchantCouponByID(id string) (MerchantCoupon, bool) {
+	for _, cp := range p.MerchantCoupons {
+		if cp.ID == id {
+			return cp, true
+		}
+	}
+	return MerchantCoupon{}, false
+}
+
+func (p *Pack) SuburbanRouteByID(id string) (SuburbanRoute, bool) {
+	for _, sr := range p.SuburbanRoutes {
+		if sr.ID == id {
+			return sr, true
+		}
+	}
+	return SuburbanRoute{}, false
 }

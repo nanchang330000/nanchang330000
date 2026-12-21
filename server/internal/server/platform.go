@@ -31,13 +31,14 @@ func (s *Server) handleMeta(c *gin.Context) {
 		rows.Close()
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"server_time":     time.Now().In(cst).Format(time.RFC3339),
-		"app_build":       s.cfg.AppBuild,
-		"world_version":   s.worldVersion,
-		"content_version": s.content.ContentVersion,
-		"assets_base_url": "/world/",
-		"flags":           s.allFlags(ctx),
-		"announcements":   announcements,
+		"server_time":        time.Now().In(cst).Format(time.RFC3339),
+		"app_build":          s.cfg.AppBuild,
+		"world_version":      s.worldVersion,
+		"content_version":    s.content.ContentVersion,
+		"assets_base_url":    "/world/",
+		"flags":              s.allFlags(ctx),
+		"announcements":      announcements,
+		"economy_multiplier": s.currentEconomyMultiplier(c),
 	})
 }
 

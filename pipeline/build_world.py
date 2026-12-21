@@ -424,6 +424,35 @@ def validate_content(content: dict) -> list[str]:
                 errors.append(f"cruise {cr.get('id')}: bad segment {seg.get('from')}->{seg.get('to')}")
             if seg.get("audio_id") and seg["audio_id"] not in voice_ids:
                 errors.append(f"cruise {cr.get('id')}: unknown voice {seg.get('audio_id')}")
+    coupon_ids = {x.get("id") for x in content.get("merchant_coupons", [])}
+    seen_coupons = set()
+    for cp in content.get("merchant_coupons", []):
+        cid = cp.get("id")
+        if not cid or cid in seen_coupons:
+            errors.append(f"coupon {cid}: missing or duplicate id")
+        seen_coupons.add(cid)
+        if cp.get("reward", 0) <= 0:
+            errors.append(f"coupon {cid}: reward must be > 0")
+    seen_routes = set()
+    for sr in content.get("suburban_routes", []):
+        rid = sr.get("id")
+        if not rid or rid in seen_routes:
+            errors.append(f"suburban route {rid}: missing or duplicate id")
+        seen_routes.add(rid)
+        q = sr.get("question", {})
+        if sr.get("reward", -1) < 0 or len(q.get("options", [])) < 2 or not (0 <= q.get("answer_index", -1) < len(q.get("options", []))):
+            errors.append(f"suburban route {rid}: invalid reward or question")
+    seen_passes = set()
+    for tp in content.get("tourism_passes", []):
+        pid = tp.get("id")
+        if not pid or pid in seen_passes:
+            errors.append(f"pass {pid}: missing or duplicate id")
+        seen_passes.add(pid)
+        if tp.get("price", -1) < 0 or not tp.get("coupons"):
+            errors.append(f"pass {pid}: needs non-negative price and coupons")
+        for cid in tp.get("coupons", []):
+            if cid not in coupon_ids:
+                errors.append(f"pass {pid}: unknown coupon {cid}")
     return errors
 
 

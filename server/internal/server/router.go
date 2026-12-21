@@ -58,6 +58,16 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/minigame/sessions/:id/submit", s.requireResident, s.handleMinigameSubmit)
 
 		api.GET("/leaderboards", s.optionalResident, s.handleLeaderboards)
+		api.GET("/league/current", s.optionalResident, s.handleLeagueCurrent)
+		api.GET("/passes", s.optionalResident, s.handlePasses)
+		api.POST("/passes/:id/purchase", s.requireResident, s.handlePurchasePass)
+		api.POST("/passes/coupons/:id/claim", s.requireResident, s.handleClaimCoupon)
+
+		api.GET("/suburban/routes", s.optionalResident, s.handleSuburbanRoutes)
+		api.POST("/suburban/routes/:id/visit", s.requireResident, s.handleSuburbanVisit)
+		api.GET("/creator/feed", s.optionalResident, s.handleCreatorFeed)
+		api.GET("/creator/submissions", s.requireResident, s.handleCreatorMine)
+		api.POST("/creator/submissions", s.requireResident, s.handleCreatorSubmit)
 
 		api.POST("/stamps/:stamp_id", s.requireResident, s.handleStampGrant)
 		api.POST("/landmarks/tengwangge/poem", s.requireResident, s.handlePoem)
@@ -73,6 +83,20 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/shop/purchase", s.requireResident, s.handlePurchase)
 
 		api.POST("/reports", s.requireResident, s.handleReport)
+
+		api.GET("/mail", s.requireResident, s.handleMails)
+		api.POST("/mail/:id/claim", s.requireResident, s.handleMailClaim)
+		api.GET("/world/current", s.optionalResident, s.handleWorldCurrent)
+
+		api.GET("/social/overview", s.requireResident, s.handleSocialOverview)
+		api.POST("/social/friends/requests", s.requireResident, s.handleFriendRequest)
+		api.POST("/social/friends/requests/:id/respond", s.requireResident, s.handleFriendRespond)
+		api.DELETE("/social/friends/:id", s.requireResident, s.handleFriendDelete)
+		api.GET("/social/messages", s.requireResident, s.handleSocialMessages)
+		api.POST("/social/messages", s.requireResident, s.handleSocialSendMessage)
+		api.POST("/social/rides", s.requireResident, s.handleRideInvite)
+		api.POST("/social/rides/:id/respond", s.requireResident, s.handleRideRespond)
+		api.POST("/social/rides/:id/end", s.requireResident, s.handleRideEnd)
 
 		api.POST("/analytics/events", s.optionalResident, s.handleAnalyticsEvents)
 		api.POST("/client-errors", s.optionalResident, s.handleClientError)
@@ -107,6 +131,18 @@ func (s *Server) Router() *gin.Engine {
 		admin.DELETE("/invites/:code", s.requireAdmin, s.handleAdminDeleteInvite)
 
 		admin.GET("/metrics/gates", s.requireAdmin, s.handleAdminGates)
+
+		admin.GET("/ops/settings", s.requireAdmin, s.handleAdminOpsSettings)
+		admin.PUT("/ops/settings", s.requireAdmin, s.handleAdminUpdateOpsSettings)
+		admin.GET("/mails", s.requireAdmin, s.handleAdminMails)
+		admin.POST("/mails", s.requireAdmin, s.handleAdminCreateMail)
+		admin.GET("/world/commands", s.requireAdmin, s.handleAdminWorldCommands)
+		admin.POST("/world/commands", s.requireAdmin, s.handleAdminCreateWorldCommand)
+		admin.GET("/seasons", s.requireAdmin, s.handleAdminSeasons)
+		admin.POST("/seasons", s.requireAdmin, s.handleAdminCreateSeason)
+		admin.POST("/seasons/:id/end", s.requireAdmin, s.handleAdminEndSeason)
+		admin.GET("/creator/submissions", s.requireAdmin, s.handleAdminCreatorSubmissions)
+		admin.POST("/creator/submissions/:id/review", s.requireAdmin, s.handleAdminReviewSubmission)
 	}
 
 	r.NoRoute(func(c *gin.Context) {

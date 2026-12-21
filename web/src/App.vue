@@ -21,6 +21,10 @@ import SplashScreen from './components/SplashScreen.vue';
 import MetroOverlay from './components/MetroOverlay.vue';
 import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
+import MailPanel from './components/MailPanel.vue';
+import SocialPanel from './components/SocialPanel.vue';
+import CreatorPanel from './components/CreatorPanel.vue';
+import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, nextEventStart } from './game/events';
 import { unlockAudio } from './game/audio';
@@ -54,6 +58,8 @@ const ui = reactive({
   fireworksActive: false,
   ferris: false,
   waypoint: null as { x: number; z: number; label: string } | null,
+  rideInvite: null as { id: string; fromId: string; nickname: string } | null,
+  ride: null as { id: string; partnerId: string; partnerName: string; role: 'driver' | 'passenger' } | null,
 });
 
 const currentQuest = computed(() => {
@@ -248,6 +254,66 @@ function onUnhandledRejection(ev: PromiseRejectionEvent): void {
   reportClientError(reason instanceof Error ? reason.message : String(reason), reason instanceof Error ? reason.stack ?? '' : '', store.meta?.app_build ?? 'dev', store.manifest?.world_version ?? 'dev', false);
 }
 
+function handleSocial(kind: string, data: Record<string, unknown>): void {
+  const nickname = String(data.nickname || '好友');
+  const inviteId = String(data.invite_id || '');
+  if (kind === 'dm') {
+    store.toast(`收到 ${nickname} 的私信，按 F 查看`, 'info');
+  } else if (kind === 'friend_request') {
+    store.toast(`${nickname} 想加你为好友，按 F 查看`, 'info');
+  } else if (kind === 'friend_accepted') {
+    store.toast(`${nickname} 已接受你的好友申请`, 'success');
+  } else if (kind === 'ride_invite') {
+    ui.rideInvite = { id: inviteId, fromId: String(data.from || ''), nickname };
+    store.toast(`${nickname} 邀请你同乘一辆车`, 'info');
+  } else if (kind === 'ride_accepted') {
+    ui.ride = { id: inviteId, partnerId: String(data.from || ''), partnerName: nickname, role: 'driver' };
+    store.toast(`${nickname} 接受了同乘邀请，已坐上车后座`, 'success');
+  } else if (kind === 'ride_declined') {
+    store.toast(`${nickname} 婉拒了同乘邀请`, 'info');
+  } else if (kind === 'ride_ended' && ui.ride?.id === inviteId) {
+    engine.value?.stopRiding();
+    ui.ride = null;
+    store.toast(`${nickname} 结束了同乘`, 'info');
+  }
+}
+
+async function acceptRideInvite(): Promise<void> {
+  const inv = ui.rideInvite;
+  if (!inv) return;
+  try {
+    const res = await api.respondRide(inv.id, true);
+    engine.value?.startRidingWith(inv.fromId, res.driver?.x, res.driver?.z);
+    ui.ride = { id: inv.id, partnerId: inv.fromId, partnerName: inv.nickname, role: 'passenger' };
+    ui.rideInvite = null;
+    store.toast(`已同乘 ${inv.nickname} 的车，正在跟随`, 'success');
+  } catch (e) {
+    ui.rideInvite = null;
+    store.toast(e instanceof Error ? e.message : '同乘失败', 'warn');
+  }
+}
+
+async function respondRideInvite(accept: boolean): Promise<void> {
+  const inv = ui.rideInvite;
+  if (!inv) return;
+  ui.rideInvite = null;
+  try {
+    await api.respondRide(inv.id, accept);
+    if (accept) engine.value?.startRidingWith(inv.fromId);
+  } catch (e) {
+    store.toast(e instanceof Error ? e.message : '操作失败', 'warn');
+  }
+}
+
+async function endRide(): Promise<void> {
+  const r = ui.ride;
+  if (!r) return;
+  try { await api.endRide(r.id); } catch { /* local stop still applies */ }
+  engine.value?.stopRiding();
+  ui.ride = null;
+  store.toast('已结束同乘', 'info');
+}
+
 async function startEngine(): Promise<void> {
   if (engine.value || !canvasEl.value || !store.manifest || !store.content) return;
   const eng = new Engine(canvasEl.value, store.manifest, store.content, {
@@ -270,12 +336,22 @@ async function startEngine(): Promise<void> {
       ui.waypoint = null;
       store.toast('已到达 ' + label, 'success');
     },
+    onSocial: (kind, data) => handleSocial(kind, data),
+    onWorldEvent: (kind, phase, durationS) => {
+      if (kind === 'fireworks') {
+        engine.value?.previewFireworks(durationS || 10);
+        store.toast(phase || '城主点亮了赣江两岸的烟花', 'success');
+      } else if (phase) {
+        store.toast(phase, 'info');
+      }
+    },
   });
   engine.value = eng;
   // Automation seam for scripts/ui_smoke.py and manual debugging.
   (window as unknown as { __nc?: unknown }).__nc = {
     openPanel,
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
+    setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
   };
   eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
@@ -325,11 +401,11 @@ window.addEventListener('beforeunload', handleUnload);
 <template>
   <SplashScreen v-if="store.error" variant="error" :error="store.error" />
 
-  <SplashScreen v-else-if="!store.ready" variant="loading" />
+  <SplashScreen v-else-if="!store.ready" variant="loading" :step="store.loadStep" />
 
-  <div v-else-if="!webglSupported" class="fade-screen splash">
+  <div v-else-if="!webglSupported" class="fade-screen fallback-screen">
     <div class="fallback-card">
-      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
+      <div class="fallback-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
       <h1 style="font-family: var(--serif); font-size: 30px; margin: 0 0 6px">当前浏览器不支持 WebGL2</h1>
       <p>3D 城市无法启动。请使用最近两个大版本的 Chrome、Edge 或 Safari 在电脑上打开。你仍可以查看居民证信息。</p>
       <div class="kv" style="margin: 14px 0 12px">
@@ -413,6 +489,15 @@ window.addEventListener('beforeunload', handleUnload);
           <span><b>{{ store.currentAnnouncement.title }}</b> · {{ store.currentAnnouncement.body }}</span>
           <button @click="store.dismissAnnouncement(store.currentAnnouncement.id)">知道了</button>
         </div>
+        <div v-if="ui.rideInvite" class="announce">
+          <span><b>{{ ui.rideInvite.nickname }}</b> 邀请你同乘一辆车</span>
+          <button @click="acceptRideInvite()">接受</button>
+          <button @click="respondRideInvite(false)">婉拒</button>
+        </div>
+        <div v-if="ui.ride" class="announce">
+          <span>同乘中 · {{ ui.ride.partnerName }}{{ ui.ride.role === 'passenger' ? '（跟随中）' : ' 正坐在后座' }}</span>
+          <button @click="endRide()">结束同乘</button>
+        </div>
         <div v-if="ui.eventHint" class="event-hint">{{ ui.eventHint }}</div>
       </div>
 
@@ -485,6 +570,14 @@ window.addEventListener('beforeunload', handleUnload);
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10M12 21V4M16 21v-7M4 21h16"/></svg>
             <span>排行</span><kbd>L</kbd>
           </button>
+          <button class="dock-btn" @click="openPanel('social')" title="街坊社交">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.8 5.5-4.8s5 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.4.1 4.3 1.6 4.7 4.1"/></svg>
+            <span>社交</span><kbd>F</kbd>
+          </button>
+          <button class="dock-btn" @click="openPanel('mail')" title="信箱">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>
+            <span>信箱</span><kbd>N</kbd>
+          </button>
           <button class="dock-btn" @click="openPanel('shop')" title="车库与公寓">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v3h2v-2h12v2h2v-3l-1.6-5.2A2 2 0 0 0 16.5 8h-9a2 2 0 0 0-1.9 1.8L4 15Z"/><circle cx="7.5" cy="15" r="1.3"/><circle cx="16.5" cy="15" r="1.3"/></svg>
             <span>车库</span><kbd>G</kbd>
@@ -522,6 +615,9 @@ window.addEventListener('beforeunload', handleUnload);
       <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
       <StallPanel v-else-if="ui.panel === 'stall'" :stall-name="infoPayload.marketName" :voice-id="infoPayload.marketVoiceId" @close="closePanel" />
       <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+      <MailPanel v-else-if="ui.panel === 'mail'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+      <SocialPanel v-else-if="ui.panel === 'social'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+      <CreatorPanel v-else-if="ui.panel === 'creator'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <CruiseOverlay v-else-if="ui.panel === 'cruise' && (ui.payload as any)?.dock" :dock="(ui.payload as any).dock" :cruise="(ui.payload as any).cruise" @close="closePanel" @arrived="onMetroArrived" />
       <EventCalendarPanel v-else-if="ui.panel === 'calendar'" @close="closePanel" @waypoint="onCalendarWaypoint" />
       <MetroOverlay v-else-if="ui.panel === 'metro' && infoPayload.station" :station="(ui.payload as any).station" @close="closePanel" @arrived="onMetroArrived" />

@@ -400,6 +400,294 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
+  /api/v1/mail:
+    get:
+      summary: list my mailbox
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/mail/{id}/claim:
+    post:
+      summary: claim mail reward
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/world/current:
+    get:
+      summary: current active world-director command
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/ops/settings:
+    get:
+      summary: read ops settings
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/ops/settings:
+    put:
+      summary: update ops settings
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/mails:
+    get:
+      summary: list sent mails
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/mails:
+    post:
+      summary: send mail
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/world/commands:
+    get:
+      summary: list world commands
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/world/commands:
+    post:
+      summary: dispatch world command
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/league/current:
+    get:
+      summary: current campus league season standings
+      security: [{: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/seasons:
+    get:
+      summary: list seasons
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/seasons:
+    post:
+      summary: create season
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/seasons/{id}/end:
+    post:
+      summary: end season
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/overview:
+    get:
+      summary: friends, friend requests, chat summary and ride invites
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/friends/requests:
+    post:
+      summary: send friend request by resident number
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/friends/requests/{id}/respond:
+    post:
+      summary: accept or decline friend request
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/friends/{id}:
+    delete:
+      summary: remove friend
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/messages:
+    get:
+      summary: list direct messages with a friend
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/messages:
+    post:
+      summary: send direct message to a friend
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/rides:
+    post:
+      summary: invite a friend to ride together
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/rides/{id}/respond:
+    post:
+      summary: accept or decline ride invite
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/social/rides/{id}/end:
+    post:
+      summary: end an active shared ride
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/passes:
+    get:
+      summary: tourism pass and merchant coupon catalog with ownership
+      security: [{}, {residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/passes/{id}/purchase:
+    post:
+      summary: buy a tourism pass with coins
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/passes/coupons/{id}/claim:
+    post:
+      summary: redeem a merchant coupon
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/suburban/routes:
+    get:
+      summary: suburban routes with first-visit state
+      security: [{}, {residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/suburban/routes/{id}/visit:
+    post:
+      summary: answer a suburban route quiz and earn first-visit reward
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/creator/feed:
+    get:
+      summary: approved community creations
+      security: [{}, {residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/creator/submissions:
+    get:
+      summary: my community creations
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/creator/submissions:
+    post:
+      summary: submit a route, shop or uniform creation
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/creator/submissions:
+    get:
+      summary: review queue for community creations
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/creator/submissions/{id}/review:
+    post:
+      summary: approve or reject a community creation
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
 components:
   securitySchemes:
     residentSessionCookie: {type: apiKey, in: cookie, name: nc_sid}

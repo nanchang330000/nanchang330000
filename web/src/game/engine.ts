@@ -40,6 +40,8 @@ export interface EngineCallbacks {
   onFerris(active: boolean): void;
   onBootReady(loadMs: number): void;
   onWaypointReached(label: string): void;
+  onWorldEvent?(kind: string, phase: string, durationS: number): void;
+  onSocial?(kind: string, data: Record<string, unknown>): void;
 }
 
 interface TileVisual {
@@ -141,6 +143,7 @@ export class Engine {
   private peers = new Map<string, PeerState>();
   private peerVisuals = new Map<string, PeerVisual>();
   private presenceSeq = 0;
+  private followPeerId: string | null = null;
 
 
   constructor(
@@ -709,6 +712,9 @@ export class Engine {
       case 'KeyC': this.cb.onOpenPanel('resident'); break;
       case 'KeyG': this.cb.onOpenPanel('shop'); break;
       case 'KeyL': this.cb.onOpenPanel('leaderboard'); break;
+      case 'KeyN': this.cb.onOpenPanel('mail'); break;
+      case 'KeyF': this.cb.onOpenPanel('social'); break;
+      case 'KeyT': this.cb.onOpenPanel('creator'); break;
       case 'Escape': this.cb.onOpenPanel('settings'); break;
       default: break;
     }
@@ -1137,6 +1143,22 @@ export class Engine {
     this.velY = 0;
   }
 
+  setView(yaw: number, pitch?: number, dist?: number): void {
+    this.camYaw = yaw;
+    if (typeof pitch === 'number') this.camPitch = Math.max(0.04, Math.min(1.15, pitch));
+    if (typeof dist === 'number') this.camDist = Math.max(3.5, Math.min(40, dist));
+  }
+
+  startRidingWith(peerId: string, x?: number, z?: number): void {
+    this.followPeerId = peerId;
+    if (this.riding) this.dismount(true);
+    if (typeof x === 'number' && typeof z === 'number') this.teleportTo(x, z);
+  }
+
+  stopRiding(): void {
+    this.followPeerId = null;
+  }
+
   skipFerris(): void {
     if (!this.ferris.active) return;
     this.ferris.active = false;
@@ -1174,7 +1196,8 @@ export class Engine {
             if (status === 'connected') track('presence_connected', { peers: this.peers.size });
             if (status === 'disconnected') track('presence_disconnected', { reason: 'socket_closed' });
           },
-          onEvent: () => undefined,
+          onEvent: (kind, phase, durationS) => { this.cb.onWorldEvent?.(kind, phase, durationS); },
+          onSocial: (kind, data) => { this.cb.onSocial?.(kind, data); },
         });
         this.presence.connect();
       } else if (!want && this.presence) {
@@ -1194,7 +1217,7 @@ export class Engine {
       this.presence.sendState({
         x: Math.round(this.pos.x * 100) / 100, y: 0, z: Math.round(this.pos.z * 100) / 100,
         yaw: Math.round(this.yaw * 1000) / 1000, anim: this.anim,
-        vehicle: this.riding ? this.store.activeVehicleId : null,
+        vehicle: (this.riding || this.followPeerId) ? this.store.activeVehicleId : null,
         uniform: this.store.activeUniformId,
       });
     }
@@ -1498,6 +1521,28 @@ export class Engine {
   }
 
   private handleMovement(dt: number): void {
+    if (this.followPeerId) {
+      const peer = this.peers.get(this.followPeerId);
+      if (peer) {
+        const tx = peer.x + Math.cos(peer.yaw) * 1.2;
+        const tz = peer.z + Math.sin(peer.yaw) * 1.2;
+        const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
+        if (d > 20) {
+          this.pos.x = tx;
+          this.pos.z = tz;
+        } else {
+          const k = Math.min(1, dt * 7);
+          this.pos.x += (tx - this.pos.x) * k;
+          this.pos.z += (tz - this.pos.z) * k;
+        }
+        this.yaw = peer.yaw;
+        this.jumpY = 0;
+        this.velY = 0;
+        this.moving = false;
+        this.anim = 'run';
+        return;
+      }
+    }
     const moving = this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD');
     const fx = Math.sin(this.camYaw);
     const fz = Math.cos(this.camYaw);
