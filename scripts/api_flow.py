@@ -100,6 +100,9 @@ def main():
     check("save revision bump", st == 200 and r.get("revision") == save.get("revision") + 1, str((st, r)))
     st, r = a.call("POST", "/api/v1/save", {"base_revision": save.get("revision"), "state": state})
     check("save conflict 409", st == 409 and r.get("code") == "revision_conflict" and "save" in r, str((st, r)))
+    state.setdefault("inventory", {})["active_uniform"] = "uniform_ncu"
+    st, r = a.call("POST", "/api/v1/save", {"base_revision": save.get("revision") + 1, "state": state})
+    check("save uniform active", st == 200 and r.get("state", {}).get("inventory", {}).get("active_uniform") == "uniform_ncu", str((st, r)))
 
     st, sess = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_breakfast"})
     check("minigame session", st == 200 and sess.get("session_id"), str((st, sess)))
@@ -109,6 +112,17 @@ def main():
     st, dup = a.call("POST", f"/api/v1/minigame/sessions/{sess.get('session_id')}/submit", {"score": 95, "steps": []})
     check("minigame double submit rejected", st == 409 and dup.get("code") == "already_completed", str((st, dup)))
     check("minigame best score", best == 95, str(best))
+
+    # night market stall minigame (mg_stall) + hotspot multiplier 20:00-23:00 CST
+    st, ss = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_stall"})
+    check("stall session", st == 200 and ss.get("session_id") and ss.get("game_id") == "mg_stall", str((st, ss)))
+    st, sub2 = a.call("POST", f"/api/v1/minigame/sessions/{ss.get('session_id')}/submit", {"score": 95, "steps": []}, headers={"Idempotency-Key": f"stall-{STAMP}"})
+    cst_hour = (time.gmtime().tm_hour + 8) % 24
+    want_stall = 30 if 20 <= cst_hour < 23 else 20
+    check("stall submit + hotspot", st == 200 and sub2.get("game_id") == "mg_stall" and sub2.get("base_reward") == 20
+          and sub2.get("reward") == want_stall and "quest_completed" not in sub2, str((st, sub2)))
+    st, badg = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_nope"})
+    check("unknown minigame rejected", st == 400 and badg.get("code") == "invalid_param", str((st, badg)))
 
     st, ride = a.call("POST", "/api/v1/metro/rides", {"from_station": "ms_qiushui", "to_station": "ms_tengwangge"})
     check("metro ride start", st == 200 and ride.get("ride_id"), str((st, ride)))
@@ -139,6 +153,19 @@ def main():
 
     st, me = a.call("GET", "/api/v1/me")
     check("me profile", st == 200 and me.get("resident", {}).get("resident_no") == rno, str(st))
+
+    # leaderboards: public view and personal ranks
+    st, lb = meta.call("GET", "/api/v1/leaderboards")
+    check("leaderboards public", st == 200 and all(k in lb for k in ("bridges", "breakfast", "alumni")), str((st, lb)))
+    st, lb = a.call("GET", "/api/v1/leaderboards")
+    bf = lb.get("breakfast", {}) if isinstance(lb, dict) else {}
+    br = lb.get("bridges", {}) if isinstance(lb, dict) else {}
+    al = lb.get("alumni", {}) if isinstance(lb, dict) else {}
+    check("leaderboards breakfast me", st == 200 and bf.get("me", {}).get("value") == 95 and bf.get("me", {}).get("rank", 0) >= 1
+          and any(e.get("nickname") == f"测试{STAMP[-4:]}" for e in bf.get("entries", [])), str(bf.get("me")))
+    check("leaderboards bridges me", st == 200 and br.get("me", {}).get("value", 0) >= 1 and br.get("total_stamps", 0) >= 8, str(br.get("me")))
+    check("leaderboards alumni entry", st == 200 and any(e.get("uniform_id") == "uniform_ncu" and e.get("school_name") == "南昌大学" for e in al.get("entries", []))
+          and al.get("me", {}).get("uniform_id") == "uniform_ncu", str(al.get("me")))
 
     # second player for reporting + sanctions
     b = Client()

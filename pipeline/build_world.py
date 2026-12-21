@@ -23,6 +23,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -341,7 +342,7 @@ def validate_content(content: dict) -> list[str]:
 
     for group in ("landmarks", "crossings", "stamps", "streets", "foods", "uniforms", "voices",
                   "vehicles", "apartments", "quests", "events", "dignity_zones", "dignity_content",
-                  "early_stalls", "extra_pois", "titles"):
+                  "early_stalls", "night_markets", "extra_pois", "titles"):
         if group not in content or not content[group]:
             errors.append(f"missing group {group}")
             continue
@@ -381,6 +382,26 @@ def validate_content(content: dict) -> list[str]:
     for f in content["foods"]:
         if f.get("street_id") and f["street_id"] not in {s["id"] for s in content["streets"]}:
             errors.append(f"{f['id']}: unknown street")
+    street_ids = {s["id"] for s in content["streets"]}
+    voice_ids = {v["id"] for v in content["voices"]}
+    food_ids = {f["id"] for f in content["foods"]}
+    for m in content.get("night_markets", []):
+        if m.get("street_id") not in street_ids:
+            errors.append(f"night market {m.get('id')}: unknown street {m.get('street_id')}")
+        if m.get("voice_id") and m["voice_id"] not in voice_ids:
+            errors.append(f"night market {m.get('id')}: unknown voice {m.get('voice_id')}")
+    clock_re = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+    for gid, mg in content.get("minigames", {}).items():
+        if not mg.get("duration_s") or not mg.get("reward_bands") or mg.get("daily_rewarded_rounds", -1) < 0:
+            errors.append(f"minigame {gid}: invalid timing or reward bands")
+        for fid in mg.get("foods", []):
+            if fid not in food_ids:
+                errors.append(f"minigame {gid}: unknown food {fid}")
+        hs = mg.get("hotspot")
+        if hs and (not clock_re.match(str(hs.get("start", ""))) or not clock_re.match(str(hs.get("end", ""))) or hs.get("multiplier", 0) < 1):
+            errors.append(f"minigame {gid}: invalid hotspot config")
+        if gid not in content.get("economy", {}).get("minigame", {}):
+            errors.append(f"minigame {gid}: missing economy entry")
     return errors
 
 

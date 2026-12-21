@@ -244,6 +244,10 @@ func TestIntegrationFullFlow(t *testing.T) {
 	if r.status != 400 {
 		t.Errorf("unowned vehicle save should be 400, got %d %s", r.status, r.raw)
 	}
+	// picking a school uniform in the save syncs residents.uniform_id (alumni board)
+	state["inventory"].(map[string]any)["active_uniform"] = "uniform_ncu"
+	r = env.call(t, a, "POST", "/api/v1/save", map[string]any{"base_revision": rev + 1, "state": state}, nil)
+	mustStatus(t, "save uniform", r, 200)
 
 	// quests
 	r = env.call(t, a, "POST", "/api/v1/quests/q_downstairs/complete", nil, map[string]string{"Idempotency-Key": "q1"})
@@ -268,6 +272,26 @@ func TestIntegrationFullFlow(t *testing.T) {
 	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
 	if r.status != 409 || r.body["code"] != "already_completed" {
 		t.Errorf("minigame double submit: %d %s", r.status, r.raw)
+	}
+	// night market stall minigame: no breakfast quest, hotspot multiplies 20 -> 30
+	stallReward := 20.0
+	if h := time.Now().In(cst).Hour(); h >= 20 && h < 23 {
+		stallReward = 30
+	}
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_stall"}, nil)
+	mustStatus(t, "stall session", r, 200)
+	stallSession := r.body["session_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+stallSession+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
+	mustStatus(t, "stall submit", r, 200)
+	if r.body["game_id"] != "mg_stall" || r.body["base_reward"].(float64) != 20 || r.body["quest_completed"] != nil {
+		t.Errorf("stall result unexpected: %s", r.raw)
+	}
+	if r.body["reward"].(float64) != stallReward {
+		t.Errorf("stall reward = %v want %v: %s", r.body["reward"], stallReward, r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_nope"}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("unknown game: %d %s", r.status, r.raw)
 	}
 
 	// metro ride
@@ -299,6 +323,41 @@ func TestIntegrationFullFlow(t *testing.T) {
 	if r.status != 400 || r.body["code"] != "stamp_not_client_grantable" {
 		t.Errorf("poem stamp via client endpoint: %d %s", r.status, r.raw)
 	}
+
+	// leaderboards: public board without auth, me ranks with session
+	r = env.call(t, anon, "GET", "/api/v1/leaderboards", nil, nil)
+	mustStatus(t, "leaderboards public", r, 200)
+	if r.body["bridges"] == nil || r.body["breakfast"] == nil || r.body["alumni"] == nil {
+		t.Errorf("leaderboards missing sections: %s", r.raw)
+	}
+	r = env.call(t, a, "GET", "/api/v1/leaderboards", nil, nil)
+	mustStatus(t, "leaderboards me", r, 200)
+	bf := r.body["breakfast"].(map[string]any)
+	bfMe := bf["me"].(map[string]any)
+	if bfMe["value"].(float64) != 95 || bfMe["rank"].(float64) < 1 {
+		t.Errorf("breakfast me unexpected: %v", bfMe)
+	}
+	bfEntries := bf["entries"].([]any)
+	if len(bfEntries) == 0 || bfEntries[0].(map[string]any)["nickname"] != "南昌小艾" {
+		t.Errorf("breakfast entries unexpected: %v", bfEntries)
+	}
+	brMe := r.body["bridges"].(map[string]any)["me"].(map[string]any)
+	if brMe["value"].(float64) < 1 || brMe["rank"].(float64) < 1 {
+		t.Errorf("bridges me unexpected: %v", brMe)
+	}
+	al := r.body["alumni"].(map[string]any)
+	alEntries := al["entries"].([]any)
+	if len(alEntries) == 0 {
+		t.Fatalf("alumni entries empty: %s", r.raw)
+	}
+	top := alEntries[0].(map[string]any)
+	if top["uniform_id"] != "uniform_ncu" || top["school_name"] != "南昌大学" || top["value"].(float64) != 1 {
+		t.Errorf("alumni top unexpected: %v", top)
+	}
+	alMe := al["me"].(map[string]any)
+	if alMe["rank"].(float64) != 1 || alMe["uniform_id"] != "uniform_ncu" {
+		t.Errorf("alumni me unexpected: %v", alMe)
+	}
 	r = env.call(t, a, "POST", "/api/v1/landmarks/tengwangge/poem", map[string]any{"answers": []int{0, 0, 0}}, nil)
 	mustStatus(t, "poem pass", r, 200)
 	if r.body["passed"] != true || r.body["stamp_granted"] != true || r.body["reward"].(float64) != 20 {
@@ -326,8 +385,9 @@ func TestIntegrationFullFlow(t *testing.T) {
 	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
 	mustStatus(t, "me", r, 200)
 	me := r.body
-	if bal := me["wallet"].(map[string]any)["balance"].(float64); bal != 175 {
-		t.Errorf("final balance = %v want 175 (60+25+20+50+20)", bal)
+	wantBalance := 175 + stallReward
+	if bal := me["wallet"].(map[string]any)["balance"].(float64); bal != wantBalance {
+		t.Errorf("final balance = %v want %v (60+25+stall+20+50+20)", bal, wantBalance)
 	}
 
 	// second player, report flow
@@ -401,11 +461,11 @@ func TestIntegrationFullFlow(t *testing.T) {
 	mustStatus(t, "rollback", r, 200)
 	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
 	mustStatus(t, "me after rollback", r, 200)
-	if r.body["wallet"].(map[string]any)["balance"].(float64) != 175 {
-		t.Errorf("rollback must not change wallet: %v", r.body["wallet"])
+	if r.body["wallet"].(map[string]any)["balance"].(float64) != wantBalance {
+		t.Errorf("rollback must not change wallet: %v want %v", r.body["wallet"], wantBalance)
 	}
-	if r.body["save"].(map[string]any)["revision"].(float64) != float64(rev+2) {
-		t.Errorf("save revision after rollback = %v want %d", r.body["save"].(map[string]any)["revision"], rev+2)
+	if r.body["save"].(map[string]any)["revision"].(float64) != float64(rev+3) {
+		t.Errorf("save revision after rollback = %v want %d", r.body["save"].(map[string]any)["revision"], rev+3)
 	}
 
 	// flags, errors, invites, gates

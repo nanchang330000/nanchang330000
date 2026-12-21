@@ -280,3 +280,48 @@ func TestContentPackIntegrity(t *testing.T) {
 		}
 	}
 }
+
+func TestHotspotWindow(t *testing.T) {
+	hs := &content.HotspotConfig{Start: "20:00", End: "23:00", Multiplier: 1.5}
+	at := func(h, m int) time.Time {
+		return time.Date(2026, 12, 21, h, m, 0, 0, cst)
+	}
+	if hotspotActive(hs, at(19, 59)) || !hotspotActive(hs, at(20, 0)) || !hotspotActive(hs, at(22, 59)) || hotspotActive(hs, at(23, 0)) {
+		t.Error("20:00-23:00 window boundaries wrong")
+	}
+	if hotspotActive(nil, at(21, 0)) {
+		t.Error("nil hotspot should be inactive")
+	}
+	wrap := &content.HotspotConfig{Start: "22:00", End: "02:00", Multiplier: 2}
+	if !hotspotActive(wrap, at(23, 30)) || !hotspotActive(wrap, at(1, 0)) || hotspotActive(wrap, at(2, 0)) || hotspotActive(wrap, at(12, 0)) {
+		t.Error("wrap-around window wrong")
+	}
+	got, applied := applyHotspot(20, hs, at(21, 0))
+	if !applied || got != 30 {
+		t.Errorf("applyHotspot 20*1.5 = %d applied=%v, want 30 true", got, applied)
+	}
+	got, applied = applyHotspot(15, hs, at(21, 0))
+	if !applied || got != 22 {
+		t.Errorf("applyHotspot 15*1.5 floor = %d applied=%v, want 22 true", got, applied)
+	}
+	if got, applied := applyHotspot(0, hs, at(21, 0)); applied || got != 0 {
+		t.Errorf("zero reward should not multiply: %d %v", got, applied)
+	}
+	if got, applied := applyHotspot(20, hs, at(10, 0)); applied || got != 20 {
+		t.Errorf("outside window should stay 20: %d %v", got, applied)
+	}
+}
+
+func TestContentPackNightMarket(t *testing.T) {
+	p := testPack(t)
+	if len(p.NightMarkets) != 2 {
+		t.Fatalf("want 2 night markets, got %d", len(p.NightMarkets))
+	}
+	g, ok := p.Minigames["mg_stall"]
+	if !ok || g.DurationS != 25 || g.Hotspot == nil || g.Hotspot.Start != "20:00" || g.Hotspot.Multiplier != 1.5 {
+		t.Errorf("mg_stall config unexpected: %+v", g)
+	}
+	if len(g.Foods) != 6 {
+		t.Errorf("mg_stall foods = %d, want 6", len(g.Foods))
+	}
+}

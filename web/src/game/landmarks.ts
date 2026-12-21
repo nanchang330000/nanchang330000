@@ -254,6 +254,32 @@ export function buildStall(): THREE.Group {
   return g;
 }
 
+export function buildNightMarket(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(box(4.4, 2.2, 2.6, mat(0xf0dfc0), 0, 0, 0));
+  g.add(box(4.8, 0.9, 0.8, mat(0x7a4a28), 0, 0, 1.5));
+  const awning = new THREE.Mesh(new THREE.ConeGeometry(3.9, 1.7, 4), mat(0x4a2320));
+  awning.position.y = 3.5;
+  awning.rotation.y = Math.PI / 4;
+  g.add(awning);
+  // warm lantern string across the counter
+  const lanternA = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+  const lanternB = new THREE.MeshBasicMaterial({ color: 0xffe08a });
+  for (let i = -2; i <= 2; i++) {
+    const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), i % 2 === 0 ? lanternA : lanternB);
+    lantern.position.set(i * 1.15, 3.0 - Math.abs(i) * 0.12, 2.0);
+    g.add(lantern);
+  }
+  // neighbour stall with a gold awning
+  g.add(box(2.6, 1.9, 2.0, mat(0xf3e9d2), 4.4, 0, 0.6));
+  const awning2 = new THREE.Mesh(new THREE.ConeGeometry(2.4, 1.2, 4), mat(GOLD));
+  awning2.position.set(4.4, 3.1, 0.6);
+  awning2.rotation.y = Math.PI / 4;
+  g.add(awning2);
+  g.add(box(1.8, 0.7, 0.12, mat(RED), 0, 2.7, 1.55));
+  return g;
+}
+
 export function buildStationSign(lineColor: string): THREE.Group {
   const g = new THREE.Group();
   g.add(box(0.5, 3.6, 0.5, mat(0x3a3f45), 0, 0, 0));

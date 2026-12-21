@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
-import { buildBridgeDeck, buildLandmark, buildStall, buildStationSign } from './landmarks';
+import { buildBridgeDeck, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
 import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, spanX, spanZ, zoneAt } from './worldMath';
 import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
@@ -13,7 +13,7 @@ import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, cr
 
 export interface Interactable {
   id: string;
-  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra';
+  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra' | 'market';
   title: string;
   action: string;
   x: number;
@@ -422,6 +422,19 @@ export class Engine {
       });
     }
 
+    // night market stalls (mg_stall)
+    for (const market of this.content.night_markets ?? []) {
+      const g = buildNightMarket();
+      g.position.set(market.pos.x, 0, market.pos.z);
+      this.scene.add(g);
+      this.addMarker(market.pos.x, market.pos.z, 0xffb347, 5);
+      this.interactables.push({
+        id: market.id, kind: 'market', title: market.name, action: '摆摊',
+        x: market.pos.x, z: market.pos.z, radius: 9,
+        data: { market },
+      });
+    }
+
     // streets, foods, extra POIs
     for (const s of this.content.streets) {
       this.addMarker(s.pos.x, s.pos.z, 0x0f7a6a, 4.5);
@@ -631,6 +644,7 @@ export class Engine {
       case 'KeyP': this.cb.onOpenPanel('passport'); break;
       case 'KeyC': this.cb.onOpenPanel('resident'); break;
       case 'KeyG': this.cb.onOpenPanel('shop'); break;
+      case 'KeyL': this.cb.onOpenPanel('leaderboard'); break;
       case 'Escape': this.cb.onOpenPanel('settings'); break;
       default: break;
     }
@@ -907,6 +921,9 @@ export class Engine {
         break;
       case 'stall':
         this.cb.onOpenPanel('minigame', { stall: it.data.stall });
+        break;
+      case 'market':
+        this.cb.onOpenPanel('stall', { market: it.data.market });
         break;
       case 'station': {
         const st = it.data.station as { rideable: boolean; name: string; intro: string };

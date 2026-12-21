@@ -21,7 +21,7 @@ def add_id(value, where):
 
 groups = ["landmarks", "crossings", "stamps", "streets", "foods", "uniforms", "voices",
           "vehicles", "apartments", "quests", "events", "dignity_zones", "dignity_content",
-          "early_stalls", "extra_pois", "titles"]
+          "early_stalls", "night_markets", "extra_pois", "titles"]
 for g in groups:
     items = content.get(g)
     if not items:
@@ -73,6 +73,33 @@ for s in content["streets"]:
     for fid in s.get("food_ids", []):
         if fid not in {f["id"] for f in content["foods"]}:
             errors.append(f"street {s['id']}: unknown food {fid}")
+voice_ids = {v["id"] for v in content["voices"]}
+food_ids = {f["id"] for f in content["foods"]}
+for m in content["night_markets"]:
+    if m.get("street_id") not in street_ids:
+        errors.append(f"night market {m['id']}: unknown street {m.get('street_id')}")
+    if m.get("voice_id") and m["voice_id"] not in voice_ids:
+        errors.append(f"night market {m['id']}: unknown voice {m['voice_id']}")
+    if not (isinstance(m.get("pos"), dict) and "x" in m["pos"] and "z" in m["pos"]):
+        errors.append(f"night market {m['id']}: missing pos")
+clock_re = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+for gid, mg in content.get("minigames", {}).items():
+    if not mg.get("duration_s") or not mg.get("reward_bands") or mg.get("daily_rewarded_rounds", -1) < 0:
+        errors.append(f"minigame {gid}: invalid timing or reward bands")
+    for fid in mg.get("foods", []):
+        if fid not in food_ids:
+            errors.append(f"minigame {gid}: unknown food {fid}")
+    hs = mg.get("hotspot")
+    if hs:
+        if not clock_re.match(str(hs.get("start", ""))) or not clock_re.match(str(hs.get("end", ""))):
+            errors.append(f"minigame {gid}: hotspot clock invalid")
+        if hs.get("multiplier", 0) < 1:
+            errors.append(f"minigame {gid}: hotspot multiplier < 1")
+    if gid not in content.get("economy", {}).get("minigame", {}):
+        errors.append(f"minigame {gid}: missing economy entry")
+for gid, mg in content.get("economy", {}).get("minigame", {}).items():
+    if gid not in content.get("minigames", {}):
+        errors.append(f"economy.minigame {gid}: no matching minigame")
 
 poi_count = (len(content["landmarks"]) + len(content["metro"]["stations"]) + len(content["streets"])
              + len(content["foods"]) + len(content["early_stalls"]) + len(content["crossings"])

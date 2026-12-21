@@ -1092,6 +1092,42 @@
         ]
       ],
       "daily_rewarded_rounds": 5
+    },
+    "mg_stall": {
+      "duration_s": 25,
+      "customer_window_ms": 3500,
+      "foods": [
+        "food_banfen",
+        "food_waguantang",
+        "food_baitanggao",
+        "food_chaofen",
+        "food_lihao",
+        "food_mifenzhengrou"
+      ],
+      "reward_bands": [
+        [
+          90,
+          20
+        ],
+        [
+          75,
+          15
+        ],
+        [
+          60,
+          10
+        ],
+        [
+          0,
+          5
+        ]
+      ],
+      "daily_rewarded_rounds": 5,
+      "hotspot": {
+        "start": "20:00",
+        "end": "23:00",
+        "multiplier": 1.5
+      }
     }
   },
   "events": [
@@ -1274,6 +1310,28 @@
           ]
         ],
         "daily_rewarded_rounds": 5
+      },
+      "mg_stall": {
+        "duration_s": 25,
+        "reward_bands": [
+          [
+            90,
+            20
+          ],
+          [
+            75,
+            15
+          ],
+          [
+            60,
+            10
+          ],
+          [
+            0,
+            5
+          ]
+        ],
+        "daily_rewarded_rounds": 5
       }
     },
     "fountain_daily": {
@@ -1309,6 +1367,30 @@
         "z": 1928.1
       },
       "voice_id": "voice_breakfast_03"
+    }
+  ],
+  "night_markets": [
+    {
+      "id": "nm_hamajie",
+      "name": "蛤蟆街夜市",
+      "street_id": "street_hamajie",
+      "pos": {
+        "x": 4718.2,
+        "z": 1893.2
+      },
+      "voice_id": "voice_breakfast_05",
+      "intro": "天一擦黑，蛤蟆街的摊位就支起来了。20:00 至 23:00 是夜市热点时段，摆摊卖小吃收益 ×1.5。"
+    },
+    {
+      "id": "nm_yangzixiang",
+      "name": "羊子巷夜市",
+      "street_id": "street_yangzixiang",
+      "pos": {
+        "x": 5829.9,
+        "z": 3223.8
+      },
+      "voice_id": "voice_breakfast_01",
+      "intro": "居民巷里的深夜食堂，拌粉、瓦罐汤和白糖糕都能摆。20:00 至 23:00 是夜市热点时段，摆摊卖小吃收益 ×1.5。"
     }
   ],
   "extra_pois": [

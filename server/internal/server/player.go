@@ -372,6 +372,12 @@ func (s *Server) handleSave(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
+	// Keep the resident row in sync so the alumni board and presence reflect
+	// the active school uniform.
+	if _, err := tx.Exec(ctx, `UPDATE residents SET uniform_id = $1 WHERE account_id = $2`, clean.Inventory.ActiveUniform, rid); err != nil {
+		failErr(c, err)
+		return
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO save_revisions (resident_id, revision, state) VALUES ($1, $2, $3)`, rid, newRev, raw); err != nil {
 		failErr(c, err)
 		return

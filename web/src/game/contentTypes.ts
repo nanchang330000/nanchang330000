@@ -18,8 +18,10 @@ export interface Quest { id: string; title: string; description: string; reward:
 export interface Question { prompt: string; options: string[]; answer_index: number }
 export interface LandmarkTask { id: string; landmark_id: string; type: string; pass_correct: number; stamp_id: string; questions: Question[] }
 export interface MinigameConfig {
-  duration_s: number; step_window_ms: number; soup_window_ms: number; steps: string[]; keys: string[];
-  ingredients: string[]; reward_bands: [number, number][]; daily_rewarded_rounds: number;
+  duration_s: number; step_window_ms?: number; soup_window_ms?: number; steps?: string[]; keys?: string[];
+  ingredients?: string[]; customer_window_ms?: number; foods?: string[];
+  reward_bands: [number, number][]; daily_rewarded_rounds: number;
+  hotspot?: { start: string; end: string; multiplier: number };
 }
 export interface GameEvent {
   id: string; name: string; kind: 'fountain' | 'flag'; days: string[]; start: string; duration_s: number;
@@ -30,6 +32,7 @@ export interface DignityContent { id: string; zone_id: string; title: string; bo
 export interface ShopItem { item_id: string; kind: string; price: number; currency: string; name: string }
 export interface TitleDef { id: string; name: string; unlock: string }
 export interface EarlyStall { id: string; name: string; pos: Pos; voice_id: string }
+export interface NightMarket { id: string; name: string; street_id: string; pos: Pos; voice_id: string; intro: string }
 export interface ExtraPOI { id: string; name: string; kind: string; pos: Pos; poi_text: string }
 export interface Economy {
   currency: string; max_balance: number; quest_rewards: Record<string, number>; stamp_reward: number;
@@ -42,8 +45,21 @@ export interface ContentPack {
   uniforms: Uniform[]; voices: Voice[]; vehicles: Vehicle[]; apartments: Apartment[]; quests: Quest[];
   landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
   dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
-  economy: Economy; early_stalls: EarlyStall[]; extra_pois: ExtraPOI[]; attribution: Record<string, string>;
+  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; extra_pois: ExtraPOI[]; attribution: Record<string, string>;
   voice_audio_note?: string;
+}
+
+export interface LeaderboardResidentEntry {
+  rank: number; nickname: string; title_id: string; uniform_id: string | null; resident_no: string; school_name: string; value: number;
+}
+export interface LeaderboardAlumniEntry { rank: number; uniform_id: string; school_name: string; palette: string[]; value: number }
+export interface LeaderboardMe { rank: number; value: number; uniform_id?: string; school_name?: string }
+export interface LeaderboardBoard<T> { title: string; unit: string; entries: T[]; me: LeaderboardMe }
+export interface LeaderboardData {
+  generated_at: string;
+  bridges: LeaderboardBoard<LeaderboardResidentEntry> & { total_stamps: number };
+  breakfast: LeaderboardBoard<LeaderboardResidentEntry>;
+  alumni: LeaderboardBoard<LeaderboardAlumniEntry>;
 }
 
 export interface TileBuilding { x: number; z: number; w: number; d: number; h: number; yaw?: number }

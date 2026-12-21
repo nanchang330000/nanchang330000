@@ -7,6 +7,8 @@ const props = defineProps<{ stallName?: string; voiceId?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 const store = useSessionStore();
 const cfg = computed(() => store.content!.minigames.mg_breakfast);
+const steps = computed(() => cfg.value.steps ?? []);
+const keys = computed(() => cfg.value.keys ?? []);
 const STEP_START_MS = 800;
 const STEP_GAP_MS = 3100;
 
@@ -24,18 +26,18 @@ const S = reactive({
   soupPos: 50,
   soupState: 'pending' as 'pending' | 'hit' | 'partial' | 'miss',
   score: 0,
-  result: null as null | { score: number; grade: string; reward: number; best_score: number; rewarded_rounds_today: number; quest_completed?: string },
+  result: null as null | { game_id: string; score: number; grade: string; reward: number; base_reward: number; hotspot_applied: boolean; hotspot_multiplier: number; best_score: number; rewarded_rounds_today: number; quest_completed?: string },
   round: 0,
 });
 
 const remaining = computed(() => Math.max(0, cfg.value.duration_s * 1000 - S.elapsedMs));
 const timePct = computed(() => Math.max(0, Math.min(100, (remaining.value / (cfg.value.duration_s * 1000)) * 100)));
 const soupPhase = computed(() => S.elapsedMs >= (cfg.value.duration_s - 10) * 1000);
-const activeName = computed(() => (S.activeStep >= 0 ? cfg.value.steps[S.activeStep] : (soupPhase.value ? '瓦罐汤' : '准备中…')));
+const activeName = computed(() => (S.activeStep >= 0 ? steps.value[S.activeStep] : (soupPhase.value ? '瓦罐汤' : '准备中…')));
 
 function resetRound(): void {
   S.elapsedMs = 0;
-  S.steps = cfg.value.steps.map(() => ({ state: 'pending' as const }));
+  S.steps = steps.value.map(() => ({ state: 'pending' as const }));
   S.activeStep = -1;
   S.soupPos = 50;
   S.soupState = 'pending';
@@ -48,7 +50,7 @@ async function start(): Promise<void> {
   errorText.value = '';
   phase.value = 'submitting';
   try {
-    const s = await store.startMinigame();
+    const s = await store.startMinigame('mg_breakfast');
     sessionId.value = s.sessionId;
     startedAt = performance.now();
     phase.value = 'playing';
@@ -65,15 +67,16 @@ function loop(now: number): void {
   S.elapsedMs = now - startedAt;
   const total = cfg.value.duration_s * 1000;
   const soupStart = (cfg.value.duration_s - 10) * 1000;
-  cfg.value.steps.forEach((_, i) => {
+  const windowMs = cfg.value.step_window_ms ?? 1500;
+  steps.value.forEach((_, i) => {
     const st = S.steps[i];
     const wStart = STEP_START_MS + i * STEP_GAP_MS;
-    const wEnd = wStart + cfg.value.step_window_ms;
+    const wEnd = wStart + windowMs;
     if (st.state === 'pending' && S.elapsedMs >= wEnd) st.state = 'miss';
   });
-  const active = cfg.value.steps.findIndex((_, i) => {
+  const active = steps.value.findIndex((_, i) => {
     const wStart = STEP_START_MS + i * STEP_GAP_MS;
-    return S.elapsedMs >= wStart && S.elapsedMs < wStart + cfg.value.step_window_ms && S.steps[i].state === 'pending';
+    return S.elapsedMs >= wStart && S.elapsedMs < wStart + windowMs && S.steps[i].state === 'pending';
   });
   S.activeStep = active;
   if (S.elapsedMs >= soupStart) {
@@ -93,17 +96,18 @@ function pressStep(code: string): void {
   if (phase.value !== 'playing') return;
   const i = S.activeStep;
   if (i < 0 || S.steps[i].state !== 'pending') return;
-  const expected = cfg.value.keys[i] ?? 'F';
+  const expected = keys.value[i] ?? 'F';
   const key = code.replace('Key', '');
   const hit = key === expected;
   S.steps[i].state = hit ? 'hit' : 'partial';
   playTone(hit ? 780 : 220, hit ? 90 : 130, hit ? 'triangle' : 'sawtooth', 0.09);
   // recompute active step immediately so a second press cannot hit the same step
   S.activeStep = -1;
-  cfg.value.steps.forEach((_, j) => {
+  const windowMs = cfg.value.step_window_ms ?? 1500;
+  steps.value.forEach((_, j) => {
     const st = S.steps[j];
     const wStart = STEP_START_MS + j * STEP_GAP_MS;
-    if (st.state === 'pending' && S.elapsedMs >= wStart && S.elapsedMs < wStart + cfg.value.step_window_ms) S.activeStep = j;
+    if (st.state === 'pending' && S.elapsedMs >= wStart && S.elapsedMs < wStart + windowMs) S.activeStep = j;
   });
 }
 
@@ -131,7 +135,7 @@ async function finish(): Promise<void> {
   const soupScore = S.soupState === 'hit' ? 40 : S.soupState === 'partial' ? 20 : 0;
   S.score = stepScore + soupScore;
   try {
-    const res = await store.finishMinigame(sessionId.value, S.score, S.steps.map((s, i) => ({ step: i, state: s.state })));
+    const res = await store.finishMinigame('mg_breakfast', sessionId.value, S.score, S.steps.map((s, i) => ({ step: i, state: s.state })));
     S.result = res;
     phase.value = 'result';
     S.round += 1;
@@ -181,10 +185,10 @@ onBeforeUnmount(() => {
         </div>
         <div class="mg-prompt">
           <div class="step">{{ activeName }}</div>
-          <div style="font-size: 12px; color: #b9c0c8">{{ S.activeStep >= 0 ? '按下 ' + (cfg.keys[S.activeStep] || 'F') : (soupPhase ? '指针进绿区时按 Space' : '等下一步…') }}</div>
+          <div style="font-size: 12px; color: #b9c0c8">{{ S.activeStep >= 0 ? '按下 ' + (keys[S.activeStep] || 'F') : (soupPhase ? '指针进绿区时按 Space' : '等下一步…') }}</div>
         </div>
         <div class="mg-keys">
-          <button v-for="(k, i) in cfg.keys" :key="i" class="mg-key"
+          <button v-for="(k, i) in keys" :key="i" class="mg-key"
                   :class="{ right: S.steps[i]?.state === 'hit', wrong: S.steps[i]?.state === 'partial' || S.steps[i]?.state === 'miss' }"
                   @click="pressStep('Key' + k)">{{ k }}</button>
         </div>
@@ -203,6 +207,7 @@ onBeforeUnmount(() => {
       <div v-else-if="phase === 'result' && S.result">
         <div class="mg-result-big">{{ S.result.grade }}</div>
         <p style="text-align: center; margin-top: 4px"><b style="font-size: 22px">{{ S.result.score }}</b> 分 · 洪城币 +{{ S.result.reward }}</p>
+        <p v-if="S.result.hotspot_applied" class="chip gold" style="display: table; margin: 0 auto">夜市热点 ×{{ S.result.hotspot_multiplier }} · 基础奖励 {{ S.result.base_reward }} 洪城币</p>
         <div class="row between" style="margin-top: 10px">
           <span class="hint">最佳成绩 {{ S.result.best_score }} · 今日第 {{ S.result.rewarded_rounds_today }} 局</span>
           <div class="row">

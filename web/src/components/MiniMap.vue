@@ -77,6 +77,7 @@ function draw(): void {
   };
   for (const st of props.content.metro.stations) dot(st.pos.x, st.pos.z, '#c8402e', 2.1, true);
   for (const st of props.content.early_stalls) dot(st.pos.x, st.pos.z, '#c99a2e', 1.8);
+  for (const m of props.content.night_markets ?? []) dot(m.pos.x, m.pos.z, '#8a4b1f', 2.2, true);
   for (const lm of props.content.landmarks) {
     if (lm.level === 'L2') dot(lm.pos.x, lm.pos.z, '#0f7a6a', 2.8, true);
     else dot(lm.pos.x, lm.pos.z, '#8a8578', 1.7);
