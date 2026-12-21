@@ -55,8 +55,8 @@ export interface Manifest {
   tile_size_m: number; grid: { cols: number; rows: number }; world_span_m: number;
   world_span_x_m?: number; world_span_z_m?: number;
   budgets: Record<string, number>;
-  stats: { buildings: number; road_segments: number; water_bodies: number; pois: number };
-  tiles: { id: string; col: number; row: number; file: string; buildings: number; bytes: number }[];
+  stats: { buildings: number; road_segments: number; water_bodies: number; pois: number; glb_tiles?: number; glb_bytes?: number };
+  tiles: { id: string; col: number; row: number; file: string; buildings: number; bytes: number; glb?: string; glb_bytes?: number; glb_draco?: boolean }[];
   roads: Road[];
   water: { river: { name: string; polygons: number[][][] }; lakes: { name: string; polygon: number[][]; kind?: string }[] };
   bridges: Bridge[];

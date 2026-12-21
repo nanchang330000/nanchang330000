@@ -71,3 +71,25 @@ export function resolveVoiceUrl(voices: VoiceEntry[], id: string | null | undefi
   const v = voices.find((x) => x.id === id);
   return v?.audio_url ?? null;
 }
+
+/** Short synthesized UI / minigame feedback tone. Silently ignored without audio. */
+export function playTone(freq: number, durationMs = 110, type: OscillatorType = 'triangle', volume = 0.1): void {
+  try {
+    const c = ensureCtx();
+    if (!c) return;
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = type;
+    osc.frequency.value = freq;
+    const t0 = c.currentTime;
+    const t1 = t0 + Math.max(40, durationMs) / 1000;
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.exponentialRampToValueAtTime(volume, t0 + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t1);
+    osc.connect(gain).connect(c.destination);
+    osc.start(t0);
+    osc.stop(t1 + 0.03);
+  } catch {
+    /* ignore */
+  }
+}

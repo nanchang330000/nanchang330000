@@ -141,6 +141,12 @@ def main():
         settings_text = page.locator("body").inner_text()
         check("settings panel opens", "暂停与设置" in settings_text and "地图数据来自 OpenStreetMap" in settings_text)
         check("settings lists 20 voice clips", "语音试听（20 条）" in settings_text, settings_text[:300])
+        page.locator(".panel select").first.select_option("low")
+        page.wait_for_timeout(600)
+        canvas_wh = page.evaluate("() => { const c = document.querySelector('canvas.scene-canvas'); return { w: c.width, cw: c.clientWidth }; }")
+        check("quality tier applies to renderer", 0 < canvas_wh["w"] < canvas_wh["cw"], canvas_wh)
+        page.locator(".panel select").first.select_option("auto")
+        page.wait_for_timeout(300)
         voice_ok = page.evaluate("() => fetch('/voices/voice_metro_01.m4a').then(r => r.ok && r.headers.get('content-type') || 'missing')")
         check("voice clip served", voice_ok not in (False, 'missing', None), voice_ok)
         decoded = page.evaluate("""async () => {

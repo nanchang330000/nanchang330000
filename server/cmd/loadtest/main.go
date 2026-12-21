@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"flag"
@@ -21,6 +22,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -777,11 +779,182 @@ func scenarioReconnect(base string, ccu int) report {
 		Verdict: verdict(pass)}
 }
 
+// ---------- static first-load scenario ----------
+
+var (
+	reScript = regexp.MustCompile(`<script[^>]+src="(/assets/[^"]+\.js)"`)
+	reStyle  = regexp.MustCompile(`<link[^>]+href="(/assets/[^"]+\.css)"`)
+)
+
+func fetchRaw(client *http.Client, rawurl string) (int, int, []byte, error) {
+	req, err := http.NewRequest("GET", rawurl, nil)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := client.Do(req)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return resp.StatusCode, len(raw), nil, err
+	}
+	if resp.Header.Get("Content-Encoding") == "gzip" {
+		if zr, err := gzip.NewReader(bytes.NewReader(raw)); err == nil {
+			body, _ := io.ReadAll(zr)
+			_ = zr.Close()
+			return resp.StatusCode, len(raw), body, nil
+		}
+	}
+	return resp.StatusCode, len(raw), raw, nil
+}
+
+func scenarioStatic(base string, duration time.Duration, ratePerMinute int) report {
+	base = strings.TrimRight(base, "/")
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true, MaxIdleConnsPerHost: 64}, Timeout: 30 * time.Second}
+	type result struct {
+		bytes    int64
+		requests int64
+		ms       float64
+		ok       bool
+	}
+	results := make(chan result, 4096)
+	ctx, cancel := context.WithTimeout(context.Background(), duration)
+	defer cancel()
+	interval := time.Minute / time.Duration(max(1, ratePerMinute))
+	sem := make(chan struct{}, 64)
+	var wg sync.WaitGroup
+	producerDone := make(chan struct{})
+	go func() {
+		defer close(producerDone)
+		tk := time.NewTicker(interval)
+		defer tk.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tk.C:
+			}
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				start := time.Now()
+				var totalBytes, totalReq int64
+				ok := true
+				get := func(path string) ([]byte, bool) {
+					totalReq++
+					code, n, body, err := fetchRaw(client, base+path)
+					if err != nil || code != 200 {
+						ok = false
+						return nil, false
+					}
+					totalBytes += int64(n)
+					return body, true
+				}
+				index, good := get("/")
+				if good {
+					assets := map[string]bool{}
+					for _, m := range reScript.FindAllSubmatch(index, -1) {
+						assets[string(m[1])] = true
+					}
+					for _, m := range reStyle.FindAllSubmatch(index, -1) {
+						assets[string(m[1])] = true
+					}
+					for a := range assets {
+						get(a)
+					}
+					if manifestRaw, okm := get("/world/manifest.json"); okm {
+						var manifest struct {
+							TileSize float64                  `json:"tile_size_m"`
+							Grid     struct{ Cols, Rows int } `json:"grid"`
+							Spawn    struct{ X, Z float64 }   `json:"spawn"`
+							Tiles    []struct {
+								ID   string `json:"id"`
+								Col  int    `json:"col"`
+								Row  int    `json:"row"`
+								File string `json:"file"`
+								GLB  string `json:"glb"`
+							} `json:"tiles"`
+						}
+						if json.Unmarshal(manifestRaw, &manifest) == nil {
+							get("/world/content.json")
+							pc := int(manifest.Spawn.X / manifest.TileSize)
+							pr := int(manifest.Spawn.Z / manifest.TileSize)
+							for _, t := range manifest.Tiles {
+								if absInt(t.Col-pc) <= 1 && absInt(t.Row-pr) <= 1 {
+									get("/world/" + t.File)
+									if t.GLB != "" {
+										get("/world/" + t.GLB)
+									}
+								}
+							}
+							get("/draco/draco_wasm_wrapper.js")
+							get("/draco/draco_decoder.wasm")
+						}
+					}
+				}
+				results <- result{bytes: totalBytes, requests: totalReq, ms: float64(time.Since(start).Microseconds()) / 1000.0, ok: ok}
+			}()
+		}
+	}()
+	<-ctx.Done()
+	<-producerDone
+	wg.Wait()
+	close(results)
+	var lat []float64
+	var bytesSum, reqSum, okN, total int64
+	for r := range results {
+		total++
+		lat = append(lat, r.ms)
+		bytesSum += r.bytes
+		reqSum += r.requests
+		if r.ok {
+			okN++
+		}
+	}
+	errRate := 1.0
+	if total > 0 {
+		errRate = 1 - float64(okN)/float64(total)
+	}
+	avgBytes := 0.0
+	avgReq := 0.0
+	if total > 0 {
+		avgBytes = float64(bytesSum) / float64(total)
+		avgReq = float64(reqSum) / float64(total)
+	}
+	pass := total > 0 && errRate < 0.001 && pct(lat, 95) < 8000
+	return report{
+		Scenario: "static first load (3x3 tiles + draco decoder)", Base: base, DurationS: duration.Seconds(),
+		Params: map[string]any{"new_users_per_minute": ratePerMinute},
+		Summary: map[string]any{
+			"simulated_users": total, "achieved_per_minute": round(float64(total)/duration.Seconds()*60, 0),
+			"avg_bytes_per_user": round(avgBytes/1024, 1), "avg_kb_per_user": round(avgBytes/1024, 1),
+			"avg_requests_per_user": round(avgReq, 1),
+			"p50_ms":                round(pct(lat, 50), 1), "p95_ms": round(pct(lat, 95), 1),
+			"error_rate":    round(errRate, 5),
+			"pass_criteria": "error rate 0, P95 < 8 s (local single-origin Caddy, no CDN)",
+		},
+		Verdict: verdict(pass),
+		Notes:   []string{"local Caddy only: no CDN hit ratio or origin bandwidth separation; values are gzip/zstd transfer bytes for a cold visitor loading the shell, manifest, content, 3x3 tiles and the Draco decoder"},
+	}
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
 func main() {
-	scenario := flag.String("scenario", "api", "api|auth|saves|room|soak|reconnect")
+	scenario := flag.String("scenario", "api", "api|auth|saves|room|soak|reconnect|static")
 	base := flag.String("base", "http://localhost:8088", "gateway base url")
 	duration := flag.Duration("duration", 60*time.Second, "scenario duration")
-	rate := flag.Int("rate", 200, "requests per second (api/auth/saves)")
+	rate := flag.Int("rate", 200, "requests per second (api/auth/saves) or new users per minute (static)")
 	usersFlag := flag.Int("users", 0, "users for api/auth scenarios (0 = auto)")
 	ccu := flag.Int("ccu", 200, "websocket clients for room/soak/reconnect")
 	hz := flag.Int("hz", 10, "state messages per second per client")
@@ -825,6 +998,8 @@ func main() {
 		rep = roomReport(r)
 	case "reconnect":
 		rep = scenarioReconnect(*base, *ccu)
+	case "static":
+		rep = scenarioStatic(*base, *duration, *rate)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown scenario", *scenario)
 		os.Exit(2)

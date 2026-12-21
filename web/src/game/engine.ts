@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildBridgeDeck, buildLandmark, buildStall, buildStationSign } from './landmarks';
 import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, spanX, spanZ, zoneAt } from './worldMath';
@@ -38,7 +40,13 @@ export interface EngineCallbacks {
   onWaypointReached(label: string): void;
 }
 
-interface TileVisual { mesh: THREE.InstancedMesh; trees?: THREE.InstancedMesh; buildings: TileBuilding[] }
+interface TileVisual {
+  root: THREE.Group;
+  mesh?: THREE.InstancedMesh;
+  gltf?: THREE.Object3D;
+  trees?: THREE.InstancedMesh;
+  buildings: TileBuilding[];
+}
 interface PeerVisual { group: THREE.Group; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
 
 const FERRIS_MS = 12000;
@@ -77,6 +85,15 @@ export class Engine {
   private elapsed = 0;
   private waypoint: { x: number; z: number; label: string } | null = null;
   private beacon: THREE.Group | null = null;
+  private qualityMode: 'auto' | 'low' | 'medium' | 'high' = 'auto';
+  private qualityTier: 'low' | 'medium' | 'high' = 'medium';
+  private treesVisible = true;
+  private fpsAcc = 0;
+  private fpsFrames = 0;
+  private lowFpsWindows = 0;
+  private highFpsWindows = 0;
+  private presenceSuspended = false;
+  private gltfLoader: GLTFLoader | null = null;
   private pos = { x: 0, z: 0 };
   private yaw = 0;
   private camYaw = 0;
@@ -142,6 +159,7 @@ export class Engine {
     this.buildStaticWorld();
     this.initPlayer();
     this.bindInput();
+    this.setQuality(this.store.saveState?.settings.quality ?? 'auto');
     this.lastT = performance.now();
     const loop = (t: number) => {
       if (this.disposed) return;
@@ -162,12 +180,10 @@ export class Engine {
     this.presence?.close();
     this.presence = null;
     for (const tile of this.tiles.values()) {
-      this.scene.remove(tile.mesh);
-      tile.mesh.dispose();
-      if (tile.trees) {
-        this.scene.remove(tile.trees);
-        tile.trees.dispose();
-      }
+      this.scene.remove(tile.root);
+      tile.mesh?.dispose();
+      if (tile.gltf) this.disposeObject(tile.gltf);
+      tile.trees?.dispose();
     }
     this.tiles.clear();
     (this.renderer as unknown as { dispose?: () => void }).dispose?.();
@@ -180,6 +196,75 @@ export class Engine {
 
   refreshInputFocus(): void {
     if (this.inputEnabled) this.requestPointerLockSafe();
+  }
+
+  // ---------- quality tiers & presence control ----------
+
+  setQuality(mode: string): void {
+    const m = mode === 'low' || mode === 'medium' || mode === 'high' ? mode : 'auto';
+    this.qualityMode = m;
+    if (m !== 'auto') this.qualityTier = m;
+    this.lowFpsWindows = 0;
+    this.highFpsWindows = 0;
+    this.applyQualityTier();
+  }
+
+  private applyQualityTier(): void {
+    const baseDpr = window.devicePixelRatio || 1;
+    const cap = this.qualityTier === 'low' ? 0.72 : this.qualityTier === 'medium' ? 1.0 : 1.5;
+    this.renderer.setPixelRatio(Math.min(baseDpr, cap));
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.treesVisible = this.qualityTier !== 'low';
+    for (const tile of this.tiles.values()) {
+      if (tile.trees) tile.trees.visible = this.treesVisible;
+    }
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog) {
+      fog.far = this.qualityTier === 'low' ? 2200 : this.qualityTier === 'medium' ? 3000 : 3800;
+      fog.near = fog.far * 0.22;
+    }
+  }
+
+  private adaptQuality(dt: number): void {
+    if (this.qualityMode !== 'auto') return;
+    this.fpsAcc += dt;
+    this.fpsFrames += 1;
+    if (this.fpsAcc < 2) return;
+    const fps = this.fpsFrames / this.fpsAcc;
+    this.fpsAcc = 0;
+    this.fpsFrames = 0;
+    if (fps < 44) {
+      this.highFpsWindows = 0;
+      this.lowFpsWindows += 1;
+    } else if (fps > 57) {
+      this.lowFpsWindows = 0;
+      this.highFpsWindows += 1;
+    } else {
+      this.lowFpsWindows = 0;
+      this.highFpsWindows = 0;
+    }
+    if (this.lowFpsWindows >= 2 && this.qualityTier !== 'low') {
+      this.qualityTier = this.qualityTier === 'high' ? 'medium' : 'low';
+      this.lowFpsWindows = 0;
+      this.applyQualityTier();
+    } else if (this.highFpsWindows >= 4 && this.qualityTier !== 'high') {
+      this.qualityTier = this.qualityTier === 'low' ? 'medium' : 'high';
+      this.highFpsWindows = 0;
+      this.applyQualityTier();
+    }
+  }
+
+  setPresenceSuspended(flag: boolean): void {
+    this.presenceSuspended = flag;
+    if (flag && this.presence) {
+      this.presence.close();
+      this.presence = null;
+      this.peers.clear();
+      this.presenceStatus = 'disabled';
+      this.cb.onPresenceStatus('disabled');
+    }
   }
 
   // ---------- world construction ----------
@@ -631,6 +716,28 @@ export class Engine {
 
   private tileKey(col: number, row: number): string { return `t_${col}_${row}`; }
 
+  private getGltfLoader(): GLTFLoader {
+    if (!this.gltfLoader) {
+      const loader = new GLTFLoader();
+      const draco = new DRACOLoader();
+      draco.setDecoderPath('/draco/');
+      loader.setDRACOLoader(draco);
+      this.gltfLoader = loader;
+    }
+    return this.gltfLoader;
+  }
+
+  private disposeObject(obj: THREE.Object3D): void {
+    obj.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry?.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[];
+      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+      else mat?.dispose();
+    });
+  }
+
   private async loadTile(col: number, row: number): Promise<void> {
     const { cols, rows } = this.manifest.grid;
     if (col < 0 || row < 0 || col >= cols || row >= rows) return;
@@ -640,32 +747,54 @@ export class Engine {
     if (!info) return;
     this.loadingTiles.add(key);
     try {
-      const res = await fetch(`/world/${info.file}`, { cache: 'force-cache' });
+      const [res, glbRes] = await Promise.all([
+        fetch(`/world/${info.file}`, { cache: 'force-cache' }),
+        info.glb ? fetch(`/world/${info.glb}`, { cache: 'force-cache' }) : Promise.resolve(null),
+      ]);
       if (!res.ok) throw new Error('tile ' + key);
       const doc = (await res.json()) as TileDoc;
       if (this.disposed || this.tiles.has(key)) return;
-      const count = doc.buildings.length;
-      const mesh = new THREE.InstancedMesh(this.facadeGeo, this.facadeMat, Math.max(1, count));
+      const root = new THREE.Group();
+      root.name = key;
+      let mesh: THREE.InstancedMesh | undefined;
+      let gltfObj: THREE.Object3D | undefined;
+      let renderedByGltf = false;
+      if (glbRes && glbRes.ok) {
+        try {
+          const buffer = await glbRes.arrayBuffer();
+          const gltf = await this.getGltfLoader().parseAsync(buffer, '');
+          gltfObj = gltf.scene;
+          root.add(gltfObj);
+          renderedByGltf = true;
+        } catch {
+          renderedByGltf = false;
+        }
+      }
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const e = new THREE.Euler();
       const pos = new THREE.Vector3();
       const scale = new THREE.Vector3();
       const color = new THREE.Color();
-      doc.buildings.forEach((b, i) => {
-        pos.set(b.x, b.h / 2, b.z);
-        q.setFromEuler(e.set(0, b.yaw ?? 0, 0));
-        scale.set(b.w, b.h, b.d);
-        m.compose(pos, q, scale);
-        mesh.setMatrixAt(i, m);
-        const idx = Math.floor(hash2(b.x, b.z) * BUILDING_TINTS.length) % BUILDING_TINTS.length;
-        color.setHex(BUILDING_TINTS[idx]);
-        mesh.setColorAt(i, color);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      this.scene.add(mesh);
+      if (!renderedByGltf && doc.buildings.length > 0) {
+        // fallback when the GLB is missing or fails to parse
+        const count = doc.buildings.length;
+        mesh = new THREE.InstancedMesh(this.facadeGeo, this.facadeMat, count);
+        doc.buildings.forEach((b, i) => {
+          pos.set(b.x, b.h / 2, b.z);
+          q.setFromEuler(e.set(0, b.yaw ?? 0, 0));
+          scale.set(b.w, b.h, b.d);
+          m.compose(pos, q, scale);
+          mesh!.setMatrixAt(i, m);
+          const idx = Math.floor(hash2(b.x, b.z) * BUILDING_TINTS.length) % BUILDING_TINTS.length;
+          color.setHex(BUILDING_TINTS[idx]);
+          mesh!.setColorAt(i, color);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.computeBoundingSphere();
+        root.add(mesh);
+      }
 
       let trees: THREE.InstancedMesh | undefined;
       const spots = (this.treeMap.get(key) ?? []).filter((t) => !doc.buildings.some((b) => treeHitsBuilding(t, b)));
@@ -680,9 +809,11 @@ export class Engine {
         });
         trees.instanceMatrix.needsUpdate = true;
         trees.computeBoundingSphere();
-        this.scene.add(trees);
+        trees.visible = this.treesVisible;
+        root.add(trees);
       }
-      this.tiles.set(key, { mesh, trees, buildings: doc.buildings });
+      this.scene.add(root);
+      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, buildings: doc.buildings });
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
     } finally {
@@ -706,12 +837,10 @@ export class Engine {
       const col = Number(c);
       const row = Number(r);
       if (Math.abs(col - pc) > 3 || Math.abs(row - pr) > 3) {
-        this.scene.remove(visual.mesh);
-        visual.mesh.dispose();
-        if (visual.trees) {
-          this.scene.remove(visual.trees);
-          visual.trees.dispose();
-        }
+        this.scene.remove(visual.root);
+        visual.mesh?.dispose();
+        if (visual.gltf) this.disposeObject(visual.gltf);
+        visual.trees?.dispose();
         this.tiles.delete(key);
       }
     }
@@ -951,7 +1080,7 @@ export class Engine {
   private updatePresence(now: number): void {
     if (now - this.presenceCheckAt > 2000) {
       this.presenceCheckAt = now;
-      const want = this.store.isLoggedIn && this.store.flags.presence_enabled !== false;
+      const want = this.store.isLoggedIn && this.store.flags.presence_enabled !== false && !this.presenceSuspended;
       if (want && !this.presence) {
         this.presence = new PresenceClient({
           onPeers: (peers) => { this.peers.clear(); peers.forEach((p) => this.peers.set(p.id, p)); },
@@ -1131,6 +1260,7 @@ export class Engine {
 
   private update(dt: number, now: number): void {
     this.elapsed += dt;
+    this.adaptQuality(dt);
     if (this.waterTex) {
       this.waterTex.offset.x += dt * 0.006;
       this.waterTex.offset.y += dt * 0.0025;
