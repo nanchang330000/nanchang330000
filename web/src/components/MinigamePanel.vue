@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { playVoice, resolveVoiceUrl } from '../game/audio';
 
-const props = defineProps<{ stallName?: string }>();
+const props = defineProps<{ stallName?: string; voiceId?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 const store = useSessionStore();
 const cfg = computed(() => store.content!.minigames.mg_breakfast);
@@ -131,6 +132,8 @@ async function finish(): Promise<void> {
     S.result = res;
     phase.value = 'result';
     S.round += 1;
+    const url = resolveVoiceUrl(store.content?.voices ?? [], props.voiceId || 'voice_breakfast_01');
+    void playVoice(url, store.saveState?.settings.voice !== false);
     if (res.quest_completed) {
       const q = store.content?.quests.find((x) => x.id === res.quest_completed);
       if (q) store.toast(`任务完成：${q.title}，奖励 ${q.reward} 洪城币`, 'success');

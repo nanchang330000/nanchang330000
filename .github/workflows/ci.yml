@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare local env
+        run: cp deploy/.env.example deploy/.env
+      - name: Verify in tools container
+        run: make verify
+      - name: Integration tests on ephemeral PostgreSQL and Redis
+        run: make test-integration
+
+  ui-smoke:
+    runs-on: macos-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright Chromium
+        run: pip install playwright && python3 -m playwright install chromium
+      - name: Start local stack
+        run: make up
+      - name: Wait for gateway
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:8088/healthz >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "gateway did not become healthy" >&2
+          exit 1
+      - name: Run browser smoke on macOS
+        run: |
+          set -a
+          source deploy/.env
+          set +a
+          python3 scripts/ui_smoke.py http://localhost:8088
+      - name: Show compose logs on failure
+        if: failure()
+        run: docker compose -f deploy/compose.yaml logs --tail=200

@@ -221,9 +221,12 @@ onMounted(async () => {
 <template>
   <div class="admin-shell">
     <header class="admin-head">
-      <div>
-        <div class="brand">网上南昌 · 城主后台</div>
-        <div class="sub">NANCHANG ONLINE ADMIN</div>
+      <div class="head-brand">
+        <span class="seal">昌</span>
+        <div>
+          <div class="brand">网上南昌 · 城主后台</div>
+          <div class="sub">NANCHANG ONLINE ADMIN</div>
+        </div>
       </div>
       <el-button v-if="loggedIn" size="small" @click="doLogout">退出后台</el-button>
     </header>
@@ -421,28 +424,74 @@ onMounted(async () => {
 </template>
 
 <style>
-body { margin: 0; background: #f4f0e6; color: #16181c; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+body {
+  margin: 0; color: #16181c;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background:
+    radial-gradient(900px 420px at 92% -6%, rgba(200, 64, 46, .08), transparent 60%),
+    radial-gradient(820px 420px at 0% 104%, rgba(15, 122, 106, .08), transparent 60%),
+    #f4f0e6;
+  min-height: 100vh;
+}
 .admin-shell { min-height: 100vh; }
-.admin-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 28px; background: #16181c; color: #f4f0e6; }
-.admin-head .brand { font-size: 20px; font-weight: 800; }
-.admin-head .sub { color: #9aa3ae; font-size: 12px; }
-.admin-main { padding: 16px 28px 40px; }
-.login-box { max-width: 380px; margin: 60px auto; background: #fffdf8; border: 1px solid #ddd5c3; border-radius: 12px; padding: 28px; }
-.login-box .sub { color: #6c6a60; font-size: 12px; margin-bottom: 14px; }
+.admin-head {
+  display: flex; justify-content: space-between; align-items: center; padding: 16px 32px;
+  background: #16181c; color: #f4f0e6; border-bottom: 3px solid #f2c14e;
+  box-shadow: 0 6px 24px rgba(22, 24, 28, .22);
+}
+.head-brand { display: flex; align-items: center; gap: 12px; }
+.head-brand .seal {
+  width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+  background: #f2c14e; color: #16181c; font-family: "Songti SC", "STSong", serif; font-weight: 900; font-size: 21px;
+}
+.admin-head .brand { font-family: "Songti SC", "STSong", serif; font-size: 21px; font-weight: 900; letter-spacing: .02em; }
+.admin-head .sub { color: #9aa3ae; font-size: 11px; letter-spacing: .14em; font-family: ui-monospace, Menlo, monospace; margin-top: 2px; }
+.admin-main { max-width: 1320px; margin: 0 auto; padding: 22px 28px 48px; }
+.admin-main .el-tabs {
+  background: #fffdf8; border: 1px solid #ddd5c3; border-radius: 16px;
+  padding: 10px 18px 20px; box-shadow: 0 10px 28px rgba(22, 24, 28, .07);
+}
+.admin-main .el-tabs__item { font-weight: 700; }
+.admin-main .el-tabs__item.is-active { color: #0f7a6a; }
+.admin-main .el-tabs__active-bar { background: #f2c14e; height: 3px; border-radius: 2px; }
+.admin-main .el-table th.el-table__cell { background: #f6f1e6 !important; color: #252a31; font-weight: 700; }
+.admin-main .el-table { border-radius: 10px; overflow: hidden; }
+.admin-main h4 { font-size: 13px; color: #252a31; }
+.admin-main .el-button--primary { --el-button-bg-color: #16181c; --el-button-border-color: #16181c; --el-button-hover-bg-color: #252a31; --el-button-hover-border-color: #252a31; }
+.login-box {
+  max-width: 400px; margin: 72px auto; background: #fffdf8; border: 1px solid #ddd5c3;
+  border-radius: 18px; padding: 30px 30px 26px; box-shadow: 0 18px 48px rgba(22, 24, 28, .12);
+  position: relative; overflow: hidden;
+}
+.login-box::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #c8402e, #f2c14e); }
+.login-box h2 { font-family: "Songti SC", "STSong", serif; font-size: 26px; margin: 0 0 4px; }
+.login-box .sub { color: #6c6a60; font-size: 12px; margin-bottom: 16px; line-height: 1.6; }
 .login-box .err { color: #c8402e; font-size: 12px; margin-bottom: 8px; }
 .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 .inline-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 .sub { color: #6c6a60; font-size: 12px; }
 .mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-.flag-list { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
-.flag-row { display: flex; justify-content: space-between; align-items: center; background: #fffdf8; border: 1px solid #ddd5c3; border-radius: 8px; padding: 10px 14px; }
-.detail-card { margin-top: 16px; background: #fffdf8; border: 1px solid #ddd5c3; border-radius: 12px; padding: 16px; }
-.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.flag-list { display: flex; flex-direction: column; gap: 8px; max-width: 580px; }
+.flag-row {
+  display: flex; justify-content: space-between; align-items: center; background: #fffdf8;
+  border: 1px solid #e6dfd0; border-radius: 12px; padding: 11px 15px;
+  transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 160ms ease;
+}
+.flag-row:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(22, 24, 28, .08); }
+.detail-card {
+  margin-top: 16px; background: #fffdf8; border: 1px solid #ddd5c3; border-radius: 16px;
+  padding: 18px; box-shadow: 0 8px 22px rgba(22, 24, 28, .06);
+}
+.detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .detail-card h4 { margin: 12px 0 6px; font-size: 13px; }
 .stack { white-space: pre-wrap; word-break: break-all; font-size: 11px; margin: 0; max-height: 120px; overflow: auto; }
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 16px; }
-.stat { background: #fffdf8; border: 1px solid #ddd5c3; border-radius: 10px; padding: 12px 14px; }
-.stat .k { color: #6c6a60; font-size: 12px; }
-.stat .v { font-size: 26px; font-weight: 800; font-family: ui-monospace, Menlo, monospace; }
-@media (max-width: 800px) { .detail-grid { grid-template-columns: 1fr; } }
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 11px; margin-bottom: 16px; }
+.stat {
+  background: #fffdf8; border: 1px solid #e6dfd0; border-radius: 14px; padding: 13px 15px;
+  box-shadow: 0 3px 10px rgba(22, 24, 28, .04);
+}
+.stat .k { color: #6c6a60; font-size: 12px; font-weight: 600; }
+.stat .v { font-size: 27px; font-weight: 800; font-family: ui-monospace, Menlo, monospace; line-height: 1.3; }
+.el-dialog { border-radius: 16px !important; }
+@media (max-width: 800px) { .detail-grid { grid-template-columns: 1fr; } .admin-head { padding: 14px 18px; } .admin-main { padding: 16px 14px 36px; } }
 </style>

@@ -24,8 +24,15 @@ function draw(): void {
   const sx = w / spanX(props.manifest);
   const sy = h / spanZ(props.manifest);
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = '#e9e2d2';
+  ctx.fillStyle = '#f6f1e6';
   ctx.fillRect(0, 0, w, h);
+  // faint district grid
+  ctx.strokeStyle = 'rgba(22, 24, 28, 0.045)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx <= 8; gx++) {
+    ctx.beginPath(); ctx.moveTo((w * gx) / 8, 0); ctx.lineTo((w * gx) / 8, h); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, (h * gx) / 8); ctx.lineTo(w, (h * gx) / 8); ctx.stroke();
+  }
 
   const fillPoly = (poly: number[][], color: string) => {
     ctx.beginPath();
@@ -34,19 +41,20 @@ function draw(): void {
     ctx.fillStyle = color;
     ctx.fill();
   };
-  for (const poly of props.manifest.water.river.polygons) fillPoly(poly, '#9cc4e4');
-  for (const lake of props.manifest.water.lakes) fillPoly(lake.polygon, '#9cc4e4');
+  for (const poly of props.manifest.water.river.polygons) fillPoly(poly, '#a8cde6');
+  for (const lake of props.manifest.water.lakes) fillPoly(lake.polygon, '#a8cde6');
 
-  ctx.lineWidth = 1.2;
-  ctx.strokeStyle = '#c7bda9';
   for (const road of props.manifest.roads) {
     if (road.crossing_id) continue;
+    ctx.lineWidth = road.class === 'arterial' ? 1.35 : 0.85;
+    ctx.strokeStyle = road.class === 'arterial' ? '#cfc3ad' : '#ddd4c3';
     ctx.beginPath();
     road.points.forEach(([x, z], i) => { if (i === 0) ctx.moveTo(x * sx, z * sy); else ctx.lineTo(x * sx, z * sy); });
     ctx.stroke();
   }
-  ctx.lineWidth = 2.4;
+  ctx.lineWidth = 2.3;
   ctx.strokeStyle = '#c8402e';
+  ctx.lineCap = 'round';
   for (const b of props.manifest.bridges) {
     ctx.beginPath();
     ctx.moveTo(b.x1 * sx, b.z1 * sy);
@@ -54,33 +62,44 @@ function draw(): void {
     ctx.stroke();
   }
   // POI dots
-  const dot = (x: number, z: number, color: string, r: number) => {
+  const dot = (x: number, z: number, color: string, r: number, halo = false) => {
+    if (halo) {
+      ctx.beginPath();
+      ctx.arc(x * sx, z * sy, r + 1.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 253, 248, 0.9)';
+      ctx.fill();
+    }
     ctx.beginPath();
     ctx.arc(x * sx, z * sy, r, 0, Math.PI * 2);
     ctx.fillStyle = color;
     ctx.fill();
   };
-  for (const st of props.content.metro.stations) dot(st.pos.x, st.pos.z, '#c8402e', 2.2);
-  for (const st of props.content.early_stalls) dot(st.pos.x, st.pos.z, '#b58100', 1.8);
+  for (const st of props.content.metro.stations) dot(st.pos.x, st.pos.z, '#c8402e', 2.1, true);
+  for (const st of props.content.early_stalls) dot(st.pos.x, st.pos.z, '#c99a2e', 1.8);
   for (const lm of props.content.landmarks) {
-    dot(lm.pos.x, lm.pos.z, lm.level === 'L2' ? '#0f7a6a' : '#6c6a60', lm.level === 'L2' ? 3 : 2);
+    if (lm.level === 'L2') dot(lm.pos.x, lm.pos.z, '#0f7a6a', 2.8, true);
+    else dot(lm.pos.x, lm.pos.z, '#8a8578', 1.7);
   }
-  // player marker
+  // player marker with soft halo
   const cx = props.player.x * sx;
   const cz = props.player.z * sy;
+  ctx.beginPath();
+  ctx.arc(cx, cz, 10, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(242, 193, 78, 0.22)';
+  ctx.fill();
   ctx.save();
   ctx.translate(cx, cz);
   ctx.rotate(Math.PI - props.player.yaw);
   ctx.beginPath();
-  ctx.moveTo(0, -7);
-  ctx.lineTo(4.6, 5);
-  ctx.lineTo(0, 2.4);
-  ctx.lineTo(-4.6, 5);
+  ctx.moveTo(0, -8);
+  ctx.lineTo(5.2, 5.6);
+  ctx.lineTo(0, 2.8);
+  ctx.lineTo(-5.2, 5.6);
   ctx.closePath();
   ctx.fillStyle = '#16181c';
   ctx.fill();
   ctx.strokeStyle = '#f2c14e';
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
 }

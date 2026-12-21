@@ -257,8 +257,11 @@ func luhnValid(s string) bool {
 	return luhnCheckDigit(s[:len(s)-1]) == s[len(s)-1]
 }
 
+// makeResidentNo builds a 15-digit resident number:
+// 6-digit district code + YY + 3-digit day-of-year + 3-digit daily sequence + Luhn check.
 func makeResidentNo(areaCode string, t time.Time, seq int) string {
-	payload := areaCode + t.In(cst).Format("060102") + fmt.Sprintf("%02d", ((seq%100)+100)%100)
+	lt := t.In(cst)
+	payload := areaCode + lt.Format("06") + fmt.Sprintf("%03d%03d", lt.YearDay(), ((seq%1000)+1000)%1000)
 	return payload + string(luhnCheckDigit(payload))
 }
 

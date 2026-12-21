@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -14,10 +15,29 @@ import (
 )
 
 const (
-	presenceRoom     = "line_core"
-	presenceCapacity = 50
 	presenceAOI      = 100.0
+	presenceMaxPeers = 50 // peers rendered per client within AOI
 )
+
+// roomNames lists presence lines in fill order. Clients are auto-assigned to
+// the first line with free capacity; overflow spills into the next line.
+func roomNames(maxRooms int) []string {
+	names := make([]string, 0, maxRooms)
+	for i := 0; i < maxRooms; i++ {
+		names = append(names, "line_core_"+strconv.Itoa(i))
+	}
+	return names
+}
+
+// assignRoom picks the first room under capacity; ok=false means all lines full.
+func assignRoom(counts map[string]int, names []string, capacity int) (string, bool) {
+	for _, name := range names {
+		if counts[name] < capacity {
+			return name, true
+		}
+	}
+	return "", false
+}
 
 type peerState struct {
 	ID       string  `json:"id"`
@@ -33,6 +53,7 @@ type peerState struct {
 
 type presenceClient struct {
 	rid      string
+	room     string
 	nickname string
 	uniform  *string
 	send     chan []byte
@@ -60,13 +81,28 @@ func (c *presenceClient) trySend(msg []byte) {
 }
 
 type Hub struct {
-	s       *Server
-	mu      sync.Mutex
-	clients map[*presenceClient]struct{}
+	s        *Server
+	mu       sync.Mutex
+	rooms    map[string]map[*presenceClient]struct{}
+	roomList []string
+	capacity int
 }
 
 func newHub(s *Server) *Hub {
-	h := &Hub{s: s, clients: map[*presenceClient]struct{}{}}
+	capacity := s.cfg.PresenceRoomCapacity
+	if capacity <= 0 {
+		capacity = 300
+	}
+	maxRooms := s.cfg.PresenceMaxRooms
+	if maxRooms <= 0 {
+		maxRooms = 8
+	}
+	names := roomNames(maxRooms)
+	rooms := make(map[string]map[*presenceClient]struct{}, len(names))
+	for _, n := range names {
+		rooms[n] = map[*presenceClient]struct{}{}
+	}
+	h := &Hub{s: s, rooms: rooms, roomList: names, capacity: capacity}
 	go h.run()
 	if s.rdb != nil {
 		go h.subscribeKicks()
@@ -86,10 +122,12 @@ func (h *Hub) subscribeKicks() {
 func (h *Hub) KickResident(rid string) {
 	h.mu.Lock()
 	var victims []*presenceClient
-	for c := range h.clients {
-		if c.rid == rid {
-			victims = append(victims, c)
-			delete(h.clients, c)
+	for _, room := range h.rooms {
+		for c := range room {
+			if c.rid == rid {
+				victims = append(victims, c)
+				delete(room, c)
+			}
 		}
 	}
 	h.mu.Unlock()
@@ -107,52 +145,67 @@ func (h *Hub) run() {
 }
 
 func (h *Hub) broadcastPeers() {
+	// snapshot per room, reading client state under the client lock
 	h.mu.Lock()
-	all := make([]*presenceClient, 0, len(h.clients))
-	for c := range h.clients {
-		c.mu.Lock()
-		has := c.hasState
-		c.mu.Unlock()
-		if has {
-			all = append(all, c)
+	type roomSnap struct {
+		name    string
+		clients []*presenceClient
+	}
+	snaps := make([]roomSnap, 0, len(h.roomList))
+	for _, name := range h.roomList {
+		room := h.rooms[name]
+		if len(room) == 0 {
+			continue
+		}
+		list := make([]*presenceClient, 0, len(room))
+		for c := range room {
+			c.mu.Lock()
+			has := c.hasState
+			c.mu.Unlock()
+			if has {
+				list = append(list, c)
+			}
+		}
+		if len(list) > 0 {
+			snaps = append(snaps, roomSnap{name: name, clients: list})
 		}
 	}
 	h.mu.Unlock()
-	if len(all) == 0 {
-		return
-	}
 	ts := time.Now().UnixMilli()
-	for _, me := range all {
-		me.mu.Lock()
-		mx, mz := me.state.X, me.state.Z
-		me.mu.Unlock()
-		type nearby struct {
-			dist float64
-			peer peerState
-		}
-		list := make([]nearby, 0, len(all))
-		for _, other := range all {
-			if other == me {
-				continue
+	type nearby struct {
+		dist float64
+		peer peerState
+	}
+	for _, snap := range snaps {
+		all := snap.clients
+		for _, me := range all {
+			me.mu.Lock()
+			mx, mz := me.state.X, me.state.Z
+			me.mu.Unlock()
+			list := make([]nearby, 0, 16)
+			for _, other := range all {
+				if other == me {
+					continue
+				}
+				other.mu.Lock()
+				peer := other.state
+				other.mu.Unlock()
+				d := math.Hypot(peer.X-mx, peer.Z-mz)
+				if d <= presenceAOI {
+					list = append(list, nearby{dist: d, peer: peer})
+				}
 			}
-			other.mu.Lock()
-			peer := other.state
-			other.mu.Unlock()
-			d := math.Hypot(peer.X-mx, peer.Z-mz)
-			if d <= presenceAOI {
-				list = append(list, nearby{dist: d, peer: peer})
+			sort.Slice(list, func(i, j int) bool { return list[i].dist < list[j].dist })
+			if len(list) > presenceMaxPeers {
+				list = list[:presenceMaxPeers]
 			}
+			players := make([]peerState, 0, len(list))
+			for _, n := range list {
+				players = append(players, n.peer)
+			}
+			payload, _ := json.Marshal(gin.H{"t": "peers", "ts": ts, "players": players})
+			me.trySend(payload)
 		}
-		sort.Slice(list, func(i, j int) bool { return list[i].dist < list[j].dist })
-		if len(list) > presenceCapacity {
-			list = list[:presenceCapacity]
-		}
-		players := make([]peerState, 0, len(list))
-		for _, n := range list {
-			players = append(players, n.peer)
-		}
-		payload, _ := json.Marshal(gin.H{"t": "peers", "ts": ts, "players": players})
-		me.trySend(payload)
 	}
 }
 
@@ -188,20 +241,25 @@ func (s *Server) handlePresence(c *gin.Context) {
 	}
 	client.state = peerState{ID: rid, Nickname: nickname, Uniform: uniform, Anim: "idle"}
 
-	s.hub.mu.Lock()
-	if len(s.hub.clients) >= presenceCapacity {
-		s.hub.mu.Unlock()
+	counts := make(map[string]int, len(s.hub.roomList))
+	for _, name := range s.hub.roomList {
+		counts[name] = len(s.hub.rooms[name])
+	}
+	roomName, ok := assignRoom(counts, s.hub.roomList, s.hub.capacity)
+	if !ok {
 		msg, _ := json.Marshal(gin.H{"t": "error", "code": "room_full"})
 		_ = conn.Write(ctx, websocket.MessageText, msg)
 		_ = conn.Close(websocket.StatusCode(4001), "room_full")
 		return
 	}
-	s.hub.clients[client] = struct{}{}
-	peerCount := len(s.hub.clients) - 1
+	client.room = roomName
+	s.hub.mu.Lock()
+	s.hub.rooms[roomName][client] = struct{}{}
+	peerCount := len(s.hub.rooms[roomName]) - 1
 	s.hub.mu.Unlock()
 	defer func() {
 		s.hub.mu.Lock()
-		delete(s.hub.clients, client)
+		delete(s.hub.rooms[roomName], client)
 		s.hub.mu.Unlock()
 		client.mu.Lock()
 		if !client.closed {
@@ -212,7 +270,7 @@ func (s *Server) handlePresence(c *gin.Context) {
 		_ = conn.Close(websocket.StatusNormalClosure, "")
 	}()
 
-	welcome, _ := json.Marshal(gin.H{"t": "welcome", "self_id": rid, "line": presenceRoom, "tick_hz": 10, "peers": []peerState{}, "peer_count": peerCount})
+	welcome, _ := json.Marshal(gin.H{"t": "welcome", "self_id": rid, "line": roomName, "tick_hz": 10, "peers": []peerState{}, "peer_count": peerCount})
 	client.trySend(welcome)
 
 	// writer goroutine serializes all writes to the connection

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { playVoice, resolveVoiceUrl } from '../game/audio';
 
 const store = useSessionStore();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -32,6 +33,10 @@ async function submit(): Promise<void> {
       if (q) store.toast(`任务完成：${q.title}，奖励 ${q.reward} 洪城币`, 'success');
     }
     if (res.stamp_granted) store.toast(`获得印章：滕王阁，洪城币 +${res.reward}`, 'success');
+    if (res.passed) {
+      const url = resolveVoiceUrl(store.content?.voices ?? [], 'voice_event_02');
+      void playVoice(url, store.saveState?.settings.voice !== false);
+    }
   } catch (e) {
     store.toast(e instanceof Error ? e.message : '提交失败，请稍后再试', 'warn');
   } finally {

@@ -726,140 +726,200 @@
       "category": "metro",
       "subtitle": "列车运行前方是滕王阁站。",
       "meaning": "报站：下一站滕王阁。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_metro_01.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_metro_02",
       "category": "metro",
       "subtitle": "秋水广场到了，请从左侧车门下车。",
       "meaning": "报站：秋水广场到了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_metro_02.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_metro_03",
       "category": "metro",
       "subtitle": "欢迎乘坐南昌地铁。",
       "meaning": "欢迎乘坐。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_metro_03.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_metro_04",
       "category": "metro",
       "subtitle": "列车即将过江，请站稳扶好。",
       "meaning": "过江提示。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_metro_04.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_metro_05",
       "category": "metro",
       "subtitle": "滕王阁到了，登楼的乘客请下车。",
       "meaning": "报站：滕王阁到了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_metro_05.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_metro_06",
       "category": "metro",
       "subtitle": "秋水广场站到了，看喷泉的乘客请下车。",
       "meaning": "报站：秋水广场到了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_metro_06.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_breakfast_01",
       "category": "breakfast",
       "subtitle": "恰粉咯，拌粉好咯！",
       "meaning": "吃粉了，拌粉好了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_breakfast_01.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_breakfast_02",
       "category": "breakfast",
       "subtitle": "瓦罐汤煨得喷香。",
       "meaning": "瓦罐汤很香。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_breakfast_02.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_breakfast_03",
       "category": "breakfast",
       "subtitle": "老板，来一碗拌粉一碗汤。",
       "meaning": "点单。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_breakfast_03.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_breakfast_04",
       "category": "breakfast",
       "subtitle": "多加点辣椒。",
       "meaning": "加辣。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_breakfast_04.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_breakfast_05",
       "category": "breakfast",
       "subtitle": "味道绝杀！",
       "meaning": "味道极好。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_breakfast_05.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_breakfast_06",
       "category": "breakfast",
       "subtitle": "慢慢恰，莫急。",
       "meaning": "慢慢吃，别急。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_breakfast_06.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_daily_01",
       "category": "daily",
       "subtitle": "回来啦，辛苦咯。",
       "meaning": "回来了，辛苦了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_daily_01.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_daily_02",
       "category": "daily",
       "subtitle": "今朝天气蛮好。",
       "meaning": "今天天气很好。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_daily_02.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_daily_03",
       "category": "daily",
       "subtitle": "去江边吹吹风。",
       "meaning": "去江边散步。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_daily_03.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_daily_04",
       "category": "daily",
       "subtitle": "转角就到了。",
       "meaning": "拐个弯就到了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_daily_04.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_event_01",
       "category": "event",
       "subtitle": "秋水广场喷泉要开始咯。",
       "meaning": "喷泉快开始了。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_event_01.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_event_02",
       "category": "event",
       "subtitle": "落霞与孤鹜齐飞，秋水共长天一色。",
       "meaning": "《滕王阁序》名句。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_event_02.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_event_03",
       "category": "event",
       "subtitle": "八一广场升旗，请肃立观礼。",
       "meaning": "升旗观礼提示。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_event_03.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     },
     {
       "id": "voice_event_04",
       "category": "event",
       "subtitle": "英雄城南昌，欢迎您。",
       "meaning": "欢迎来到南昌。",
-      "reviewed_by": "内容组"
+      "reviewed_by": "内容组",
+      "audio_url": "/voices/voice_event_04.m4a",
+      "audio_source": "tts-placeholder",
+      "audio_voice": "Tingting"
     }
   ],
   "vehicles": [
@@ -1387,5 +1447,6 @@
     "osm": "地图数据来自 OpenStreetMap 贡献者",
     "disclaimer": "网上南昌为本地文化互动项目，地图与位置为示意，非精确比例。"
   },
-  "position_source": "OpenStreetMap (ODbL) 2026-12-21 anchors + schematic offsets"
+  "position_source": "OpenStreetMap (ODbL) 2026-12-21 anchors + schematic offsets",
+  "voice_audio_note": "当前音频为普通话 TTS 占位（macOS say 生成），上线前由本地母语者录制并替换同名文件。"
 }

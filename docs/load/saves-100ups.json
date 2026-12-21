@@ -1,0 +1,19 @@
+{
+  "scenario": "saves (JSONB revision update)",
+  "base": "http://api:8080",
+  "duration_s": 60,
+  "params": {
+    "target_updates_per_s": 100,
+    "users": 100
+  },
+  "summary": {
+    "achieved_per_s": 98.8,
+    "error_rate": 0,
+    "p50_ms": 32.55,
+    "p95_ms": 47.42,
+    "p99_ms": 57.16,
+    "pass_criteria": "error rate 0, P99 \u003c 200 ms",
+    "requests": 5930
+  },
+  "verdict": "PASS"
+}

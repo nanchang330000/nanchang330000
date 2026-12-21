@@ -6,6 +6,8 @@ import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
+import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
+import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometry, scatterTrees, type TreeSpot } from './scenery';
 
 export interface Interactable {
   id: string;
@@ -35,11 +37,10 @@ export interface EngineCallbacks {
   onBootReady(loadMs: number): void;
 }
 
-interface TileVisual { mesh: THREE.InstancedMesh; buildings: TileBuilding[] }
+interface TileVisual { mesh: THREE.InstancedMesh; trees?: THREE.InstancedMesh; buildings: TileBuilding[] }
 interface PeerVisual { group: THREE.Group; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
 
 const FERRIS_MS = 12000;
-const BUILDING_COLORS = [0xd9d2c2, 0xcfc6b3, 0xc4baa6, 0xbdb5a5, 0xd6c9b4, 0xa9a294, 0xc9bfae, 0xbfc5cc];
 
 export class Engine {
   private store = useSessionStore();
@@ -63,6 +64,16 @@ export class Engine {
 
   private player = new THREE.Group();
   private playerBody!: THREE.Mesh;
+  private playerPack: THREE.Mesh | null = null;
+  private blob: THREE.Mesh | null = null;
+  private facadeGeo!: THREE.BoxGeometry;
+  private facadeMat!: THREE.MeshLambertMaterial;
+  private treeGeo!: THREE.BufferGeometry;
+  private treeMat!: THREE.MeshLambertMaterial;
+  private treeMap = new Map<string, TreeSpot[]>();
+  private waterTex: THREE.CanvasTexture | null = null;
+  private sky: THREE.Mesh | null = null;
+  private elapsed = 0;
   private pos = { x: 0, z: 0 };
   private yaw = 0;
   private camYaw = 0;
@@ -88,7 +99,7 @@ export class Engine {
   private dignityZone: DignityZone | null = null;
   private dignitySince = 0;
   private crossingCheckAt = 0;
-  private fountain = { inRadiusSince: 0, attendedKey: '', hint: '' };
+  private fountain = { inRadiusSince: 0, attendedKey: '', hint: '', announced: false };
   private flag = { dwellStart: 0, watchedKey: '' };
   private eventCheckAt = 0;
   private streamAt = 0;
@@ -117,9 +128,11 @@ export class Engine {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
     this.camera = new THREE.PerspectiveCamera(62, (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight), 0.3, 5200);
-    this.scene.background = new THREE.Color(0xc9dce8);
-    this.scene.fog = new THREE.Fog(0xc9dce8, 650, 2400);
+    this.scene.background = new THREE.Color(0xcfe0ee);
+    this.scene.fog = new THREE.Fog(0xefdcc4, 700, 3300);
   }
 
   start(): void {
@@ -147,7 +160,11 @@ export class Engine {
     this.presence = null;
     for (const tile of this.tiles.values()) {
       this.scene.remove(tile.mesh);
-      tile.mesh.geometry.dispose();
+      tile.mesh.dispose();
+      if (tile.trees) {
+        this.scene.remove(tile.trees);
+        tile.trees.dispose();
+      }
     }
     this.tiles.clear();
     (this.renderer as unknown as { dispose?: () => void }).dispose?.();
@@ -168,21 +185,43 @@ export class Engine {
     const sx = spanX(this.manifest);
     const sz = spanZ(this.manifest);
 
+    // sky dome and warm late-afternoon light
+    this.sky = createSky();
+    this.scene.add(this.sky);
+
+    const groundTex = createGroundTexture();
+    groundTex.repeat.set(sx / 640, sz / 640);
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(sx, sz),
-      new THREE.MeshLambertMaterial({ color: 0xd8d1c1 }),
+      new THREE.MeshLambertMaterial({ map: groundTex, color: 0xffffff }),
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(sx / 2, -0.03, sz / 2);
     this.scene.add(ground);
 
-    this.scene.add(new THREE.HemisphereLight(0xf5f8ff, 0x8a8272, 1.15));
-    const sun = new THREE.DirectionalLight(0xfff4e0, 1.5);
-    sun.position.set(1200, 1800, 600);
+    this.scene.add(new THREE.HemisphereLight(0xe4f1ff, 0xb9a78f, 1.25));
+    const sun = new THREE.DirectionalLight(0xffe2b8, 2.0);
+    sun.position.set(6400, 2800, 500);
     this.scene.add(sun);
+    const fill = new THREE.DirectionalLight(0xbfd8f5, 0.45);
+    fill.position.set(-1800, 1400, 4200);
+    this.scene.add(fill);
+
+    // shared materials for buildings and street trees
+    this.facadeGeo = makeFacadeGeometry();
+    this.facadeMat = new THREE.MeshLambertMaterial({ map: createFacadeTexture() });
+    this.treeGeo = makeTreeGeometry();
+    this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.treeMap = scatterTrees(this.manifest);
+    const plaza = this.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
+    if (plaza) this.addTreeCluster(plaza.pos.x, plaza.pos.z, 54, 16, 0.95);
+    const spawn = this.content.apartments[0].spawn;
+    this.addTreeCluster(spawn.x + 14, spawn.z - 12, 12, 5, 0.8);
 
     // water
-    const waterMat = new THREE.MeshLambertMaterial({ color: 0x4f86b5, transparent: true, opacity: 0.92 });
+    const waterLook = createWaterLook();
+    this.waterTex = waterLook.texture;
+    const waterMat = waterLook.material;
     const addWater = (polygon: number[][] | number[][][]) => {
       const pts = polygon as number[][];
       const shape = new THREE.Shape();
@@ -198,10 +237,10 @@ export class Engine {
 
     // roads: merge every ribbon into one geometry per class to keep draw calls low
     const roadMats: Record<string, THREE.MeshLambertMaterial> = {
-      arterial: new THREE.MeshLambertMaterial({ color: 0x9d9689 }),
-      local: new THREE.MeshLambertMaterial({ color: 0xb3ab9b }),
-      bridge: new THREE.MeshLambertMaterial({ color: 0x8b8477 }),
-      tunnel: new THREE.MeshLambertMaterial({ color: 0x56524c }),
+      arterial: new THREE.MeshLambertMaterial({ color: 0x8f8778 }),
+      local: new THREE.MeshLambertMaterial({ color: 0xa9a191 }),
+      bridge: new THREE.MeshLambertMaterial({ color: 0x898070 }),
+      tunnel: new THREE.MeshLambertMaterial({ color: 0x59534c }),
     };
     const roadPositions: Record<string, number[]> = {};
     const roadIndices: Record<string, number[]> = {};
@@ -312,9 +351,10 @@ export class Engine {
     // apartment building
     const apt = this.content.apartments[0];
     const aptMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(22, 42, 16),
-      new THREE.MeshLambertMaterial({ color: 0xb7c2cc }),
+      this.facadeGeo,
+      new THREE.MeshLambertMaterial({ map: this.facadeMat.map, color: 0xf2e3cf }),
     );
+    aptMesh.scale.set(22, 42, 16);
     aptMesh.position.set(apt.spawn.x - 6, 21, apt.spawn.z + 14);
     this.scene.add(aptMesh);
     this.addMarker(apt.spawn.x, apt.spawn.z, 0xf2c14e, 4);
@@ -324,14 +364,39 @@ export class Engine {
     });
   }
 
+  private addTreeCluster(cx: number, cz: number, radius: number, count: number, scale: number): void {
+    const size = this.manifest.tile_size_m;
+    const { cols, rows } = this.manifest.grid;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + 0.35;
+      const r = radius * (0.88 + 0.12 * (((i * 37) % 10) / 10));
+      const x = cx + Math.cos(a) * r;
+      const z = cz + Math.sin(a) * r;
+      if (!canStand(x, z, this.manifest)) continue;
+      const col = Math.min(cols - 1, Math.max(0, Math.floor(x / size)));
+      const row = Math.min(rows - 1, Math.max(0, Math.floor(z / size)));
+      const key = `t_${col}_${row}`;
+      const list = this.treeMap.get(key) ?? [];
+      list.push({ x, z, s: scale, r: i * 1.3 });
+      this.treeMap.set(key, list);
+    }
+  }
+
   private addMarker(x: number, z: number, color: number, radius: number): void {
+    const outer = Math.max(2.2, radius * 0.92);
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(Math.max(1.2, radius * 0.7), Math.max(1.7, radius * 0.86), 24),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide }),
+      new THREE.RingGeometry(outer, outer + Math.max(0.22, outer * 0.06), 36),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(x, 0.09, z);
-    this.scene.add(ring);
+    const disc = new THREE.Mesh(
+      new THREE.CircleGeometry(outer, 28),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.08, depthWrite: false }),
+    );
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(x, 0.085, z);
+    this.scene.add(ring, disc);
   }
 
   private initPlayer(): void {
@@ -346,10 +411,28 @@ export class Engine {
     this.playerBody.position.y = 1.1;
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), new THREE.MeshLambertMaterial({ color: 0xf0c9a6 }));
     head.position.y = 1.98;
-    this.player.add(this.playerBody, head);
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58),
+      new THREE.MeshLambertMaterial({ color: 0x2b2520 }),
+    );
+    hair.position.y = 2.0;
+    hair.rotation.x = -0.22;
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.64, 0.3), new THREE.MeshLambertMaterial({ color: 0xf2c14e }));
+    pack.position.set(0, 1.24, -0.44);
+    this.playerPack = pack;
+    this.player.add(this.playerBody, head, hair, pack);
     this.player.position.set(this.pos.x, 0, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.scene.add(this.player);
+
+    const blob = new THREE.Mesh(
+      new THREE.CircleGeometry(0.86, 24),
+      new THREE.MeshBasicMaterial({ color: 0x1d1a16, transparent: true, opacity: 0.22, depthWrite: false }),
+    );
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.set(this.pos.x, 0.058, this.pos.z);
+    this.blob = blob;
+    this.scene.add(blob);
     this.applyUniformColor();
 
     this.vehiclePos.x = this.pos.x + 2;
@@ -362,6 +445,10 @@ export class Engine {
     const uniform = c.uniforms.find((u) => u.id === active);
     const color = uniform?.palette?.[0] ?? '#0f7a6a';
     (this.playerBody.material as THREE.MeshLambertMaterial).color.set(color);
+    if (this.playerPack) {
+      const accent = uniform?.palette?.[1] ?? '#f2c14e';
+      (this.playerPack.material as THREE.MeshLambertMaterial).color.set(accent);
+    }
     this.rebuildVehicleMesh();
   }
 
@@ -447,8 +534,20 @@ export class Engine {
     } catch { /* pointer lock is optional */ }
   }
 
+  private greeted = false;
+
+  private playVoiceById(id: string): void {
+    const url = resolveVoiceUrl(this.content.voices, id);
+    void playVoice(url, this.store.saveState?.settings.voice !== false);
+  }
+
   private onCanvasClick = (): void => {
+    unlockAudio();
     if (!this.inputEnabled) return;
+    if (!this.greeted) {
+      this.greeted = true;
+      this.playVoiceById('voice_event_04');
+    }
     this.requestPointerLockSafe();
   };
   private onResize = (): void => {
@@ -504,9 +603,7 @@ export class Engine {
       const doc = (await res.json()) as TileDoc;
       if (this.disposed || this.tiles.has(key)) return;
       const count = doc.buildings.length;
-      const geo = new THREE.BoxGeometry(1, 1, 1);
-      const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
-      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, count));
+      const mesh = new THREE.InstancedMesh(this.facadeGeo, this.facadeMat, Math.max(1, count));
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const e = new THREE.Euler();
@@ -519,15 +616,31 @@ export class Engine {
         scale.set(b.w, b.h, b.d);
         m.compose(pos, q, scale);
         mesh.setMatrixAt(i, m);
-        const idx = Math.floor(hash2(b.x, b.z) * BUILDING_COLORS.length) % BUILDING_COLORS.length;
-        color.setHex(BUILDING_COLORS[idx]);
+        const idx = Math.floor(hash2(b.x, b.z) * BUILDING_TINTS.length) % BUILDING_TINTS.length;
+        color.setHex(BUILDING_TINTS[idx]);
         mesh.setColorAt(i, color);
       });
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       mesh.computeBoundingSphere();
       this.scene.add(mesh);
-      this.tiles.set(key, { mesh, buildings: doc.buildings });
+
+      let trees: THREE.InstancedMesh | undefined;
+      const spots = (this.treeMap.get(key) ?? []).filter((t) => !doc.buildings.some((b) => treeHitsBuilding(t, b)));
+      if (spots.length > 0) {
+        trees = new THREE.InstancedMesh(this.treeGeo, this.treeMat, spots.length);
+        spots.forEach((t, i) => {
+          pos.set(t.x, 0.02, t.z);
+          q.setFromEuler(e.set(0, t.r, 0));
+          scale.set(t.s, t.s, t.s);
+          m.compose(pos, q, scale);
+          trees!.setMatrixAt(i, m);
+        });
+        trees.instanceMatrix.needsUpdate = true;
+        trees.computeBoundingSphere();
+        this.scene.add(trees);
+      }
+      this.tiles.set(key, { mesh, trees, buildings: doc.buildings });
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
     } finally {
@@ -552,7 +665,11 @@ export class Engine {
       const row = Number(r);
       if (Math.abs(col - pc) > 3 || Math.abs(row - pr) > 3) {
         this.scene.remove(visual.mesh);
-        visual.mesh.geometry.dispose();
+        visual.mesh.dispose();
+        if (visual.trees) {
+          this.scene.remove(visual.trees);
+          visual.trees.dispose();
+        }
         this.tiles.delete(key);
       }
     }
@@ -610,6 +727,7 @@ export class Engine {
     if (this.riding) { this.dismount(); return; }
     switch (it.kind) {
       case 'apartment':
+        this.playVoiceById('voice_daily_01');
         this.cb.onOpenPanel('info', {
           subtitle: '住所',
           title: it.title,
@@ -911,8 +1029,13 @@ export class Engine {
         }
       } else {
         this.fountain.inRadiusSince = 0;
+        this.fountain.announced = false;
         if (win.dayMatches && win.startsInMs > 0 && win.startsInMs <= 5 * 60 * 1000) {
           hint = `秋水广场喷泉 ${formatCountdown(win.startsInMs)} 后开始`;
+          if (!this.fountain.announced) {
+            this.fountain.announced = true;
+            this.playVoiceById('voice_event_01');
+          }
         }
       }
     } else {
@@ -932,6 +1055,7 @@ export class Engine {
       const lm = this.content.landmarks.find((l) => l.id === flagEv.landmark_id);
       const near = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) <= flagEv.radius_m : false;
       if (win.active && near) {
+        if (!flagActive) this.playVoiceById('voice_event_03');
         flagActive = true;
         const key = `${flagEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
         if (!this.flag.dwellStart) this.flag.dwellStart = Date.now();
@@ -964,6 +1088,17 @@ export class Engine {
   // ---------- frame update ----------
 
   private update(dt: number, now: number): void {
+    this.elapsed += dt;
+    if (this.waterTex) {
+      this.waterTex.offset.x += dt * 0.006;
+      this.waterTex.offset.y += dt * 0.0025;
+    }
+    if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.blob) {
+      this.blob.position.set(this.pos.x, 0.058, this.pos.z);
+      const s = Math.max(0.55, 1 - this.jumpY * 0.22);
+      this.blob.scale.set(s, s, 1);
+    }
     if (this.ferris.active) {
       this.updateFerris(now);
       if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.25;
@@ -1154,4 +1289,16 @@ export class Engine {
     }
     this.interact();
   }
+}
+
+function treeHitsBuilding(t: TreeSpot, b: TileBuilding): boolean {
+  const yaw = b.yaw ?? 0;
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  const dx = t.x - b.x;
+  const dz = t.z - b.z;
+  if (Math.abs(dx) > Math.hypot(b.w, b.d) / 2 + 3 || Math.abs(dz) > Math.hypot(b.w, b.d) / 2 + 3) return false;
+  const lx = dx * cos - dz * sin;
+  const lz = dx * sin + dz * cos;
+  return Math.abs(lx) < b.w / 2 + 1.4 && Math.abs(lz) < b.d / 2 + 1.4;
 }

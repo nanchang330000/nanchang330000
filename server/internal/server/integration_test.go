@@ -547,7 +547,7 @@ func TestPresenceBots(t *testing.T) {
 	close(stop)
 	wg.Wait()
 
-	// 51st connection is rejected with room_full and close 4001
+	// With a 300-client line capacity the 51st client still joins line_core_0.
 	ctx, cancel := context.WithTimeout(env.ctx, 5*time.Second)
 	extra, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookies[bots]}}})
 	cancel()
@@ -557,8 +557,8 @@ func TestPresenceBots(t *testing.T) {
 	rctx, rcancel := context.WithTimeout(env.ctx, 3*time.Second)
 	_, data, err := extra.Read(rctx)
 	rcancel()
-	if err != nil || !strings.Contains(string(data), "room_full") {
-		t.Fatalf("51st client expected room_full, got err=%v data=%s", err, string(data))
+	if err != nil || !strings.Contains(string(data), `"welcome"`) || !strings.Contains(string(data), "line_core_0") {
+		t.Fatalf("51st client expected welcome on line_core_0, got err=%v data=%s", err, string(data))
 	}
 	_ = extra.Close(websocket.StatusNormalClosure, "")
 }

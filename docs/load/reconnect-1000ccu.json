@@ -1,0 +1,17 @@
+{
+  "scenario": "reconnect",
+  "base": "http://api:8080",
+  "duration_s": 0.31,
+  "params": {
+    "ccu": 1000,
+    "drop_pct": 30
+  },
+  "summary": {
+    "dropped": 300,
+    "initial_connected": 1000,
+    "pass_criteria": "all recover within 60 s",
+    "recovered": 300,
+    "recovery_s": 0.31
+  },
+  "verdict": "PASS"
+}

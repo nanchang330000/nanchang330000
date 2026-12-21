@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 TEST_COMPOSE := docker compose -f deploy/compose.test.yaml
 TOOLS := $(COMPOSE) --profile tools run --rm -T tools
 
-.PHONY: help env up down reset dev logs smoke smoke-api test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp
+.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect
 
 help:
 	@echo "网上南昌 · 常用命令"
@@ -24,6 +24,9 @@ help:
 	@echo "  make images           构建 api / gateway 镜像 (dev 标签)"
 	@echo "  make deploy ENV=beta TAG=<sha>  服务器部署并自动回滚"
 	@echo "  make backup           服务器 PostgreSQL 备份（保留 14 天）"
+	@echo "  make ui-smoke         宿主机 Playwright 浏览器冒烟（需本机 python playwright）"
+	@echo "  make load-build       在 tools 容器内编译压测工具 server/bin/loadtest"
+	@echo "  make load-api / load-auth / load-saves / load-room / load-reconnect / load-soak  压测并写 docs/load/"
 
 env:
 	@test -f deploy/.env || (cp deploy/.env.example deploy/.env && echo "created deploy/.env from deploy/.env.example")
@@ -92,3 +95,28 @@ e2e-3d:
 load-mvp:
 	$(TEST_COMPOSE) up -d --wait
 	@status=0; $(TEST_COMPOSE) run --rm -T tools bash -lc 'cd server && go test -race -tags=integration -run TestPresenceBots -v ./internal/server' || status=$$?; $(TEST_COMPOSE) down -v >/dev/null 2>&1 || true; exit $$status
+
+ui-smoke:
+	@test -f deploy/.env || (echo "run make env first"; exit 1)
+	@ADMIN_PASSWORD="$$(grep '^ADMIN_PASSWORD=' deploy/.env | cut -d= -f2-)" python3 scripts/ui_smoke.py http://localhost:8088
+
+load-build:
+	$(TOOLS) bash -lc 'cd server && go build -o bin/loadtest ./cmd/loadtest'
+
+load-api: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario api -base http://api:8080 -duration 60s -rate 200 -users 40 -output /src/docs/load/api-mixed-200rps.json'
+
+load-auth: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario auth -base http://api:8080 -duration 60s -rate 20 -users 40 -output /src/docs/load/auth-argon2-20ps.json'
+
+load-saves: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario saves -base http://api:8080 -duration 60s -rate 100 -output /src/docs/load/saves-100ups.json'
+
+load-room: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario room -base http://api:8080 -duration 60s -ccu 1000 -hz 10 -output /src/docs/load/room-1000ccu-60s.json'
+
+load-reconnect: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario reconnect -base http://api:8080 -ccu 1000 -output /src/docs/load/reconnect-1000ccu.json'
+
+load-soak: load-build
+	$(TOOLS) bash -lc './server/bin/loadtest -scenario soak -base http://api:8080 -duration 30m -ccu 50 -hz 10 -output /src/docs/load/soak-50ccu-30m.json'
