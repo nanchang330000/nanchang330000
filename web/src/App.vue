@@ -12,6 +12,9 @@ import ResidentCardPanel from './components/ResidentCardPanel.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
 import ShopPanel from './components/ShopPanel.vue';
 import MinigamePanel from './components/MinigamePanel.vue';
+import StallPanel from './components/StallPanel.vue';
+import LeaderboardPanel from './components/LeaderboardPanel.vue';
+import MobileGuide from './components/MobileGuide.vue';
 import MetroOverlay from './components/MetroOverlay.vue';
 import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
@@ -142,6 +145,8 @@ const infoPayload = computed(() => {
     targetId: p.targetId as string | undefined, targetNickname: p.targetNickname as string | undefined,
     zoneId: p.zoneId as string | undefined, station: p.station, stallName: p.stall?.name as string | undefined,
     stallVoiceId: p.stall?.voice_id as string | undefined,
+    marketName: p.market?.name as string | undefined,
+    marketVoiceId: p.market?.voice_id as string | undefined,
     landmarkName: (p.landmark?.name as string | undefined) ?? '史料卡片',
   };
 });
@@ -222,19 +227,8 @@ function onUnhandledRejection(ev: PromiseRejectionEvent): void {
   reportClientError(reason instanceof Error ? reason.message : String(reason), reason instanceof Error ? reason.stack ?? '' : '', store.meta?.app_build ?? 'dev', store.manifest?.world_version ?? 'dev', false);
 }
 
-onMounted(async () => {
-  window.addEventListener('error', onWindowError);
-  window.addEventListener('unhandledrejection', onUnhandledRejection);
-  window.addEventListener('keydown', onKeyDownGlobal);
-  window.addEventListener('pointerdown', unlockAudio, { once: true });
-  window.addEventListener('resize', onViewportResize);
-  tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
-  await store.init();
-  if (store.error) return;
-  webglSupported.value = checkWebGL2();
-  if (!webglSupported.value) return;
-  await nextTick();
-  if (!canvasEl.value || !store.manifest || !store.content) return;
+async function startEngine(): Promise<void> {
+  if (engine.value || !canvasEl.value || !store.manifest || !store.content) return;
   const eng = new Engine(canvasEl.value, store.manifest, store.content, {
     onOpenPanel: (panel, payload) => openPanel(panel, payload),
     onPrompt: (info) => { ui.prompt = info; },
@@ -256,8 +250,37 @@ onMounted(async () => {
     },
   });
   engine.value = eng;
+  // Automation seam for scripts/ui_smoke.py and manual debugging.
+  (window as unknown as { __nc?: unknown }).__nc = {
+    openPanel,
+    teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
+  };
+  eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
   eng.start();
   if (ui.panel) eng.setPanelOpen(true);
+}
+
+watch(mobileBlocked, async (blocked) => {
+  if (!blocked && store.ready && webglSupported.value) {
+    await nextTick();
+    await startEngine();
+  }
+});
+
+onMounted(async () => {
+  window.addEventListener('error', onWindowError);
+  window.addEventListener('unhandledrejection', onUnhandledRejection);
+  window.addEventListener('keydown', onKeyDownGlobal);
+  window.addEventListener('pointerdown', unlockAudio, { once: true });
+  window.addEventListener('resize', onViewportResize);
+  tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
+  await store.init();
+  if (store.error) return;
+  webglSupported.value = checkWebGL2();
+  if (!webglSupported.value) return;
+  await nextTick();
+  if (mobileBlocked.value) return;
+  await startEngine();
 });
 
 onBeforeUnmount(() => {
@@ -319,22 +342,12 @@ window.addEventListener('beforeunload', handleUnload);
     </div>
   </div>
 
-  <div v-else-if="mobileBlocked" class="fade-screen splash">
-    <div class="fallback-card">
-      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
-      <h1 style="font-family: var(--serif); font-size: 30px; margin: 0 0 6px">请在电脑上打开 3D 城市</h1>
-      <p>首版 3D 城市按键鼠设计，手机与触屏设备暂不加载 3D 场景。你仍可以在电脑浏览器打开，或查看当前居民证信息。</p>
-      <div class="kv" style="margin: 14px 0 12px">
-        <span class="k">昵称</span><span>{{ store.nickname }}</span>
-        <span class="k">居民号</span><span class="mono">{{ store.residentNo }}</span>
-        <span class="k">称号</span><span>{{ store.titleName }}</span>
-        <span class="k">印章</span><span>{{ store.stamps.length }} 枚</span>
-      </div>
-      <div class="row between" style="margin-top: 8px">
-        <span class="hint">{{ store.content?.attribution.osm }}</span>
-        <button class="btn ghost sm" @click="mobileForced = true">仍要继续</button>
-      </div>
-    </div>
+  <div v-else-if="mobileBlocked" class="mobile-guide-screen">
+    <MobileGuide @continue="mobileForced = true" @open-panel="(p: string) => openPanel(p)" />
+    <PassportPanel v-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+    <ResidentCardPanel v-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+    <LeaderboardPanel v-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+    <AuthModal v-if="ui.panel === 'auth'" @close="closePanel" />
   </div>
 
   <template v-else>
@@ -466,6 +479,10 @@ window.addEventListener('beforeunload', handleUnload);
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 17a2 2 0 0 1 2-2h11"/><circle cx="12" cy="9" r="2.2"/></svg>
             <span>护照</span><kbd>P</kbd>
           </button>
+          <button class="dock-btn" @click="openPanel('leaderboard')" title="排行榜">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10M12 21V4M16 21v-7M4 21h16"/></svg>
+            <span>排行</span><kbd>L</kbd>
+          </button>
           <button class="dock-btn" @click="openPanel('shop')" title="车库与公寓">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v3h2v-2h12v2h2v-3l-1.6-5.2A2 2 0 0 0 16.5 8h-9a2 2 0 0 0-1.9 1.8L4 15Z"/><circle cx="7.5" cy="15" r="1.3"/><circle cx="16.5" cy="15" r="1.3"/></svg>
             <span>车库</span><kbd>G</kbd>
@@ -501,6 +518,8 @@ window.addEventListener('beforeunload', handleUnload);
       <ShopPanel v-else-if="ui.panel === 'shop'" @close="closePanel" />
       <SettingsPanel v-else-if="ui.panel === 'settings'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
+      <StallPanel v-else-if="ui.panel === 'stall'" :stall-name="infoPayload.marketName" :voice-id="infoPayload.marketVoiceId" @close="closePanel" />
+      <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MetroOverlay v-else-if="ui.panel === 'metro' && infoPayload.station" :station="(ui.payload as any).station" @close="closePanel" @arrived="onMetroArrived" />
       <PoemPanel v-else-if="ui.panel === 'poem'" @close="closePanel" />
       <AuthModal v-else-if="ui.panel === 'auth'" @close="closePanel" />
@@ -583,9 +602,9 @@ window.addEventListener('beforeunload', handleUnload);
         </div>
       </div>
     </div>
-
-    <TransitionGroup name="toast" tag="div" class="toasts">
-      <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
-    </TransitionGroup>
   </template>
+
+  <TransitionGroup name="toast" tag="div" class="toasts">
+    <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
+  </TransitionGroup>
 </template>

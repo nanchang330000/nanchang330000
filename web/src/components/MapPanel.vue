@@ -27,13 +27,16 @@ const items = computed(() => {
   if (filter.value === 'all' || filter.value === 'bridge') {
     c.crossings.forEach((l) => list.push({ id: l.id, name: l.name, kind: '过江通道', text: '经过即可盖印章（已开放的首版通道）', pos: { x: (l.trigger.x1 + l.trigger.x2) / 2, z: l.trigger.z1 } }));
   }
+  if (filter.value === 'all' || filter.value === 'market') {
+    (c.night_markets ?? []).forEach((m) => list.push({ id: m.id, name: m.name, kind: '夜市', text: m.intro, pos: m.pos }));
+  }
   const p = { x: 0, z: 0 };
   void p;
   return list;
 });
 const tabs = [
   { id: 'all', label: '全部' }, { id: 'landmark', label: '地标' }, { id: 'street', label: '街区' },
-  { id: 'food', label: '美食' }, { id: 'metro', label: '地铁' }, { id: 'bridge', label: '过江通道' },
+  { id: 'food', label: '美食' }, { id: 'metro', label: '地铁' }, { id: 'market', label: '夜市' }, { id: 'bridge', label: '过江通道' },
 ];
 </script>
 

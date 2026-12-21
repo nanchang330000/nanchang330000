@@ -1,4 +1,4 @@
-import type { Profile, SaveState } from '../game/contentTypes';
+import type { LeaderboardData, Profile, SaveState } from '../game/contentTypes';
 
 export class ApiError extends Error {
   status: number;
@@ -43,8 +43,9 @@ export const api = {
   me: () => request<Profile>('/me'),
   save: (base_revision: number, state: SaveState) => post<{ revision: number; state: SaveState }>('/save', { base_revision, state }),
   completeQuest: (questId: string) => post<{ quest_id: string; completed: boolean; reward: number; wallet: { balance: number } }>(`/quests/${questId}/complete`, undefined, { 'Idempotency-Key': crypto.randomUUID() }),
-  minigameStart: (gameId: string) => post<{ session_id: string; seed: number; expires_at: string; rules_version: string }>('/minigame/sessions', { game_id: gameId }),
-  minigameSubmit: (sessionId: string, score: number, steps: unknown[]) => post<{ accepted: boolean; score: number; grade: string; reward: number; best_score: number; rewarded_rounds_today: number; wallet: { balance: number }; quest_completed?: string }>(`/minigame/sessions/${sessionId}/submit`, { score, steps }, { 'Idempotency-Key': crypto.randomUUID() }),
+  minigameStart: (gameId: string) => post<{ session_id: string; game_id?: string; seed: number; expires_at: string; rules_version: string; hotspot_active?: boolean; hotspot_multiplier?: number }>('/minigame/sessions', { game_id: gameId }),
+  minigameSubmit: (sessionId: string, score: number, steps: unknown[]) => post<{ accepted: boolean; game_id?: string; score: number; grade: string; reward: number; base_reward?: number; hotspot_applied?: boolean; hotspot_multiplier?: number; best_score: number; rewarded_rounds_today: number; wallet: { balance: number }; quest_completed?: string }>(`/minigame/sessions/${sessionId}/submit`, { score, steps }, { 'Idempotency-Key': crypto.randomUUID() }),
+  leaderboards: () => request<LeaderboardData>('/leaderboards'),
   grantStamp: (stampId: string, source: string) => post<{ granted: boolean; stamp_id: string; reward: number; wallet: { balance: number }; title_id: string; quest_completed?: string }>(`/stamps/${stampId}`, { source }, { 'Idempotency-Key': crypto.randomUUID() }),
   poem: (answers: number[]) => post<{ correct: number; passed: boolean; stamp_granted: boolean; reward: number; wallet: { balance: number }; title_id?: string; quest_completed?: string }>('/landmarks/tengwangge/poem', { answers }),
   metroStart: (from_station: string, to_station: string) => post<{ ride_id: string; started_at: string; min_complete_after_s: number; duration_s: number; subtitle: string; audio_id: string }>('/metro/rides', { from_station, to_station }),

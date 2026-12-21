@@ -26,7 +26,7 @@ function apply(): void {
 const keys = [
   ['W A S D', '移动 / 驾驶'], ['鼠标', '视角与转向'], ['Shift', '跑 / 加速'], ['Space', '跳跃 / 手刹'],
   ['E', '交互：上下车、进站、盖章、登楼'], ['V', '呼叫或收起载具'], ['M', '地图'], ['J', '任务'],
-  ['P', '护照'], ['C', '居民证'], ['H', '隐藏界面（拍照）'], ['Esc', '暂停与设置'],
+  ['P', '护照'], ['L', '排行榜'], ['C', '居民证'], ['H', '隐藏界面（拍照）'], ['Esc', '暂停与设置'],
 ];
 </script>
 
@@ -44,6 +44,7 @@ const keys = [
         <button class="btn ghost sm" @click="emit('open-panel', 'shop')">车库与公寓</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'quests')">任务</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'passport')">十桥护照</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'leaderboard')">排行榜</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'resident')">居民证</button>
       </div>
       <h3>设置</h3>
@@ -70,7 +71,7 @@ const keys = [
         <span class="hint">{{ previewStatus }}</span>
       </div>
       <p class="hint" v-if="store.content?.voice_audio_note">{{ store.content.voice_audio_note }}</p>
-      <h3>键位（12 组）</h3>
+      <h3>键位（13 组）</h3>
       <div class="keys-grid">
         <div v-for="k in keys" :key="k[0]" class="key-item">
           <span class="mono">{{ k[0] }}</span><span>{{ k[1] }}</span>

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { api, ApiError, type GuestProgress } from '../api/client';
-import type { ContentPack, Manifest, Meta, Profile, SaveState } from '../game/contentTypes';
+import type { ContentPack, LeaderboardData, Manifest, Meta, Profile, SaveState } from '../game/contentTypes';
+import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotspot';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
 
@@ -9,6 +10,8 @@ export interface GuestState {
   quests: string[];
   stamps: string[];
   bestScore: number;
+  gameBest: Record<string, number>;
+  gameRounds: Record<string, { day: string; rounds: number }>;
   titleId: string;
   save: SaveState;
   revision: number;
@@ -16,6 +19,19 @@ export interface GuestState {
   minigameRounds: number;
   fountainDate: string;
   poemAttempts: number;
+}
+
+export interface MinigameResult {
+  game_id: string;
+  score: number;
+  grade: string;
+  reward: number;
+  base_reward: number;
+  hotspot_applied: boolean;
+  hotspot_multiplier: number;
+  best_score: number;
+  rewarded_rounds_today: number;
+  quest_completed?: string;
 }
 
 export interface Toast {
@@ -72,6 +88,8 @@ export const useSessionStore = defineStore('session', {
     dismissedAnnouncements: [] as string[],
     saveTimer: 0 as unknown as ReturnType<typeof setTimeout> | 0,
     lastSaveError: '',
+    leaderboards: null as LeaderboardData | null,
+    leaderboardsAt: 0,
     booted: false,
   }),
   getters: {
@@ -84,7 +102,13 @@ export const useSessionStore = defineStore('session', {
     residentNo(state): string { return state.profile ? state.profile.resident.resident_no : '注册后领取'; },
     saveState(state): SaveState | null { return state.profile ? state.profile.save.state : state.guest?.save ?? null; },
     flags(state): Record<string, boolean> { return state.meta?.flags ?? {}; },
-    bestScore(state): number { return state.profile ? state.profile.best_scores.mg_breakfast ?? 0 : state.guest?.bestScore ?? 0; },
+    bestScoreOf(state) {
+      return (gameId: string): number => {
+        if (state.profile) return state.profile.best_scores[gameId] ?? 0;
+        return state.guest?.gameBest?.[gameId] ?? (gameId === 'mg_breakfast' ? state.guest?.bestScore ?? 0 : 0);
+      };
+    },
+    bestScore(): number { return this.bestScoreOf('mg_breakfast'); },
     titleName(): string {
       const t = this.content?.titles.find((x) => x.id === this.titleId);
       return t?.name ?? '新居民';
@@ -137,7 +161,8 @@ export const useSessionStore = defineStore('session', {
         settings: { quality: 'auto', music: true, ambient: true, voice: true },
       };
       return {
-        balance: 0, quests: [], stamps: [], bestScore: 0, titleId: 'title_new_resident',
+        balance: 0, quests: [], stamps: [], bestScore: 0, gameBest: {}, gameRounds: {},
+        titleId: 'title_new_resident',
         save, revision: 0, minigameDay: '', minigameRounds: 0, fountainDate: '', poemAttempts: 0,
       };
     },
@@ -190,10 +215,14 @@ export const useSessionStore = defineStore('session', {
     mergeGuestDefaults(stored: GuestState | null): GuestState {
       const def = this.defaultGuestState();
       if (!stored) return def;
-      return {
+      const merged: GuestState = {
         ...def, ...stored,
+        gameBest: { ...def.gameBest, ...(stored.gameBest ?? {}) },
+        gameRounds: { ...def.gameRounds, ...(stored.gameRounds ?? {}) },
         save: { ...def.save, ...stored.save, inventory: { ...def.save.inventory, ...stored.save?.inventory } },
       };
+      if (stored.bestScore > 0 && !merged.gameBest.mg_breakfast) merged.gameBest.mg_breakfast = stored.bestScore;
+      return merged;
     },
 
     async persistGuest(): Promise<void> {
@@ -318,42 +347,73 @@ export const useSessionStore = defineStore('session', {
       return this.localGrantStamp(stampId, source);
     },
 
-    async startMinigame(): Promise<{ sessionId: string | null; seed: number }> {
+    async startMinigame(gameId = 'mg_breakfast'): Promise<{ sessionId: string | null; seed: number; hotspotActive: boolean; hotspotMultiplier: number }> {
+      const cfg = this.content?.minigames[gameId];
       if (this.profile) {
-        const res = await api.minigameStart('mg_breakfast');
-        return { sessionId: res.session_id, seed: res.seed };
+        const res = await api.minigameStart(gameId);
+        return {
+          sessionId: res.session_id, seed: res.seed,
+          hotspotActive: !!res.hotspot_active, hotspotMultiplier: res.hotspot_multiplier ?? 1,
+        };
       }
-      return { sessionId: null, seed: Math.floor(Math.random() * 2 ** 31) };
+      return {
+        sessionId: null, seed: Math.floor(Math.random() * 2 ** 31),
+        hotspotActive: isHotspotActive(cfg?.hotspot, this.serverNow()),
+        hotspotMultiplier: cfg?.hotspot?.multiplier ?? 1,
+      };
     },
 
-    async finishMinigame(sessionId: string | null, score: number, steps: unknown[]): Promise<{ score: number; grade: string; reward: number; best_score: number; rewarded_rounds_today: number; quest_completed?: string }> {
+    async finishMinigame(gameId: string, sessionId: string | null, score: number, steps: unknown[]): Promise<MinigameResult> {
       if (this.profile && sessionId) {
         const res = await api.minigameSubmit(sessionId, score, steps);
         this.applyWallet(res.wallet.balance);
         if (res.quest_completed) this.applyQuest(res.quest_completed);
-        this.profile.best_scores.mg_breakfast = res.best_score;
-        return res;
+        this.profile.best_scores[gameId] = res.best_score;
+        return {
+          game_id: res.game_id ?? gameId, score: res.score, grade: res.grade, reward: res.reward,
+          base_reward: res.base_reward ?? res.reward, hotspot_applied: !!res.hotspot_applied,
+          hotspot_multiplier: res.hotspot_multiplier ?? 1, best_score: res.best_score,
+          rewarded_rounds_today: res.rewarded_rounds_today, quest_completed: res.quest_completed,
+        };
       }
       const content = this.content!;
       const guest = this.guest!;
-      const mg = content.economy.minigame.mg_breakfast;
+      const mg = content.economy.minigame[gameId] ?? content.minigames[gameId];
       const grade = gradeForScore(score);
       const band = rewardForScore(mg.reward_bands, score);
       const day = todayCST();
-      if (guest.minigameDay !== day) { guest.minigameDay = day; guest.minigameRounds = 0; }
-      const roundIndex = guest.minigameRounds + 1;
-      guest.minigameRounds = roundIndex;
-      let reward = roundIndex <= mg.daily_rewarded_rounds ? band : 0;
+      const prev = guest.gameRounds[gameId];
+      const rounds = prev && prev.day === day ? prev.rounds : 0;
+      const roundIndex = rounds + 1;
+      guest.gameRounds[gameId] = { day, rounds: roundIndex };
+      if (gameId === 'mg_breakfast') { guest.minigameDay = day; guest.minigameRounds = roundIndex; }
+      const base = roundIndex <= mg.daily_rewarded_rounds ? band : 0;
+      const hs = applyHotspot(base, content.minigames[gameId]?.hotspot as HotspotConfig | undefined, this.serverNow());
+      let reward = hs.reward;
       guest.balance += reward;
-      guest.bestScore = Math.max(guest.bestScore, score);
+      const best = Math.max(guest.gameBest[gameId] ?? 0, score);
+      guest.gameBest[gameId] = best;
+      if (gameId === 'mg_breakfast') guest.bestScore = Math.max(guest.bestScore, score);
       let questCompleted: string | undefined;
-      if (!guest.quests.includes('q_breakfast')) {
+      if (gameId === 'mg_breakfast' && !guest.quests.includes('q_breakfast')) {
         const q = this.localCompleteQuest('q_breakfast');
         if (q) { reward += q.reward; questCompleted = 'q_breakfast'; }
       }
-      this.track('minigame_end', { game_id: 'mg_breakfast', score, grade, reward: band, round_index_today: roundIndex });
+      this.track('minigame_end', {
+        game_id: gameId, score, grade, reward: hs.reward, base_reward: base,
+        hotspot_applied: hs.applied, round_index_today: roundIndex,
+      });
       void this.persistGuest();
-      return { score, grade, reward, best_score: guest.bestScore, rewarded_rounds_today: roundIndex, quest_completed: questCompleted };
+      return {
+        game_id: gameId, score, grade, reward, base_reward: base, hotspot_applied: hs.applied,
+        hotspot_multiplier: content.minigames[gameId]?.hotspot?.multiplier ?? 1,
+        best_score: best, rewarded_rounds_today: roundIndex, quest_completed: questCompleted,
+      };
+    },
+
+    async loadLeaderboards(): Promise<void> {
+      this.leaderboards = await api.leaderboards();
+      this.leaderboardsAt = Date.now();
     },
 
     async readPoem(answers: number[]): Promise<{ correct: number; passed: boolean; stamp_granted: boolean; reward: number; wallet: { balance: number }; title_id?: string; quest_completed?: string }> {

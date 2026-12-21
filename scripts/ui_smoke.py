@@ -105,6 +105,43 @@ def main():
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
 
+        # leaderboards panel (dock button + three tabs)
+        page.locator(".dock button", has_text="排行").first.click()
+        page.wait_for_timeout(900)
+        lb_text = page.locator(".panel").inner_text()
+        check("leaderboard panel opens with three boards",
+              "南昌三榜" in lb_text and "十桥打卡榜" in lb_text and "拌粉速度榜" in lb_text and "校友人气榜" in lb_text, lb_text[:200])
+        page.locator(".panel .tabs button", has_text="拌粉速度榜").click()
+        page.wait_for_timeout(250)
+        lb_bf = page.locator(".panel").inner_text()
+        check("leaderboard shows personal rank block", "我的排名" in lb_bf, lb_bf[:200])
+        shot(page, "ui-leaderboard.png")
+        page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
+        # night market stall minigame: teleport to 蛤蟆街夜市, interact with E, serve one customer
+        page.evaluate("() => window.__nc && window.__nc.teleportTo(4718.2, 1893.2)")
+        page.wait_for_timeout(600)
+        page.keyboard.press("e")
+        page.wait_for_timeout(600)
+        stall_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+        check("night market stall panel opens", "夜市摆摊" in stall_text and "夜市热点" in stall_text, stall_text[:200])
+        if "支摊，开张" in stall_text:
+            page.locator(".panel button", has_text="支摊，开张").click()
+            page.wait_for_timeout(800)
+            play_text = page.locator(".panel").inner_text()
+            foods_count = page.locator(".panel .mg-food").count()
+            check("stall round starts with 6 foods", foods_count == 6 and "客人想吃" in play_text, play_text[:200])
+            step_name = page.locator(".panel .mg-prompt .step").inner_text().strip() if page.locator(".panel .mg-prompt .step").count() else ""
+            target = page.locator(".panel .mg-food", has_text=step_name).first if step_name else None
+            if target is not None and target.count() > 0:
+                target.click()
+                page.wait_for_timeout(250)
+                check("stall serves matching customer", page.locator(".panel .mg-food.right").count() >= 1)
+            shot(page, "ui-stall.png")
+        page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
         # movement, call a shared e-bike, mount it -> q_downstairs completes
         page.locator("canvas.scene-canvas").click(position={"x": 720, "y": 450})
         page.wait_for_timeout(200)
@@ -186,6 +223,38 @@ def main():
             check("admin gates tab loads metrics", "首进加载 P50" in gtext and "分享率" in gtext, gtext[:200])
             shot(apage, "ui-admin-gates.png")
             check("admin no page errors", len(aerrs) == 0, aerrs[:3])
+
+        # mobile 2D guide (coarse pointer, narrow viewport)
+        mctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
+                                   user_agent="Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+                                   locale="zh-CN")
+        mpage = mctx.new_page()
+        merrs = []
+        mpage.on("pageerror", lambda e: merrs.append(str(e)))
+        mpage.goto(BASE, wait_until="load", timeout=60000)
+        guide_ready = False
+        for _ in range(40):
+            mpage.wait_for_timeout(300)
+            if "手机 2D 导览" in mpage.locator("body").inner_text():
+                guide_ready = True
+                break
+        check("mobile 2D guide renders instead of 3D", guide_ready and mpage.locator("canvas.scene-canvas").count() == 0)
+        guide_text = mpage.locator("body").inner_text()
+        check("mobile guide lists POIs and distance", mpage.locator(".mg-pois .list-item").count() > 0 and "距公寓" in guide_text, guide_text[:200])
+        mpage.locator(".mg-pois .tabs button", has_text="夜市").click()
+        mpage.wait_for_timeout(300)
+        check("mobile guide has night market tab", "蛤蟆街夜市" in mpage.locator(".mg-pois").inner_text())
+        mpage.locator(".mg-pois .list-item", has_text="蛤蟆街夜市").first.click()
+        mpage.wait_for_timeout(300)
+        check("mobile guide selects POI detail", "距公寓" in mpage.locator(".mg-selected").inner_text() and "热点" in mpage.locator(".mg-selected").inner_text())
+        shot(mpage, "ui-mobile-guide.png")
+        mpage.locator(".mg-quick button", has_text="注册 / 登录").click()
+        mpage.wait_for_timeout(400)
+        check("mobile guide opens auth panel", mpage.locator(".panel").count() > 0 and "注册 / 登录" in mpage.locator(".panel").inner_text())
+        mpage.locator(".panel-close").first.click()
+        mpage.wait_for_timeout(200)
+        check("mobile guide no page errors", len(merrs) == 0, merrs[:3])
+        mctx.close()
         browser.close()
 
     print("FAILS:", fails)

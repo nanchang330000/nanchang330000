@@ -57,6 +57,8 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/minigame/sessions", s.requireResident, s.handleMinigameSession)
 		api.POST("/minigame/sessions/:id/submit", s.requireResident, s.handleMinigameSubmit)
 
+		api.GET("/leaderboards", s.optionalResident, s.handleLeaderboards)
+
 		api.POST("/stamps/:stamp_id", s.requireResident, s.handleStampGrant)
 		api.POST("/landmarks/tengwangge/poem", s.requireResident, s.handlePoem)
 

@@ -33,6 +33,7 @@ type Pack struct {
 	Titles         []Title             `json:"titles"`
 	Economy        Economy             `json:"economy"`
 	EarlyStalls    []EarlyStall        `json:"early_stalls"`
+	NightMarkets   []NightMarket       `json:"night_markets"`
 	ExtraPOIs      []ExtraPOI          `json:"extra_pois"`
 	Attribution    map[string]string   `json:"attribution"`
 }
@@ -188,14 +189,34 @@ type Question struct {
 }
 
 type Minigame struct {
-	DurationS           int      `json:"duration_s"`
-	StepWindowMs        int      `json:"step_window_ms"`
-	SoupWindowMs        int      `json:"soup_window_ms"`
-	Steps               []string `json:"steps"`
-	Keys                []string `json:"keys"`
-	Ingredients         []string `json:"ingredients"`
-	RewardBands         [][2]int `json:"reward_bands"`
-	DailyRewardedRounds int      `json:"daily_rewarded_rounds"`
+	DurationS           int            `json:"duration_s"`
+	StepWindowMs        int            `json:"step_window_ms"`
+	SoupWindowMs        int            `json:"soup_window_ms"`
+	Steps               []string       `json:"steps"`
+	Keys                []string       `json:"keys"`
+	Ingredients         []string       `json:"ingredients"`
+	CustomerWindowMs    int            `json:"customer_window_ms"`
+	Foods               []string       `json:"foods"`
+	RewardBands         [][2]int       `json:"reward_bands"`
+	DailyRewardedRounds int            `json:"daily_rewarded_rounds"`
+	Hotspot             *HotspotConfig `json:"hotspot,omitempty"`
+}
+
+// HotspotConfig marks a daily CST time window in which minigame rewards are
+// multiplied, e.g. the night market from 20:00 to 23:00.
+type HotspotConfig struct {
+	Start      string  `json:"start"`
+	End        string  `json:"end"`
+	Multiplier float64 `json:"multiplier"`
+}
+
+type NightMarket struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	StreetID string `json:"street_id"`
+	Pos      Pos    `json:"pos"`
+	VoiceID  string `json:"voice_id"`
+	Intro    string `json:"intro"`
 }
 
 type Event struct {
@@ -391,6 +412,48 @@ func (p *Pack) Validate() error {
 	for _, s := range p.EarlyStalls {
 		groups = append(groups, []string{s.ID})
 	}
+	streetIDs := map[string]bool{}
+	for _, s := range p.Streets {
+		streetIDs[s.ID] = true
+	}
+	foodIDs := map[string]bool{}
+	for _, f := range p.Foods {
+		foodIDs[f.ID] = true
+	}
+	voiceIDs := map[string]bool{}
+	for _, v := range p.Voices {
+		voiceIDs[v.ID] = true
+	}
+	for _, m := range p.NightMarkets {
+		groups = append(groups, []string{m.ID})
+		if !streetIDs[m.StreetID] {
+			return fmt.Errorf("content: night market %s references unknown street %s", m.ID, m.StreetID)
+		}
+		if m.VoiceID != "" && !voiceIDs[m.VoiceID] {
+			return fmt.Errorf("content: night market %s references unknown voice %s", m.ID, m.VoiceID)
+		}
+	}
+	for id, g := range p.Minigames {
+		if g.DurationS <= 0 || len(g.RewardBands) == 0 || g.DailyRewardedRounds < 0 {
+			return fmt.Errorf("content: minigame %s has invalid timing or reward bands", id)
+		}
+		for _, f := range g.Foods {
+			if !foodIDs[f] {
+				return fmt.Errorf("content: minigame %s references unknown food %s", id, f)
+			}
+		}
+		if g.Hotspot != nil {
+			if _, ok := ParseClockMinutes(g.Hotspot.Start); !ok {
+				return fmt.Errorf("content: minigame %s hotspot start invalid", id)
+			}
+			if _, ok := ParseClockMinutes(g.Hotspot.End); !ok {
+				return fmt.Errorf("content: minigame %s hotspot end invalid", id)
+			}
+			if g.Hotspot.Multiplier < 1 {
+				return fmt.Errorf("content: minigame %s hotspot multiplier must be >= 1", id)
+			}
+		}
+	}
 	for _, e := range p.ExtraPOIs {
 		groups = append(groups, []string{e.ID})
 	}
@@ -534,6 +597,21 @@ func (p *Pack) DefaultApartments() []string {
 		}
 	}
 	return out
+}
+
+// ParseClockMinutes parses an HH:MM wall-clock string into minutes since midnight.
+func ParseClockMinutes(v string) (int, bool) {
+	var h, m int
+	if len(v) != 5 || v[2] != ':' {
+		return 0, false
+	}
+	if _, err := fmt.Sscanf(v, "%02d:%02d", &h, &m); err != nil {
+		return 0, false
+	}
+	if h < 0 || h > 23 || m < 0 || m > 59 {
+		return 0, false
+	}
+	return h*60 + m, true
 }
 
 // TengwanggePoemTask finds the poem task.

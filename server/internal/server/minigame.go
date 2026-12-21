@@ -6,11 +6,14 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5"
+
+	"online-nanchang/server/internal/content"
 )
 
 func gradeForScore(score int) string {
@@ -40,6 +43,41 @@ func rewardForScore(bands [][2]int, score int) (int, error) {
 	return 0, errors.New("no matching reward band")
 }
 
+// hotspotActive reports whether now falls inside the configured CST window.
+// Windows that cross midnight (start after end) are supported.
+func hotspotActive(h *content.HotspotConfig, now time.Time) bool {
+	if h == nil || h.Multiplier <= 1 {
+		return false
+	}
+	start, ok1 := content.ParseClockMinutes(h.Start)
+	end, ok2 := content.ParseClockMinutes(h.End)
+	if !ok1 || !ok2 || start == end {
+		return false
+	}
+	lt := now.In(cst)
+	cur := lt.Hour()*60 + lt.Minute()
+	if start < end {
+		return cur >= start && cur < end
+	}
+	return cur >= start || cur < end
+}
+
+// applyHotspot multiplies a positive reward during a hotspot window. The
+// floor keeps coin amounts integral.
+func applyHotspot(reward int, h *content.HotspotConfig, now time.Time) (int, bool) {
+	if reward <= 0 || !hotspotActive(h, now) {
+		return reward, false
+	}
+	return int(math.Floor(float64(reward)*h.Multiplier + 1e-9)), true
+}
+
+func hotspotMultiplier(h *content.HotspotConfig) float64 {
+	if h == nil || h.Multiplier < 1 {
+		return 1
+	}
+	return h.Multiplier
+}
+
 func (s *Server) handleMinigameSession(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
@@ -50,7 +88,7 @@ func (s *Server) handleMinigameSession(c *gin.Context) {
 		return
 	}
 	game, ok := s.content.Minigames[req.GameID]
-	if !ok || req.GameID != "mg_breakfast" {
+	if !ok || game.DurationS <= 0 {
 		fail(c, 400, "invalid_param", "玩法不存在")
 		return
 	}
@@ -66,11 +104,14 @@ func (s *Server) handleMinigameSession(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"session_id":    id,
-		"seed":          seed,
-		"expires_at":    exp.In(cst).Format(time.RFC3339),
-		"rules_version": s.content.ContentVersion,
-		"duration_s":    game.DurationS,
+		"session_id":         id,
+		"game_id":            req.GameID,
+		"seed":               seed,
+		"expires_at":         exp.In(cst).Format(time.RFC3339),
+		"rules_version":      s.content.ContentVersion,
+		"duration_s":         game.DurationS,
+		"hotspot_active":     hotspotActive(game.Hotspot, now),
+		"hotspot_multiplier": hotspotMultiplier(game.Hotspot),
 	})
 }
 
@@ -89,11 +130,6 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 	}
 	if req.Score < 0 || req.Score > 100 {
 		fail(c, 400, "invalid_param", "分数超出范围")
-		return
-	}
-	game, ok := s.content.Minigames["mg_breakfast"]
-	if !ok {
-		failErr(c, errors.New("missing minigame config"))
 		return
 	}
 
@@ -128,6 +164,11 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 		return
 	}
 
+	game, ok := s.content.Minigames[gameID]
+	if !ok || game.DurationS <= 0 {
+		failErr(c, errors.New("missing minigame config"))
+		return
+	}
 	bandReward, err := rewardForScore(game.RewardBands, req.Score)
 	if err != nil {
 		failErr(c, err)
@@ -145,6 +186,7 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 	if roundIndex > game.DailyRewardedRounds {
 		reward = 0
 	}
+	reward, hotspotApplied := applyHotspot(reward, game.Hotspot, now)
 	metrics, _ := json.Marshal(gin.H{"steps": req.Steps, "round_index_today": roundIndex})
 	if _, err := tx.Exec(ctx, `UPDATE minigame_sessions SET status = 'submitted', score = $1, metrics = $2, submitted_at = $3 WHERE id = $4`,
 		req.Score, metrics, now, sessionID); err != nil {
@@ -167,9 +209,11 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 		}
 	}
 	questCompleted := ""
-	if done, qReward, err := s.completeQuestTx(ctx, tx, rid, "q_breakfast"); err == nil && done {
-		questCompleted = "q_breakfast"
-		totalReward += qReward
+	if gameID == "mg_breakfast" {
+		if done, qReward, err := s.completeQuestTx(ctx, tx, rid, "q_breakfast"); err == nil && done {
+			questCompleted = "q_breakfast"
+			totalReward += qReward
+		}
 	}
 	balance, err := s.walletBalanceTx(ctx, tx, rid)
 	if err != nil {
@@ -178,14 +222,16 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 	}
 	grade := gradeForScore(req.Score)
 	s.track(ctx, tx, "minigame_end", "", &rid, map[string]any{
-		"game_id": gameID, "score": req.Score, "grade": grade, "reward": reward, "round_index_today": roundIndex,
+		"game_id": gameID, "score": req.Score, "grade": grade, "reward": reward, "base_reward": bandReward,
+		"hotspot_applied": hotspotApplied, "round_index_today": roundIndex,
 	})
 	if err := tx.Commit(ctx); err != nil {
 		failErr(c, err)
 		return
 	}
 	out := gin.H{
-		"accepted": true, "score": req.Score, "grade": grade, "reward": totalReward,
+		"accepted": true, "game_id": gameID, "score": req.Score, "grade": grade, "reward": totalReward,
+		"base_reward": bandReward, "hotspot_applied": hotspotApplied, "hotspot_multiplier": hotspotMultiplier(game.Hotspot),
 		"best_score": bestScore, "rewarded_rounds_today": roundIndex,
 		"wallet": gin.H{"balance": balance},
 	}
