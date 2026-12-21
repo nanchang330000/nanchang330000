@@ -7,9 +7,28 @@ const store = useSessionStore();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'open-panel', panel: string): void }>();
 const signName = ref('南昌游客');
 const exporting = ref('');
+const checking = ref(false);
 
 const uniformList = computed(() => store.content?.uniforms ?? []);
+const activeUniform = computed(() => uniformList.value.find((u) => u.id === store.activeUniformId) ?? null);
+const activeChecked = computed(() => !!activeUniform.value && store.alumniCheckins.includes(activeUniform.value.id));
+const checkinReward = computed(() => store.content?.economy.alumni_checkin_reward ?? 0);
 const registeredAt = computed(() => store.profile?.resident.created_at ?? new Date().toISOString());
+
+async function checkinAlumni(): Promise<void> {
+  const u = activeUniform.value;
+  if (!u || checking.value || activeChecked.value) return;
+  checking.value = true;
+  try {
+    const res = await store.checkinAlumni(u.id);
+    if (res.duplicate) store.toast('已经为母校打过卡了', 'info');
+    else store.toast(`母校打卡成功：${res.school_name}，洪城币 +${res.reward}`, 'success');
+  } catch (e) {
+    store.toast(e instanceof Error ? e.message : '打卡失败', 'warn');
+  } finally {
+    checking.value = false;
+  }
+}
 
 function buildData(template: ShareTemplate, nickname: string): ShareData | null {
   const c = store.content;
@@ -87,6 +106,7 @@ async function doLogout(): Promise<void> {
           <span class="k">落地日期</span><span>{{ registeredAt.slice(0, 10) }}</span>
           <span class="k">洪城币</span><span><b>{{ store.balance }}</b></span>
           <span class="k">护照印章</span><span>{{ store.stamps.length }} 枚</span>
+          <span class="k">母校打卡</span><span>{{ store.alumniCheckins.length }} 所</span>
         </div>
       </template>
       <template v-else>
@@ -96,11 +116,21 @@ async function doLogout(): Promise<void> {
         </div>
       </template>
 
-      <h3>校服外观</h3>
+      <h3>校服外观（15 所高校）</h3>
       <div class="swatches">
         <button class="swatch" :class="{ active: !store.activeUniformId }" @click="pickUniform(null)">便装</button>
-        <button v-for="u in uniformList" :key="u.id" class="swatch" :class="{ active: store.activeUniformId === u.id }" @click="pickUniform(u.id)">
-          <span :style="{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: u.palette[0], marginRight: '5px' }"></span>{{ u.school_name }}
+        <button v-for="u in uniformList" :key="u.id" class="swatch"
+                :class="{ active: store.activeUniformId === u.id, checked: store.alumniCheckins.includes(u.id) }" @click="pickUniform(u.id)">
+          <span :style="{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: u.palette[0], marginRight: '5px' }"></span>{{ u.school_name }}<template v-if="store.alumniCheckins.includes(u.id)"> ✓</template>
+        </button>
+      </div>
+      <div class="alumni-checkin card">
+        <div>
+          <b>{{ activeUniform ? activeUniform.school_name : '先选一套校服' }}</b>
+          <div class="hint">{{ activeUniform ? (activeChecked ? '已为母校打卡，可在校友人气榜为母校加一票。' : '穿上母校校服打卡，首次打卡可领洪城币。') : '在上方选择你的母校校服后即可打卡。' }}</div>
+        </div>
+        <button v-if="activeUniform" class="btn sm" :class="activeChecked ? 'ghost' : 'gold'" :disabled="activeChecked || checking" @click="checkinAlumni">
+          {{ activeChecked ? '已打卡 ✓' : (checking ? '打卡中…' : '母校打卡 +' + checkinReward + ' 洪城币') }}
         </button>
       </div>
 

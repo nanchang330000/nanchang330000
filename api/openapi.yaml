@@ -153,9 +153,36 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
-  /api/v1/events/fountain/attend:
+  /api/v1/events/{event_id}/attend:
     post:
-      summary: claim fountain attendance
+      summary: claim event attendance (fountain, fireworks, or full event id)
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/cruises/rides:
+    post:
+      summary: start a Ganjiang river cruise ride
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/cruises/rides/{id}/complete:
+    post:
+      summary: complete a river cruise ride
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /api/v1/alumni/checkins:
+    post:
+      summary: one-time school alumni check-in reward
       security: [{residentSessionCookie: []}]
       responses:
         '200': {description: ok}

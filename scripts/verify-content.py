@@ -100,6 +100,33 @@ for gid, mg in content.get("minigames", {}).items():
 for gid, mg in content.get("economy", {}).get("minigame", {}).items():
     if gid not in content.get("minigames", {}):
         errors.append(f"economy.minigame {gid}: no matching minigame")
+landmark_ids_all = {x["id"] for x in content["landmarks"]}
+for e in content["events"]:
+    if e.get("kind") not in ("fountain", "flag", "fireworks"):
+        errors.append(f"event {e['id']}: unknown kind {e.get('kind')}")
+for cr in content.get("cruises", []):
+    add_id(cr.get("id"), "cruises")
+    if cr.get("min_complete_after_s", 0) <= 0 or cr.get("daily_reward", -1) < 0:
+        errors.append(f"cruise {cr.get('id')}: invalid timing or reward")
+    docks = cr.get("docks", [])
+    dock_ids = {d.get("id") for d in docks}
+    if len(docks) < 2 or not cr.get("segments"):
+        errors.append(f"cruise {cr.get('id')}: needs two docks and segments")
+    for d in docks:
+        add_id(d.get("id"), "cruise docks")
+        if d.get("landmark_id") and d["landmark_id"] not in landmark_ids_all:
+            errors.append(f"dock {d.get('id')}: unknown landmark {d.get('landmark_id')}")
+        if d.get("voice_id") and d["voice_id"] not in voice_ids:
+            errors.append(f"dock {d.get('id')}: unknown voice {d.get('voice_id')}")
+    for seg in cr.get("segments", []):
+        if seg.get("from") not in dock_ids or seg.get("to") not in dock_ids or seg.get("from") == seg.get("to"):
+            errors.append(f"cruise {cr.get('id')}: bad segment {seg.get('from')}->{seg.get('to')}")
+        if seg.get("duration_s", 0) <= 0:
+            errors.append(f"cruise {cr.get('id')}: segment duration <= 0")
+        if seg.get("audio_id") and seg["audio_id"] not in voice_ids:
+            errors.append(f"cruise {cr.get('id')}: unknown voice {seg.get('audio_id')}")
+if content.get("economy", {}).get("alumni_checkin_reward", 0) < 0:
+    errors.append("economy.alumni_checkin_reward must be >= 0")
 
 poi_count = (len(content["landmarks"]) + len(content["metro"]["stations"]) + len(content["streets"])
              + len(content["foods"]) + len(content["early_stalls"]) + len(content["crossings"])

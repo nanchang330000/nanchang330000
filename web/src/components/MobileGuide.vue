@@ -18,6 +18,7 @@ const cats = [
   { id: 'food', label: '美食' },
   { id: 'metro', label: '地铁' },
   { id: 'market', label: '夜市' },
+  { id: 'cruise', label: '游船' },
   { id: 'bridge', label: '过江通道' },
 ];
 
@@ -32,6 +33,9 @@ const allPois = computed<GuidePOI[]>(() => {
   for (const f of c.foods) list.push({ id: f.id, name: f.name, kind: 'food', kindLabel: '美食', text: f.intro, pos: f.pos });
   for (const st of c.metro.stations) list.push({ id: st.id, name: st.name + '站', kind: 'metro', kindLabel: '地铁', text: st.intro, pos: st.pos });
   for (const m of c.night_markets ?? []) list.push({ id: m.id, name: m.name, kind: 'market', kindLabel: '夜市', text: m.intro, pos: m.pos });
+  for (const cr of c.cruises ?? []) {
+    for (const d of cr.docks) list.push({ id: d.id, name: d.name, kind: 'cruise', kindLabel: '游船', text: `${cr.name} · ${cr.intro}`, pos: d.pos });
+  }
   for (const b of c.crossings) list.push({
     id: b.id, name: b.name, kind: 'bridge', kindLabel: '过江通道', text: '经过即可盖印章（已开放的首版通道）',
     pos: { x: (b.trigger.x1 + b.trigger.x2) / 2, z: (b.trigger.z1 + b.trigger.z2) / 2 },

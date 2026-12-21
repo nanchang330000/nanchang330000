@@ -202,7 +202,7 @@ func TestPasswordHash(t *testing.T) {
 func TestSanitizeSaveState(t *testing.T) {
 	s := testServer(t)
 	cur := s.defaultSaveState()
-	if len(cur.Inventory.Uniforms) != 6 || cur.Inventory.ActiveVehicle != "vh_ebike_shared" {
+	if len(cur.Inventory.Uniforms) != 15 || cur.Inventory.ActiveVehicle != "vh_ebike_shared" {
 		t.Fatalf("unexpected default state: %+v", cur.Inventory)
 	}
 	incoming := cur
@@ -264,9 +264,24 @@ func TestContentPackIntegrity(t *testing.T) {
 	if len(p.UnlockedMVPStampIDs()) != 6 {
 		t.Errorf("want 6 mvp stamps, got %d", len(p.UnlockedMVPStampIDs()))
 	}
-	if len(p.Landmarks) != 12 || len(p.Metro.Stations) != 7 || len(p.Foods) != 10 || len(p.Streets) != 8 || len(p.Voices) != 20 {
-		t.Errorf("content counts drift: landmarks=%d stations=%d foods=%d streets=%d voices=%d",
-			len(p.Landmarks), len(p.Metro.Stations), len(p.Foods), len(p.Streets), len(p.Voices))
+	if len(p.Landmarks) != 12 || len(p.Metro.Stations) != 7 || len(p.Foods) != 10 || len(p.Streets) != 8 || len(p.Voices) != 24 || len(p.Uniforms) != 15 {
+		t.Errorf("content counts drift: landmarks=%d stations=%d foods=%d streets=%d voices=%d uniforms=%d",
+			len(p.Landmarks), len(p.Metro.Stations), len(p.Foods), len(p.Streets), len(p.Voices), len(p.Uniforms))
+	}
+	if len(p.Cruises) != 1 || len(p.Cruises[0].Docks) != 3 || len(p.Cruises[0].Segments) != 6 {
+		t.Errorf("cruise config drift: %+v", p.Cruises)
+	}
+	if _, seg, from, to, ok := p.CruiseByDocks("dock_tengwangge", "dock_qiushui"); !ok || seg.DurationS != 28 || from.Name != "滕王阁码头" || to.Name != "秋水广场码头" {
+		t.Errorf("cruise segment lookup unexpected: %v %+v", ok, seg)
+	}
+	if _, _, _, _, ok := p.CruiseByDocks("dock_tengwangge", "dock_tengwangge"); ok {
+		t.Error("same-dock cruise should be rejected")
+	}
+	if _, ok := p.Uniform("uniform_jxau"); !ok {
+		t.Error("missing expanded uniform uniform_jxau")
+	}
+	if ev, ok := p.Event("ev_fireworks_sat"); !ok || ev.Kind != "fireworks" || ev.Start != "20:30" || len(ev.Days) != 1 || ev.Days[0] != "sat" {
+		t.Errorf("fireworks event unexpected: %+v", ev)
 	}
 	if _, ok := p.RideableSegment("ms_qiushui", "ms_tengwangge"); !ok {
 		t.Error("missing rideable segment qiushui->tengwangge")
@@ -323,5 +338,23 @@ func TestContentPackNightMarket(t *testing.T) {
 	}
 	if len(g.Foods) != 6 {
 		t.Errorf("mg_stall foods = %d, want 6", len(g.Foods))
+	}
+}
+
+func TestEventWindowFireworks(t *testing.T) {
+	ev := content.Event{ID: "ev_fireworks_sat", Kind: "fireworks", Days: []string{"sat"}, Start: "20:30", DurationS: 300}
+	sat := func(h, m, s int) time.Time { return time.Date(2026, 12, 26, h, m, s, 0, cst) }
+	if eventActive(ev, sat(20, 29, 59)) {
+		t.Error("fireworks active before 20:30")
+	}
+	if !eventActive(ev, sat(20, 30, 0)) || !eventActive(ev, sat(20, 35, 0)) {
+		t.Error("fireworks should be active 20:30-20:35 on Saturday")
+	}
+	if eventActive(ev, sat(20, 35, 1)) {
+		t.Error("fireworks active after 20:35")
+	}
+	sun := time.Date(2026, 12, 27, 20, 31, 0, 0, cst)
+	if eventActive(ev, sun) {
+		t.Error("fireworks should not be active on Sunday")
 	}
 }

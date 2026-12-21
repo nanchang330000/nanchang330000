@@ -194,6 +194,7 @@ func ensureBootstrap(ctx context.Context, pool *pgxpool.Pool, cfg config.Config)
 		"presence_enabled":       true,
 		"fountain_event_enabled": true,
 		"flag_ceremony_enabled":  true,
+		"fireworks_enabled":      true,
 		"invite_required":        false,
 		"dignity_mode_enabled":   true,
 		"content_safety_api":     false,

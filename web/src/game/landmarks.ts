@@ -280,6 +280,28 @@ export function buildNightMarket(): THREE.Group {
   return g;
 }
 
+export function buildCruiseDock(): THREE.Group {
+  const g = new THREE.Group();
+  // wooden pier
+  g.add(box(8, 0.5, 3.2, mat(0x9a6a3c), 0, 0.2, 0));
+  for (const px of [-3.4, 0, 3.4]) {
+    g.add(cyl(0.16, 0.16, 1.1, 6, mat(0x6f4a26), px, 0.7, 1.4));
+  }
+  // dock sign
+  g.add(box(0.24, 2.6, 0.24, mat(0x2b2f36), -3.6, 0.7, -1.2));
+  g.add(box(2.2, 0.8, 0.14, mat(GLASS), -3.6, 3.2, -1.2));
+  // moored boat
+  const boat = new THREE.Group();
+  boat.add(box(5.2, 0.8, 1.9, mat(0xf6f1e6), 0, 0.25, 0));
+  boat.add(box(5.4, 0.25, 2.05, mat(RED), 0, 0.05, 0));
+  boat.add(box(2.4, 0.9, 1.5, mat(0xf3e9d2), -0.4, 1.05, 0));
+  boat.add(box(2.8, 0.16, 1.8, mat(GOLD), -0.4, 1.95, 0));
+  boat.add(cyl(0.08, 0.08, 1.2, 6, mat(INK), 1.4, 1.05, 0));
+  boat.position.set(1.6, 0, 2.8);
+  g.add(boat);
+  return g;
+}
+
 export function buildStationSign(lineColor: string): THREE.Group {
   const g = new THREE.Group();
   g.add(box(0.5, 3.6, 0.5, mat(0x3a3f45), 0, 0, 0));

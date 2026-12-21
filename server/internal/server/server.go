@@ -439,7 +439,7 @@ func (s *Server) flagBool(ctx context.Context, key string) bool {
 func (s *Server) allFlags(ctx context.Context) map[string]bool {
 	out := map[string]bool{
 		"presence_enabled": false, "fountain_event_enabled": false, "flag_ceremony_enabled": false,
-		"invite_required": false, "dignity_mode_enabled": false, "content_safety_api": false,
+		"fireworks_enabled": false, "invite_required": false, "dignity_mode_enabled": false, "content_safety_api": false,
 	}
 	rows, err := s.db.Query(ctx, `SELECT key, value FROM feature_flags`)
 	if err != nil {
@@ -765,13 +765,25 @@ func (s *Server) loadProfile(ctx context.Context, q DBTX, rid string) (gin.H, er
 		}
 		rows.Close()
 	}
+	checkins := []string{}
+	rows, err = q.Query(ctx, `SELECT uniform_id FROM alumni_checkins WHERE resident_id = $1 ORDER BY checked_at`, rid)
+	if err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				checkins = append(checkins, id)
+			}
+		}
+		rows.Close()
+	}
 	return gin.H{
-		"account":     gin.H{"id": accountID, "username": username, "status": status, "created_at": accountCreated},
-		"resident":    gin.H{"resident_no": residentNo, "nickname": nickname, "title_id": titleID, "uniform_id": uniformID, "area_code": areaCode, "created_at": residentCreated},
-		"wallet":      gin.H{"balance": balance},
-		"stamps":      stamps,
-		"quests":      quests,
-		"save":        gin.H{"revision": revision, "state": json.RawMessage(stateRaw)},
-		"best_scores": bests,
+		"account":         gin.H{"id": accountID, "username": username, "status": status, "created_at": accountCreated},
+		"resident":        gin.H{"resident_no": residentNo, "nickname": nickname, "title_id": titleID, "uniform_id": uniformID, "area_code": areaCode, "created_at": residentCreated},
+		"wallet":          gin.H{"balance": balance},
+		"stamps":          stamps,
+		"quests":          quests,
+		"alumni_checkins": checkins,
+		"save":            gin.H{"revision": revision, "state": json.RawMessage(stateRaw)},
+		"best_scores":     bests,
 	}, nil
 }
