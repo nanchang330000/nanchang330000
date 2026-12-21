@@ -71,10 +71,10 @@ const keys = [
       </div>
       <p class="hint" v-if="store.content?.voice_audio_note">{{ store.content.voice_audio_note }}</p>
       <h3>键位（12 组）</h3>
-      <div class="kv" style="grid-template-columns: 90px 1fr; font-size: 12px">
-        <template v-for="k in keys" :key="k[0]">
-          <span class="mono" style="font-weight: 700">{{ k[0] }}</span><span>{{ k[1] }}</span>
-        </template>
+      <div class="keys-grid">
+        <div v-for="k in keys" :key="k[0]" class="key-item">
+          <span class="mono">{{ k[0] }}</span><span>{{ k[1] }}</span>
+        </div>
       </div>
       <h3>关于</h3>
       <p class="hint">{{ store.content?.attribution.osm }}<br />{{ store.content?.attribution.disclaimer }}<br />世界版本 {{ store.manifest?.world_version }} · 内容版本 {{ store.content?.content_version }} · 构建 {{ store.meta?.app_build }}</p>

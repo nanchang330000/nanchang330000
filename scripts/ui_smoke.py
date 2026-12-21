@@ -100,6 +100,7 @@ def main():
         page.locator("button", has_text="地图").first.click()
         page.wait_for_timeout(300)
         check("map panel opens", "南昌探索地图" in page.locator("body").inner_text())
+        check("map panel offers navigation buttons", page.locator(".poi-row button").count() > 0)
         shot(page, "ui-map.png")
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
@@ -119,6 +120,17 @@ def main():
         shot(page, "ui-after-move.png")
         check("vehicle + downstairs quest", ("1/4" in body) or ("任务完成：下楼取车" in body), body[:300])
         check("wallet increased to 10", "洪城币\n10" in body or "\n10\n" in body, body[:300])
+
+        # quest guidance: 带路 sets a waypoint pill, clear dismisses it
+        if page.locator(".q-go").count() > 0:
+            page.locator(".q-go").first.click()
+            page.wait_for_timeout(700)
+            nav_text = page.locator(".hud-nav").inner_text().replace("\n", " ") if page.locator(".hud-nav").count() else ""
+            check("quest guide sets waypoint", "带路" in nav_text and "m" in nav_text, nav_text)
+            if page.locator(".hud-nav .nav-clear").count() > 0:
+                page.locator(".hud-nav .nav-clear").first.click()
+                page.wait_for_timeout(300)
+            check("waypoint can be cleared", page.locator(".hud-nav").count() == 0)
 
         page.locator("button", has_text="车库").first.click()
         page.wait_for_timeout(300)

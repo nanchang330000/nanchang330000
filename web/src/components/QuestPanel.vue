@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useSessionStore } from '../stores/session';
 
 const store = useSessionStore();
-const emit = defineEmits<{ (e: 'close'): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'guide', id: string): void }>();
 const quests = computed(() => [...(store.content?.quests ?? [])].sort((a, b) => a.order - b.order));
 const doneCount = computed(() => quests.value.filter((q) => store.quests.includes(q.id)).length);
 </script>
@@ -24,10 +24,13 @@ const doneCount = computed(() => quests.value.filter((q) => store.quests.include
             <div style="font-weight: 800">{{ store.quests.includes(q.id) ? '✓ ' : '' }}{{ q.title }}</div>
             <div class="muted" style="font-size: 12px">{{ q.description }}</div>
           </div>
-          <span class="chip gold">+{{ q.reward }} 洪城币</span>
+          <span class="row" style="gap: 6px; flex: none">
+            <span class="chip gold">+{{ q.reward }} 洪城币</span>
+            <button v-if="!store.quests.includes(q.id)" class="btn ghost sm" @click="emit('guide', q.id)">{{ q.id === 'q_downstairs' ? '提示' : '带路' }}</button>
+          </span>
         </div>
       </div>
-      <p class="hint" style="margin-top: 12px">提示：靠近过早摊按 E 开始小游戏；在秋水广场站按 E 坐地铁过江；在滕王阁按 E 答诗词盖第一枚章。</p>
+      <p class="hint" style="margin-top: 12px">提示：点「带路」会在街面升起金色光柱并在小地图标记目标；靠近过早摊按 E 开始小游戏；在秋水广场站按 E 坐地铁过江；在滕王阁按 E 答诗词盖第一枚章。</p>
     </div>
   </div>
 </template>

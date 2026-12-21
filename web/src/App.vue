@@ -24,6 +24,10 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engine = shallowRef<Engine | null>(null);
 const webglSupported = ref(true);
 const booted = ref(false);
+const mobileForced = ref(false);
+const viewportW = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
+const isCoarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+const mobileBlocked = computed(() => !mobileForced.value && isCoarse && viewportW.value < 900);
 const nowTick = ref(Date.now());
 const reportReason = ref('nickname');
 const reportDetail = ref('');
@@ -42,6 +46,7 @@ const ui = reactive({
   fountainActive: false,
   flagActive: false,
   ferris: false,
+  waypoint: null as { x: number; z: number; label: string } | null,
 });
 
 const currentQuest = computed(() => {
@@ -61,6 +66,74 @@ const presenceLabel = computed(() => {
   }
 });
 const presenceDot = computed(() => (ui.presence === 'connected' ? 'on' : ui.presence === 'connecting' ? 'wait' : ''));
+
+const nav = computed(() => {
+  if (!ui.waypoint || !ui.minimap.nav) return null;
+  return { label: ui.waypoint.label, dist: ui.minimap.nav.dist, angle: ui.minimap.nav.angle };
+});
+
+function setWaypoint(x: number, z: number, label: string): void {
+  ui.waypoint = { x, z, label };
+  engine.value?.setWaypoint(x, z, label);
+}
+function clearWaypoint(): void {
+  ui.waypoint = null;
+  engine.value?.clearWaypoint();
+}
+
+function questTarget(questId: string): { x: number; z: number; name: string } | null {
+  const c = store.content;
+  if (!c) return null;
+  const px = ui.minimap.x;
+  const pz = ui.minimap.z;
+  const nearest = <T,>(list: T[], at: (t: T) => { x: number; z: number }): T | null => {
+    let best: T | null = null;
+    let bd = Infinity;
+    for (const item of list) {
+      const p = at(item);
+      const d = Math.hypot(p.x - px, p.z - pz);
+      if (d < bd) { bd = d; best = item; }
+    }
+    return best;
+  };
+  if (questId === 'q_breakfast') {
+    const stall = nearest(c.early_stalls, (t) => t.pos);
+    return stall ? { x: stall.pos.x, z: stall.pos.z, name: stall.name } : null;
+  }
+  if (questId === 'q_metro') {
+    const st = nearest(c.metro.stations.filter((x) => x.rideable), (t) => t.pos);
+    return st ? { x: st.pos.x, z: st.pos.z, name: st.name + '站' } : null;
+  }
+  if (questId === 'q_first_stamp') {
+    const lm = c.landmarks.find((l) => l.id === 'lm_tengwangge');
+    return lm ? { x: lm.pos.x, z: lm.pos.z, name: lm.name } : null;
+  }
+  return null;
+}
+
+function guideToQuest(questId: string, closeAfter = false): void {
+  if (questId === 'q_downstairs') {
+    store.toast('就在楼下：按 V 呼叫共享电单车，再按 E 上车', 'info');
+    if (closeAfter) closePanel();
+    return;
+  }
+  const t = questTarget(questId);
+  if (!t) {
+    store.toast('跟着场景里的光圈走，留意 HUD 提示', 'info');
+    return;
+  }
+  setWaypoint(t.x, t.z, t.name);
+  const d = Math.hypot(t.x - ui.minimap.x, t.z - ui.minimap.z);
+  const dist = d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
+  store.toast(`带路：${t.name} · ${dist}${d > 600 ? '，骑上电单车更快' : ''}`, 'info');
+  if (closeAfter) closePanel();
+}
+
+function onMapWaypoint(t: { x: number; z: number; name: string }): void {
+  closePanel();
+  setWaypoint(t.x, t.z, t.name);
+  store.toast('已设为带路目标：' + t.name, 'info');
+}
 const infoPayload = computed(() => {
   const p = (ui.payload ?? {}) as Record<string, any>;
   return {
@@ -109,7 +182,8 @@ function onMetroArrived(exit: { x: number; z: number }): void {
 }
 
 function openReport(peer: ScreenPeer): void {
-  if (!store.isLoggedIn || peer.id === store.profile?.account.id) return;
+  if (!store.isLoggedIn) { store.toast('登录后才能举报其他居民', 'info'); return; }
+  if (peer.id === store.profile?.account.id) return;
   reportReason.value = 'nickname';
   reportDetail.value = '';
   openPanel('report', { targetId: peer.id, targetNickname: peer.nickname });
@@ -148,6 +222,7 @@ onMounted(async () => {
   window.addEventListener('unhandledrejection', onUnhandledRejection);
   window.addEventListener('keydown', onKeyDownGlobal);
   window.addEventListener('pointerdown', unlockAudio, { once: true });
+  window.addEventListener('resize', onViewportResize);
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   await store.init();
   if (store.error) return;
@@ -170,6 +245,10 @@ onMounted(async () => {
       booted.value = true;
       store.track('boot_ready', { load_ms: loadMs, quality: 'auto', tiles_loaded: 9 });
     },
+    onWaypointReached: (label) => {
+      ui.waypoint = null;
+      store.toast('已到达 ' + label, 'success');
+    },
   });
   engine.value = eng;
   eng.start();
@@ -180,6 +259,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('error', onWindowError);
   window.removeEventListener('unhandledrejection', onUnhandledRejection);
   window.removeEventListener('keydown', onKeyDownGlobal);
+  window.removeEventListener('resize', onViewportResize);
   if (tickTimer) clearInterval(tickTimer);
   engine.value?.dispose();
   engine.value = null;
@@ -187,6 +267,7 @@ onBeforeUnmount(() => {
 });
 
 function handleUnload(): void { void flush(); }
+function onViewportResize(): void { viewportW.value = window.innerWidth; }
 window.addEventListener('beforeunload', handleUnload);
 </script>
 
@@ -233,6 +314,24 @@ window.addEventListener('beforeunload', handleUnload);
     </div>
   </div>
 
+  <div v-else-if="mobileBlocked" class="fade-screen splash">
+    <div class="fallback-card">
+      <div class="splash-kicker"><i></i> 网上南昌 · NANCHANG ONLINE</div>
+      <h1 style="font-family: var(--serif); font-size: 30px; margin: 0 0 6px">请在电脑上打开 3D 城市</h1>
+      <p>首版 3D 城市按键鼠设计，手机与触屏设备暂不加载 3D 场景。你仍可以在电脑浏览器打开，或查看当前居民证信息。</p>
+      <div class="kv" style="margin: 14px 0 12px">
+        <span class="k">昵称</span><span>{{ store.nickname }}</span>
+        <span class="k">居民号</span><span class="mono">{{ store.residentNo }}</span>
+        <span class="k">称号</span><span>{{ store.titleName }}</span>
+        <span class="k">印章</span><span>{{ store.stamps.length }} 枚</span>
+      </div>
+      <div class="row between" style="margin-top: 8px">
+        <span class="hint">{{ store.content?.attribution.osm }}</span>
+        <button class="btn ghost sm" @click="mobileForced = true">仍要继续</button>
+      </div>
+    </div>
+  </div>
+
   <template v-else>
     <canvas ref="canvasEl" class="scene-canvas" />
 
@@ -258,7 +357,7 @@ window.addEventListener('beforeunload', handleUnload);
           </div>
         </div>
         <div class="minimap-wrap" style="width: 196px">
-          <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :size="182" />
+          <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :waypoint="ui.waypoint" :size="182" />
           <span class="compass">N</span>
         </div>
       </div>
@@ -276,6 +375,10 @@ window.addEventListener('beforeunload', handleUnload);
             <div class="q-title">{{ currentQuest.title }}</div>
             <div class="q-desc">{{ currentQuest.description }}</div>
             <div class="q-reward"><i></i>完成奖励 +{{ currentQuest.reward }} 洪城币</div>
+            <div class="q-actions">
+              <button class="q-go" @click.stop="guideToQuest(currentQuest.id)">{{ currentQuest.id === 'q_downstairs' ? '怎么去' : '带路' }}<span>→</span></button>
+              <span class="hint">按 J 看全部</span>
+            </div>
           </template>
           <template v-else>
             <div class="q-title">新手任务全部完成</div>
@@ -317,6 +420,18 @@ window.addEventListener('beforeunload', handleUnload);
           {{ p.nickname }}<small>{{ Math.round(p.distance) }}m</small>
         </div>
       </template>
+
+      <!-- waypoint navigation pill -->
+      <div v-if="nav && !ui.panel" class="hud-nav">
+        <span class="nav-arrow">
+          <svg viewBox="0 0 24 24" :style="{ transform: `rotate(${nav.angle}rad)` }" aria-hidden="true">
+            <path d="M12 3.5 19 19l-7-3.6L5 19 12 3.5Z" fill="currentColor" />
+          </svg>
+        </span>
+        <span class="nav-text">带路 · {{ nav.label }}</span>
+        <b class="mono">{{ nav.dist >= 1000 ? (nav.dist / 1000).toFixed(1) + ' km' : Math.round(nav.dist) + ' m' }}</b>
+        <button class="nav-clear" aria-label="取消带路" @click="clearWaypoint()">×</button>
+      </div>
 
       <!-- interaction prompt -->
       <div v-if="ui.prompt && !ui.panel" class="hud-prompt">
@@ -373,9 +488,9 @@ window.addEventListener('beforeunload', handleUnload);
 
       <!-- panels -->
       <div v-if="ui.panel === 'map'" class="panel-layer">
-        <MapPanel :player="ui.minimap" @close="closePanel" />
+        <MapPanel :player="ui.minimap" :waypoint="ui.waypoint" @waypoint="onMapWaypoint" @close="closePanel" />
       </div>
-      <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" />
+      <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" @guide="(id: string) => guideToQuest(id, true)" />
       <PassportPanel v-else-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ResidentCardPanel v-else-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ShopPanel v-else-if="ui.panel === 'shop'" @close="closePanel" />

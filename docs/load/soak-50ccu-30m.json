@@ -1,0 +1,757 @@
+{
+  "scenario": "room",
+  "base": "http://api:8080",
+  "duration_s": 1800,
+  "params": {
+    "ccu": 50,
+    "grid_spacing_m": 35,
+    "hz": 10
+  },
+  "summary": {
+    "api_cpu_pct_of_one_core": 9.9,
+    "avg_gap_ms": 99.5,
+    "avg_peers_in_aoi": 16,
+    "avg_server_skew_ms": 3.7,
+    "ccu": 50,
+    "connect_max_ms": 8.6,
+    "connect_p50_ms": 6.7,
+    "connected": 50,
+    "goroutines_after": 111,
+    "goroutines_before": 18,
+    "hz": 10,
+    "max_gap_ms": 159,
+    "msg_per_client_s": 10,
+    "pass_criteria": "all connected + welcome, no read errors, RSS growth \u003c 50%, peers within 100 m AOI",
+    "read_errors": 0,
+    "rss_after_mb": 46.4,
+    "rss_before_mb": 316.1,
+    "rss_growth_pct": -85.32,
+    "welcome_ok": 50
+  },
+  "samples": [
+    {
+      "cpu_s": 4.8,
+      "goroutines": 167,
+      "rss_mb": 43.9,
+      "t_s": 15
+    },
+    {
+      "cpu_s": 6.3,
+      "goroutines": 166,
+      "rss_mb": 45.9,
+      "t_s": 30
+    },
+    {
+      "cpu_s": 7.8,
+      "goroutines": 166,
+      "rss_mb": 45.5,
+      "t_s": 45
+    },
+    {
+      "cpu_s": 9.2,
+      "goroutines": 167,
+      "rss_mb": 45,
+      "t_s": 60
+    },
+    {
+      "cpu_s": 10.8,
+      "goroutines": 167,
+      "rss_mb": 44.4,
+      "t_s": 75
+    },
+    {
+      "cpu_s": 12.3,
+      "goroutines": 165,
+      "rss_mb": 45,
+      "t_s": 90
+    },
+    {
+      "cpu_s": 13.8,
+      "goroutines": 166,
+      "rss_mb": 45.1,
+      "t_s": 105
+    },
+    {
+      "cpu_s": 15.2,
+      "goroutines": 165,
+      "rss_mb": 45.2,
+      "t_s": 120
+    },
+    {
+      "cpu_s": 16.8,
+      "goroutines": 166,
+      "rss_mb": 44.5,
+      "t_s": 135
+    },
+    {
+      "cpu_s": 18.4,
+      "goroutines": 166,
+      "rss_mb": 45.1,
+      "t_s": 150
+    },
+    {
+      "cpu_s": 19.9,
+      "goroutines": 165,
+      "rss_mb": 44.7,
+      "t_s": 165
+    },
+    {
+      "cpu_s": 21.6,
+      "goroutines": 166,
+      "rss_mb": 44.7,
+      "t_s": 180
+    },
+    {
+      "cpu_s": 23.2,
+      "goroutines": 165,
+      "rss_mb": 44.9,
+      "t_s": 195
+    },
+    {
+      "cpu_s": 24.8,
+      "goroutines": 166,
+      "rss_mb": 44.5,
+      "t_s": 210
+    },
+    {
+      "cpu_s": 26.5,
+      "goroutines": 165,
+      "rss_mb": 44.3,
+      "t_s": 225
+    },
+    {
+      "cpu_s": 28.2,
+      "goroutines": 166,
+      "rss_mb": 44.6,
+      "t_s": 240
+    },
+    {
+      "cpu_s": 29.8,
+      "goroutines": 166,
+      "rss_mb": 44.2,
+      "t_s": 255
+    },
+    {
+      "cpu_s": 31.4,
+      "goroutines": 165,
+      "rss_mb": 44.6,
+      "t_s": 270
+    },
+    {
+      "cpu_s": 33.1,
+      "goroutines": 166,
+      "rss_mb": 44.3,
+      "t_s": 285
+    },
+    {
+      "cpu_s": 34.5,
+      "goroutines": 165,
+      "rss_mb": 44.2,
+      "t_s": 300
+    },
+    {
+      "cpu_s": 35.9,
+      "goroutines": 165,
+      "rss_mb": 44.9,
+      "t_s": 315
+    },
+    {
+      "cpu_s": 37.4,
+      "goroutines": 166,
+      "rss_mb": 44.4,
+      "t_s": 330
+    },
+    {
+      "cpu_s": 39,
+      "goroutines": 165,
+      "rss_mb": 44.7,
+      "t_s": 345
+    },
+    {
+      "cpu_s": 40.5,
+      "goroutines": 165,
+      "rss_mb": 44.3,
+      "t_s": 360
+    },
+    {
+      "cpu_s": 42,
+      "goroutines": 165,
+      "rss_mb": 44.5,
+      "t_s": 375
+    },
+    {
+      "cpu_s": 43.5,
+      "goroutines": 166,
+      "rss_mb": 44.3,
+      "t_s": 390
+    },
+    {
+      "cpu_s": 45,
+      "goroutines": 165,
+      "rss_mb": 44.4,
+      "t_s": 405
+    },
+    {
+      "cpu_s": 46.5,
+      "goroutines": 166,
+      "rss_mb": 44.4,
+      "t_s": 420
+    },
+    {
+      "cpu_s": 48.1,
+      "goroutines": 166,
+      "rss_mb": 44.6,
+      "t_s": 435
+    },
+    {
+      "cpu_s": 49.5,
+      "goroutines": 164,
+      "rss_mb": 45.2,
+      "t_s": 450
+    },
+    {
+      "cpu_s": 50.9,
+      "goroutines": 165,
+      "rss_mb": 44.8,
+      "t_s": 465
+    },
+    {
+      "cpu_s": 52.5,
+      "goroutines": 166,
+      "rss_mb": 44.9,
+      "t_s": 480
+    },
+    {
+      "cpu_s": 53.9,
+      "goroutines": 165,
+      "rss_mb": 45.3,
+      "t_s": 495
+    },
+    {
+      "cpu_s": 55.5,
+      "goroutines": 166,
+      "rss_mb": 45.4,
+      "t_s": 510
+    },
+    {
+      "cpu_s": 56.8,
+      "goroutines": 165,
+      "rss_mb": 45.4,
+      "t_s": 525
+    },
+    {
+      "cpu_s": 58.1,
+      "goroutines": 165,
+      "rss_mb": 45.2,
+      "t_s": 540
+    },
+    {
+      "cpu_s": 59.5,
+      "goroutines": 165,
+      "rss_mb": 45,
+      "t_s": 555
+    },
+    {
+      "cpu_s": 60.9,
+      "goroutines": 165,
+      "rss_mb": 45,
+      "t_s": 570
+    },
+    {
+      "cpu_s": 62.4,
+      "goroutines": 166,
+      "rss_mb": 45.8,
+      "t_s": 585
+    },
+    {
+      "cpu_s": 63.8,
+      "goroutines": 166,
+      "rss_mb": 44.9,
+      "t_s": 600
+    },
+    {
+      "cpu_s": 65,
+      "goroutines": 165,
+      "rss_mb": 45.3,
+      "t_s": 615
+    },
+    {
+      "cpu_s": 66.3,
+      "goroutines": 165,
+      "rss_mb": 44.7,
+      "t_s": 630
+    },
+    {
+      "cpu_s": 67.9,
+      "goroutines": 166,
+      "rss_mb": 44.8,
+      "t_s": 645
+    },
+    {
+      "cpu_s": 69.4,
+      "goroutines": 166,
+      "rss_mb": 44.8,
+      "t_s": 660
+    },
+    {
+      "cpu_s": 71,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 675
+    },
+    {
+      "cpu_s": 72.6,
+      "goroutines": 166,
+      "rss_mb": 44.6,
+      "t_s": 690
+    },
+    {
+      "cpu_s": 73.9,
+      "goroutines": 166,
+      "rss_mb": 44.7,
+      "t_s": 705
+    },
+    {
+      "cpu_s": 75.1,
+      "goroutines": 167,
+      "rss_mb": 45.1,
+      "t_s": 720
+    },
+    {
+      "cpu_s": 76.3,
+      "goroutines": 165,
+      "rss_mb": 45,
+      "t_s": 735
+    },
+    {
+      "cpu_s": 77.4,
+      "goroutines": 166,
+      "rss_mb": 45,
+      "t_s": 750
+    },
+    {
+      "cpu_s": 78.7,
+      "goroutines": 166,
+      "rss_mb": 44.9,
+      "t_s": 765
+    },
+    {
+      "cpu_s": 80.1,
+      "goroutines": 165,
+      "rss_mb": 45.5,
+      "t_s": 780
+    },
+    {
+      "cpu_s": 81.4,
+      "goroutines": 166,
+      "rss_mb": 44.8,
+      "t_s": 795
+    },
+    {
+      "cpu_s": 82.9,
+      "goroutines": 169,
+      "rss_mb": 78.7,
+      "t_s": 810
+    },
+    {
+      "cpu_s": 84.3,
+      "goroutines": 166,
+      "rss_mb": 45.8,
+      "t_s": 825
+    },
+    {
+      "cpu_s": 85.6,
+      "goroutines": 166,
+      "rss_mb": 45.4,
+      "t_s": 840
+    },
+    {
+      "cpu_s": 87.1,
+      "goroutines": 169,
+      "rss_mb": 88.2,
+      "t_s": 855
+    },
+    {
+      "cpu_s": 88.6,
+      "goroutines": 166,
+      "rss_mb": 46.4,
+      "t_s": 870
+    },
+    {
+      "cpu_s": 90.1,
+      "goroutines": 166,
+      "rss_mb": 45.6,
+      "t_s": 885
+    },
+    {
+      "cpu_s": 91.4,
+      "goroutines": 165,
+      "rss_mb": 46.1,
+      "t_s": 900
+    },
+    {
+      "cpu_s": 93,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 915
+    },
+    {
+      "cpu_s": 94.6,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 930
+    },
+    {
+      "cpu_s": 96.1,
+      "goroutines": 166,
+      "rss_mb": 45.8,
+      "t_s": 945
+    },
+    {
+      "cpu_s": 96.9,
+      "goroutines": 166,
+      "rss_mb": 46.3,
+      "t_s": 960
+    },
+    {
+      "cpu_s": 97.3,
+      "goroutines": 165,
+      "rss_mb": 46.3,
+      "t_s": 975
+    },
+    {
+      "cpu_s": 98.2,
+      "goroutines": 165,
+      "rss_mb": 45.9,
+      "t_s": 990
+    },
+    {
+      "cpu_s": 99.7,
+      "goroutines": 166,
+      "rss_mb": 77.7,
+      "t_s": 1005
+    },
+    {
+      "cpu_s": 101.1,
+      "goroutines": 166,
+      "rss_mb": 102.6,
+      "t_s": 1020
+    },
+    {
+      "cpu_s": 102.7,
+      "goroutines": 165,
+      "rss_mb": 47.2,
+      "t_s": 1035
+    },
+    {
+      "cpu_s": 104.4,
+      "goroutines": 165,
+      "rss_mb": 45.9,
+      "t_s": 1050
+    },
+    {
+      "cpu_s": 106,
+      "goroutines": 166,
+      "rss_mb": 46.3,
+      "t_s": 1065
+    },
+    {
+      "cpu_s": 107.7,
+      "goroutines": 166,
+      "rss_mb": 46.4,
+      "t_s": 1080
+    },
+    {
+      "cpu_s": 109.2,
+      "goroutines": 166,
+      "rss_mb": 46.1,
+      "t_s": 1095
+    },
+    {
+      "cpu_s": 110.9,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 1110
+    },
+    {
+      "cpu_s": 112.5,
+      "goroutines": 166,
+      "rss_mb": 46.3,
+      "t_s": 1125
+    },
+    {
+      "cpu_s": 114,
+      "goroutines": 166,
+      "rss_mb": 46.1,
+      "t_s": 1140
+    },
+    {
+      "cpu_s": 115.4,
+      "goroutines": 166,
+      "rss_mb": 47,
+      "t_s": 1155
+    },
+    {
+      "cpu_s": 116.9,
+      "goroutines": 165,
+      "rss_mb": 45.8,
+      "t_s": 1170
+    },
+    {
+      "cpu_s": 118.4,
+      "goroutines": 165,
+      "rss_mb": 46.1,
+      "t_s": 1185
+    },
+    {
+      "cpu_s": 119.9,
+      "goroutines": 165,
+      "rss_mb": 46.6,
+      "t_s": 1200
+    },
+    {
+      "cpu_s": 121.3,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1215
+    },
+    {
+      "cpu_s": 122.8,
+      "goroutines": 166,
+      "rss_mb": 46.3,
+      "t_s": 1230
+    },
+    {
+      "cpu_s": 124.3,
+      "goroutines": 166,
+      "rss_mb": 45.9,
+      "t_s": 1245
+    },
+    {
+      "cpu_s": 125.7,
+      "goroutines": 165,
+      "rss_mb": 46.6,
+      "t_s": 1260
+    },
+    {
+      "cpu_s": 127.2,
+      "goroutines": 166,
+      "rss_mb": 46.4,
+      "t_s": 1275
+    },
+    {
+      "cpu_s": 128.7,
+      "goroutines": 166,
+      "rss_mb": 46.3,
+      "t_s": 1290
+    },
+    {
+      "cpu_s": 130.2,
+      "goroutines": 166,
+      "rss_mb": 45.8,
+      "t_s": 1305
+    },
+    {
+      "cpu_s": 131.7,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1320
+    },
+    {
+      "cpu_s": 133.2,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1335
+    },
+    {
+      "cpu_s": 134.7,
+      "goroutines": 166,
+      "rss_mb": 45.8,
+      "t_s": 1350
+    },
+    {
+      "cpu_s": 136.1,
+      "goroutines": 166,
+      "rss_mb": 45.6,
+      "t_s": 1365
+    },
+    {
+      "cpu_s": 137.6,
+      "goroutines": 166,
+      "rss_mb": 46.4,
+      "t_s": 1380
+    },
+    {
+      "cpu_s": 139.1,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1395
+    },
+    {
+      "cpu_s": 140.6,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 1410
+    },
+    {
+      "cpu_s": 142.2,
+      "goroutines": 166,
+      "rss_mb": 46.3,
+      "t_s": 1425
+    },
+    {
+      "cpu_s": 143.7,
+      "goroutines": 165,
+      "rss_mb": 45.9,
+      "t_s": 1440
+    },
+    {
+      "cpu_s": 145.3,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 1455
+    },
+    {
+      "cpu_s": 146.9,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1470
+    },
+    {
+      "cpu_s": 148.6,
+      "goroutines": 165,
+      "rss_mb": 46.1,
+      "t_s": 1485
+    },
+    {
+      "cpu_s": 150.2,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 1500
+    },
+    {
+      "cpu_s": 151.6,
+      "goroutines": 165,
+      "rss_mb": 45.9,
+      "t_s": 1515
+    },
+    {
+      "cpu_s": 153.1,
+      "goroutines": 165,
+      "rss_mb": 46.3,
+      "t_s": 1530
+    },
+    {
+      "cpu_s": 154.8,
+      "goroutines": 166,
+      "rss_mb": 46.4,
+      "t_s": 1545
+    },
+    {
+      "cpu_s": 156.5,
+      "goroutines": 165,
+      "rss_mb": 46.1,
+      "t_s": 1560
+    },
+    {
+      "cpu_s": 158.1,
+      "goroutines": 166,
+      "rss_mb": 46.5,
+      "t_s": 1575
+    },
+    {
+      "cpu_s": 159.8,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1590
+    },
+    {
+      "cpu_s": 161.4,
+      "goroutines": 165,
+      "rss_mb": 46.2,
+      "t_s": 1605
+    },
+    {
+      "cpu_s": 163.1,
+      "goroutines": 166,
+      "rss_mb": 46.1,
+      "t_s": 1620
+    },
+    {
+      "cpu_s": 164.8,
+      "goroutines": 165,
+      "rss_mb": 46.5,
+      "t_s": 1635
+    },
+    {
+      "cpu_s": 166.3,
+      "goroutines": 164,
+      "rss_mb": 46.2,
+      "t_s": 1650
+    },
+    {
+      "cpu_s": 167.7,
+      "goroutines": 165,
+      "rss_mb": 46.5,
+      "t_s": 1665
+    },
+    {
+      "cpu_s": 169.1,
+      "goroutines": 166,
+      "rss_mb": 46.4,
+      "t_s": 1680
+    },
+    {
+      "cpu_s": 170.8,
+      "goroutines": 165,
+      "rss_mb": 46,
+      "t_s": 1695
+    },
+    {
+      "cpu_s": 172.4,
+      "goroutines": 166,
+      "rss_mb": 46.6,
+      "t_s": 1710
+    },
+    {
+      "cpu_s": 174,
+      "goroutines": 166,
+      "rss_mb": 46.2,
+      "t_s": 1725
+    },
+    {
+      "cpu_s": 175.7,
+      "goroutines": 166,
+      "rss_mb": 47,
+      "t_s": 1740
+    },
+    {
+      "cpu_s": 176.9,
+      "goroutines": 165,
+      "rss_mb": 46,
+      "t_s": 1755
+    },
+    {
+      "cpu_s": 178.2,
+      "goroutines": 166,
+      "rss_mb": 45.9,
+      "t_s": 1770
+    },
+    {
+      "cpu_s": 179.8,
+      "goroutines": 166,
+      "rss_mb": 46,
+      "t_s": 1785
+    },
+    {
+      "cpu_s": 181.3,
+      "goroutines": 166,
+      "rss_mb": 46.6,
+      "t_s": 1800
+    }
+  ],
+  "verdict": "PASS",
+  "notes": [
+    "bots run in one process on the same machine; latency is loopback only; grid spacing keeps AOI peers realistic"
+  ]
+}
