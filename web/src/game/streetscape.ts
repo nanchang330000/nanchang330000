@@ -20,7 +20,7 @@ export interface StreetPropSpot {
 
 const PROP_SIZE: Record<StreetPropKind, { w: number; d: number; h: number }> = {
   bench: { w: 2.1, d: 0.72, h: 0.98 },
-  planter: { w: 2.4, d: 1.0, h: 0.86 },
+  planter: { w: 2.4, d: 1.0, h: 1.3 },
   bin: { w: 0.6, d: 0.52, h: 1.0 },
 };
 

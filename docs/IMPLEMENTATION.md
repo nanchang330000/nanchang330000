@@ -2,6 +2,14 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 围栏、栏杆与未碰撞物件补齐（2026-12-22）
+
+- 排查结论：全场景可见实体与碰撞注册逐一对照后，以下物件此前可直接穿过：三座跨江大桥的桥面护栏/栏杆（`addDeck` 仅渲染）、三座桥面路灯、红谷隧道洞口翼墙/门柱/引道混凝土护栏与门架灯杆、`landuse.json` 与公园/林地散布的 4,866 棵乔木（仅实例化渲染，未进入 `treeMap`）、秋水广场东侧临江栏杆与栈道花箱、八一广场四片绿篱围合草坪、绿地 303 八条花带与两处入口倒影池、万寿宫铜香炉/石灯/牌坊石鼓、佑民寺前庭石灯与入口灯柱、绳金塔门前两座石灯、八一起义纪念馆门廊柱与展翼雨棚柱；另有街边花箱 0.86 m、公寓花箱 0.62 m 低于跳跃最高点（约 0.9 m）可跳过。
+- 碰撞补齐：`bridges.ts` 新增 `bridgeColliders(bridges)`，沿用与渲染完全相同的桥面坐标系（局部 +x 沿桥、`len = span + 80`）输出桥面护栏盒（`h 1.12`）、桥面灯杆圆、隧道引道护栏/门柱/翼墙（含局部偏航）/门架与洞口灯杆，`engine.ts` 并入 `staticColliders`；`collision.ts` 新增 `treeCollider(spot)`，`engine.ts` 对 `scatterLanduseTrees` 结果建 `ColliderIndex` 并在 `nearbyColliders` 查询，与瓦片树木共用同一树干半径与高度；`content/landmark_colliders.json` 为上述地标物件追加 37 个碰撞形状（八一广场东北侧草坪盒避开武商 L 形轮廓巨大 OBB 的角落 1 m）；`streetscape.ts` 花箱 `h` 提至 1.3、`apartmentSite.ts` 门廊花箱提至 1.15，均高于跳跃顶点。
+- 保持不变：公园草坪与 0.14 m 石质路缘仍可行走（`greenery.test.ts` 明确校验）；秋水广场 0.55 m 观景平台与 0.35 m 栈道仍可跳上；隧道洞口中央保持通行以不破坏过江与盖戳。
+- 测试：`bridges.test.ts` 验证护栏横向阻挡、车辆车道留空、护栏不可跳过、隧道洞口可通行而护栏/门柱阻挡、真实 manifest 每座桥都有高于 0.9 m 的碰撞体；`collision.test.ts` 验证秋水东侧栏杆在跳跃高度仍阻挡、新增地标物件全部实体且不可跳越、香炉与入口灯柱步行受阻；`landuse.test.ts` 验证全部散布乔木都有树干碰撞且行走被挡。
+- 验证（本机，2026-12-22）：`npm run test -- --run` 33 文件 174 项通过；`npm run typecheck`、`npm run build` 通过；`node scripts/budget-check.mjs` 全项 ok（总 JS gzip 532,335 B、入口 407,459 B）；`python3 -m unittest discover -s pipeline -p 'test_*.py'` 24 项通过；`python3 scripts/verify-world.py` 通过，世界包数值未变（`road_overlaps=0`、8,395 栋、单瓦片最多 45,015 三角面）。
+
 ## 建筑不得压在路面：生成过滤、填充密采样与门禁（2026-12-22）
 
 - 根因：`build_world.py` 只剔除横穿路面的地下站/天桥壳，不检查普通 OSM 建筑轮廓与渲染路面走廊的相交；`infill.ts` 仅用中心与 8 个点按 2.5 m 采样 `isNearRoad`，长边可跨过窄路。审计发现 649 栋已发布瓦片建筑与渲染路面走廊重叠（591 栋内部 + 58 栋地图边缘，其中 184 栋穿透 >2 m），以及 3 栋程序化填充建筑压路。

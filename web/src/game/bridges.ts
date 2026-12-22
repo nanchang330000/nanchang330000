@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { Collider } from './worldMath';
 
 export interface BridgeDef {
   id: string;
@@ -429,6 +430,72 @@ function buildNightStrip(bridge: BridgeDef, meta: BridgeMeta, len: number, span:
 }
 
 /** Detailed procedural bridge group, local +x along bridge, centred on the midpoint. */
+/** Render-space bridge frame shared by geometry and colliders: local +x along the deck. */
+function bridgeFrame(b: BridgeDef) {
+  const dx = b.x2 - b.x1;
+  const dz = b.z2 - b.z1;
+  const span = Math.hypot(dx, dz);
+  const len = span + 80;
+  const half = b.half_width;
+  const yaw = -Math.atan2(dz, dx);
+  const cx = (b.x1 + b.x2) / 2;
+  const cz = (b.z1 + b.z2) / 2;
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  const toWorld = (lx: number, lz: number): [number, number] => [cx + lx * cos + lz * sin, cz - lx * sin + lz * cos];
+  return { span, len, half, yaw, toWorld };
+}
+
+/**
+ * Solid colliders matching the rendered bridge and tunnel geometry: deck
+ * parapets/rails (too tall to jump), deck lamp posts, and the tunnel approach
+ * barrier walls, portal jambs, wing walls, gantry posts and portal lamp poles.
+ */
+export function bridgeColliders(bridges: BridgeDef[]): Collider[] {
+  const out: Collider[] = [];
+  for (const b of bridges) {
+    const f = bridgeFrame(b);
+    const pushBox = (lx: number, lz: number, w: number, d: number, h: number, yawLocal = 0): void => {
+      const [x, z] = f.toWorld(lx, lz);
+      out.push({ shape: 'box', x, z, w, d, h, yaw: f.yaw + yawLocal });
+    };
+    const pushCircle = (lx: number, lz: number, r: number, h: number): void => {
+      const [x, z] = f.toWorld(lx, lz);
+      out.push({ shape: 'circle', x, z, r, h });
+    };
+    if (b.kind === 'tunnel') {
+      const mouthHalf = Math.max(9, f.half - 7.5);
+      for (const end of [-1, 1]) {
+        const px = (end * f.span) / 2;
+        for (const side of [-1, 1]) {
+          // concrete barrier + steel rail along the approach
+          pushBox(px + end * 40.5, side * (mouthHalf + 2.9), 75, 0.4, 1.15);
+          // portal jamb and sloped wing wall
+          pushBox(px, side * (mouthHalf + 1.6), 4.2, 3.2, 6.9);
+          pushBox(px + end * 4.7, side * (mouthHalf + 2.25), 5.4, 0.5, 2.9, side * end * 0.32);
+          // overhead sign gantry post and portal lamp pole
+          pushCircle(px + end * 2.25, side * 5.9, 0.2, 6.2);
+          pushCircle(px + end * 4.6, side * (mouthHalf + 2.6), 0.18, 4.8);
+        }
+      }
+      continue;
+    }
+    const cable = b.id === 'br_bayidaqiao' || b.id === 'br_chaoyangdaqiao';
+    for (const side of [-1, 1]) {
+      // parapet + top rail at the deck edge
+      pushBox(0, side * (f.half - 0.34), f.len, 0.42, 1.12);
+    }
+    const spacing = cable ? 74 : 68;
+    const lamps = Math.max(2, Math.round(f.len / spacing));
+    for (let i = 0; i <= lamps; i++) {
+      const lx = -f.len / 2 + 18 + (i * (f.len - 36)) / lamps;
+      const sides = i % 2 === 0 ? [1, -1] : cable ? [1, -1] : [1];
+      for (const side of sides) pushCircle(lx, side * (f.half - 1.1), 0.2, 5.3);
+    }
+  }
+  return out;
+}
+
 export function buildBridge(bridge: BridgeDef): THREE.Group {
   const group = new THREE.Group();
   group.name = `bridge_${bridge.id}`;
