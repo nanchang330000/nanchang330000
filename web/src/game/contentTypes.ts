@@ -30,7 +30,7 @@ export interface MinigameConfig {
   hotspot?: { start: string; end: string; multiplier: number };
 }
 export interface GameEvent {
-  id: string; name: string; kind: 'fountain' | 'flag' | 'fireworks'; days: string[]; start: string; duration_s: number;
+  id: string; name: string; kind: 'fountain' | 'flag' | 'fireworks'; days?: string[]; dates?: string[]; start: string; duration_s: number;
   landmark_id: string; radius_m: number; min_stay_s: number; reward: number; flag: string;
 }
 export interface DignityZone { id: string; name: string; speed_limit_mps: number; polygon: [number, number][] }

@@ -9,7 +9,7 @@ import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from
 import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
-import { eventWindow, formatCountdown } from './events';
+import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
@@ -60,7 +60,7 @@ export interface EngineCallbacks {
   onEventHint(text: string | null): void;
   onFountainWindow(active: boolean): void;
   onFlagWindow(active: boolean): void;
-  onFireworksWindow(active: boolean): void;
+  onFireworksWindow(active: boolean, name?: string): void;
   onFerris(active: boolean): void;
   onBootReady(loadMs: number): void;
   onBootProgress?(loaded: number, total: number): void;
@@ -2408,34 +2408,33 @@ export class Engine {
       if (this.fountainJets) this.fountainJets.visible = false;
       this.cb.onFountainWindow(false);
     }
-    // fireworks over the Ganjiang (Saturday 20:30 by default)
-    const fwEv = this.content.events.find((e) => e.kind === 'fireworks');
-    let fwActive = false;
+    // fireworks over the Ganjiang (weekly Saturday plus festival date rules)
+    const fwEvents = this.content.events.filter((e) => e.kind === 'fireworks' && flags[e.flag || 'fireworks_enabled'] !== false);
+    const activeFw = activeEventOfKind(fwEvents, 'fireworks', serverNow);
+    const preview = now < this.fireworks.previewUntil && fwEvents.length > 0;
+    const fwActive = activeFw !== null || preview;
     let fwHint = '';
-    if (fwEv && flags[fwEv.flag || 'fireworks_enabled'] !== false) {
-      const win = eventWindow(fwEv, serverNow);
-      const preview = now < this.fireworks.previewUntil;
-      fwActive = win.active || preview;
-      if (win.active) {
-        fwHint = `${fwEv.name}进行中 · 还剩 ${formatCountdown(win.endsInMs)}`;
-        const lm = this.content.landmarks.find((l) => l.id === fwEv.landmark_id);
-        const d = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) : Infinity;
-        if (lm && d <= fwEv.radius_m) {
-          if (!this.fireworks.inRadiusSince) this.fireworks.inRadiusSince = Date.now();
-          const dayKey = `${fwEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
-          if (Date.now() - this.fireworks.inRadiusSince >= fwEv.min_stay_s * 1000 && this.fireworks.attendedKey !== dayKey) {
-            this.fireworks.attendedKey = dayKey;
-            void this.attendFireworks(fwEv.id);
-          }
-        } else {
-          this.fireworks.inRadiusSince = 0;
+    if (activeFw) {
+      const { event: fwEv, win } = activeFw;
+      fwHint = `${fwEv.name}进行中 · 还剩 ${formatCountdown(win.endsInMs)}`;
+      const lm = this.content.landmarks.find((l) => l.id === fwEv.landmark_id);
+      const d = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) : Infinity;
+      if (lm && d <= fwEv.radius_m) {
+        if (!this.fireworks.inRadiusSince) this.fireworks.inRadiusSince = Date.now();
+        const dayKey = `${fwEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
+        if (Date.now() - this.fireworks.inRadiusSince >= fwEv.min_stay_s * 1000 && this.fireworks.attendedKey !== dayKey) {
+          this.fireworks.attendedKey = dayKey;
+          void this.attendFireworks(fwEv.id);
         }
       } else {
         this.fireworks.inRadiusSince = 0;
       }
+    } else {
+      this.fireworks.inRadiusSince = 0;
     }
     if (this.fireworksGroup) this.fireworksGroup.visible = fwActive;
-    this.cb.onFireworksWindow(fwActive);
+    const fwName = activeFw?.event.name ?? (preview ? (fwEvents[0]?.name ?? '秋水广场周末烟花') : undefined);
+    this.cb.onFireworksWindow(fwActive, fwName);
     const combinedHint = hint || fwHint;
     if (combinedHint !== this.eventHintShown) {
       this.eventHintShown = combinedHint;
@@ -2477,7 +2476,10 @@ export class Engine {
   private async attendFireworks(eventId: string): Promise<void> {
     try {
       const res = await this.store.attendEvent(eventId);
-      if (res.granted) this.store.toast(`秋水广场周末烟花到场奖励，洪城币 +${res.reward}`, 'success');
+      if (res.granted) {
+        const name = this.content.events.find((e) => e.id === eventId)?.name ?? '秋水广场烟花';
+        this.store.toast(`${name}到场奖励，洪城币 +${res.reward}`, 'success');
+      }
     } catch {
       this.fireworks.attendedKey = '';
     }

@@ -130,8 +130,10 @@ def main():
         page.locator(".calendar-card").first.click()
         page.wait_for_timeout(400)
         cal_text = page.locator(".panel").inner_text()
-        check("event calendar lists three events",
-              "城市活动日历" in cal_text and "秋水广场喷泉" in cal_text and "八一广场升旗观礼" in cal_text and "秋水广场周末烟花" in cal_text, cal_text[:250])
+        check("event calendar lists all events including festival fireworks",
+              "城市活动日历" in cal_text and "秋水广场喷泉" in cal_text and "八一广场升旗观礼" in cal_text
+              and "秋水广场周末烟花" in cal_text and "八一建军节赣江焰火" in cal_text
+              and "国庆赣江烟花" in cal_text and "跨年赣江烟花" in cal_text, cal_text[:250])
         shot(page, "ui-calendar.png")
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)

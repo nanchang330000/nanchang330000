@@ -56,7 +56,7 @@ python3 scripts/ui_smoke.py http://127.0.0.1:5173
 
 | 项 | 原因 / 现状 | 下一步 |
 |---|---|---|
-| KTX2 贴图 | 本机未安装 `toktx` / KTX2 外部转换工具链；立面贴图仅约 1 KB/瓦片，改 KTX2 缺少实益 | 在 tools 容器加入 gltf-transform KTX2 子命令与 KTX2Loader 后再评估 |
+| KTX2 贴图 | 已排查：`gltf-transform etc1s/uastc` 需 Khronos KTX-Software `ktx` CLI（未在宿主与 tools 镜像安装）；实测抽样转码后 KTX2 体积为 PNG 的 1.6–1.8 倍，另需 571 KB basis transcoder，而当前图集仅 2–8 KB/张，维持 PNG 更划算 | 暂不转换；未来图集变大或写实化时再接 KTX-Software 与 KTX2Loader 重新评估 |
 | Blender 地标模型 | 本机无 Blender；12 个地标保留了 `landmarks.ts` 程序化低模，GLTFLoader 路径已具备 | 由美术按现有地标 ID 产出 GLB 后放入 `web/public/models/` 并在 `landmarks.ts` 替换 |
 | 方言语音母语录音 | 需要本地母语者录音，机器无法替代；现有 24 条 TTS 占位同名可替换 | 按 `content.json` 的 voice id 录制同名 `.m4a` 覆盖 `web/public/voices/` |
 | 独立轮渡线路 | 水上交通由「滕王阁号」游船覆盖，未新增第二组码头与航线 | 若产品坚持独立轮渡，补内容 `cruises` 新码头坐标与 UI 区分 |

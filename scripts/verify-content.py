@@ -58,9 +58,29 @@ for t in content["landmark_tasks"]:
     for q in t.get("questions", []):
         if not (0 <= q.get("answer_index", -1) < len(q.get("options", []))):
             errors.append(f"task {t['id']}: answer_index out of range")
+weekday_names = {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+month_lengths = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+month_day_re = re.compile(r"^([0-9]{2})-([0-9]{2})$")
 for e in content["events"]:
     if e["landmark_id"] not in landmark_ids:
         errors.append(f"event {e['id']}: unknown landmark")
+    ev_days = e.get("days", [])
+    ev_dates = e.get("dates", [])
+    if not isinstance(ev_days, list) or any(d not in weekday_names for d in ev_days):
+        errors.append(f"event {e['id']}: unknown weekday in days")
+    if not isinstance(ev_dates, list):
+        errors.append(f"event {e['id']}: dates must be a list")
+        ev_dates = []
+    for d in ev_dates:
+        m = month_day_re.match(str(d))
+        valid = False
+        if m:
+            mo, day = int(m.group(1)), int(m.group(2))
+            valid = 1 <= mo <= 12 and 1 <= day <= month_lengths[mo - 1]
+        if not valid:
+            errors.append(f"event {e['id']}: invalid date {d}")
+    if not ev_days and not ev_dates:
+        errors.append(f"event {e['id']}: needs days or dates")
 for d in content["dignity_content"]:
     if not d.get("reviewed_by") or not d.get("reviewed_at"):
         errors.append(f"{d.get('id')}: missing reviewed_by or reviewed_at")

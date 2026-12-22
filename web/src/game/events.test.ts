@@ -1,10 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { eventWindow, formatCountdown, formatEventSchedule, nextEventStart } from './events';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { activeEventOfKind, eventWindow, formatCountdown, formatEventSchedule, nextEventStart } from './events';
+import type { GameEvent } from './contentTypes';
 
 const fountain = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], start: '19:30', duration_s: 600 };
 const flag = { days: ['sat', 'sun'], start: '08:00', duration_s: 1200 };
 const fireworks = { days: ['sat'], start: '20:30', duration_s: 300 };
+const army = { days: [], dates: ['08-01'], start: '20:00', duration_s: 300 };
+const national = {
+  days: [], dates: ['10-01', '10-02', '10-03', '10-04', '10-05', '10-06', '10-07'],
+  start: '20:30', duration_s: 300,
+};
+const newYear = { days: [], dates: ['12-31'], start: '23:30', duration_s: 1800 };
 const cst = (day: number, hh: number, mm: number, ss = 0) => new Date(Date.UTC(2026, 11, day, hh - 8, mm, ss));
+const cstAt = (y: number, mo: number, day: number, hh: number, mm: number, ss = 0) => new Date(Date.UTC(y, mo, day, hh - 8, mm, ss));
 
 describe('eventWindow', () => {
   it('fountain window boundaries', () => {
@@ -57,5 +67,69 @@ describe('nextEventStart & schedule labels', () => {
     expect(formatEventSchedule(fountain)).toBe('每天 19:30 · 约 10 分钟');
     expect(formatEventSchedule(flag)).toBe('周末 08:00 · 约 20 分钟');
     expect(formatEventSchedule(fireworks)).toBe('周六 20:30 · 约 5 分钟');
+  });
+
+  it('formats date-rule schedules', () => {
+    expect(formatEventSchedule(army)).toBe('8 月 1 日 20:00 · 约 5 分钟');
+    expect(formatEventSchedule(national)).toBe('10 月 1 日–7 日 20:30 · 约 5 分钟');
+    expect(formatEventSchedule(newYear)).toBe('12 月 31 日 23:30 · 约 30 分钟');
+    expect(formatEventSchedule({ days: [], dates: ['10-01', '10-03'], start: '20:00', duration_s: 300 }))
+      .toBe('10 月 1 日、10 月 3 日 20:00 · 约 5 分钟');
+  });
+});
+
+describe('date-rule events', () => {
+  it('eventWindow matches festival month-day boundaries', () => {
+    expect(eventWindow(national, cstAt(2026, 9, 3, 20, 29, 59)).active).toBe(false);
+    expect(eventWindow(national, cstAt(2026, 9, 3, 20, 30)).active).toBe(true);
+    expect(eventWindow(national, cstAt(2026, 9, 3, 20, 35)).active).toBe(true);
+    expect(eventWindow(national, cstAt(2026, 9, 3, 20, 35, 1)).active).toBe(false);
+    expect(eventWindow(national, cstAt(2026, 9, 8, 20, 31)).dayMatches).toBe(false);
+    expect(eventWindow(national, cstAt(2026, 9, 8, 20, 31)).active).toBe(false);
+
+    expect(eventWindow(army, cstAt(2026, 7, 1, 20, 5)).active).toBe(true);
+    expect(eventWindow(army, cstAt(2026, 7, 2, 20, 5)).active).toBe(false);
+
+    expect(eventWindow(newYear, cstAt(2026, 11, 31, 23, 45)).active).toBe(true);
+    expect(eventWindow(newYear, cstAt(2027, 0, 1, 0, 0)).active).toBe(false);
+    expect(eventWindow(newYear, cstAt(2027, 0, 1, 0, 0)).dayMatches).toBe(false);
+  });
+
+  it('nextEventStart finds festival dates across the year boundary', () => {
+    const from = cstAt(2026, 11, 22, 10, 0);
+    const nextNational = nextEventStart(national, from);
+    expect(nextNational.active).toBe(false);
+    expect(nextNational.startsAt.toISOString()).toBe(cstAt(2027, 9, 1, 20, 30).toISOString());
+    const nextNewYear = nextEventStart(newYear, from);
+    expect(nextNewYear.startsAt.toISOString()).toBe(cstAt(2026, 11, 31, 23, 30).toISOString());
+    expect(nextEventStart(national, cstAt(2026, 9, 3, 20, 31)).active).toBe(true);
+  });
+
+  it('activeEventOfKind prefers an active festival event over the Saturday event', () => {
+    // 2026-10-03 is a Saturday, so both events are active at 20:31.
+    const events = [
+      { id: 'sat', kind: 'fireworks', ...fireworks },
+      { id: 'national', kind: 'fireworks', ...national },
+      { id: 'fountain', kind: 'fountain', ...fountain },
+    ];
+    const hit = activeEventOfKind(events, 'fireworks', cstAt(2026, 9, 3, 20, 31));
+    expect(hit?.event.id).toBe('national');
+    expect(hit?.win.active).toBe(true);
+    expect(activeEventOfKind(events, 'fireworks', cstAt(2026, 9, 8, 20, 31))).toBeNull();
+  });
+});
+
+describe('content event data contract', () => {
+  it('handles every shipped event whether it uses days or dates', () => {
+    const content = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as { events: GameEvent[] };
+    const now = new Date(Date.UTC(2026, 9, 3, 20 - 8, 31));
+    for (const ev of content.events) {
+      expect(() => formatEventSchedule(ev), ev.id).not.toThrow();
+      expect(() => eventWindow(ev, now), ev.id).not.toThrow();
+      expect(() => nextEventStart(ev, now), ev.id).not.toThrow();
+      expect(formatEventSchedule(ev).length, ev.id).toBeGreaterThan(5);
+    }
+    const active = activeEventOfKind(content.events, 'fireworks', now);
+    expect(active?.event.id).toBe('ev_fireworks_national_day');
   });
 });

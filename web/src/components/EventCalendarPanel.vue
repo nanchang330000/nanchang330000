@@ -11,7 +11,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 const KIND_META: Record<string, { label: string; chip: string; text: string }> = {
   fountain: { label: '喷泉', chip: 'blue', text: '秋水广场音乐喷泉，到广场 80 米内停留 30 秒可领洪城币。' },
   flag: { label: '升旗观礼', chip: 'coral', text: '周末清晨八一广场升旗观礼，庄重肃立，不骑乘载具。' },
-  fireworks: { label: '周末烟花', chip: 'gold', text: '周六晚秋水广场上空烟花，赣江两岸都能看到；到广场 220 米内停留 5 秒可领到场奖励。' },
+  fireworks: { label: '烟花', chip: 'gold', text: '秋水广场上空烟花，赣江两岸都能看到；到广场 220 米内停留 5 秒可领到场奖励。' },
 };
 
 const events = computed(() => {
@@ -51,7 +51,7 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); });
       <div class="panel-head">
         <div>
           <h2>城市活动日历</h2>
-          <div class="sub">喷泉 · 升旗观礼 · 周末烟花 · 时间均为北京时间</div>
+          <div class="sub">喷泉 · 升旗观礼 · 烟花 · 时间均为北京时间</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
