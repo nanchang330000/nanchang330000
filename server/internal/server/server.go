@@ -38,11 +38,14 @@ type Server struct {
 	content      *content.Pack
 	worldVersion string
 	hub          *Hub
+	moderation   moderationCache
 }
 
 func New(cfg config.Config, db *pgxpool.Pool, rdb *redis.Client, pack *content.Pack, worldVersion string) *Server {
 	s := &Server{cfg: cfg, db: db, rdb: rdb, content: pack, worldVersion: worldVersion}
+	s.setSensitiveWords(defaultSensitiveWords())
 	s.hub = newHub(s)
+	s.loadSensitiveWords(context.Background())
 	return s
 }
 

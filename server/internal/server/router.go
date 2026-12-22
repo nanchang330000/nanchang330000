@@ -114,6 +114,10 @@ func (s *Server) Router() *gin.Engine {
 		admin.GET("/reports", s.requireAdmin, s.handleAdminReports)
 		admin.POST("/reports/:id/resolve", s.requireAdmin, s.handleAdminResolveReport)
 
+		admin.GET("/moderation/words", s.requireAdmin, s.handleAdminModerationWords)
+		admin.PUT("/moderation/words", s.requireAdmin, s.handleAdminUpdateModerationWords)
+		admin.GET("/chat/recent", s.requireAdmin, s.handleAdminRecentChat)
+
 		admin.GET("/players", s.requireAdmin, s.handleAdminPlayers)
 		admin.GET("/players/:resident_id", s.requireAdmin, s.handleAdminPlayerDetail)
 		admin.POST("/players/:resident_id/sanctions", s.requireAdmin, s.handleAdminSanction)

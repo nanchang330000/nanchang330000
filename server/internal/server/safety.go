@@ -61,7 +61,7 @@ func (s *Server) handleReport(c *gin.Context) {
 		fail(c, 400, "invalid_param", "举报对象无效")
 		return
 	}
-	detail := filterSensitive(strings.TrimSpace(req.Detail))
+	detail := s.filterSensitive(strings.TrimSpace(req.Detail))
 	if len([]rune(detail)) > 200 {
 		fail(c, 400, "invalid_param", "补充说明最多 200 字")
 		return

@@ -55,4 +55,7 @@ export const adminApi = {
   endSeason: (id: string) => adminRequest<unknown>(`/seasons/${id}/end`, { method: 'POST' }),
   creatorSubmissions: (status = 'pending') => adminRequest<{ submissions: any[] }>(`/creator/submissions?status=${status}`),
   reviewCreator: (id: string, approve: boolean, note: string) => adminRequest<{ id: string; status: string; reward: number }>(`/creator/submissions/${id}/review`, { method: 'POST', body: JSON.stringify({ approve, note }) }),
+  moderationWords: () => adminRequest<{ words: string[] }>('/moderation/words'),
+  saveModerationWords: (words: string[]) => adminRequest<{ words: string[] }>('/moderation/words', { method: 'PUT', body: JSON.stringify({ words }) }),
+  recentChat: (limit = 100) => adminRequest<{ messages: any[]; max: number }>(`/chat/recent?limit=${limit}`),
 };

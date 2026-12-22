@@ -706,6 +706,32 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
+  /admin/api/v1/moderation/words:
+    get:
+      summary: list hot-reloadable sensitive words
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+    put:
+      summary: replace sensitive words and hot reload
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
+  /admin/api/v1/chat/recent:
+    get:
+      summary: recent broadcast chat messages
+      security: [{adminSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
 components:
   securitySchemes:
     residentSessionCookie: {type: apiKey, in: cookie, name: nc_sid}

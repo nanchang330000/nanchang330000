@@ -134,11 +134,12 @@ func (c *presenceClient) trySend(msg []byte) {
 }
 
 type Hub struct {
-	s        *Server
-	mu       sync.Mutex
-	rooms    map[string]map[*presenceClient]struct{}
-	roomList []string
-	capacity int
+	s          *Server
+	mu         sync.Mutex
+	rooms      map[string]map[*presenceClient]struct{}
+	roomList   []string
+	capacity   int
+	chatRecent []chatMessage
 }
 
 func newHub(s *Server) *Hub {
@@ -488,7 +489,7 @@ func (s *Server) handlePresence(c *gin.Context) {
 			continue
 		}
 		if m.T == "chat" {
-			s.handlePresenceChat(client, m.Scope, m.Body)
+			s.handlePresenceChat(ctx, client, m.Scope, m.Body)
 			continue
 		}
 		if m.T != "state" {

@@ -24,7 +24,7 @@ export interface ChatMessage {
   at: number;
 }
 
-export type ChatErrorCode = 'rate_limited' | 'invalid_param' | 'sensitive' | 'not_ready';
+export type ChatErrorCode = 'rate_limited' | 'invalid_param' | 'sensitive' | 'not_ready' | 'muted';
 
 export type PresenceStatus = 'connecting' | 'connected' | 'disconnected' | 'room_full' | 'banned' | 'replaced' | 'disabled';
 

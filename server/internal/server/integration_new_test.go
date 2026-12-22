@@ -548,6 +548,160 @@ func TestIntegrationFishingV2(t *testing.T) {
 	}
 }
 
+func TestIntegrationModeration(t *testing.T) {
+	env := newTestEnv(t)
+	aClient := env.newClient(t)
+	bClient := env.newClient(t)
+	admin := env.newClient(t)
+
+	ra := env.register(t, aClient, "mod_inspect_a", "巡查甲", "10.4.0.1", nil)
+	mustStatus(t, "register moderation A", ra, 201)
+	rb := env.register(t, bClient, "mod_inspect_b", "巡查乙", "10.4.0.2", nil)
+	mustStatus(t, "register moderation B", rb, 201)
+	aProfile := ra.body["profile"].(map[string]any)
+	aID := aProfile["account"].(map[string]any)["id"].(string)
+	bProfile := rb.body["profile"].(map[string]any)
+	bID := bProfile["account"].(map[string]any)["id"].(string)
+	bNo := strings.TrimSpace(bProfile["resident"].(map[string]any)["resident_no"].(string))
+
+	// Residents cannot reach the admin moderation routes.
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/admin/api/v1/moderation/words", nil},
+		{"PUT", "/admin/api/v1/moderation/words", map[string]any{"words": []string{"x"}}},
+		{"GET", "/admin/api/v1/chat/recent", nil},
+	} {
+		r := env.call(t, aClient, call.method, call.path, call.body, nil)
+		if r.status != 401 && r.status != 403 {
+			t.Errorf("resident %s %s = %d, want 401/403", call.method, call.path, r.status)
+		}
+	}
+
+	r := env.call(t, admin, "POST", "/admin/api/v1/auth/login", map[string]any{"username": "admin", "password": "Admin12345"}, nil)
+	mustStatus(t, "admin login", r, 200)
+
+	r = env.call(t, admin, "GET", "/admin/api/v1/moderation/words", nil, nil)
+	mustStatus(t, "admin list words", r, 200)
+	original := toStrings(r.body["words"].([]any))
+	for _, want := range []string{"傻逼", "fuck"} {
+		if !contains(original, want) {
+			t.Fatalf("default words missing %q: %v", want, original)
+		}
+	}
+	r = env.call(t, admin, "PUT", "/admin/api/v1/moderation/words", map[string]any{"words": []string{}}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("empty word list = %d %s, want 400 invalid_param", r.status, r.raw)
+	}
+
+	const customWord = "违禁测试词"
+	updated := append(append([]string(nil), original...), customWord)
+	r = env.call(t, admin, "PUT", "/admin/api/v1/moderation/words", map[string]any{"words": updated}, nil)
+	mustStatus(t, "admin update words", r, 200)
+	if !contains(toStrings(r.body["words"].([]any)), customWord) {
+		t.Errorf("PUT response missing custom word: %s", r.raw)
+	}
+	r = env.call(t, admin, "GET", "/admin/api/v1/moderation/words", nil, nil)
+	mustStatus(t, "admin list words after update", r, 200)
+	if !contains(toStrings(r.body["words"].([]any)), customWord) {
+		t.Errorf("GET words missing custom word after update: %s", r.raw)
+	}
+
+	cookie := chatTestCookie(t, env, aClient)
+	ws := dialChatTestConn(t, env, cookie)
+	defer func() { _ = ws.conn.Close(websocket.StatusNormalClosure, "") }()
+
+	// Chat containing the newly added custom word is rejected immediately.
+	ws.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "这里有" + customWord})
+	e := ws.waitErr(t, "custom sensitive word")
+	if e.Code != "sensitive" || e.Message != "消息包含敏感词" {
+		t.Errorf("custom sensitive error = %+v", e)
+	}
+	ws.expectNoChat(t, "custom sensitive message must not broadcast")
+
+	// Removing the word hot-reloads the cache; the same text now succeeds.
+	r = env.call(t, admin, "PUT", "/admin/api/v1/moderation/words", map[string]any{"words": original}, nil)
+	mustStatus(t, "admin restore words", r, 200)
+	time.Sleep(1600 * time.Millisecond)
+	ws.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "这里有" + customWord})
+	frame := ws.waitChat(t, "chat after word removal")
+	if frame.Message.Body != "这里有"+customWord || frame.Scope != "city" {
+		t.Errorf("chat after word removal = %+v", frame)
+	}
+
+	r = env.call(t, admin, "GET", "/admin/api/v1/chat/recent?limit=5", nil, nil)
+	mustStatus(t, "admin recent chat", r, 200)
+	if int(r.body["max"].(float64)) != 200 {
+		t.Errorf("recent chat max = %v, want 200", r.body["max"])
+	}
+	msgs := r.body["messages"].([]any)
+	if len(msgs) != 1 {
+		t.Fatalf("recent chat count = %d, want 1", len(msgs))
+	}
+	msg := msgs[0].(map[string]any)
+	if msg["id"] != frame.Message.ID || msg["from"] != aID || msg["nickname"] != "巡查甲" ||
+		msg["scope"] != "city" || msg["body"] != "这里有"+customWord {
+		t.Errorf("recent chat message unexpected: %v", msg)
+	}
+	if _, ok := msg["uniform"]; !ok {
+		t.Errorf("recent chat message missing uniform field: %v", msg)
+	}
+	if at, _ := msg["at"].(float64); at <= 0 {
+		t.Errorf("recent chat message at = %v, want unix ms", msg["at"])
+	}
+	r = env.call(t, admin, "GET", "/admin/api/v1/chat/recent?limit=0", nil, nil)
+	mustStatus(t, "admin recent chat limit clamp", r, 200)
+	if len(r.body["messages"].([]any)) != 1 {
+		t.Errorf("limit=0 should clamp to 1 message, got %s", r.raw)
+	}
+
+	// Make A and B friends so DMs are allowed.
+	r = env.call(t, aClient, "POST", "/api/v1/social/friends/requests", map[string]any{"resident_no": bNo}, nil)
+	mustStatus(t, "moderation friend request", r, 201)
+	reqID := r.body["request_id"].(string)
+	r = env.call(t, bClient, "POST", "/api/v1/social/friends/requests/"+reqID+"/respond", map[string]any{"accept": true}, nil)
+	mustStatus(t, "moderation friend accept", r, 200)
+
+	// Mute A until one hour from now.
+	r = env.call(t, admin, "POST", "/admin/api/v1/players/"+aID+"/sanctions", map[string]any{
+		"type": "mute", "reason": "聊天巡查禁言", "note": "测试",
+		"expires_at": time.Now().Add(time.Hour).Format(time.RFC3339),
+	}, nil)
+	mustStatus(t, "mute sanction", r, 201)
+	sanctionID := r.body["sanction_id"].(string)
+
+	r = env.call(t, aClient, "POST", "/api/v1/social/messages", map[string]any{"to_id": bID, "body": "被禁言后的私信"}, nil)
+	if r.status != 403 || r.body["code"] != "muted" || r.body["message"] != "你已被禁言" {
+		t.Errorf("muted dm = %d %s, want 403 muted", r.status, r.raw)
+	}
+	time.Sleep(1600 * time.Millisecond)
+	ws.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "禁言后的发言"})
+	e = ws.waitErr(t, "muted chat")
+	if e.Code != "muted" || e.Message != "你已被禁言" {
+		t.Errorf("muted chat error = %+v, want muted/你已被禁言", e)
+	}
+	ws.expectNoChat(t, "muted chat must not broadcast")
+
+	r = env.call(t, admin, "POST", "/admin/api/v1/players/"+aID+"/sanctions/"+sanctionID+"/lift", nil, nil)
+	mustStatus(t, "lift mute", r, 200)
+	r = env.call(t, aClient, "POST", "/api/v1/social/messages", map[string]any{"to_id": bID, "body": "解除后的私信"}, nil)
+	mustStatus(t, "dm after lift", r, 201)
+	time.Sleep(1600 * time.Millisecond)
+	ws.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "解除禁言后的发言"})
+	frame = ws.waitChat(t, "chat after lift")
+	if frame.Message.Body != "解除禁言后的发言" {
+		t.Errorf("chat after lift body = %q", frame.Message.Body)
+	}
+
+	r = env.call(t, admin, "GET", "/admin/api/v1/chat/recent?limit=1", nil, nil)
+	mustStatus(t, "admin recent chat limit 1", r, 200)
+	msgs = r.body["messages"].([]any)
+	if len(msgs) != 1 || msgs[0].(map[string]any)["body"] != "解除禁言后的发言" {
+		t.Errorf("recent chat limit=1 unexpected: %s", r.raw)
+	}
+}
+
 type chatTestMessage struct {
 	ID       string  `json:"id"`
 	From     string  `json:"from"`

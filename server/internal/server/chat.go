@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"math"
 	"strings"
@@ -37,11 +38,9 @@ type chatErrorFrame struct {
 	Message string `json:"message"`
 }
 
-// normalizeChatBody trims the body, collapses any whitespace run (including
-// newlines and tabs) into a single space and validates length and safety.
-// It returns the normalized body and an empty code on success, or the error
-// code and message on failure.
-func normalizeChatBody(raw string) (body, code, message string) {
+// normalizeChatText trims the body and collapses any whitespace run (including
+// newlines and tabs) into a single space.
+func normalizeChatText(raw string) string {
 	var b strings.Builder
 	pendingSpace := false
 	for _, r := range raw {
@@ -57,14 +56,41 @@ func normalizeChatBody(raw string) (body, code, message string) {
 		}
 		b.WriteRune(r)
 	}
-	body = b.String()
+	return b.String()
+}
+
+func validateChatText(body string) (code, message string) {
 	if body == "" {
-		return "", "invalid_param", "消息不能为空"
+		return "invalid_param", "消息不能为空"
 	}
 	if len([]rune(body)) > chatMaxRunes {
-		return "", "invalid_param", "消息最多 80 字"
+		return "invalid_param", "消息最多 80 字"
+	}
+	return "", ""
+}
+
+// normalizeChatBody validates a chat body against the package-level default
+// blocklist. It returns the normalized body and an empty code on success, or
+// the error code and message on failure.
+func normalizeChatBody(raw string) (body, code, message string) {
+	body = normalizeChatText(raw)
+	if code, message = validateChatText(body); code != "" {
+		return "", code, message
 	}
 	if hasSensitive(body) {
+		return "", "sensitive", "消息包含敏感词"
+	}
+	return body, "", ""
+}
+
+// normalizeChatBody validates a chat body against the hot-reloadable server
+// blocklist.
+func (s *Server) normalizeChatBody(raw string) (body, code, message string) {
+	body = normalizeChatText(raw)
+	if code, message = validateChatText(body); code != "" {
+		return "", code, message
+	}
+	if s.hasSensitive(body) {
 		return "", "sensitive", "消息包含敏感词"
 	}
 	return body, "", ""
@@ -111,14 +137,24 @@ func (h *Hub) sendChatError(c *presenceClient, code, message string) {
 // handlePresenceChat validates a client chat frame and broadcasts the message.
 // Frames from one connection are handled sequentially by the read loop, so the
 // rate limiter needs no extra lock beyond the client mutex.
-func (s *Server) handlePresenceChat(client *presenceClient, scope, rawBody string) {
+func (s *Server) handlePresenceChat(ctx context.Context, client *presenceClient, scope, rawBody string) {
 	if scope != "city" && scope != "nearby" {
 		s.hub.sendChatError(client, "invalid_param", "频道参数无效")
 		return
 	}
-	body, code, message := normalizeChatBody(rawBody)
+	body, code, message := s.normalizeChatBody(rawBody)
 	if code != "" {
 		s.hub.sendChatError(client, code, message)
+		return
+	}
+	// Mute check runs before the rate limiter so a rejected message never
+	// consumes quota. Fail open on DB errors: a moderation lookup blip must
+	// not silence chat for everyone.
+	muted, err := s.isMuted(ctx, client.rid)
+	if err != nil {
+		s.logf("moderation", "isMuted check failed, allowing chat", "err", err)
+	} else if muted {
+		s.hub.sendChatError(client, "muted", "你已被禁言")
 		return
 	}
 	client.mu.Lock()
@@ -155,6 +191,10 @@ func (h *Hub) BroadcastChat(sender *presenceClient, msg chatMessage) {
 		return
 	}
 	h.mu.Lock()
+	h.chatRecent = append(h.chatRecent, msg)
+	if len(h.chatRecent) > chatRecentMax {
+		h.chatRecent = append([]chatMessage(nil), h.chatRecent[len(h.chatRecent)-chatRecentMax:]...)
+	}
 	targets := make([]*presenceClient, 0, 64)
 	if msg.Scope == "city" {
 		for _, room := range h.rooms {
@@ -190,4 +230,25 @@ func (h *Hub) BroadcastChat(sender *presenceClient, msg chatMessage) {
 			c.trySend(raw)
 		}
 	}
+}
+
+// RecentChat returns up to limit recently broadcast chat messages, newest first.
+func (h *Hub) RecentChat(limit int) []chatMessage {
+	if limit <= 0 {
+		return []chatMessage{}
+	}
+	if limit > chatRecentMax {
+		limit = chatRecentMax
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n := len(h.chatRecent)
+	if n > limit {
+		n = limit
+	}
+	out := make([]chatMessage, 0, n)
+	for i := len(h.chatRecent) - 1; i >= 0 && len(out) < n; i-- {
+		out = append(out, h.chatRecent[i])
+	}
+	return out
 }
