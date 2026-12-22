@@ -1084,6 +1084,22 @@
    "max_speed_kmh": 28,
    "kind": "bike",
    "is_default_owned": false
+  },
+  {
+   "id": "vh_banfen_delivery",
+   "name": "拌粉外卖电驴",
+   "price": 300,
+   "max_speed_kmh": 28,
+   "kind": "ebike",
+   "is_default_owned": false
+  },
+  {
+   "id": "vh_hongcheng_gt",
+   "name": "洪城熊猫 GT",
+   "price": 1500,
+   "max_speed_kmh": 52,
+   "kind": "car",
+   "is_default_owned": false
   }
  ],
  "apartments": [

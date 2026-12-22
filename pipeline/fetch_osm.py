@@ -300,8 +300,178 @@ def derive_crossings(roads: list[dict]) -> dict:
     return out
 
 
+LANDUSE_KIND_MAP = {
+    # landuse=*
+    "residential": "residential",
+    "commercial": "commercial",
+    "retail": "commercial",
+    "institutional": "campus",
+    "education": "campus",
+    "industrial": "industrial",
+    "warehouse": "industrial",
+    "railway": "industrial",
+    "garages": "parking",
+    "construction": "construction",
+    "brownfield": "construction",
+    "greenfield": "park",
+    "grass": "park",
+    "meadow": "park",
+    "recreation_ground": "park",
+    "village_green": "park",
+    "allotments": "park",
+    "cemetery": "park",
+    "farmland": "park",
+    "orchard": "wood",
+    "forest": "wood",
+    # leisure=*
+    "park": "park",
+    "garden": "park",
+    "playground": "park",
+    "common": "park",
+    "nature_reserve": "wood",
+    "pitch": "pitch",
+    "sports_centre": "pitch",
+    "stadium": "pitch",
+    "track": "pitch",
+    # natural=*
+    "wood": "wood",
+    "scrub": "wood",
+    "grassland": "park",
+    "sand": "beach",
+    "beach": "beach",
+    # amenity=*
+    "parking": "parking",
+    "school": "campus",
+    "university": "campus",
+    "college": "campus",
+    "kindergarten": "campus",
+    "hospital": "campus",
+}
+
+AREA_LAYER_ORDER = {
+    "residential": 0,
+    "commercial": 1,
+    "industrial": 2,
+    "construction": 3,
+    "campus": 4,
+    "parking": 5,
+    "beach": 6,
+    "park": 7,
+    "wood": 8,
+    "pitch": 9,
+}
+
+
+def classify_area(tags: dict) -> str | None:
+    for key in ("leisure", "natural", "amenity", "landuse"):
+        val = tags.get(key)
+        if val in LANDUSE_KIND_MAP:
+            return LANDUSE_KIND_MAP[val]
+    if tags.get("place") == "square":
+        return "commercial"
+    return None
+
+
+def fetch_landuse() -> dict:
+    """Fetch real OSM landuse/leisure/natural/amenity polygons, minor paths, and mapped trees."""
+    q_areas = (
+        f"[out:json][timeout:180];("
+        f'way["landuse"]({BBOX_STR});'
+        f'way["leisure"]({BBOX_STR});'
+        f'way["natural"~"^(wood|scrub|grassland|sand|beach)$"]({BBOX_STR});'
+        f'way["amenity"~"^(parking|school|hospital|university|college|kindergarten)$"]({BBOX_STR});'
+        f'way["place"="square"]({BBOX_STR});'
+        f");out geom;"
+    )
+    doc_areas = overpass(q_areas)
+    areas: list[dict] = []
+    for el in doc_areas.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        geom = el.get("geometry") or []
+        if len(geom) < 4:
+            continue
+        tags = el.get("tags") or {}
+        kind = classify_area(tags)
+        if not kind:
+            continue
+        ring = [(p["lon"], p["lat"]) for p in geom]
+        if ring[0] != ring[-1]:
+            ring.append(ring[0])
+        clipped = clip_ring(ring, BBOX["west"], BBOX["south"], BBOX["east"], BBOX["north"])
+        if len(clipped) < 3:
+            continue
+        area = approx_area_m2(clipped + [clipped[0]])
+        min_area = 120.0 if kind in ("pitch", "parking") else 300.0
+        if area < min_area or area > 8_000_000.0:
+            continue
+        if len(clipped) > 64:
+            step = max(1, len(clipped) // 64)
+            clipped = clipped[::step]
+        areas.append({
+            "kind": kind,
+            "ring": [[r5(lon), r5(lat)] for lon, lat in clipped],
+        })
+    areas.sort(key=lambda a: (AREA_LAYER_ORDER.get(a["kind"], 0), -approx_area_m2([(p[0], p[1]) for p in a["ring"]])))
+
+    q_paths = (
+        f"[out:json][timeout:180];("
+        f'way["highway"~"^(service|pedestrian|living_street|footway|path)$"]({BBOX_STR});'
+        f");out geom;"
+    )
+    doc_paths = overpass(q_paths)
+    paths: list[dict] = []
+    for el in doc_paths.get("elements", []):
+        if el.get("type") != "way":
+            continue
+        tags = el.get("tags") or {}
+        if tags.get("tunnel") in ("yes", "building_passage"):
+            continue
+        if tags.get("layer") and str(tags.get("layer")).startswith("-"):
+            continue
+        geom = el.get("geometry") or []
+        if len(geom) < 2:
+            continue
+        pts = [(r5(p["lon"]), r5(p["lat"])) for p in geom]
+        if len(pts) > 48:
+            step = max(1, len(pts) // 48)
+            pts = pts[::step] + ([pts[-1]] if pts[-1] != pts[::step][-1] else [])
+        cls = tags.get("highway", "footway")
+        paths.append({"cls": cls, "pts": [[p[0], p[1]] for p in pts]})
+
+    q_trees = f'[out:json][timeout:120];node["natural"="tree"]({BBOX_STR});out body;'
+    doc_trees = overpass(q_trees)
+    trees: list[list[float]] = []
+    for el in doc_trees.get("elements", []):
+        if el.get("type") != "node":
+            continue
+        lat, lon = el.get("lat"), el.get("lon")
+        if lat is None or lon is None:
+            continue
+        if BBOX["west"] <= lon <= BBOX["east"] and BBOX["south"] <= lat <= BBOX["north"]:
+            trees.append([r5(lon), r5(lat)])
+
+    return {
+        "source": "openstreetmap",
+        "license": "ODbL",
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "bbox": BBOX,
+        "areas": areas,
+        "paths": paths,
+        "trees": trees,
+    }
+
+
 def main() -> int:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if "--landuse-only" in sys.argv:
+        print("fetching landuse, paths, and trees...", flush=True)
+        landuse = fetch_landuse()
+        print(f"  kept {len(landuse['areas'])} areas, {len(landuse['paths'])} paths, {len(landuse['trees'])} trees", flush=True)
+        out_path = DATA_DIR / "osm_landuse.json"
+        out_path.write_text(json.dumps(landuse, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"wrote {out_path.name}: {out_path.stat().st_size} bytes")
+        return 0
     print("fetching buildings...", flush=True)
     buildings = fetch_buildings()
     print(f"  kept {len(buildings)} building ways", flush=True)

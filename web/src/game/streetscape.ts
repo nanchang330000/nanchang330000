@@ -650,7 +650,8 @@ function roadFrames(points: [number, number][]): RoadFrame[] {
 
 /**
  * Append a quad between two road frames spanning lateral offsets [latLow, latHigh]
- * (positive lateral is the left-hand normal). Winding faces up (+y).
+ * (in Three.js Y-up coords, (-tz, tx) = Forward × Up is the RIGHT-hand normal).
+ * Winding faces up (+y).
  */
 function pushFramedQuad(
   pos: number[], idx: number[],
@@ -721,12 +722,92 @@ function pushColoredQuad(
     cx + ux * hl - nx * hw, y, cz + uz * hl - nz * hw,
   );
   for (let i = 0; i < 4; i++) buf.col.push(color[0], color[1], color[2]);
-  buf.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  pushUpTri(buf.pos, buf.idx, a, a + 2, a + 1);
+  pushUpTri(buf.pos, buf.idx, a + 1, a + 2, a + 3);
 }
 
-const MARK_WHITE: [number, number, number] = [0.94, 0.91, 0.84];
-const MARK_YELLOW: [number, number, number] = [0.96, 0.78, 0.28];
-const MARK_DIM: [number, number, number] = [0.86, 0.83, 0.77];
+/** Append a vertex-coloured marking quad locked to mitered RoadFrames so curves stay continuous. */
+function pushFramedMarkQuad(
+  buf: { pos: number[]; col: number[]; idx: number[] },
+  f1: RoadFrame, f2: RoadFrame,
+  latCenter: number, width: number, y: number, color: [number, number, number],
+): void {
+  const dx = f2.x - f1.x;
+  const dz = f2.z - f1.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) return;
+  const ux = dx / len;
+  const uz = dz / len;
+  const keepFrames = f1.tx * ux + f1.tz * uz > 0.15
+    && f2.tx * ux + f2.tz * uz > 0.15
+    && Math.hypot(f1.nx, f1.nz) > 0.5
+    && Math.hypot(f2.nx, f2.nz) > 0.5;
+  const n1x = keepFrames ? f1.nx : -uz;
+  const n1z = keepFrames ? f1.nz : ux;
+  const n2x = keepFrames ? f2.nx : -uz;
+  const n2z = keepFrames ? f2.nz : ux;
+  const hw = width / 2;
+  const latLow = latCenter - hw;
+  const latHigh = latCenter + hw;
+  const a = buf.pos.length / 3;
+  buf.pos.push(
+    f1.x + n1x * latHigh, y, f1.z + n1z * latHigh,
+    f1.x + n1x * latLow, y, f1.z + n1z * latLow,
+    f2.x + n2x * latHigh, y, f2.z + n2z * latHigh,
+    f2.x + n2x * latLow, y, f2.z + n2z * latLow,
+  );
+  for (let i = 0; i < 4; i++) buf.col.push(color[0], color[1], color[2]);
+  pushUpTri(buf.pos, buf.idx, a, a + 2, a + 1);
+  pushUpTri(buf.pos, buf.idx, a + 1, a + 2, a + 3);
+}
+
+const MARK_WHITE: [number, number, number] = [0.95, 0.93, 0.87];
+const MARK_YELLOW: [number, number, number] = [0.97, 0.79, 0.25];
+const MARK_ARROW: [number, number, number] = [0.93, 0.91, 0.85];
+
+interface LaneLayout {
+  doubleYellow: boolean;
+  edgeOffset: number | null;
+  laneDividers: number[];
+  arrowLanes: number[];
+}
+
+/** Single source of truth for lateral lane offsets (positive = right-hand side of forward tangent). */
+function roadLaneLayout(width: number): LaneLayout {
+  const hw = width / 2;
+  if (width >= 16) {
+    const edgeOffset = hw - 0.5;
+    const innerEdge = 0.22;
+    const div = (innerEdge + edgeOffset) / 2;
+    return {
+      doubleYellow: true,
+      edgeOffset,
+      laneDividers: [div],
+      arrowLanes: [(innerEdge + div) / 2, (div + edgeOffset) / 2],
+    };
+  }
+  if (width >= 12) {
+    const edgeOffset = hw - 0.45;
+    const innerEdge = 0.19;
+    const div = (innerEdge + edgeOffset) / 2;
+    return {
+      doubleYellow: true,
+      edgeOffset,
+      laneDividers: [div],
+      arrowLanes: [(innerEdge + div) / 2, (div + edgeOffset) / 2],
+    };
+  }
+  if (width >= 10) {
+    const edgeOffset = hw - 0.35;
+    return {
+      doubleYellow: false,
+      edgeOffset,
+      laneDividers: [],
+      arrowLanes: [edgeOffset / 2],
+    };
+  }
+  return { doubleYellow: false, edgeOffset: null, laneDividers: [], arrowLanes: [] };
+}
 
 /** Dashed line at a fixed lateral offset along a road polyline. */
 function pushDashed(
@@ -753,20 +834,6 @@ function pushDashed(
   }
 }
 
-function sampleAt(frames: RoadFrame[], s: number): { x: number; z: number; tx: number; tz: number } {
-  for (let i = 0; i < frames.length - 1; i++) {
-    const a = frames[i];
-    const b = frames[i + 1];
-    if (s <= b.s || i === frames.length - 2) {
-      const seg = Math.max(1e-6, b.s - a.s);
-      const t = Math.max(0, Math.min(1, (s - a.s) / seg));
-      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: a.tx, tz: a.tz };
-    }
-  }
-  const f = frames[0];
-  return { x: f.x, z: f.z, tx: f.tx, tz: f.tz };
-}
-
 /** Subtract excluded intervals from [s0, s1], returning remaining pieces in order. */
 function subtractRanges(s0: number, s1: number, ranges: [number, number][]): [number, number][] {
   let out: [number, number][] = [[s0, s1]];
@@ -784,34 +851,42 @@ function subtractRanges(s0: number, s1: number, ranges: [number, number][]): [nu
 }
 
 function frameAt(frames: RoadFrame[], s: number): RoadFrame {
-  const p = sampleAt(frames, s);
-  return { x: p.x, z: p.z, tx: p.tx, tz: p.tz, nx: -p.tz, nz: p.tx, s };
+  for (let i = 0; i < frames.length - 1; i++) {
+    const a = frames[i];
+    const b = frames[i + 1];
+    if (s <= b.s || i === frames.length - 2) {
+      if (Math.abs(s - a.s) < 1e-4) return a;
+      if (Math.abs(s - b.s) < 1e-4) return b;
+      const seg = Math.max(1e-6, b.s - a.s);
+      const t = Math.max(0, Math.min(1, (s - a.s) / seg));
+      const tx = b.x - a.x;
+      const tz = b.z - a.z;
+      const len = Math.hypot(tx, tz) || 1;
+      const ux = tx / len;
+      const uz = tz / len;
+      return { x: a.x + tx * t, z: a.z + tz * t, tx: ux, tz: uz, nx: -uz, nz: ux, s };
+    }
+  }
+  return frames[0];
 }
 
 function sampleMarkSegment(
   buf: { pos: number[]; col: number[]; idx: number[] },
   frames: RoadFrame[], s0: number, s1: number, lateral: number, width: number, y: number, color: [number, number, number],
 ): void {
-  // split at interior polyline vertices so curved roads keep a smooth line
+  // Split at interior polyline vertices and emit mitered quads so lines follow bends seamlessly.
   let start = s0;
   while (start < s1 - 1e-4) {
     let end = s1;
     for (let i = 1; i < frames.length - 1; i++) {
       if (frames[i].s > start + 1e-4 && frames[i].s < end) { end = frames[i].s; break; }
     }
-    const p0 = sampleAt(frames, start);
-    const p1 = sampleAt(frames, end);
-    const ux = p1.x - p0.x;
-    const uz = p1.z - p0.z;
-    const len = Math.hypot(ux, uz);
-    if (len > 1e-4) {
-      pushColoredQuad(buf, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, ux / len, uz / len, len, width, lateral, y, color);
-    }
+    pushFramedMarkQuad(buf, frameAt(frames, start), frameAt(frames, end), lateral, width, y, color);
     start = end;
   }
 }
 
-/** Solid continuous marking at a lateral offset along a polyline. */
+/** Solid continuous marking locked to the road's mitered vertex frames. */
 function pushSolidLine(
   buf: { pos: number[]; col: number[]; idx: number[] },
   frames: RoadFrame[], lateral: number, width: number, y: number, color: [number, number, number],
@@ -822,13 +897,7 @@ function pushSolidLine(
     const b = frames[i + 1];
     for (const [s0, s1] of subtractRanges(a.s, b.s, skipRanges)) {
       if (s1 - s0 < 0.05) continue;
-      const p0 = sampleAt(frames, s0);
-      const p1 = sampleAt(frames, s1);
-      const dx = p1.x - p0.x;
-      const dz = p1.z - p0.z;
-      const len = Math.hypot(dx, dz);
-      if (len < 0.05) continue;
-      pushColoredQuad(buf, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, dx / len, dz / len, len, width, lateral, y, color);
+      pushFramedMarkQuad(buf, frameAt(frames, s0), frameAt(frames, s1), lateral, width, y, color);
     }
   }
 }
@@ -866,6 +935,81 @@ function collectKerbBreaks(manifest: Manifest): Map<string, number> {
   const out = new Map<string, number>();
   for (const [key, set] of seen) {
     if (set.size >= 2) out.set(key, set.size);
+  }
+  return out;
+}
+
+interface ExtraBreak { s: number; half: number }
+
+/**
+ * Detect non-bridge/non-tunnel segment-segment crossings that do not share a
+ * vertex (OSM occasionally leaves two intersecting streets un-noded) so kerbs
+ * and longitudinal lane markings still break cleanly across the crossing road.
+ */
+function collectGeometricCrossings(manifest: Manifest): Map<number, ExtraBreak[]> {
+  const out = new Map<number, ExtraBreak[]>();
+  type Seg = { ri: number; hw: number; s0: number; x1: number; z1: number; x2: number; z2: number };
+  const segs: Seg[] = [];
+  const cell = 50;
+  const grid = new Map<string, number[]>();
+  manifest.roads.forEach((road, ri) => {
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') return;
+    const hw = road.width / 2;
+    let s = 0;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const [x1, z1] = road.points[i];
+      const [x2, z2] = road.points[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      if (len < 0.5) continue;
+      const id = segs.length;
+      segs.push({ ri, hw, s0: s, x1, z1, x2, z2 });
+      const x0c = Math.floor(Math.min(x1, x2) / cell);
+      const x1c = Math.floor(Math.max(x1, x2) / cell);
+      const z0c = Math.floor(Math.min(z1, z2) / cell);
+      const z1c = Math.floor(Math.max(z1, z2) / cell);
+      for (let cx = x0c; cx <= x1c; cx++) {
+        for (let cz = z0c; cz <= z1c; cz++) {
+          const k = `${cx},${cz}`;
+          let list = grid.get(k);
+          if (!list) { list = []; grid.set(k, list); }
+          list.push(id);
+        }
+      }
+      s += len;
+    }
+  });
+  const addBreak = (ri: number, s: number, half: number) => {
+    let list = out.get(ri);
+    if (!list) { list = []; out.set(ri, list); }
+    list.push({ s, half });
+  };
+  const checked = new Set<string>();
+  for (const ids of grid.values()) {
+    for (let i = 0; i < ids.length; i++) {
+      const a = segs[ids[i]];
+      for (let j = i + 1; j < ids.length; j++) {
+        const b = segs[ids[j]];
+        if (a.ri === b.ri) continue;
+        const pk = ids[i] < ids[j] ? `${ids[i]},${ids[j]}` : `${ids[j]},${ids[i]}`;
+        if (checked.has(pk)) continue;
+        checked.add(pk);
+        const ax = a.x2 - a.x1;
+        const az = a.z2 - a.z1;
+        const bx = b.x2 - b.x1;
+        const bz = b.z2 - b.z1;
+        const denom = ax * bz - az * bx;
+        if (Math.abs(denom) < 1e-6) continue;
+        const cx = b.x1 - a.x1;
+        const cz = b.z1 - a.z1;
+        const t = (cx * bz - cz * bx) / denom;
+        const u = (cx * az - cz * ax) / denom;
+        if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) continue;
+        const la = Math.hypot(ax, az);
+        const lb = Math.hypot(bx, bz);
+        addBreak(a.ri, a.s0 + t * la, b.hw + 0.8);
+        addBreak(b.ri, b.s0 + u * lb, a.hw + 0.8);
+      }
+    }
   }
   return out;
 }
@@ -939,9 +1083,10 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   const kerbIdx: number[] = [];
   const mark = { pos: [] as number[], col: [] as number[], idx: [] as number[] };
 
-  // Junction detection for zebra crossings, corner aprons, and kerb breaks (including narrow side streets & bridges).
+  // Junction detection for zebra crossings, corner aprons, and kerb breaks (including narrow side streets, bridges & un-noded crossings).
   const junctionMap = collectJunctions(manifest);
   const kerbBreakMap = collectKerbBreaks(manifest);
+  const geoCrossings = collectGeometricCrossings(manifest);
   const junctionKey = (x: number, z: number): string => `${Math.round(x / 2)},${Math.round(z / 2)}`;
 
   manifest.roads.forEach((road, ri) => {
@@ -949,7 +1094,7 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
     const isBridge = road.class === 'bridge';
     const frames = roadFrames(road.points);
     const hw = road.width / 2;
-    const junctionS: number[] = [];
+    const junctionS: { s: number; maxHalf: number }[] = [];
     const kerbBreakS: number[] = [];
     const markSeen = new Set<string>();
     const kerbSeen = new Set<string>();
@@ -963,10 +1108,20 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
       const jn = junctionMap.get(key);
       if (!jn || jn.roads.size < 2 || markSeen.has(key)) continue;
       markSeen.add(key);
-      junctionS.push(f.s);
+      junctionS.push({ s: f.s, maxHalf: jn.maxHalf });
     }
-    const kerbSkip: [number, number][] = kerbBreakS.map((js) => [js - hw - 2.4, js + hw + 2.4]);
-    const skipRanges: [number, number][] = junctionS.map((js) => [js - hw - 6.2, js + hw + 6.2]);
+    const extraBreaks = geoCrossings.get(ri) ?? [];
+    const kerbSkip: [number, number][] = [
+      ...kerbBreakS.map((js): [number, number] => [js - hw - 2.4, js + hw + 2.4]),
+      ...extraBreaks.map((eb): [number, number] => [eb.s - eb.half - 0.6, eb.s + eb.half + 0.6]),
+    ];
+    const skipRanges: [number, number][] = [
+      ...junctionS.map(({ s: js, maxHalf }): [number, number] => {
+        const clear = Math.max(hw, maxHalf) + 6.4;
+        return [js - clear, js + clear];
+      }),
+      ...extraBreaks.map((eb): [number, number] => [eb.s - eb.half, eb.s + eb.half]),
+    ];
     const skipped = (s: number): boolean => skipRanges.some(([a, b]) => s > a && s < b);
     if (!isBridge) {
       // sidewalk strips outside the carriageway on both sides
@@ -1006,49 +1161,62 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
         }
       }
     }
-    if (isBridge || road.class === 'local') return;
+    if (isBridge) return;
+    if (road.class === 'local') {
+      // Two-lane 8 m neighbourhood streets get a subtle dashed yellow centreline.
+      if (road.width >= 8) {
+        pushDashed(mark, frames, 0, 0.13, 3.0, 5.0, 0.068, MARK_YELLOW, 0, skipRanges);
+      }
+      return;
+    }
     if (road.width < 6) return;
-    const y = 0.074;
-    const y2 = 0.076;
-    const y3 = 0.078;
-    // edge lines on wider arterials
-    if (road.width >= 14) {
-      for (const side of [-1, 1]) pushSolidLine(mark, frames, side * (hw - 1.35), 0.1, y, MARK_WHITE, skipRanges);
+    const y = 0.068;
+    const y2 = 0.070;
+    const y3 = 0.072;
+    const layout = roadLaneLayout(road.width);
+    // edge lines hugged close to the kerb
+    if (layout.edgeOffset !== null) {
+      for (const side of [-1, 1]) {
+        pushSolidLine(mark, frames, side * layout.edgeOffset, road.width >= 16 ? 0.14 : 0.12, y, MARK_WHITE, skipRanges);
+      }
     }
-    if (road.width >= 16) {
+    if (layout.doubleYellow) {
       // double solid yellow centre line
-      for (const side of [-1, 1]) pushSolidLine(mark, frames, side * 0.16, 0.1, y2, MARK_YELLOW, skipRanges);
+      const halfGap = road.width >= 16 ? 0.16 : 0.14;
+      for (const side of [-1, 1]) pushSolidLine(mark, frames, side * halfGap, 0.11, y2, MARK_YELLOW, skipRanges);
     } else {
-      pushDashed(mark, frames, 0, 0.18, 4.4, 6.4, y2, MARK_YELLOW, 0, skipRanges);
+      pushDashed(mark, frames, 0, 0.16, 4.0, 6.0, y2, MARK_YELLOW, 0, skipRanges);
     }
-    if (road.width >= 14) {
-      // lane dividers either side of the centre line
-      const lane = road.width >= 18 ? road.width * 0.27 : road.width * 0.25;
-      for (const side of [-1, 1]) pushDashed(mark, frames, side * lane, 0.12, 2.6, 5.4, y2, MARK_WHITE, 1.5, skipRanges);
+    for (const div of layout.laneDividers) {
+      // lane dividers strictly between the yellow centre line and the white edge line
+      for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
     }
-    // directional arrows on the wider arterials, alternating lanes
+    // directional arrows centred in each lane following right-hand traffic:
+    // positive right-hand normal (+1) travels forward (+tx, +tz); negative (-1) travels backward (-tx, -tz).
     const totalLen = frames[frames.length - 1]?.s ?? 0;
-    if (road.width >= 10 && totalLen > 70) {
-      const step = 88;
-      let s = 44 + h01(ri * 41 + 7) * 26;
+    if (layout.arrowLanes.length > 0 && totalLen > 50) {
+      const step = 48;
+      let s = 22 + h01(ri * 41 + 7) * 12;
       while (s < totalLen - 10) {
-        if (skipped(s + 1.5)) { s += step; continue; }
-        const p = sampleAt(frames, s);
-        const laneOff = road.width >= 14 ? road.width * 0.25 : road.width * 0.22;
-        for (const side of [-1, 1]) {
-          // lane on each side travels with the road; the arrow sits on that lane
-          const dir = side;
-          const ux = p.tx * dir;
-          const uz = p.tz * dir;
-          pushColoredQuad(mark, p.x, p.z, ux, uz, 2.0, 0.16, side * laneOff, y3, MARK_DIM);
-          pushArrowHead(mark, p.x + ux * 1.55, p.z + uz * 1.55, ux, uz, side * laneOff, y3, MARK_DIM);
+        if (skipped(s - 3.4) || skipped(s + 3.4)) { s += step; continue; }
+        const p = frameAt(frames, s);
+        for (const side of [-1, 1] as const) {
+          const ux = p.tx * side;
+          const uz = p.tz * side;
+          for (const laneCenter of layout.arrowLanes) {
+            const cx = p.x + p.nx * (side * laneCenter);
+            const cz = p.z + p.nz * (side * laneCenter);
+            pushColoredQuad(mark, cx, cz, ux, uz, 3.0, 0.22, 0, y3, MARK_ARROW);
+            pushArrowHead(mark, cx + ux * 2.15, cz + uz * 2.15, ux, uz, 0, y3, MARK_ARROW);
+          }
         }
         s += step;
       }
     }
-    // zebra crossings and stop lines at shared junctions
+    // zebra crossings and approach-only stop lines placed outside the actual crossing carriageway
     if (road.width >= 10) {
       const seen = new Set<string>();
+      const zebraHalf = (layout.edgeOffset ?? hw - 0.6) - 0.35;
       for (let i = 0; i < frames.length; i++) {
         const f = frames[i];
         const key = junctionKey(f.x, f.z);
@@ -1061,25 +1229,29 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
           const dx = nb.x - f.x;
           const dz = nb.z - f.z;
           const segLen = Math.hypot(dx, dz);
-          if (segLen < hw + 12) continue;
+          if (segLen < jn.maxHalf + 8.5) continue;
           const ux = dx / segLen;
           const uz = dz / segLen;
-          const crossDist = hw + 2.6;
+          const crossDist = jn.maxHalf + 2.2;
           const cx = f.x + ux * crossDist;
           const cz = f.z + uz * crossDist;
-          const span = hw - 1.2;
-          const stepBar = 1.02;
-          const bars = Math.max(3, Math.floor((span * 2) / stepBar));
-          const barPitch = (span * 2) / bars;
+          const stepBar = 1.0;
+          const bars = Math.max(3, Math.floor((zebraHalf * 2) / stepBar));
+          const barPitch = (zebraHalf * 2) / bars;
           for (let b = 0; b < bars; b++) {
-            const lat = -span + barPitch * (b + 0.5);
-            pushColoredQuad(mark, cx, cz, ux, uz, 3.2, 0.46, lat, y3, MARK_WHITE);
+            const lat = -zebraHalf + barPitch * (b + 0.5);
+            pushColoredQuad(mark, cx, cz, ux, uz, 3.2, 0.45, lat, y3, MARK_WHITE);
           }
-          // stop line beyond the crossing
-          const stopDist = crossDist + 2.15;
-          pushColoredQuad(
-            mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.36, road.width - 2.4, 0, y3, MARK_WHITE,
-          );
+          // stop line ONLY across the approaching half (cars driving inward along -u keep to their right, which is -lat relative to +u)
+          const stopDist = crossDist + 3.0;
+          const stopOuter = layout.edgeOffset ?? hw - 0.4;
+          const stopInner = 0.22;
+          const stopSpan = stopOuter - stopInner;
+          if (stopSpan > 0.5) {
+            pushColoredQuad(
+              mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, stopSpan, -(stopOuter + stopInner) / 2, y3, MARK_WHITE,
+            );
+          }
         }
       }
     }
@@ -1130,7 +1302,7 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   mkGeo.setAttribute('color', new THREE.Float32BufferAttribute(mark.col, 3));
   mkGeo.setIndex(mark.idx);
   const markings = new THREE.Mesh(mkGeo, new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, opacity: 0.84, depthWrite: false,
+    vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   }));
   sidewalk.matrixAutoUpdate = false;
@@ -1148,8 +1320,8 @@ function pushArrowHead(
   const cx = x + nx * latCenter;
   const cz = z + nz * latCenter;
   const a = buf.pos.length / 3;
-  const hl = 0.75;
-  const half = 0.42;
+  const hl = 0.92;
+  const half = 0.48;
   buf.pos.push(
     cx + ux * hl, y, cz + uz * hl,
     cx - ux * hl + nx * half, y, cz - uz * hl + nz * half,
