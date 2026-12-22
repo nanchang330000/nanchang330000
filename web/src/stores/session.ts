@@ -3,6 +3,7 @@ import { api, ApiError, type GuestProgress } from '../api/client';
 import type { ContentPack, LeaderboardData, LeagueData, MailItem, Manifest, Meta, PassData, Profile, SaveState } from '../game/contentTypes';
 import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotspot';
 import { eventWindow } from '../game/events';
+import { collectJournalSpots, journalProgress, journalReward, journalTitleFor, preferredTitle } from '../game/journal';
 import { DEFAULT_APPEARANCE, normalizeAppearance, type AvatarAppearance } from '../game/appearance';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
@@ -23,6 +24,7 @@ export interface GuestState {
   eventDates: Record<string, string>;
   alumniCheckins: string[];
   poemAttempts: number;
+  discoveries: string[];
 }
 
 export interface MinigameResult {
@@ -109,6 +111,7 @@ export const useSessionStore = defineStore('session', {
     stamps(state): string[] { return state.profile ? state.profile.stamps : state.guest?.stamps ?? []; },
     quests(state): string[] { return state.profile ? state.profile.quests : state.guest?.quests ?? []; },
     alumniCheckins(state): string[] { return state.profile ? state.profile.alumni_checkins ?? [] : state.guest?.alumniCheckins ?? []; },
+    discoveries(state): string[] { return state.profile ? state.profile.discoveries ?? [] : state.guest?.discoveries ?? []; },
     titleId(state): string { return state.profile ? state.profile.resident.title_id : state.guest?.titleId ?? 'title_new_resident'; },
     nickname(state): string { return state.profile ? state.profile.resident.nickname : '南昌游客'; },
     residentNo(state): string { return state.profile ? state.profile.resident.resident_no : '注册后领取'; },
@@ -188,7 +191,7 @@ export const useSessionStore = defineStore('session', {
       return {
         balance: 0, quests: [], stamps: [], bestScore: 0, gameBest: {}, gameRounds: {},
         titleId: 'title_new_resident',
-        save, revision: 0, minigameDay: '', minigameRounds: 0, fountainDate: '', eventDates: {}, alumniCheckins: [], poemAttempts: 0,
+        save, revision: 0, minigameDay: '', minigameRounds: 0, fountainDate: '', eventDates: {}, alumniCheckins: [], poemAttempts: 0, discoveries: [],
       };
     },
 
@@ -255,6 +258,7 @@ export const useSessionStore = defineStore('session', {
         gameRounds: { ...def.gameRounds, ...(stored.gameRounds ?? {}) },
         eventDates: { ...def.eventDates, ...(stored.eventDates ?? {}) },
         alumniCheckins: stored.alumniCheckins ?? [],
+        discoveries: stored.discoveries ?? [],
         save: { ...def.save, ...stored.save, inventory: { ...def.save.inventory, ...stored.save?.inventory } },
       };
       if (stored.bestScore > 0 && !merged.gameBest.mg_breakfast) merged.gameBest.mg_breakfast = stored.bestScore;
@@ -406,6 +410,50 @@ export const useSessionStore = defineStore('session', {
         return res;
       }
       return this.localGrantStamp(stampId, source);
+    },
+
+    /**
+     * Record a first visit to a journal spot. Returns discovered=false on a local duplicate or any
+     * network error so the engine can retry later; never throws.
+     */
+    async discoverSpot(spotId: string): Promise<{ discovered: boolean; reward: number; unlockedTitle?: string }> {
+      if (!spotId || this.discoveries.includes(spotId)) return { discovered: false, reward: 0 };
+      if (this.profile) {
+        try {
+          const res = await api.journalDiscover(spotId);
+          this.applyWallet(res.wallet.balance);
+          // `duplicate` means the server already has this spot; mirror it locally so the engine stops retrying.
+          if (res.discovered || res.duplicate) {
+            if (!this.profile.discoveries) this.profile.discoveries = [];
+            if (!this.profile.discoveries.includes(spotId)) this.profile.discoveries.push(spotId);
+          }
+          if (res.title_changed && res.title_id) this.applyTitle(res.title_id);
+          return { discovered: res.discovered, reward: res.reward, unlockedTitle: res.title_changed ? res.title_id : undefined };
+        } catch {
+          return { discovered: false, reward: 0 };
+        }
+      }
+      const content = this.content;
+      const guest = this.guest;
+      if (!content || !guest) return { discovered: false, reward: 0 };
+      if (!guest.discoveries) guest.discoveries = [];
+      if (guest.discoveries.includes(spotId)) return { discovered: false, reward: 0 };
+      guest.discoveries.push(spotId);
+      const reward = journalReward(content);
+      guest.balance += reward;
+      let unlockedTitle: string | undefined;
+      const spots = collectJournalSpots(content, this.manifest ?? undefined);
+      const progress = journalProgress(spots, guest.discoveries);
+      const candidate = journalTitleFor(progress.count, progress.total, content);
+      const nextTitle = preferredTitle(guest.titleId, candidate);
+      if (nextTitle) {
+        guest.titleId = nextTitle;
+        unlockedTitle = nextTitle;
+        this.track('title_changed', { title_id: nextTitle });
+      }
+      void this.persistGuest();
+      this.track('journal_discovered', { spot_id: spotId, reward });
+      return { discovered: true, reward, unlockedTitle };
     },
 
     async startMinigame(gameId = 'mg_breakfast'): Promise<{ sessionId: string | null; seed: number; hotspotActive: boolean; hotspotMultiplier: number }> {
@@ -711,6 +759,7 @@ export const useSessionStore = defineStore('session', {
         game_best: { ...(guest.gameBest ?? {}) },
         appearance: { ...(guest.save.appearance ?? DEFAULT_APPEARANCE) } as Record<string, string>,
         accessories: [...(guest.save.inventory.accessories ?? ['pack'])],
+        discoveries: [...(guest.discoveries ?? [])],
         last_location: guest.save.lastLocation,
       };
     },

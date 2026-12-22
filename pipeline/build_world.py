@@ -473,6 +473,24 @@ def validate_content(content: dict) -> list[str]:
     for ev in content.get("events", []):
         if ev.get("kind") not in ("fountain", "flag", "fireworks"):
             errors.append(f"event {ev.get('id')}: unknown kind {ev.get('kind')}")
+    title_ids = {t.get("id") for t in content.get("titles", [])}
+    journal = content.get("journal")
+    if not isinstance(journal, dict):
+        errors.append("missing group journal")
+    else:
+        if not isinstance(journal.get("reward"), int) or journal.get("reward") < 0:
+            errors.append("journal.reward must be a non-negative integer")
+        milestones = journal.get("milestones")
+        if not isinstance(milestones, list) or not milestones:
+            errors.append("journal.milestones must be a non-empty list")
+        else:
+            for m in milestones:
+                if not isinstance(m, dict) or m.get("title_id") not in title_ids:
+                    errors.append(f"journal milestone {m}: unknown title_id")
+                    continue
+                has_count = isinstance(m.get("count"), int) and m.get("count") > 0
+                if has_count == (m.get("all") is True):
+                    errors.append(f"journal milestone {m.get('title_id')}: needs exactly one of count > 0 or all=true")
     for cr in content.get("cruises", []):
         add_id(cr.get("id"), "cruises")
         if cr.get("min_complete_after_s", 0) <= 0 or cr.get("daily_reward", -1) < 0:

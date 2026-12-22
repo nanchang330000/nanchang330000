@@ -20,6 +20,8 @@ export interface MapRenderOptions {
   waypoint?: { x: number; z: number; name?: string } | null;
   selectedId?: string | null;
   hoverId?: string | null;
+  /** Journal spot ids already recorded; when present, undiscovered markers dim and discovered ones get a gold dot. */
+  discovered?: readonly string[];
   dpr?: number;
 }
 
@@ -77,10 +79,16 @@ function strokeRoad(ctx: CanvasRenderingContext2D, road: Manifest['roads'][numbe
 
 function drawMarker(
   ctx: CanvasRenderingContext2D, poi: MapPoi, px: number, py: number, radius: number,
-  selected: boolean, hovered: boolean, mini: boolean,
+  selected: boolean, hovered: boolean, mini: boolean, found: boolean | null,
 ): void {
   const style = POI_STYLE[poi.kind];
   const r = radius + (selected ? 2.5 : hovered ? 1.5 : 0);
+  // `found === null` means the caller does not track discoveries: draw everything at full strength.
+  const dim = found === false && !selected && !hovered;
+  if (dim) {
+    ctx.save();
+    ctx.globalAlpha = 0.5;
+  }
   if (!mini) {
     ctx.save();
     ctx.shadowColor = selected ? 'rgba(22, 24, 28, .32)' : 'rgba(22, 24, 28, .22)';
@@ -122,6 +130,17 @@ function drawMarker(
       ctx.stroke();
     }
   }
+  if (!mini && found === true) {
+    // collector dot: bottom-right of the marker, never dimmed
+    ctx.beginPath();
+    ctx.arc(px + r * 0.74 + 1.2, py + r * 0.74 + 1.2, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#f2c14e';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#fffdf8';
+    ctx.stroke();
+  }
+  if (dim) ctx.restore();
 }
 
 /** Draw the Nanchang city map on a 2D canvas; returns the world<->screen transform used. */
@@ -263,10 +282,12 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
       return filter === 'bridge' || it.p.id === o.selectedId || it.p.id === o.hoverId;
     })
     .sort((a, b) => Number(a.p.major) - Number(b.p.major) || labelPriority(a.p) - labelPriority(b.p));
+  const foundSet = !mini && o.discovered ? new Set(o.discovered) : null;
   for (const it of drawList) {
     const selected = it.p.id === o.selectedId;
     const hovered = it.p.id === o.hoverId;
-    drawMarker(ctx, it.p, it.x, it.y, markerRadius(it.p), selected, hovered, mini);
+    const found = foundSet ? foundSet.has(it.p.id) : null;
+    drawMarker(ctx, it.p, it.x, it.y, markerRadius(it.p), selected, hovered, mini, found);
   }
 
   // ---- labels with collision avoidance ----

@@ -1,0 +1,69 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { useSessionStore } from './session';
+import { collectJournalSpots } from '../game/journal';
+import type { ContentPack } from '../game/contentTypes';
+
+function readContent(): ContentPack {
+  return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
+}
+
+describe('session store journal discoveries (guest)', () => {
+  const content = readContent();
+  const spots = collectJournalSpots(content);
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  function guestStore(): ReturnType<typeof useSessionStore> {
+    const store = useSessionStore();
+    store.content = content;
+    store.guest = store.defaultGuestState();
+    return store;
+  }
+
+  it('pays the reward once per spot and ignores repeats', async () => {
+    const store = guestStore();
+    const first = await store.discoverSpot('lm_tengwangge');
+    expect(first).toEqual({ discovered: true, reward: 5, unlockedTitle: undefined });
+    expect(store.discoveries).toEqual(['lm_tengwangge']);
+    expect(store.balance).toBe(5);
+
+    const again = await store.discoverSpot('lm_tengwangge');
+    expect(again).toEqual({ discovered: false, reward: 0 });
+    expect(store.discoveries).toEqual(['lm_tengwangge']);
+    expect(store.balance).toBe(5);
+  });
+
+  it('unlocks the milestone titles at 20 spots and at full collection', async () => {
+    const store = guestStore();
+    for (const s of spots.slice(0, 19)) {
+      expect((await store.discoverSpot(s.id)).unlockedTitle).toBeUndefined();
+    }
+    const twentieth = await store.discoverSpot(spots[19].id);
+    expect(twentieth.unlockedTitle).toBe('title_city_walker');
+    expect(store.titleId).toBe('title_city_walker');
+
+    for (const s of spots.slice(20, 52)) await store.discoverSpot(s.id);
+    const last = await store.discoverSpot(spots[52].id);
+    expect(last.unlockedTitle).toBe('title_city_atlas');
+    expect(store.titleId).toBe('title_city_atlas');
+    expect(store.discoveries.length).toBe(spots.length);
+    expect(store.balance).toBe(spots.length * 5);
+  });
+
+  it('backfills discoveries for older guest saves and forwards them when merging', () => {
+    const store = guestStore();
+    const base = store.defaultGuestState();
+    const legacy: Record<string, unknown> = { ...base };
+    delete legacy.discoveries;
+    expect(store.mergeGuestDefaults(legacy as unknown as typeof base).discoveries).toEqual([]);
+    expect(store.mergeGuestDefaults({ ...base, discoveries: ['lm_tengwangge'] }).discoveries).toEqual(['lm_tengwangge']);
+
+    store.guest = { ...base, discoveries: ['lm_tengwangge', 'street_wanshougong'] };
+    expect(store.guestProgressForMerge()?.discoveries).toEqual(['lm_tengwangge', 'street_wanshougong']);
+  });
+});

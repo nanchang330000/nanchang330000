@@ -8,6 +8,7 @@ import {
   type MapFilter, type MapPoi, type MapTransform,
 } from '../game/mapModel';
 import { spanX, spanZ } from '../game/worldMath';
+import { collectJournalSpots, journalProgress } from '../game/journal';
 
 const props = defineProps<{
   player: { x: number; z: number; yaw: number };
@@ -50,6 +51,13 @@ const filtersWithCounts = computed(() => MAP_FILTERS.map((t) => ({
 const selectedPoi = computed(() => allPois.value.find((p) => p.id === selectedId.value) ?? null);
 const hoverPoi = computed(() => (hoverId.value ? allPois.value.find((p) => p.id === hoverId.value) ?? null : null));
 const hoverDistance = computed(() => (hoverPoi.value ? formatDistance(distanceTo(hoverPoi.value.x, hoverPoi.value.z, props.player)) : ''));
+const discoveredSet = computed(() => new Set(store.discoveries));
+const journalSummary = computed(() => {
+  if (!rawContent.value) return { count: 0, total: 0 };
+  const spots = collectJournalSpots(rawContent.value, rawManifest.value ?? undefined);
+  const p = journalProgress(spots, store.discoveries);
+  return { count: p.count, total: p.total };
+});
 
 let tf: MapTransform | null = null;
 let raf = 0;
@@ -89,6 +97,7 @@ function draw(): void {
     waypoint: wp.value,
     selectedId: selectedId.value,
     hoverId: hoverId.value,
+    discovered: store.discoveries,
   });
 }
 
@@ -249,6 +258,7 @@ watch(filter, () => {
   scheduleDraw();
 });
 watch([selectedId, hoverId, zoom, center], scheduleDraw);
+watch(() => store.discoveries.join('|'), scheduleDraw);
 watch(() => [props.player.x, props.player.z, props.player.yaw, props.waypoint?.x, props.waypoint?.z], scheduleDraw);
 
 onMounted(() => {
@@ -347,6 +357,7 @@ onBeforeUnmount(() => {
                 <span class="map-row-top">
                   <b>{{ it.name }}</b>
                   <span class="map-kind">{{ it.kindLabel }}</span>
+                  <span v-if="discoveredSet.has(it.id)" class="chip jade map-found">已寻访</span>
                   <span class="map-dist">{{ formatDistance(distanceTo(it.x, it.z, player)) }}</span>
                 </span>
                 <span class="map-desc">{{ it.desc }}</span>
@@ -355,7 +366,7 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="!pois.length" class="map-empty">这个分类暂时没有地点。</p>
           </div>
-          <div class="map-side-foot">共 {{ pois.length }} 个地点 · 按距你由近到远排序</div>
+          <div class="map-side-foot">共 {{ pois.length }} 个地点 · 按距你由近到远排序 · 洪城手记 已收录 {{ journalSummary.count }}/{{ journalSummary.total }}</div>
         </aside>
       </div>
     </div>
@@ -434,6 +445,7 @@ onBeforeUnmount(() => {
 .map-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .map-row-top b { font-size: 13px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .map-kind { flex: none; font-size: 10px; font-weight: 700; color: var(--muted); }
+.map-found { flex: none; padding: 1px 6px; font-size: 10px; }
 .map-dist { margin-left: auto; flex: none; font: 700 10px/1 var(--mono); color: var(--coral-ink); }
 .map-desc {
   font-size: 11.5px; line-height: 1.55; color: var(--muted);

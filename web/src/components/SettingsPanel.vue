@@ -25,7 +25,7 @@ function apply(): void {
 }
 const keys = [
   ['W A S D', '移动 / 驾驶'], ['鼠标', '视角与转向'], ['Shift', '跑 / 加速'], ['Space', '跳跃 / 手刹'],
-  ['E', '交互：上下车、进站、盖章、登楼'], ['V', '呼叫或收起载具'], ['M', '地图'], ['J', '任务'],
+  ['E', '交互：上下车、进站、盖章、登楼'], ['V', '呼叫或收起载具'], ['M', '地图'], ['J', '任务'], ['B', '洪城手记'],
   ['P', '护照'], ['L', '排行榜'], ['N', '信箱'], ['F', '街坊社交'], ['T', '近郊与共创'], ['C', '居民证'], ['H', '隐藏界面（拍照）'], ['Esc', '暂停与设置'],
 ];
 </script>
@@ -43,6 +43,7 @@ const keys = [
       <div class="row wrap" style="margin-bottom: 12px">
         <button class="btn ghost sm" @click="emit('open-panel', 'shop')">车库与公寓</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'quests')">任务</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'journal')">洪城手记</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'itinerary')">南昌一日线</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'passport')">十桥护照</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'leaderboard')">排行榜</button>

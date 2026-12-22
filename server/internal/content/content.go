@@ -39,7 +39,23 @@ type Pack struct {
 	TourismPasses   []TourismPass       `json:"tourism_passes"`
 	MerchantCoupons []MerchantCoupon    `json:"merchant_coupons"`
 	SuburbanRoutes  []SuburbanRoute     `json:"suburban_routes"`
+	FishingSpots    []FishingSpot       `json:"fishing_spots"`
+	RiddleSpots     []RiddleSpot        `json:"riddle_spots"`
+	Journal         JournalConfig       `json:"journal"`
 	Attribution     map[string]string   `json:"attribution"`
+}
+
+// JournalConfig drives 洪城手记: one-time coin reward per discovered spot and
+// the titles unlocked at discovery milestones.
+type JournalConfig struct {
+	Reward     int                `json:"reward"`
+	Milestones []JournalMilestone `json:"milestones"`
+}
+
+type JournalMilestone struct {
+	Count   int    `json:"count,omitempty"`
+	All     bool   `json:"all,omitempty"`
+	TitleID string `json:"title_id"`
 }
 
 type Pos struct {
@@ -298,6 +314,22 @@ type ExtraPOI struct {
 	Kind    string `json:"kind"`
 	Pos     Pos    `json:"pos"`
 	PoiText string `json:"poi_text"`
+}
+
+type FishingSpot struct {
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Pos   Pos     `json:"pos"`
+	Yaw   float64 `json:"yaw"`
+	Intro string  `json:"intro"`
+}
+
+type RiddleSpot struct {
+	ID    string  `json:"id"`
+	Name  string  `json:"name"`
+	Pos   Pos     `json:"pos"`
+	Yaw   float64 `json:"yaw"`
+	Intro string  `json:"intro"`
 }
 
 type Cruise struct {
@@ -591,9 +623,30 @@ func (p *Pack) Validate() error {
 	for _, t := range p.Titles {
 		groups = append(groups, []string{t.ID})
 	}
+	for _, x := range p.FishingSpots {
+		groups = append(groups, []string{x.ID})
+	}
+	for _, x := range p.RiddleSpots {
+		groups = append(groups, []string{x.ID})
+	}
 	for _, g := range groups {
 		if err := add(g[0]); err != nil {
 			return err
+		}
+	}
+	if p.Journal.Reward < 0 {
+		return fmt.Errorf("content: journal reward must be >= 0")
+	}
+	titleIDs := map[string]bool{}
+	for _, t := range p.Titles {
+		titleIDs[t.ID] = true
+	}
+	for _, m := range p.Journal.Milestones {
+		if m.Count <= 0 && !m.All {
+			return fmt.Errorf("content: journal milestone %s needs count > 0 or all", m.TitleID)
+		}
+		if !titleIDs[m.TitleID] {
+			return fmt.Errorf("content: journal milestone references unknown title %s", m.TitleID)
 		}
 	}
 	for _, t := range p.LandmarkTasks {
@@ -815,4 +868,66 @@ func (p *Pack) SuburbanRouteByID(id string) (SuburbanRoute, bool) {
 		}
 	}
 	return SuburbanRoute{}, false
+}
+
+// JournalSpotIDs returns every discoverable 洪城手记 spot id. It mirrors the
+// client's map POI catalog (web/src/game/journal.ts).
+func (p *Pack) JournalSpotIDs() map[string]bool {
+	out := map[string]bool{}
+	add := func(id string) { out[id] = true }
+	for _, x := range p.Landmarks {
+		add(x.ID)
+	}
+	for _, x := range p.Streets {
+		add(x.ID)
+	}
+	for _, x := range p.Foods {
+		add(x.ID)
+	}
+	for _, x := range p.EarlyStalls {
+		add(x.ID)
+	}
+	for _, x := range p.Metro.Stations {
+		add(x.ID)
+	}
+	for _, x := range p.NightMarkets {
+		add(x.ID)
+	}
+	for _, cr := range p.Cruises {
+		for _, d := range cr.Docks {
+			add(d.ID)
+		}
+	}
+	for _, x := range p.FishingSpots {
+		add(x.ID)
+	}
+	for _, x := range p.RiddleSpots {
+		add(x.ID)
+	}
+	for _, x := range p.Crossings {
+		add(x.ID)
+	}
+	return out
+}
+
+// JournalSpot reports whether id is a discoverable journal spot.
+func (p *Pack) JournalSpot(id string) bool {
+	return p.JournalSpotIDs()[id]
+}
+
+// JournalTitleFor returns the highest milestone title reached at count
+// discoveries, or "" when no milestone qualifies.
+func (p *Pack) JournalTitleFor(count int) string {
+	total := len(p.JournalSpotIDs())
+	picked := ""
+	for _, m := range p.Journal.Milestones {
+		reached := m.Count > 0 && count >= m.Count
+		if m.All {
+			reached = total > 0 && count >= total
+		}
+		if reached {
+			picked = m.TitleID
+		}
+	}
+	return picked
 }

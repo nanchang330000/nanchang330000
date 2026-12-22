@@ -99,6 +99,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       <button class="btn ghost" @click="emit('open-panel', 'passport')">十桥护照</button>
       <button class="btn ghost" @click="emit('open-panel', 'leaderboard')">排行榜</button>
       <button class="btn ghost" @click="emit('open-panel', 'itinerary')">一日线</button>
+      <button class="btn ghost" @click="emit('open-panel', 'journal')">洪城手记</button>
     </section>
 
     <section class="card mg-resident">

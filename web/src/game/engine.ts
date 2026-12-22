@@ -10,6 +10,7 @@ import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isR
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
+import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
@@ -153,6 +154,9 @@ export class Engine {
 
   private interactables: Interactable[] = [];
   private nearest: Interactable | null = null;
+  private journalSpots: JournalSpot[] = [];
+  private journalAt = 0;
+  private journalPending = new Set<string>();
   private landmarkGroups = new Map<string, THREE.Group>();
   private fountainJets: THREE.Group | null = null;
   private fireworksGroup: THREE.Group | null = null;
@@ -673,6 +677,9 @@ export class Engine {
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     this.staticColliders.push(...propColliders(this.content));
 
+    // field journal: proximity discovery runs in update(); collect the spots once the world is built
+    this.journalSpots = collectJournalSpots(this.content, this.manifest);
+
     // waypoint beacon: tall translucent gold beam visible through buildings
     const beacon = new THREE.Group();
     const beam = new THREE.Mesh(
@@ -840,6 +847,7 @@ export class Engine {
       case 'KeyV': this.toggleVehicle(); break;
       case 'KeyM': this.cb.onOpenPanel('map'); break;
       case 'KeyJ': this.cb.onOpenPanel('quests'); break;
+      case 'KeyB': this.cb.onOpenPanel('journal'); break;
       case 'KeyP': this.cb.onOpenPanel('passport'); break;
       case 'KeyC': this.cb.onOpenPanel('resident'); break;
       case 'KeyG': this.cb.onOpenPanel('shop'); break;
@@ -1282,6 +1290,26 @@ export class Engine {
   private toastQuest(questId: string): void {
     const q = this.content.quests.find((x) => x.id === questId);
     if (q) this.store.toast(`任务完成：${q.title}，奖励 ${q.reward} 洪城币`, 'success');
+  }
+
+  /** Record a journal spot the player walked into; failures stay silent and are retried on the next tick. */
+  private tryDiscover(spotId: string): void {
+    if (this.store.discoveries.includes(spotId) || this.journalPending.has(spotId)) return;
+    this.journalPending.add(spotId);
+    const spot = this.journalSpots.find((s) => s.id === spotId);
+    void this.store.discoverSpot(spotId).then((res) => {
+      if (!res.discovered) return;
+      const reward = res.reward > 0 ? `，洪城币 +${res.reward}` : '';
+      this.store.toast(`洪城手记收录：${spot?.name ?? spotId}${reward}`, 'success');
+      if (res.unlockedTitle) {
+        const title = this.content.titles.find((t) => t.id === res.unlockedTitle);
+        if (title) this.store.toast(`解锁称号：${title.name}`, 'success');
+      }
+    }).catch(() => {
+      // network hiccup already folded into discoverSpot; retried when the player is still inside the radius
+    }).finally(() => {
+      this.journalPending.delete(spotId);
+    });
   }
 
   private async completeDownstairsOnce(): Promise<void> {
@@ -1842,13 +1870,22 @@ export class Engine {
       this.keys.clear();
     }
 
-    // crossing stamps
+    // crossing stamps and journal entries for bridges / tunnels
     if (now - this.crossingCheckAt > 400) {
       this.crossingCheckAt = now;
       for (const bridge of this.manifest.bridges) {
-        if (!this.store.stamps.includes(bridge.stamp_id) && inCrossing(this.pos.x, this.pos.z, bridge)) {
-          void this.claimStamp(bridge.stamp_id, 'crossing');
-        }
+        if (!inCrossing(this.pos.x, this.pos.z, bridge)) continue;
+        this.tryDiscover(bridge.id);
+        if (!this.store.stamps.includes(bridge.stamp_id)) void this.claimStamp(bridge.stamp_id, 'crossing');
+      }
+    }
+
+    // journal proximity (on foot or riding; bridges only count through the crossing check above)
+    if (now - this.journalAt > 350) {
+      this.journalAt = now;
+      for (const s of this.journalSpots) {
+        if (s.radius <= 0 || this.store.discoveries.includes(s.id)) continue;
+        if (dist(this.pos.x, this.pos.z, s.x, s.z) <= s.radius) this.tryDiscover(s.id);
       }
     }
 

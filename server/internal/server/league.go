@@ -16,7 +16,7 @@ import (
 func isEarningReason(reason string) bool {
 	switch reason {
 	case "quest_reward", "stamp_reward", "minigame_reward", "event_attendance", "fountain_attendance",
-		"cruise_attendance", "alumni_checkin", "suburban_visit", "creator_approved":
+		"cruise_attendance", "alumni_checkin", "suburban_visit", "creator_approved", "journal_discovery":
 		return true
 	}
 	return false

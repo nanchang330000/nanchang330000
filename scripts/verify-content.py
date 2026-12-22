@@ -181,6 +181,26 @@ for cr in content.get("cruises", []):
             errors.append(f"cruise {cr.get('id')}: unknown voice {seg.get('audio_id')}")
 if content.get("economy", {}).get("alumni_checkin_reward", 0) < 0:
     errors.append("economy.alumni_checkin_reward must be >= 0")
+title_ids = {t["id"] for t in content.get("titles", [])}
+journal = content.get("journal")
+if not isinstance(journal, dict):
+    errors.append("missing group: journal")
+else:
+    reward = journal.get("reward")
+    if not isinstance(reward, int) or reward < 0:
+        errors.append("journal.reward must be a non-negative integer")
+    milestones = journal.get("milestones")
+    if not isinstance(milestones, list) or not milestones:
+        errors.append("journal.milestones must be a non-empty list")
+    else:
+        for m in milestones:
+            if not isinstance(m, dict) or m.get("title_id") not in title_ids:
+                errors.append(f"journal milestone {m}: unknown title_id")
+                continue
+            has_count = isinstance(m.get("count"), int) and m.get("count") > 0
+            is_all = m.get("all") is True
+            if has_count == is_all:
+                errors.append(f"journal milestone {m.get('title_id')}: needs exactly one of count > 0 or all=true")
 for it in content.get("shop", []):
     if it.get("kind") not in ("vehicle", "apartment", "decor"):
         errors.append(f"shop item {it.get('item_id')}: unknown kind {it.get('kind')}")
