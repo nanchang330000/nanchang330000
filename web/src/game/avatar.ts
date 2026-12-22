@@ -1,14 +1,26 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {
+  genderBuild, hairColor as hairColorOf, headScale, heightScale, normalizeAppearance,
+  pantsColor as pantsColorOf, skinColor as skinColorOf, type AvatarAppearance,
+} from './appearance';
 
 export const DEFAULT_PRIMARY = '#0f7a6a';
 export const DEFAULT_ACCENT = '#f2c14e';
 const DEFAULT_PATTERN = 'band';
 
-const SKIN = 0xf5cfae;
-const SKIN_SHADE = 0xedc09e;
-const HAIR = 0x3a2a22;
-const PANTS = 0x2c3550;
+export const AVATAR_ACCESSORIES = ['hat', 'glasses', 'pack', 'mask', 'headphones', 'scarf'] as const;
+export type AvatarAccessory = (typeof AVATAR_ACCESSORIES)[number];
+
+/** Default outfit accessories when an older save has no accessories field. */
+export function accessorySet(list: readonly string[] | undefined): Set<string> {
+  const out = new Set<string>();
+  for (const id of list ?? ['pack']) {
+    if ((AVATAR_ACCESSORIES as readonly string[]).includes(id)) out.add(id);
+  }
+  return out;
+}
+
 const SHOE_UPPER = 0xe9e1d2;
 const SHOE_SOLE = 0xcfc6b5;
 const CREAM = 0xece3cf;
@@ -70,6 +82,7 @@ const G = {
   pack: new THREE.CapsuleGeometry(0.185, 0.20, 8, 24),
   packBand: new THREE.TorusGeometry(0.193, 0.015, 10, 32),
   handle: new THREE.TorusGeometry(0.065, 0.016, 8, 20, Math.PI),
+  headband: new THREE.TorusGeometry(0.345, 0.03, 8, 24, Math.PI),
 };
 
 const matte = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -330,11 +343,12 @@ function paintUniform(pattern: string, primary: string, accent: string): HTMLCan
   return canvas;
 }
 
-function paintFace(): HTMLCanvasElement {
+function paintFace(hairHex: string): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = FACE_W;
   canvas.height = FACE_H;
   const ctx = canvas.getContext('2d')!;
+  const browColor = shadeHex(hairHex, 0.78);
   const at = (x: number, y: number): [number, number] => {
     const z = Math.sqrt(Math.max(0.0001, R_FACE * R_FACE - x * x - y * y));
     const phi = Math.atan2(z, -x);
@@ -401,7 +415,7 @@ function paintFace(): HTMLCanvasElement {
     ctx.ellipse(ex, ey, 27, 35, 0, Math.PI * 1.06, Math.PI * 1.94);
     ctx.stroke();
 
-    ctx.strokeStyle = '#3d2b22';
+    ctx.strokeStyle = browColor;
     ctx.lineWidth = 6;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -412,15 +426,17 @@ function paintFace(): HTMLCanvasElement {
   return canvas;
 }
 
-let faceMaterial: THREE.MeshLambertMaterial | null = null;
-function getFaceMaterial(): THREE.MeshLambertMaterial {
-  if (!faceMaterial) {
-    const tex = new THREE.CanvasTexture(paintFace());
+const faceMaterialCache = new Map<string, THREE.MeshLambertMaterial>();
+function getFaceMaterial(hairHex: string): THREE.MeshLambertMaterial {
+  let material = faceMaterialCache.get(hairHex);
+  if (!material) {
+    const tex = new THREE.CanvasTexture(paintFace(hairHex));
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
-    faceMaterial = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false });
+    material = new THREE.MeshLambertMaterial({ map: tex, transparent: true, depthWrite: false });
+    faceMaterialCache.set(hairHex, material);
   }
-  return faceMaterial;
+  return material;
 }
 
 const uniformTextureCache = new Map<string, THREE.CanvasTexture>();
@@ -440,8 +456,23 @@ export function createAvatar(
   primary: THREE.ColorRepresentation = DEFAULT_PRIMARY,
   accent: THREE.ColorRepresentation = DEFAULT_ACCENT,
   pattern: string = DEFAULT_PATTERN,
+  options: { accessories?: readonly string[]; appearance?: AvatarAppearance } = {},
 ): Avatar {
+  const acc = accessorySet(options.accessories);
+  const look = normalizeAppearance(options.appearance);
+  const hasHat = acc.has('hat');
+  const hasGlasses = acc.has('glasses');
+  const hasPack = acc.has('pack');
+  const hasMask = acc.has('mask');
+  const hasHeadphones = acc.has('headphones');
+  const hasScarf = acc.has('scarf');
+  const skinColor = skinColorOf(look.skin);
+  const skinShade = new THREE.Color(skinColor).multiplyScalar(0.93);
+  const hairHex = hairColorOf(look.hairColor);
+  const pantsHex = pantsColorOf(look.pants);
+  const build = genderBuild(look.gender);
   const group = new THREE.Group();
+  group.scale.setScalar(heightScale(look.height));
   const owned: (THREE.BufferGeometry | THREE.Material)[] = [];
   const primaryHex = '#' + new THREE.Color(primary).getHexString();
   const accentHex = '#' + new THREE.Color(accent).getHexString();
@@ -465,35 +496,45 @@ export function createAvatar(
   torso.position.y = -HIP;
   torso.rotation.y = Math.PI;
   torso.scale.z = TORSO_SQUASH;
+  torso.scale.x = build.torsoScaleX;
 
   const body = new Assembly();
   body.add(G.hemBand, accent, { pos: [0, U(0.765), 0], scale: [1, 1, TORSO_SQUASH] });
   body.add(G.collar, accent, { pos: [0, U(1.452), 0.012], rot: [Math.PI / 2, 0, 0], scale: [1, 0.94, 1] });
   body.add(G.sphere, primaryShade, { pos: [0, U(1.4), -0.225], scale: [0.21, 0.11, 0.11] });
-  body.add(G.neck, SKIN_SHADE, { pos: [0, U(1.47), 0] });
+  body.add(G.neck, skinShade, { pos: [0, U(1.47), 0] });
+  if (hasScarf) {
+    // 围巾：加厚一圈绕颈，前侧垂下一截
+    body.add(G.collar, '#c8402e', { pos: [0, U(1.435), 0.012], rot: [Math.PI / 2, 0, 0], scale: [1.16, 1.16, 1.6] });
+    body.add(G.box, '#c8402e', { pos: [0.16, U(1.24), 0.31], rot: [0.1, 0, 0.08], scale: [0.13, 0.34, 0.05] });
+    body.add(G.box, accent, { pos: [0.165, U(1.13), 0.325], rot: [0.1, 0, 0.08], scale: [0.135, 0.045, 0.055] });
+  }
 
   body.rod([-0.072, U(1.438), 0.25], [-0.088, U(1.30), 0.322], 0.013, 0.013, CREAM);
   body.rod([0.072, U(1.438), 0.25], [0.088, U(1.30), 0.322], 0.013, 0.013, CREAM);
   body.add(G.sphere, DARK, { pos: [-0.088, U(1.292), 0.323], scale: [0.02, 0.024, 0.02] });
   body.add(G.sphere, DARK, { pos: [0.088, U(1.292), 0.323], scale: [0.02, 0.024, 0.02] });
 
-  body.add(G.pack, accent, { pos: [0, U(1.165), -0.415], scale: [1, 1, 0.6] });
-  body.add(G.sphere, accentShade, { pos: [0, U(1.045), -0.52], scale: [0.125, 0.15, 0.06] });
-  body.add(G.box, CREAM, { pos: [0, U(1.115), -0.572], scale: [0.15, 0.016, 0.018] });
-  body.add(G.packBand, CREAM, { pos: [0, U(1.235), -0.415], rot: [Math.PI / 2, 0, 0], scale: [1, 0.6, 1] });
-  body.add(G.box, DARK, { pos: [-0.075, U(1.235), -0.545], scale: [0.05, 0.05, 0.028] });
-  body.add(G.handle, accentShade, { pos: [0, U(1.44), -0.40] });
+  if (hasPack) {
+    body.add(G.pack, accent, { pos: [0, U(1.165), -0.415], scale: [1, 1, 0.6] });
+    body.add(G.sphere, accentShade, { pos: [0, U(1.045), -0.52], scale: [0.125, 0.15, 0.06] });
+    body.add(G.box, CREAM, { pos: [0, U(1.115), -0.572], scale: [0.15, 0.016, 0.018] });
+    body.add(G.packBand, CREAM, { pos: [0, U(1.235), -0.415], rot: [Math.PI / 2, 0, 0], scale: [1, 0.6, 1] });
+    body.add(G.box, DARK, { pos: [-0.075, U(1.235), -0.545], scale: [0.05, 0.05, 0.028] });
+    body.add(G.handle, accentShade, { pos: [0, U(1.44), -0.40] });
+  }
   for (const sx of [-1, 1]) {
     body.add(G.box, accentShade, { pos: [sx * 0.152, U(1.2), 0.305], rot: [-0.06, 0, 0], scale: [0.075, 0.36, 0.036] });
     body.add(G.box, CREAM, { pos: [sx * 0.152, U(1.095), 0.321], rot: [-0.06, 0, 0], scale: [0.088, 0.05, 0.046] });
   }
   const bodyGeo = body.build();
   owned.push(bodyGeo);
-  addMesh(bodyGeo, matte, upper);
+  const bodyMesh = addMesh(bodyGeo, matte, upper);
+  bodyMesh.scale.x = build.torsoScaleX;
 
   const buildArm = (side: -1 | 1) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.362, U(1.355), 0);
+    shoulder.position.set(side * build.shoulderX, U(1.355), 0);
     upper.add(shoulder);
     const upperArm = new Assembly();
     upperArm.add(G.upperArm, primary, { pos: [0, -0.145, 0] });
@@ -509,7 +550,7 @@ export function createAvatar(
     fore.add(G.sphere, primary, { scale: [0.092, 0.092, 0.092] });
     fore.add(G.forearm, primary, { pos: [0, -0.121, 0] });
     fore.add(G.cuff, accent, { pos: [0, -0.205, 0] });
-    fore.add(G.sphere, SKIN, { pos: [0, -0.27, 0.006], scale: [0.086, 0.082, 0.09] });
+    fore.add(G.sphere, skinColor, { pos: [0, -0.27, 0.006], scale: [0.086, 0.082, 0.09] });
     const foreGeo = fore.build();
     owned.push(foreGeo);
     addMesh(foreGeo, matte, elbow);
@@ -520,10 +561,10 @@ export function createAvatar(
 
   const buildLeg = (side: -1 | 1) => {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.158, HIP, 0);
+    hip.position.set(side * build.hipX, HIP, 0);
     group.add(hip);
     const thigh = new Assembly();
-    thigh.add(G.thigh, PANTS, { pos: [0, -0.165, 0] });
+    thigh.add(G.thigh, pantsHex, { pos: [0, -0.165, 0] });
     thigh.add(G.box, accent, { pos: [side * 0.112, -0.17, 0], scale: [0.018, 0.2, 0.05] });
     const thighGeo = thigh.build();
     owned.push(thighGeo);
@@ -533,8 +574,8 @@ export function createAvatar(
     knee.position.set(0, -0.33, 0);
     hip.add(knee);
     const calf = new Assembly();
-    calf.add(G.sphere, PANTS, { scale: [0.1, 0.1, 0.1] });
-    calf.add(G.calf, PANTS, { pos: [0, -0.1475, 0] });
+    calf.add(G.sphere, pantsHex, { scale: [0.1, 0.1, 0.1] });
+    calf.add(G.calf, pantsHex, { pos: [0, -0.1475, 0] });
     calf.add(G.box, accent, { pos: [side * 0.092, -0.15, 0], scale: [0.016, 0.17, 0.045] });
     calf.add(G.sock, accent, { pos: [0, -0.30, 0] });
     calf.add(G.shoeUpper, SHOE_UPPER, { pos: [0, -0.365, 0.052], rot: [Math.PI / 2, 0, 0] });
@@ -551,17 +592,18 @@ export function createAvatar(
 
   const head = new THREE.Group();
   head.position.set(0, U(HEAD_PIVOT), 0);
+  head.scale.set(...headScale(look.headShape));
   upper.add(head);
   const H = (y: number): number => y - HEAD_PIVOT;
   const hc = H(HEAD_Y);
 
   const headAsm = new Assembly();
-  headAsm.add(G.headSphere, SKIN, { pos: [0, hc, 0], scale: [0.33, 0.33, 0.33] });
+  headAsm.add(G.headSphere, skinColor, { pos: [0, hc, 0], scale: [0.33, 0.33, 0.33] });
   for (const sx of [-1, 1]) {
-    headAsm.add(G.sphere, SKIN_SHADE, { pos: [sx * 0.322, H(1.735), -0.005], scale: [0.05, 0.075, 0.06] });
+    headAsm.add(G.sphere, skinShade, { pos: [sx * 0.322, H(1.735), -0.005], scale: [0.05, 0.075, 0.06] });
   }
-  headAsm.add(G.hairCap, HAIR, { pos: [0, hc + 0.005, -0.012] });
-  headAsm.add(G.hairShell, HAIR, { pos: [0, hc + 0.002, -0.008] });
+  headAsm.add(G.hairCap, hairHex, { pos: [0, hc + 0.005, -0.012] });
+  headAsm.add(G.hairShell, hairHex, { pos: [0, hc + 0.002, -0.008] });
 
   const lock = (delta: number, theta: number, sx: number, sy: number, sz: number, r = 0.325): void => {
     const dir = new THREE.Vector3(
@@ -570,8 +612,9 @@ export function createAvatar(
       Math.cos(delta) * Math.sin(theta),
     );
     const pos = new THREE.Vector3(dir.x * r, hc + dir.y * r, dir.z * r);
-    headAsm.addFacing(G.sphere, HAIR, pos, dir, new THREE.Vector3(sx, sy, sz));
+    headAsm.addFacing(G.sphere, hairHex, pos, dir, new THREE.Vector3(sx, sy, sz));
   };
+  // 额前与鬓角碎发所有发型共用
   lock(0, 0.92, 0.078, 0.105, 0.05);
   lock(-0.4, 0.9, 0.085, 0.11, 0.05);
   lock(0.4, 0.9, 0.085, 0.11, 0.05);
@@ -579,22 +622,72 @@ export function createAvatar(
   lock(0.78, 1.0, 0.085, 0.125, 0.052);
   lock(-1.08, 1.3, 0.06, 0.14, 0.05, 0.318);
   lock(1.08, 1.3, 0.06, 0.14, 0.05, 0.318);
-  lock(-1.22, 1.7, 0.05, 0.15, 0.05, 0.31);
-  lock(1.22, 1.7, 0.05, 0.15, 0.05, 0.31);
-  lock(Math.PI, 1.5, 0.095, 0.16, 0.045, 0.332);
-  lock(Math.PI - 0.55, 1.5, 0.088, 0.15, 0.045, 0.328);
-  lock(Math.PI + 0.55, 1.5, 0.088, 0.15, 0.045, 0.328);
-  lock(Math.PI - 1.05, 1.58, 0.07, 0.135, 0.045, 0.322);
-  lock(Math.PI + 1.05, 1.58, 0.07, 0.135, 0.045, 0.322);
+  if (look.hairStyle === 'short') {
+    lock(-1.22, 1.7, 0.05, 0.15, 0.05, 0.31);
+    lock(1.22, 1.7, 0.05, 0.15, 0.05, 0.31);
+    lock(Math.PI, 1.5, 0.095, 0.16, 0.045, 0.332);
+    lock(Math.PI - 0.55, 1.5, 0.088, 0.15, 0.045, 0.328);
+    lock(Math.PI + 0.55, 1.5, 0.088, 0.15, 0.045, 0.328);
+    lock(Math.PI - 1.05, 1.58, 0.07, 0.135, 0.045, 0.322);
+    lock(Math.PI + 1.05, 1.58, 0.07, 0.135, 0.045, 0.322);
+  } else if (look.hairStyle === 'bob') {
+    // 齐肩发：两侧与后脑增加发量，发尾到下颌
+    headAsm.add(G.sphere, hairHex, { pos: [0, hc - 0.01, -0.2], scale: [0.35, 0.26, 0.18] });
+    for (const sx of [-1, 1]) {
+      headAsm.add(G.sphere, hairHex, { pos: [sx * 0.29, hc + 0.01, 0.02], scale: [0.1, 0.23, 0.2] });
+    }
+    lock(-1.22, 1.7, 0.052, 0.16, 0.05, 0.312);
+    lock(1.22, 1.7, 0.052, 0.16, 0.05, 0.312);
+  } else if (look.hairStyle === 'bun') {
+    // 丸子头：后上方盘一个发髻配发圈
+    headAsm.add(G.sphere, hairHex, { pos: [0, hc + 0.25, -0.32], scale: [0.19, 0.17, 0.17] });
+    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.26, -0.2], scale: [0.115, 0.05, 0.07] });
+  } else if (look.hairStyle === 'ponytail') {
+    // 高马尾：头顶收束，发尾垂到肩后
+    headAsm.add(G.sphere, hairHex, { pos: [0, hc + 0.3, -0.25], scale: [0.17, 0.16, 0.16] });
+    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.25, -0.36], scale: [0.095, 0.06, 0.07] });
+    headAsm.add(G.sphere, hairHex, { pos: [0, hc - 0.02, -0.45], scale: [0.15, 0.3, 0.13] });
+  }
 
-  headAsm.rod([0.01, H(2.095), 0.015], [0.055, H(2.205), 0.05], 0.024, 0.016, HAIR);
-  headAsm.rod([0.055, H(2.205), 0.05], [0.105, H(2.24), 0.005], 0.016, 0.006, HAIR);
+  headAsm.rod([0.01, H(2.095), 0.015], [0.055, H(2.205), 0.05], 0.024, 0.016, hairHex);
+  headAsm.rod([0.055, H(2.205), 0.05], [0.105, H(2.24), 0.005], 0.016, 0.006, hairHex);
+
+  if (hasHat) {
+    // 棒球帽：帽冠与配色随校服主色，帽檐朝前
+    headAsm.add(G.sphere, primaryShade, { pos: [0, hc + 0.26, -0.02], scale: [0.36, 0.21, 0.36] });
+    headAsm.add(G.box, primaryShade, { pos: [0, hc + 0.19, 0.3], rot: [-0.12, 0, 0], scale: [0.46, 0.035, 0.3] });
+    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.475, -0.02], scale: [0.045, 0.026, 0.045] });
+    headAsm.add(G.box, accent, { pos: [0, hc + 0.31, 0.335], scale: [0.1, 0.05, 0.02] });
+  }
+  if (hasGlasses) {
+    // 墨镜：镜片贴在面部前方，镜腿绕到耳侧
+    for (const sx of [-1, 1]) {
+      headAsm.add(G.sphere, DARK, { pos: [sx * 0.118, H(1.775), 0.31], scale: [0.112, 0.064, 0.03] });
+      headAsm.add(G.box, DARK, { pos: [sx * 0.258, H(1.78), 0.17], scale: [0.02, 0.026, 0.26] });
+    }
+    headAsm.add(G.box, DARK, { pos: [0, H(1.79), 0.34], scale: [0.09, 0.022, 0.026] });
+  }
+  if (hasMask) {
+    // 口罩：遮住口鼻，两侧挂绳绕到耳后
+    headAsm.add(G.sphere, '#e6eff3', { pos: [0, H(1.615), 0.305], scale: [0.21, 0.095, 0.06] });
+    for (const sx of [-1, 1]) {
+      headAsm.add(G.box, '#cfdde3', { pos: [sx * 0.25, H(1.645), 0.17], scale: [0.022, 0.024, 0.24] });
+    }
+  }
+  if (hasHeadphones) {
+    // 头戴耳机：头梁跨过头顶，两侧耳罩包住耳朵
+    headAsm.add(G.headband, DARK, { pos: [0, hc, 0], scale: [1, 1, 1] });
+    for (const sx of [-1, 1]) {
+      headAsm.add(G.sphere, DARK, { pos: [sx * 0.35, hc, 0.0], scale: [0.065, 0.13, 0.13] });
+      headAsm.add(G.box, accent, { pos: [sx * 0.385, hc, 0], scale: [0.022, 0.14, 0.1] });
+    }
+  }
 
   const headGeo = headAsm.build();
   owned.push(headGeo);
   addMesh(headGeo, matte, head);
 
-  const face = new THREE.Mesh(G.facePatch, getFaceMaterial());
+  const face = new THREE.Mesh(G.facePatch, getFaceMaterial(hairHex));
   face.position.set(0, hc, 0);
   face.renderOrder = 2;
   head.add(face);

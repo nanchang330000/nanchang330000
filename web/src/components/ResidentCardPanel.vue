@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { DEFAULT_ACCENT, DEFAULT_PRIMARY } from '../game/avatar';
+import {
+  GENDER_OPTIONS, HAIR_COLOR_OPTIONS, HAIR_STYLE_OPTIONS, HEAD_SHAPE_OPTIONS, HEIGHT_OPTIONS,
+  PANTS_OPTIONS, SKIN_OPTIONS, normalizeAppearance, type AvatarAppearance,
+} from '../game/appearance';
+import AvatarPreview from './AvatarPreview.vue';
 import { exportSharePng, renderShareCard, shareFileName, type ShareData, type ShareTemplate } from '../share/cards';
 
 const store = useSessionStore();
@@ -14,6 +20,59 @@ const activeUniform = computed(() => uniformList.value.find((u) => u.id === stor
 const activeChecked = computed(() => !!activeUniform.value && store.alumniCheckins.includes(activeUniform.value.id));
 const checkinReward = computed(() => store.content?.economy.alumni_checkin_reward ?? 0);
 const registeredAt = computed(() => store.profile?.resident.created_at ?? new Date().toISOString());
+
+const ACCESSORY_OPTIONS = [
+  { id: 'hat', label: '棒球帽' },
+  { id: 'glasses', label: '墨镜' },
+  { id: 'pack', label: '双肩包' },
+  { id: 'mask', label: '口罩' },
+  { id: 'headphones', label: '耳机' },
+  { id: 'scarf', label: '围巾' },
+];
+const previewPalette = computed(() => activeUniform.value?.palette ?? [DEFAULT_PRIMARY, DEFAULT_ACCENT]);
+const previewPattern = computed(() => activeUniform.value?.pattern ?? 'band');
+const appearance = computed(() => store.appearance);
+
+function hasAccessory(id: string): boolean {
+  return store.accessories.includes(id);
+}
+
+function toggleAccessory(id: string): void {
+  store.updateSave((s) => {
+    const next = new Set(s.inventory.accessories ?? ['pack']);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    s.inventory.accessories = [...next];
+  });
+}
+
+function setAppearance(key: keyof AvatarAppearance, id: string): void {
+  store.updateSave((s) => {
+    s.appearance = { ...normalizeAppearance(s.appearance), [key]: id };
+  });
+}
+
+function randomLook(): void {
+  const pick = <T,>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
+  const uniforms = uniformList.value;
+  const nextUniform = Math.random() < 0.22 || !uniforms.length ? null : pick(uniforms).id;
+  const accessories = ACCESSORY_OPTIONS.map((a) => a.id).filter(() => Math.random() < 0.34);
+  if (!accessories.length) accessories.push('pack');
+  store.updateSave((s) => {
+    s.inventory.active_uniform = nextUniform;
+    s.inventory.accessories = accessories;
+    s.appearance = {
+      skin: pick(SKIN_OPTIONS).id,
+      hairStyle: pick(HAIR_STYLE_OPTIONS).id,
+      hairColor: pick(HAIR_COLOR_OPTIONS).id,
+      pants: pick(PANTS_OPTIONS).id,
+      headShape: pick(HEAD_SHAPE_OPTIONS).id,
+      gender: pick(GENDER_OPTIONS).id,
+      height: pick(HEIGHT_OPTIONS).id,
+    };
+  });
+  store.toast('已换上一套随机形象', 'success');
+}
 
 async function checkinAlumni(): Promise<void> {
   const u = activeUniform.value;
@@ -89,7 +148,7 @@ async function doLogout(): Promise<void> {
 
 <template>
   <div class="panel-layer" @click.self="emit('close')">
-    <div class="panel card">
+    <div class="panel card resident-panel">
       <div class="panel-head">
         <div>
           <h2>洪城居民证</h2>
@@ -116,7 +175,82 @@ async function doLogout(): Promise<void> {
         </div>
       </template>
 
-      <h3>校服外观（15 所高校）</h3>
+      <h3>校服与形象（15 所高校）</h3>
+      <div class="tryon-grid">
+        <AvatarPreview
+          :primary="previewPalette[0] || DEFAULT_PRIMARY"
+          :accent="previewPalette[1] || DEFAULT_ACCENT"
+          :pattern="previewPattern"
+          :accessories="store.accessories"
+          :appearance="appearance"
+        />
+        <div class="tryon-side">
+          <div class="tryon-title">
+            <b>{{ activeUniform ? activeUniform.school_name : '便装 · 南昌游客' }}</b>
+            <span class="chip" :class="activeUniform ? 'jade' : ''">{{ activeUniform ? '校服' : '便装' }}</span>
+            <button type="button" class="random-btn" @click="randomLook">随机搭配</button>
+          </div>
+          <div class="look-row">
+            <span class="look-label">肤色</span>
+            <div class="look-dots">
+              <button v-for="o in SKIN_OPTIONS" :key="o.id" type="button" class="look-dot skin" :class="{ active: appearance.skin === o.id }" :style="{ background: o.color }" :title="o.label" :aria-label="'肤色 ' + o.label" @click="setAppearance('skin', o.id)" />
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">发型</span>
+            <div class="look-chips">
+              <button v-for="o in HAIR_STYLE_OPTIONS" :key="o.id" type="button" class="look-chip" :class="{ active: appearance.hairStyle === o.id }" :aria-pressed="appearance.hairStyle === o.id" @click="setAppearance('hairStyle', o.id)">{{ o.label }}</button>
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">发色</span>
+            <div class="look-dots">
+              <button v-for="o in HAIR_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.hairColor === o.id }" :style="{ background: o.color }" :title="o.label" :aria-label="'发色 ' + o.label" @click="setAppearance('hairColor', o.id)" />
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">头型</span>
+            <div class="look-chips">
+              <button v-for="o in HEAD_SHAPE_OPTIONS" :key="o.id" type="button" class="look-chip" :class="{ active: appearance.headShape === o.id }" :aria-pressed="appearance.headShape === o.id" @click="setAppearance('headShape', o.id)">{{ o.label }}</button>
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">性别</span>
+            <div class="look-chips">
+              <button v-for="o in GENDER_OPTIONS" :key="o.id" type="button" class="look-chip" :class="{ active: appearance.gender === o.id }" :aria-pressed="appearance.gender === o.id" @click="setAppearance('gender', o.id)">{{ o.label }}</button>
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">身高</span>
+            <div class="look-chips">
+              <button v-for="o in HEIGHT_OPTIONS" :key="o.id" type="button" class="look-chip" :class="{ active: appearance.height === o.id }" :aria-pressed="appearance.height === o.id" @click="setAppearance('height', o.id)">{{ o.label }}</button>
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">裤装</span>
+            <div class="look-dots">
+              <button v-for="o in PANTS_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.pants === o.id }" :style="{ background: o.color }" :title="o.label" :aria-label="'裤装 ' + o.label" @click="setAppearance('pants', o.id)" />
+            </div>
+          </div>
+          <div class="look-row">
+            <span class="look-label">配饰</span>
+            <div class="tryon-accessories">
+              <button
+                v-for="a in ACCESSORY_OPTIONS"
+                :key="a.id"
+                type="button"
+                class="accessory-btn"
+                :class="{ active: hasAccessory(a.id) }"
+                :aria-pressed="hasAccessory(a.id)"
+                @click="toggleAccessory(a.id)"
+              >
+                {{ a.label }}<span>{{ hasAccessory(a.id) ? '已佩戴' : '试戴' }}</span>
+              </button>
+            </div>
+          </div>
+          <p class="hint">选校服、换发型与配饰会立即生效，并同步到城市里的角色与存档。</p>
+        </div>
+      </div>
       <div class="swatches">
         <button class="swatch" :class="{ active: !store.activeUniformId }" @click="pickUniform(null)">便装</button>
         <button v-for="u in uniformList" :key="u.id" class="swatch"
@@ -152,3 +286,65 @@ async function doLogout(): Promise<void> {
     </div>
   </div>
 </template>
+
+<style scoped>
+.panel.card.resident-panel { width: min(920px, 100%); }
+.tryon-grid {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fbf7ec, #f5efe0);
+  border: 1px solid var(--line-soft);
+}
+.tryon-side { min-width: 0; display: flex; flex-direction: column; gap: 5px; justify-content: center; }
+.tryon-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tryon-title b { font-family: var(--serif); font-size: 18px; font-weight: 900; color: var(--ink); }
+.random-btn {
+  margin-left: auto; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink2); font-size: 11px; font-weight: 700;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.random-btn:hover { border-color: var(--ink); background: #fff; }
+.tryon-side .hint { margin: 2px 0 0; font-size: 11.5px; }
+.look-row { display: flex; align-items: center; gap: 9px; min-height: 26px; }
+.look-label { flex: none; width: 30px; font: 700 10.5px/1 var(--mono); letter-spacing: .06em; color: var(--muted); }
+.look-dots { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.look-dot {
+  width: 24px; height: 24px; padding: 0; border-radius: 50%;
+  border: 2px solid #fffdf8; box-shadow: 0 0 0 1px rgba(22, 24, 28, .18), 0 1px 3px rgba(22, 24, 28, .14);
+  transition: transform 140ms var(--ease-out), box-shadow 140ms ease;
+}
+.look-dot.skin { width: 26px; height: 26px; }
+.look-dot.square { border-radius: 7px; }
+.look-dot:hover { transform: translateY(-1px); }
+.look-dot.active { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--lime); transform: translateY(-1px); }
+.look-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.look-chip {
+  padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line-soft); background: var(--card);
+  color: var(--ink2); font-size: 11px; font-weight: 700; white-space: nowrap;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.look-chip:hover { border-color: var(--line); background: #fff; }
+.look-chip.active { background: var(--ink); border-color: var(--ink); color: var(--lime); }
+.tryon-accessories { display: flex; flex-wrap: wrap; gap: 5px; }
+.accessory-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--card); color: var(--ink2);
+  font-size: 11px; font-weight: 700; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.accessory-btn span { font: 700 9px/1 var(--mono); color: var(--faint); }
+.accessory-btn.active { background: var(--ink); border-color: var(--ink); color: var(--lime); }
+.accessory-btn.active span { color: rgba(242, 193, 78, .72); }
+@media (hover: hover) and (pointer: fine) {
+  .accessory-btn:not(.active):hover { border-color: var(--ink); background: #fff; }
+}
+@media (max-width: 640px) {
+  .tryon-grid { grid-template-columns: 1fr; gap: 12px; }
+  .tryon-grid > :first-child { max-width: 220px; margin: 0 auto; }
+  .look-label { width: 28px; }
+}
+</style>

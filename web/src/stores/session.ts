@@ -3,6 +3,7 @@ import { api, ApiError, type GuestProgress } from '../api/client';
 import type { ContentPack, LeaderboardData, LeagueData, MailItem, Manifest, Meta, PassData, Profile, SaveState } from '../game/contentTypes';
 import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotspot';
 import { eventWindow } from '../game/events';
+import { DEFAULT_APPEARANCE, normalizeAppearance, type AvatarAppearance } from '../game/appearance';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
 
@@ -130,6 +131,12 @@ export const useSessionStore = defineStore('session', {
     activeUniformId(): string | null {
       return this.saveState?.inventory.active_uniform ?? null;
     },
+    accessories(): string[] {
+      return this.saveState?.inventory.accessories ?? ['pack'];
+    },
+    appearance(): Required<AvatarAppearance> {
+      return normalizeAppearance(this.saveState?.appearance);
+    },
     currentAnnouncement(state): { id: string; title: string; body: string } | null {
       const a = state.meta?.announcements?.find((x) => !state.dismissedAnnouncements.includes(x.id));
       return a ?? null;
@@ -168,7 +175,9 @@ export const useSessionStore = defineStore('session', {
           vehicles, uniforms, apartments,
           active_vehicle: vehicles[0] ?? 'vh_ebike_shared',
           active_uniform: null,
+          accessories: ['pack'],
         },
+        appearance: { ...DEFAULT_APPEARANCE },
         settings: { quality: 'auto', music: true, ambient: true, voice: true },
       };
       return {
