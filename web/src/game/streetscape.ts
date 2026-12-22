@@ -763,13 +763,11 @@ function pushFramedMarkQuad(
 
 const MARK_WHITE: [number, number, number] = [0.95, 0.93, 0.87];
 const MARK_YELLOW: [number, number, number] = [0.97, 0.79, 0.25];
-const MARK_ARROW: [number, number, number] = [0.93, 0.91, 0.85];
 
 interface LaneLayout {
   doubleYellow: boolean;
   edgeOffset: number | null;
   laneDividers: number[];
-  arrowLanes: number[];
 }
 
 /** Single source of truth for lateral lane offsets (positive = right-hand side of forward tangent). */
@@ -783,7 +781,6 @@ function roadLaneLayout(width: number): LaneLayout {
       doubleYellow: true,
       edgeOffset,
       laneDividers: [div],
-      arrowLanes: [(innerEdge + div) / 2, (div + edgeOffset) / 2],
     };
   }
   if (width >= 12) {
@@ -794,7 +791,6 @@ function roadLaneLayout(width: number): LaneLayout {
       doubleYellow: true,
       edgeOffset,
       laneDividers: [div],
-      arrowLanes: [(innerEdge + div) / 2, (div + edgeOffset) / 2],
     };
   }
   if (width >= 10) {
@@ -803,10 +799,9 @@ function roadLaneLayout(width: number): LaneLayout {
       doubleYellow: false,
       edgeOffset,
       laneDividers: [],
-      arrowLanes: [edgeOffset / 2],
     };
   }
-  return { doubleYellow: false, edgeOffset: null, laneDividers: [], arrowLanes: [] };
+  return { doubleYellow: false, edgeOffset: null, laneDividers: [] };
 }
 
 /** Dashed line at a fixed lateral offset along a road polyline. */
@@ -1191,28 +1186,6 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
       // lane dividers strictly between the yellow centre line and the white edge line
       for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
     }
-    // directional arrows centred in each lane following right-hand traffic:
-    // positive right-hand normal (+1) travels forward (+tx, +tz); negative (-1) travels backward (-tx, -tz).
-    const totalLen = frames[frames.length - 1]?.s ?? 0;
-    if (layout.arrowLanes.length > 0 && totalLen > 50) {
-      const step = 48;
-      let s = 22 + h01(ri * 41 + 7) * 12;
-      while (s < totalLen - 10) {
-        if (skipped(s - 3.4) || skipped(s + 3.4)) { s += step; continue; }
-        const p = frameAt(frames, s);
-        for (const side of [-1, 1] as const) {
-          const ux = p.tx * side;
-          const uz = p.tz * side;
-          for (const laneCenter of layout.arrowLanes) {
-            const cx = p.x + p.nx * (side * laneCenter);
-            const cz = p.z + p.nz * (side * laneCenter);
-            pushColoredQuad(mark, cx, cz, ux, uz, 3.0, 0.22, 0, y3, MARK_ARROW);
-            pushArrowHead(mark, cx + ux * 2.15, cz + uz * 2.15, ux, uz, 0, y3, MARK_ARROW);
-          }
-        }
-        s += step;
-      }
-    }
     // zebra crossings and approach-only stop lines placed outside the actual crossing carriageway
     if (road.width >= 10) {
       const seen = new Set<string>();
@@ -1309,24 +1282,4 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   curbs.matrixAutoUpdate = false;
   markings.matrixAutoUpdate = false;
   return { sidewalk, curbs, markings };
-}
-
-function pushArrowHead(
-  buf: { pos: number[]; col: number[]; idx: number[] },
-  x: number, z: number, ux: number, uz: number, latCenter: number, y: number, color: [number, number, number],
-): void {
-  const nx = -uz;
-  const nz = ux;
-  const cx = x + nx * latCenter;
-  const cz = z + nz * latCenter;
-  const a = buf.pos.length / 3;
-  const hl = 0.92;
-  const half = 0.48;
-  buf.pos.push(
-    cx + ux * hl, y, cz + uz * hl,
-    cx - ux * hl + nx * half, y, cz - uz * hl + nz * half,
-    cx - ux * hl - nx * half, y, cz - uz * hl - nz * half,
-  );
-  for (let i = 0; i < 3; i++) buf.col.push(color[0], color[1], color[2]);
-  pushUpTri(buf.pos, buf.idx, a, a + 1, a + 2);
 }

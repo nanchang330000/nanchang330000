@@ -2,6 +2,11 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 道路标线去掉导向箭头（2026-12-22）
+
+- 按反馈移除道路上的方向箭头：`web/src/game/streetscape.ts` 删除 `MARK_ARROW`、`LaneLayout.arrowLanes`、箭头绘制循环与 `pushArrowHead()`，保留双黄线/黄色虚线中线、分道虚线、边线、斑马线与停止线。
+- 回归测试：`streetscape.test.ts` 改为验证 18 m 主干道标线只含白/黄两种颜色且不再出现箭头专用颜色；`npm run typecheck`、`npm run test -- --run` 与 `npm run build` 通过。
+
 ## KTX2 立面贴图排查（2026-12-22）
 
 - 现状链路：`pipeline/glb_writer.py` 的 `facade_atlases_png()` 直接生成两张内嵌 PNG（baseColor 与 emissive，`512×128` / `512×256` / `512×384`），每瓦片 2 张、89 个 GLB 瓦片共 178 张，全量 467,593 字节（约 457 KB，平均 2,626 字节/张，单瓦片最大 8,054 字节，占瓦片 GLB 6.4 MB 的约 7.0%）；`pipeline/build_world.py` 只调用 `gltf-transform draco`，没有贴图转码步骤。
@@ -75,7 +80,7 @@
 - **夜景与昼夜光影（`8e1feeb`、`82802d7`、`ee34e00`）**：`pipeline/glb_writer.py` 为每瓦片新增 `emissiveTexture` 夜景亮窗 PNG 图集（维持每瓦片 `<= 2` 张贴图门禁，89/89 GLB 瓦片含自发光贴图）；`web/src/game/atmosphere.ts` 新增日/黄昏/夜三套预设、西山梅岭远景低模山体、程序化薄云、夜空实例化星空点阵与弯月；`web/src/game/postFx.ts` 按需动态加载 Bloom 后处理（`4.54 kB` gzip，低画质或白天关闭）；`web/src/game/landmarkModels.ts` 保留 12 处 Blender 地标 PBR 材质并由 `scene.environmentIntensity` 统一控光；启用跟随玩家的 `PCFSoftShadowMap`（1024×1024）；`bridges.ts` 新增三座大桥夜间 LED 灯带与调色；五处核心地标加暖金无阴影泛光；`scenery.ts` 升级青石都市/贴岸绿带分区底图与夜景江面波纹倒影带。
 - **动态车流、视角与 HUD 快捷胶囊（`b500eab`、`ee34e00`）**：新增 `web/src/game/traffic.ts`（最多 92 辆 NPC 双向车流，5 个 `InstancedMesh`，修复轿车反光车窗并增加出租车顶灯）；玩家载具增加渐隐车头灯锥、`SpotLight` 与红色尾灯；`K` 键切换第一/第三人称，`O` 键切换白天/黄昏/夜晚，左上角小地图下方增加快捷胶囊（`1280px` 宽度隐藏 `.hud-keybar` 避开底栏遮挡）；传送到地标时根据 `approach -> landmark.pos` 自动朝向正门。
 - **第二批体验与宣传片（`ffeb4a3` 及本轮修复）**：`content/content.json` 与 `web/src/game/vehicleModels.ts` 新增 `vh_banfen_delivery`（「拌粉外卖电驴」，300 HCC，28 km/h，橙黄保温箱）与 `vh_hongcheng_gt`（「洪城熊猫 GT」，1500 HCC，52 km/h，黑白双拼/翻灯/鸭尾翼）；`engine.ts` 支持同乘双人真挂二轮后座/汽车副驾偏移与 `tandemRiding` 坐姿、`firstPerson && riding` 车把/仪表前景轮廓 `buildFirstPersonCockpit()`、以及 `U` 键一键航拍「洪城巡游」（沿秋水广场 → 绿地 303 → 八一大桥 → 滕王阁 → 南昌之星闭合 `CatmullRomCurve3`，`Esc` 退出）。本轮补修 `.quick-pill` 切换 `color 150ms ease` 过渡闪烁并在巡游时隐藏 `.hud-prompt` 交互提示；重录去 HUD 纯 3D 宣传片 `promo/output/nanchang-v2-promo.mp4`（`1920×1080`、`30 fps`、`h264 + aac`、`17.77s`、`8.9 MB`，基于 6 组 `1280×720` 纯 3D 静帧 Ken Burns 缓推升采样生成，附 `nanchang-v2-storyboard.jpg`）。
-- **土地利用与低矮填充（并行提交 `ffeb4a3`、`2e2579c`）**：接入 `pipeline/data/osm_landuse.json` 并在 `world-build/landuse.json` 输出 681 KB 异步土地利用数据包；修正道路标线导向箭头/斑马线/停止线与路口断开；`web/src/game/infill.ts` 为稀疏城区补充确定性低矮上下文建筑（2 个 `InstancedMesh`）。
+- **土地利用与低矮填充（并行提交 `ffeb4a3`、`2e2579c`）**：接入 `pipeline/data/osm_landuse.json` 并在 `world-build/landuse.json` 输出 681 KB 异步土地利用数据包；修正道路标线/斑马线/停止线与路口断开；`web/src/game/infill.ts` 为稀疏城区补充确定性低矮上下文建筑（2 个 `InstancedMesh`）。
 - **验证结果（本机，2026-12-22）**：`world_version=87fca71c74dc`、`content_version=63ef20d5e53f`、`buildings=9,040`（`glb_tiles=89`、`glb_bytes=6,684,312`）；`python3 scripts/verify-content.py`（157 id）、`make verify-world`、`vue-tsc --noEmit`、前端单测、`vite build`（入口 JS `395.79 kB` gzip、`postFx` `4.54 kB` gzip）、`node scripts/budget-check.mjs`（first load `1,567,894 / 3,145,728`、`requests 3 / 80`）与本地 Docker `gateway`/`api` 启动健康检查通过。v2 宣传片分镜与抽帧逐张验收无 HUD 遮挡（`r_04.png` 中绿地双子塔沿视线略重合，黄昏江面远岸条纹偏锐利，留作后续细节调优）。
 
 ## 洪城手记寻访收集（2026-12-22）
@@ -368,7 +373,7 @@
 ## 道路、街景与街道家具升级（2026-12-22）
 
 - 问题：旧道路、人行道与标线沿同一 winding 生成（法线朝 -y），从上方观察会被背面剔除；路面与铺装只是纯色，人行道条带直接横穿路口并盖住横向车道，路口没有斑马线/停止线；路灯是细方盒加方块灯头；全城人行道没有长椅、花台与垃圾桶，树池缺位；草坪花境只有四组点状花球。
-- 道路与标线：`streetscape.ts` 新增 `buildRoadRibbons()`（按类合并、世界尺度 UV、逐面校正朝上绕序、路口沥青补面），`engine.ts` 以程序化沥青贴图（细颗粒/低对比磨损/裂纹，平铺无缝）替换纯色路面；`buildRoadSurfaces()` 输出错缝混凝土铺装人行道（抬高路口铺装角、位于车行道之下避免横穿遮挡）、抬升路缘石（到路口自动断开）、双黄实线/黄色虚线中线、分道虚线、边线、导向箭头、斑马线与停止线，所有标线用顶点色分为白/黄两色并在路口盒内截断，避免车道线穿过斑马线。
+- 道路与标线：`streetscape.ts` 新增 `buildRoadRibbons()`（按类合并、世界尺度 UV、逐面校正朝上绕序、路口沥青补面），`engine.ts` 以程序化沥青贴图（细颗粒/低对比磨损/裂纹，平铺无缝）替换纯色路面；`buildRoadSurfaces()` 输出错缝混凝土铺装人行道（抬高路口铺装角、位于车行道之下避免横穿遮挡）、抬升路缘石（到路口自动断开）、双黄实线/黄色虚线中线、分道虚线、边线、斑马线与停止线（已按反馈去掉导向箭头），所有标线用顶点色分为白/黄两色并在路口盒内截断，避免车道线穿过斑马线。
 - 路灯、街具与树池：`makeLampPoleGeometry()` 升级为八角基座 + 锥形灯杆 + 弯臂 + 分层灯头与暖光镜片 + 金顶 + 双面红旗幡（308 三角面）；新增 `scatterStreetProps()` 沿人行道确定性布置长椅（朝向车道）、石槽花箱与双投口垃圾桶，避开路灯、行道树、水体、地标、夜市、码头、站点、出生点与行人回环路，按瓦片分桶并受 OSM 建筑过滤；`engine.ts` 以顶点色 `InstancedMesh` 渲染并把 `streetPropCollider()` 盒碰撞加入 `nearbyColliders()`；`makeTreePitGeometry()` 为 8,711 棵道路行道树添加石框树池、种植土与铜条格栅；`scatterTrees()` 的 `TreeSpot.pit` 区分道路树与公园树。全城实测 2,123 件街具（长椅 885 / 花箱 803 / 垃圾桶 435）分布在 92 个瓦片，单瓦片最多 26 件。
 - 树木与花坛：`scenery.ts` 三树种增加板根、分叉枝、光照叶簇与更多花团（香樟 696 / 水杉 300 / 桂花 848 三角面，均 <900）；`greenery.ts` 草坪路缘改为带顶面与内外立面的抬升石缘，花境加入石块围边与 6 处低矮花丘，灌木/花球/草丛保持确定性；`residential.ts` 公寓前场长椅升级为五座板 + 四条斜靠背 + 扶手框架。
 - 测试与预览：`streetscape.test.ts` 扩至 9 项（路灯/街具/树池确定性、三角面预算、真实世界街具数量与避让、路面上法线与 UV、人行道/路缘/标线几何与顶点色、路口盒内标线/路缘清除与路口铺装、长椅/花箱/垃圾桶碰撞体）；`cityLife.test.ts` 行人回环路新增街具碰撞避让；`greenery.test.ts` 地标入口可达性加入街具碰撞体；`scenery.test.ts` 校验道路树 `pit` 标记；`scripts/render_world.py` 新增 `street:demo` 预览模式（可配 `--focus 0,0 --radius 26 --el 24 --az 28`）用于快速核对路面、路口、灯具与街具。
