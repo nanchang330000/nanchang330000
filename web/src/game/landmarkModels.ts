@@ -119,9 +119,32 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
 
 const DYNAMIC_HOOK_NAMES = new Set(['wheel', 'fountainJets', 'mainJet']);
 
+function isSolidStandardMaterial(mat: THREE.Material): mat is THREE.MeshStandardMaterial {
+  if (!(mat instanceof THREE.MeshStandardMaterial)) return false;
+  return !(
+    mat.map || mat.normalMap || mat.roughnessMap || mat.metalnessMap ||
+    mat.emissiveMap || mat.alphaMap || mat.aoMap || mat.bumpMap ||
+    mat.vertexColors
+  );
+}
+
+function bakeVertexColor(geo: THREE.BufferGeometry, color: THREE.Color): void {
+  const pos = geo.attributes.position;
+  if (!pos) return;
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    colors[i * 3] = color.r;
+    colors[i * 3 + 1] = color.g;
+    colors[i * 3 + 2] = color.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
 /**
- * Merge static meshes sharing the same material into one draw call per material
- * while leaving dynamic hook subtrees (wheel, fountainJets) completely untouched.
+ * Merge static meshes sharing the same material — and solid-color untextured
+ * PBR materials with compatible surface/emissive traits (baking color into
+ * vertex colors) — while leaving dynamic hook subtrees (wheel, fountainJets)
+ * completely untouched.
  */
 export function batchStaticLandmarkMeshes(group: THREE.Group): THREE.Group {
   group.updateMatrixWorld(true);
@@ -136,7 +159,13 @@ export function batchStaticLandmarkMeshes(group: THREE.Group): THREE.Group {
     return false;
   };
 
-  interface Bucket { mat: THREE.Material; geos: THREE.BufferGeometry[]; sources: THREE.Mesh[] }
+  interface Bucket {
+    mat: THREE.Material;
+    bakeColor: boolean;
+    geos: THREE.BufferGeometry[];
+    sources: THREE.Mesh[];
+    sourceMats: Set<THREE.Material>;
+  }
   const buckets = new Map<string, Bucket>();
 
   group.traverse((obj) => {
@@ -145,18 +174,34 @@ export function batchStaticLandmarkMeshes(group: THREE.Group): THREE.Group {
     const mat = mesh.material;
     const g = mesh.geometry;
     const attrKey = Object.keys(g.attributes).sort().join(',');
-    const key = `${mat.uuid}|${attrKey}`;
+    const canBake = isSolidStandardMaterial(mat) && !g.attributes.color;
+    let key: string;
+    if (canBake) {
+      const baseEm = typeof mat.userData.baseEmissiveIntensity === 'number' ? mat.userData.baseEmissiveIntensity : mat.emissiveIntensity;
+      const emKey = mat.userData.hasEmissive
+        ? `${mat.emissive.getHexString()}:${Math.round(baseEm * 100)}`
+        : 'noem';
+      key = `vc|${attrKey}|r${Math.round(mat.roughness * 20)}|m${Math.round(mat.metalness * 20)}|${emKey}|s${mat.side}|t${mat.transparent ? 1 : 0}|o${Math.round(mat.opacity * 20)}|d${mat.depthWrite ? 1 : 0}`;
+    } else {
+      key = `mat|${mat.uuid}|${attrKey}`;
+    }
     let bucket = buckets.get(key);
     if (!bucket) {
-      bucket = { mat, geos: [], sources: [] };
+      bucket = { mat, bakeColor: canBake, geos: [], sources: [], sourceMats: new Set() };
       buckets.set(key, bucket);
     }
     const clone = g.index ? g.toNonIndexed() : g.clone();
     const rel = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
     clone.applyMatrix4(rel);
+    if (bucket.bakeColor && mat instanceof THREE.MeshStandardMaterial) {
+      bakeVertexColor(clone, mat.color);
+    }
     bucket.geos.push(clone);
     bucket.sources.push(mesh);
+    bucket.sourceMats.add(mat);
   });
+
+  const pending: { bucket: Bucket; merged: THREE.BufferGeometry; mergedMat: THREE.Material }[] = [];
 
   for (const bucket of buckets.values()) {
     if (bucket.sources.length <= 1) {
@@ -166,13 +211,40 @@ export function batchStaticLandmarkMeshes(group: THREE.Group): THREE.Group {
     const merged = mergeGeometries(bucket.geos, false);
     bucket.geos.forEach((g) => g.dispose());
     if (!merged) continue;
-    const mergedMesh = new THREE.Mesh(merged, bucket.mat);
-    mergedMesh.name = `batched_${bucket.mat.name || 'part'}`;
+    let mergedMat: THREE.Material = bucket.mat;
+    if (bucket.bakeColor && bucket.mat instanceof THREE.MeshStandardMaterial && bucket.sourceMats.size > 1) {
+      const cloned = bucket.mat.clone();
+      cloned.color.setHex(0xffffff);
+      cloned.vertexColors = true;
+      cloned.userData = { ...bucket.mat.userData };
+      cloned.name = `batched_${bucket.mat.name || 'solid'}`;
+      mergedMat = cloned;
+    }
+    pending.push({ bucket, merged, mergedMat });
+  }
+
+  for (const { bucket, merged, mergedMat } of pending) {
+    const mergedMesh = new THREE.Mesh(merged, mergedMat);
+    mergedMesh.name = `batched_${mergedMat.name || 'part'}`;
     for (const src of bucket.sources) {
       src.parent?.remove(src);
       src.geometry.dispose();
     }
     group.add(mergedMesh);
+  }
+
+  const aliveMats = new Set<THREE.Material>();
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (Array.isArray(mesh.material)) mesh.material.forEach((m) => aliveMats.add(m));
+    else if (mesh.material) aliveMats.add(mesh.material);
+  });
+  for (const { bucket, mergedMat } of pending) {
+    if (mergedMat === bucket.mat) continue;
+    for (const srcMat of bucket.sourceMats) {
+      if (!aliveMats.has(srcMat)) srcMat.dispose();
+    }
   }
   return group;
 }

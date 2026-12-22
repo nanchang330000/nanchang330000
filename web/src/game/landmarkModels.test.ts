@@ -331,4 +331,28 @@ describe('Blender hero landmark models', () => {
     expect(meshCount).toBe(3);
     expect(wheel.children).toHaveLength(2);
   });
+
+  it('merges compatible solid-color PBR materials via vertex colors while isolating emissive ones', () => {
+    const root = new THREE.Group();
+    const stoneA = new THREE.MeshStandardMaterial({ name: 'stoneA', color: 0xccaa88, roughness: 0.7, metalness: 0.1 });
+    const stoneB = new THREE.MeshStandardMaterial({ name: 'stoneB', color: 0x667788, roughness: 0.7, metalness: 0.1 });
+    const lantern = new THREE.MeshStandardMaterial({ name: 'lantern', color: 0xffcc66, emissive: 0xffaa33, emissiveIntensity: 1.0, roughness: 0.7, metalness: 0.1 });
+    lantern.userData.hasEmissive = true;
+    lantern.userData.baseEmissiveIntensity = 1.0;
+
+    root.add(
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stoneA),
+      new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), stoneB),
+      new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), lantern),
+    );
+
+    batchStaticLandmarkMeshes(root);
+
+    const meshes: THREE.Mesh[] = [];
+    root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh); });
+    expect(meshes).toHaveLength(2);
+    const mergedSolid = meshes.find((m) => (m.material as THREE.MeshStandardMaterial).vertexColors);
+    expect(mergedSolid).toBeTruthy();
+    expect(mergedSolid?.geometry.attributes.color).toBeTruthy();
+  });
 });

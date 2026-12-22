@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
 import { useSessionStore } from './stores/session';
 import { waypointTarget } from './game/collision';
-import { Engine, type MinimapState, type PromptInfo, type ScreenPeer } from './game/engine';
+import type { Engine, MinimapState, PromptInfo, ScreenPeer } from './game/engine';
 import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/atmosphere';
 import type { DignityZone } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
@@ -488,8 +488,10 @@ async function startEngine(): Promise<void> {
   if (store.maintenance || engine.value || !canvasEl.value || !store.manifest || !store.content) return;
   bootProgress.loaded = 0;
   bootProgress.total = 9;
+  const { Engine: EngineCtor } = await import('./game/engine');
+  if (store.maintenance || engine.value || !canvasEl.value || !store.manifest || !store.content) return;
   // Pinia state is deeply reactive; unwrap once so geometry/physics loops never run through proxies.
-  const eng = new Engine(canvasEl.value, toRaw(store.manifest), toRaw(store.content), {
+  const eng = new EngineCtor(canvasEl.value, toRaw(store.manifest), toRaw(store.content), {
     onOpenPanel: (panel, payload) => openPanel(panel, payload),
     onPrompt: (info) => { ui.prompt = info; },
     onMinimap: (s) => { ui.minimap = s; },
