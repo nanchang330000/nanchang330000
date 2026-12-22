@@ -19,6 +19,8 @@ const cats = [
   { id: 'metro', label: '地铁' },
   { id: 'market', label: '夜市' },
   { id: 'cruise', label: '游船' },
+  { id: 'fishing', label: '夜钓' },
+  { id: 'riddle', label: '灯谜' },
   { id: 'bridge', label: '过江通道' },
 ];
 
@@ -36,6 +38,8 @@ const allPois = computed<GuidePOI[]>(() => {
   for (const cr of c.cruises ?? []) {
     for (const d of cr.docks) list.push({ id: d.id, name: d.name, kind: 'cruise', kindLabel: '游船', text: `${cr.name} · ${cr.intro}`, pos: d.pos });
   }
+  for (const sp of c.fishing_spots ?? []) list.push({ id: sp.id, name: sp.name, kind: 'fishing', kindLabel: '夜钓', text: sp.intro, pos: sp.pos });
+  for (const rs of c.riddle_spots ?? []) list.push({ id: rs.id, name: rs.name, kind: 'riddle', kindLabel: '灯谜', text: rs.intro, pos: rs.pos });
   for (const b of c.crossings) list.push({
     id: b.id, name: b.name, kind: 'bridge', kindLabel: '过江通道', text: '经过即可盖印章（已开放的首版通道）',
     pos: { x: (b.trigger.x1 + b.trigger.x2) / 2, z: (b.trigger.z1 + b.trigger.z2) / 2 },
@@ -94,6 +98,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       <button class="btn gold" @click="emit('open-panel', 'resident')">{{ store.isLoggedIn ? '居民证' : '注册 / 登录' }}</button>
       <button class="btn ghost" @click="emit('open-panel', 'passport')">十桥护照</button>
       <button class="btn ghost" @click="emit('open-panel', 'leaderboard')">排行榜</button>
+      <button class="btn ghost" @click="emit('open-panel', 'itinerary')">一日线</button>
     </section>
 
     <section class="card mg-resident">

@@ -2,25 +2,30 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
-import { buildBridgeDeck, buildCruiseDock, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
+import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from './landmarks';
+import { buildBridge } from './bridges';
+import { buildGreenery } from './greenery';
 import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
-import { createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
+import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
-import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometry, scatterTrees, type TreeSpot } from './scenery';
+import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type TreeSpot } from './scenery';
 import { buildRoadSurfaces, createLampGlowTexture, makeLampPoleGeometry, scatterLamps, type LampSpot } from './streetscape';
 import { buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
-import { heightScale } from './appearance';
+import { heightScale, normalizeAppearance, type AvatarAppearance } from './appearance';
 import { buildApartmentSite } from './residential';
+import { resolveHomeApartment } from './apartments';
+import { buildRiverLife, type RiverLife } from './riverLife';
+import { buildCityWalkers, type CityWalkers } from './cityLife';
 
 export interface Interactable {
   id: string;
-  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra' | 'market' | 'cruise';
+  kind: 'apartment' | 'stall' | 'station' | 'landmark' | 'street' | 'food' | 'extra' | 'market' | 'cruise' | 'fishing' | 'riddle';
   title: string;
   action: string;
   x: number;
@@ -56,12 +61,25 @@ interface TileVisual {
   root: THREE.Group;
   mesh?: THREE.InstancedMesh;
   gltf?: THREE.Object3D;
-  trees?: THREE.InstancedMesh;
+  trees?: THREE.InstancedMesh[];
   lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; spots: LampSpot[] };
   shopfronts?: THREE.Mesh;
   buildings: TileBuilding[];
 }
-interface PeerVisual { group: THREE.Group; avatar: Avatar; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
+interface PeerVisual {
+  root: THREE.Group;
+  avatarGroup: THREE.Group;
+  avatar: Avatar | null;
+  lookKey: string;
+  vehicle: THREE.Group | null;
+  vehicleId: string | null;
+  x: number;
+  z: number;
+  yaw: number;
+  targetX: number;
+  targetZ: number;
+  targetYaw: number;
+}
 
 const FERRIS_MS = 12000;
 const PLAYER_RADIUS = 0.65;
@@ -91,7 +109,7 @@ export class Engine {
   private blob: THREE.Mesh | null = null;
   private facadeGeo!: THREE.BoxGeometry;
   private facadeMat!: THREE.MeshLambertMaterial;
-  private treeGeo!: THREE.BufferGeometry;
+  private treeGeos: THREE.BufferGeometry[] = [];
   private treeMat!: THREE.MeshLambertMaterial;
   private treeMap = new Map<string, TreeSpot[]>();
   private lampGeo!: THREE.BufferGeometry;
@@ -127,6 +145,8 @@ export class Engine {
   private vehiclePos = { x: 0, z: 0 };
   private vehicleMesh: THREE.Group | null = null;
   private vehicleKind = 'ebike';
+  private riverLife: RiverLife | null = null;
+  private cityWalkers: CityWalkers | null = null;
   private activeVehicleKey = '';
   private moving = false;
 
@@ -216,9 +236,19 @@ export class Engine {
       this.scene.remove(tile.root);
       tile.mesh?.dispose();
       if (tile.gltf) this.disposeObject(tile.gltf);
-      tile.trees?.dispose();
+      tile.trees?.forEach((m) => m.dispose());
     }
     this.tiles.clear();
+    if (this.riverLife) {
+      this.scene.remove(this.riverLife.group);
+      this.riverLife.dispose();
+      this.riverLife = null;
+    }
+    if (this.cityWalkers) {
+      this.scene.remove(this.cityWalkers.group);
+      this.cityWalkers.dispose();
+      this.cityWalkers = null;
+    }
     (this.renderer as unknown as { dispose?: () => void }).dispose?.();
   }
 
@@ -251,7 +281,7 @@ export class Engine {
     this.renderer.setSize(w, h, false);
     this.treesVisible = this.qualityTier !== 'low';
     for (const tile of this.tiles.values()) {
-      if (tile.trees) tile.trees.visible = this.treesVisible;
+      tile.trees?.forEach((m) => { m.visible = this.treesVisible; });
     }
     const fog = this.scene.fog as THREE.Fog | null;
     if (fog) {
@@ -331,7 +361,7 @@ export class Engine {
     // shared materials for buildings and street trees
     this.facadeGeo = makeFacadeGeometry();
     this.facadeMat = new THREE.MeshLambertMaterial({ map: createFacadeTexture() });
-    this.treeGeo = makeTreeGeometry();
+    this.treeGeos = makeTreeGeometries();
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.treeMap = scatterTrees(this.manifest);
     const plaza = this.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
@@ -411,9 +441,12 @@ export class Engine {
     this.shopfrontMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.roadIndex = buildRoadIndex(this.manifest);
 
-    // bridges & tunnel deck
+    // park lawns, kerbs, shrubs and flower beds
+    this.scene.add(buildGreenery());
+
+    // bridges & tunnel portals
     for (const bridge of this.manifest.bridges) {
-      this.scene.add(buildBridgeDeck(bridge));
+      this.scene.add(buildBridge(bridge));
     }
 
     // landmarks
@@ -481,6 +514,34 @@ export class Engine {
         id: market.id, kind: 'market', title: market.name, action: '摆摊',
         x: market.pos.x, z: market.pos.z, radius: 9,
         data: { market },
+      });
+    }
+
+    // Ganjiang night fishing platforms (mg_fishing)
+    for (const spot of this.content.fishing_spots ?? []) {
+      const g = buildFishingSpot();
+      g.position.set(spot.pos.x, 0, spot.pos.z);
+      g.rotation.y = spot.yaw ?? 0;
+      this.scene.add(g);
+      this.addMarker(spot.pos.x, spot.pos.z, 0x5fd4c0, 4.2);
+      this.interactables.push({
+        id: spot.id, kind: 'fishing', title: spot.name, action: '夜钓',
+        x: spot.pos.x, z: spot.pos.z, radius: 9,
+        data: { spot },
+      });
+    }
+
+    // Shengjin Tower lantern riddle stand (mg_riddle)
+    for (const spot of this.content.riddle_spots ?? []) {
+      const g = buildRiddleStand();
+      g.position.set(spot.pos.x, 0, spot.pos.z);
+      g.rotation.y = spot.yaw ?? 0;
+      this.scene.add(g);
+      this.addMarker(spot.pos.x, spot.pos.z, 0xffb347, 4.6);
+      this.interactables.push({
+        id: spot.id, kind: 'riddle', title: spot.name, action: '猜灯谜',
+        x: spot.pos.x, z: spot.pos.z, radius: 9,
+        data: { spot },
       });
     }
 
@@ -571,13 +632,21 @@ export class Engine {
     }
 
     // apartment tower, paved forecourt and street furniture
-    const apt = this.content.apartments[0];
-    this.scene.add(buildApartmentSite(apt.spawn));
-    this.addMarker(apt.spawn.x, apt.spawn.z, 0xf2c14e, 4);
+    const siteApt = this.content.apartments[0];
+    const homeApt = resolveHomeApartment(this.content.apartments, this.store.saveState?.home.apartment_id) ?? siteApt;
+    this.scene.add(buildApartmentSite(siteApt.spawn));
+    this.addMarker(siteApt.spawn.x, siteApt.spawn.z, 0xf2c14e, 4);
     this.interactables.push({
-      id: 'apt_1802', kind: 'apartment', title: '江景公寓 1802 室', action: '查看住所',
-      x: apt.spawn.x, z: apt.spawn.z, radius: 8, data: { apartment: apt },
+      id: homeApt.id, kind: 'apartment', title: homeApt.name, action: '查看住所',
+      x: siteApt.spawn.x, z: siteApt.spawn.z, radius: 8, data: { apartment: homeApt },
     });
+
+    // ambient river life: sailboats, wupeng boats and circling river gulls
+    this.riverLife = buildRiverLife(this.manifest);
+    this.scene.add(this.riverLife.group);
+    // neighbourhood walkers on landmark plazas
+    this.cityWalkers = buildCityWalkers();
+    this.scene.add(this.cityWalkers.group);
 
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     this.staticColliders.push(...propColliders(this.content));
@@ -921,21 +990,34 @@ export class Engine {
         root.add(mesh);
       }
 
-      let trees: THREE.InstancedMesh | undefined;
+      let trees: THREE.InstancedMesh[] | undefined;
       const spots = (this.treeMap.get(key) ?? []).filter((t) => !doc.buildings.some((b) => treeHitsBuilding(t, b)));
-      if (spots.length > 0) {
-        trees = new THREE.InstancedMesh(this.treeGeo, this.treeMat, spots.length);
-        spots.forEach((t, i) => {
-          pos.set(t.x, 0.02, t.z);
-          q.setFromEuler(e.set(0, t.r, 0));
-          scale.set(t.s, t.s, t.s);
-          m.compose(pos, q, scale);
-          trees!.setMatrixAt(i, m);
+      if (spots.length > 0 && this.treeGeos.length > 0) {
+        const variantCount = this.treeGeos.length;
+        const groups: TreeSpot[][] = Array.from({ length: variantCount }, () => []);
+        for (const t of spots) {
+          const vi = t.v !== undefined
+            ? Math.abs(Math.floor(t.v)) % variantCount
+            : Math.floor(hash2(t.x, t.z) * variantCount) % variantCount;
+          groups[vi].push(t);
+        }
+        trees = [];
+        groups.forEach((list, vi) => {
+          if (!list.length) return;
+          const mesh = new THREE.InstancedMesh(this.treeGeos[vi], this.treeMat, list.length);
+          list.forEach((t, i) => {
+            pos.set(t.x, 0.02, t.z);
+            q.setFromEuler(e.set(0, t.r, 0));
+            scale.set(t.s, t.s, t.s);
+            m.compose(pos, q, scale);
+            mesh.setMatrixAt(i, m);
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.computeBoundingSphere();
+          mesh.visible = this.treesVisible;
+          root.add(mesh);
+          trees!.push(mesh);
         });
-        trees.instanceMatrix.needsUpdate = true;
-        trees.computeBoundingSphere();
-        trees.visible = this.treesVisible;
-        root.add(trees);
       }
       let lamps: TileVisual['lamps'];
       const lampSpots = (this.lampMap.get(key) ?? []).filter((l) => !doc.buildings.some((b) => spotHitsBuilding(l.x, l.z, 0.6, b)));
@@ -999,7 +1081,7 @@ export class Engine {
         this.scene.remove(visual.root);
         visual.mesh?.dispose();
         if (visual.gltf) this.disposeObject(visual.gltf);
-        visual.trees?.dispose();
+        visual.trees?.forEach((m) => m.dispose());
         visual.lamps?.pole.dispose();
         visual.lamps?.glow.geometry.dispose();
         visual.shopfronts?.geometry.dispose();
@@ -1071,6 +1153,14 @@ export class Engine {
     let best: Interactable | null = null;
     let bestD = Infinity;
     for (const it of this.interactables) {
+      if (it.kind === 'apartment') {
+        const apt = resolveHomeApartment(this.content.apartments, this.store.saveState?.home.apartment_id);
+        if (apt && (it.id !== apt.id || it.title !== apt.name)) {
+          it.id = apt.id;
+          it.title = apt.name;
+          it.data = { apartment: apt };
+        }
+      }
       const d = dist(this.pos.x, this.pos.z, it.x, it.z);
       if (d <= it.radius && d < bestD) {
         // skip vehicle pickup prompt when it is the player's own parked vehicle
@@ -1087,10 +1177,15 @@ export class Engine {
     if (!it) return;
     if (this.riding) { this.dismount(); return; }
     switch (it.kind) {
-      case 'apartment':
+      case 'apartment': {
+        const apt = resolveHomeApartment(this.content.apartments, this.store.saveState?.home.apartment_id);
+        if (!apt) break;
+        it.title = apt.name;
+        it.data = { apartment: apt };
         this.playVoiceById('voice_daily_01');
-        this.cb.onOpenPanel('interior', { apartment: it.data.apartment });
+        this.cb.onOpenPanel('interior', { apartment: apt });
         break;
+      }
       case 'stall':
         this.cb.onOpenPanel('minigame', { stall: it.data.stall });
         break;
@@ -1099,6 +1194,12 @@ export class Engine {
         break;
       case 'cruise':
         this.cb.onOpenPanel('cruise', { dock: it.data.dock, cruise: it.data.cruise });
+        break;
+      case 'fishing':
+        this.cb.onOpenPanel('fishing', { spot: it.data.spot });
+        break;
+      case 'riddle':
+        this.cb.onOpenPanel('riddle', { spot: it.data.spot });
         break;
       case 'station': {
         const st = it.data.station as { rideable: boolean; name: string; intro: string };
@@ -1281,6 +1382,7 @@ export class Engine {
         }
       }
     }
+    if (this.cityWalkers) out.push(...this.cityWalkers.collidersNear(x, z, 16));
     if (includeVehicle && this.vehicleReady && !this.riding) {
       out.push({ shape: 'circle', x: this.vehiclePos.x, z: this.vehiclePos.z, r: this.vehicleRadius(), h: 2 });
     }
@@ -1367,7 +1469,14 @@ export class Engine {
       const want = this.store.isLoggedIn && this.store.flags.presence_enabled !== false && !this.presenceSuspended;
       if (want && !this.presence) {
         this.presence = new PresenceClient({
-          onPeers: (peers) => { this.peers.clear(); peers.forEach((p) => this.peers.set(p.id, p)); },
+          onPeers: (peers) => {
+            const selfId = this.store.profile?.account.id;
+            this.peers.clear();
+            for (const p of peers) {
+              if (selfId && p.id === selfId) continue;
+              this.peers.set(p.id, p);
+            }
+          },
           onStatus: (status) => {
             this.presenceStatus = status;
             this.cb.onPresenceStatus(status);
@@ -1397,26 +1506,67 @@ export class Engine {
         yaw: Math.round(this.yaw * 1000) / 1000, anim: this.anim,
         vehicle: (this.riding || this.followPeerId) ? this.store.activeVehicleId : null,
         uniform: this.store.activeUniformId,
+        appearance: { ...this.store.appearance } as Record<string, string>,
+        accessories: [...this.store.accessories],
       });
     }
   }
 
   private updatePeerVisuals(dt: number): void {
     for (const [id, peer] of this.peers) {
+      const look = normalizeAppearance(peer.appearance as AvatarAppearance | null | undefined);
+      const accessories = accessorySet(peer.accessories ?? undefined);
+      const appKey = `${look.skin},${look.hairStyle},${look.hairColor},${look.pants},${look.headShape},${look.gender},${look.height}`;
+      const lookKey = `${peer.uniform ?? ''}|${appKey}|${[...accessories].sort().join(',')}`;
       let vis = this.peerVisuals.get(id);
       if (!vis) {
+        const root = new THREE.Group();
+        const avatarGroup = new THREE.Group();
+        root.add(avatarGroup);
+        this.scene.add(root);
+        vis = {
+          root, avatarGroup, avatar: null, lookKey: '', vehicle: null, vehicleId: null,
+          x: peer.x, z: peer.z, yaw: peer.yaw, targetX: peer.x, targetZ: peer.z, targetYaw: peer.yaw,
+        };
+        this.peerVisuals.set(id, vis);
+      }
+      if (vis.lookKey !== lookKey) {
+        if (vis.avatar) {
+          vis.avatarGroup.remove(vis.avatar.group);
+          vis.avatar.dispose();
+        }
         const uniform = this.content.uniforms.find((u) => u.id === peer.uniform);
         const avatar = createAvatar(
           uniform?.palette?.[0] ?? '#3a6ea5',
           uniform?.palette?.[1] ?? DEFAULT_ACCENT,
           uniform?.pattern,
+          { accessories: [...accessories], appearance: look },
         );
-        const group = avatar.group;
-        this.scene.add(group);
-        vis = { group, avatar, x: peer.x, z: peer.z, yaw: peer.yaw, targetX: peer.x, targetZ: peer.z, targetYaw: peer.yaw };
-        this.peerVisuals.set(id, vis);
+        vis.avatarGroup.add(avatar.group);
+        vis.avatar = avatar;
+        vis.lookKey = lookKey;
       }
-      vis.avatar.pose(this.elapsed, peer.anim, false);
+      const vehicleId = peer.vehicle && this.content.vehicles.some((v) => v.id === peer.vehicle) ? peer.vehicle : null;
+      if (vis.vehicleId !== vehicleId) {
+        if (vis.vehicle) {
+          vis.root.remove(vis.vehicle);
+          this.disposeObject(vis.vehicle);
+          vis.vehicle = null;
+        }
+        vis.vehicleId = vehicleId;
+        if (vehicleId) {
+          const def = this.content.vehicles.find((v) => v.id === vehicleId);
+          const vehicle = buildVehicleModel(def?.kind ?? 'ebike', vehicleId);
+          vehicle.position.set(0, 0, def?.kind === 'car' ? 0.18 : 0.24);
+          vehicle.rotation.y = -Math.PI / 2;
+          vis.root.add(vehicle);
+          vis.vehicle = vehicle;
+        }
+      }
+      const riding = !!vehicleId;
+      const hs = heightScale(look.height);
+      vis.avatarGroup.position.y = riding ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
+      vis.avatar?.pose(this.elapsed, peer.anim, riding);
       vis.targetX = peer.x;
       vis.targetZ = peer.z;
       vis.targetYaw = peer.yaw;
@@ -1424,13 +1574,14 @@ export class Engine {
       vis.x += (vis.targetX - vis.x) * k;
       vis.z += (vis.targetZ - vis.z) * k;
       vis.yaw += (vis.targetYaw - vis.yaw) * k;
-      vis.group.position.set(vis.x, 0, vis.z);
-      vis.group.rotation.y = vis.yaw;
+      vis.root.position.set(vis.x, 0, vis.z);
+      vis.root.rotation.y = vis.yaw;
     }
     for (const [id, vis] of this.peerVisuals) {
       if (!this.peers.has(id)) {
-        this.scene.remove(vis.group);
-        vis.avatar.dispose();
+        this.scene.remove(vis.root);
+        vis.avatar?.dispose();
+        if (vis.vehicle) this.disposeObject(vis.vehicle);
         this.peerVisuals.delete(id);
       }
     }
@@ -1591,6 +1742,8 @@ export class Engine {
 
   private update(dt: number, now: number): void {
     this.elapsed += dt;
+    this.riverLife?.update(this.elapsed);
+    this.cityWalkers?.update(this.elapsed, this.pos);
     if (this.avatarKey() !== this.lookKey) this.applyUniformColor();
     if ((this.store.activeVehicleId ?? '') !== this.activeVehicleKey) this.rebuildVehicleMesh();
     this.adaptQuality(dt);
@@ -1650,8 +1803,10 @@ export class Engine {
     }
 
     // nearest interactable prompt
+    const prevPromptId = this.nearest?.id ?? '';
+    const prevPromptTitle = this.nearest?.title ?? '';
     const near = this.findNearest();
-    const promptChanged = (near?.id ?? '') !== (this.nearest?.id ?? '');
+    const promptChanged = (near?.id ?? '') !== prevPromptId || (near?.title ?? '') !== prevPromptTitle;
     this.nearest = near;
     if (promptChanged) {
       this.cb.onPrompt((() => {

@@ -3,6 +3,8 @@ export interface PeerState {
   nickname: string;
   uniform: string | null;
   vehicle: string | null;
+  appearance?: Record<string, string> | null;
+  accessories?: string[] | null;
   x: number;
   y: number;
   z: number;
@@ -10,7 +12,7 @@ export interface PeerState {
   anim: string;
 }
 
-export type PresenceStatus = 'connecting' | 'connected' | 'disconnected' | 'room_full' | 'banned' | 'disabled';
+export type PresenceStatus = 'connecting' | 'connected' | 'disconnected' | 'room_full' | 'banned' | 'replaced' | 'disabled';
 
 export interface PresenceCallbacks {
   onPeers(peers: PeerState[]): void;
@@ -66,6 +68,7 @@ export class PresenceClient {
         this.connectedAt = 0;
       }
       if (ev.code === 4001) { this.stopped = true; this.callbacks.onStatus('room_full'); return; }
+      if (ev.code === 4002) { this.stopped = true; this.callbacks.onStatus('replaced'); return; }
       if (ev.code === 4003) { this.stopped = true; this.callbacks.onStatus('banned'); return; }
       if (this.stopped) return;
       this.callbacks.onStatus('disconnected');
@@ -85,7 +88,11 @@ export class PresenceClient {
     }, delay);
   }
 
-  sendState(state: { x: number; y: number; z: number; yaw: number; anim: string; vehicle: string | null; uniform: string | null }): void {
+  sendState(state: {
+    x: number; y: number; z: number; yaw: number; anim: string;
+    vehicle: string | null; uniform: string | null;
+    appearance: Record<string, string>; accessories: string[];
+  }): void {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify({ t: 'state', ...state }));
   }

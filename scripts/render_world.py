@@ -8,7 +8,8 @@ headless Chromium WebGL2 context using three.js, and writes screenshots.
 Usage:
   python3 scripts/render_world.py --out /tmp/world-shots tile:t_5_4 tile:t_7_4
   python3 scripts/render_world.py --out /tmp/world-shots landmark:lm_tengwangge
-  python3 scripts/render_world.py --out /tmp/world-shots vehicle:vh_hongcheng_car interior:apt_1802
+  python3 scripts/render_world.py --out /tmp/world-shots bridge:br_bayidaqiao greenery:lawns
+  python3 scripts/render_world.py --out /tmp/world-shots vehicle:vh_hongcheng_car interior:apt_1802 interior:apt_2802
   python3 scripts/render_world.py --out /tmp/world-shots site:apt_1802 --view street
   python3 scripts/render_world.py --out /tmp/world-shots all
 Requires: python playwright + chromium, or Node 22+ with system Chrome/Chromium
@@ -38,6 +39,7 @@ LANDMARKS = [
     "lm_nc_star", "lm_wanshougong", "lm_shengjinta", "lm_greenland_303",
     "lm_jx_museum", "lm_jx_art_museum", "lm_youmin_temple", "lm_zhongshan_arcade",
 ]
+BRIDGES = ["br_bayidaqiao", "br_chaoyangdaqiao", "br_nanchangdaqiao", "br_honggu_tunnel"]
 DEFAULT_TILES = ["t_5_4", "t_7_4", "t_2_2"]
 
 VIEWER = r"""<!doctype html><meta charset="utf-8"><style>
@@ -105,14 +107,15 @@ try {
     window.__stats = { meshes, tris, box: box.getSize(new THREE.Vector3()).toArray() };
   } else if (mode === 'interior') {
     const mod = await import('/__bundle/landmarks.mjs');
-    const floor = parseInt(q.get('floor') || '18', 10);
-    const built = mod.buildApartmentInterior(floor);
+    const suite = id === 'apt_2802';
+    const floor = parseInt(q.get('floor') || (suite ? '28' : '18'), 10);
+    const built = mod.buildApartmentInterior(floor, suite ? 'suite' : 'classic');
     target.add(built.group);
     box.setFromObject(built.group);
-    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray() };
+    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray(), variant: suite ? 'suite' : 'classic' };
   } else if (mode === 'vehicle') {
     const mod = await import('/__bundle/landmarks.mjs');
-    const kind = q.get('kind') || (id.includes('car') ? 'car' : 'ebike');
+    const kind = q.get('kind') || (id.includes('_car') ? 'car' : id.includes('ganjiang_bike') ? 'bike' : 'ebike');
     const g = mod.buildVehicleModel(kind, id);
     target.add(g);
     g.updateMatrixWorld(true);
@@ -124,6 +127,49 @@ try {
     target.add(built);
     box.setFromObject(built);
     window.__stats = { box: box.getSize(new THREE.Vector3()).toArray() };
+  } else if (mode === 'bridge') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const specs = {
+      br_bayidaqiao: { span: 720, width: 64 },
+      br_chaoyangdaqiao: { span: 640, width: 56 },
+      br_nanchangdaqiao: { span: 760, width: 68 },
+      br_honggu_tunnel: { span: 620, width: 40 },
+    };
+    const spec = specs[id] || specs.br_bayidaqiao;
+    const g = mod.buildBridge({
+      id, name: id, kind: id === 'br_honggu_tunnel' ? 'tunnel' : 'bridge',
+      x1: -spec.span / 2, z1: 0, x2: spec.span / 2, z2: 0, half_width: spec.width / 2,
+    });
+    target.add(g);
+    g.updateMatrixWorld(true);
+    box.setFromObject(g);
+    let tris = 0;
+    g.traverse((o) => {
+      if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
+    });
+    window.__stats = {
+      meta: g.userData.bridgeMeta, meshes: g.children.length, tris,
+      box: box.getSize(new THREE.Vector3()).toArray(),
+    };
+  } else if (mode === 'greenery') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const showcase = mod.buildLawnShowcase();
+    target.add(showcase);
+    const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const treeGeos = mod.makeTreeGeometries();
+    const treeSpots = [[-9.5, 1.2, 1.02, 0.4], [9.6, 1.0, 1.04, 2.2], [1.5, -6.2, 0.94, 4.1]];
+    treeSpots.forEach(([x, z, s, r], i) => {
+      const mesh = new THREE.Mesh(treeGeos[i % treeGeos.length], treeMat);
+      mesh.position.set(x, 0.02, z);
+      mesh.scale.set(s, s, s);
+      mesh.rotation.y = r;
+      target.add(mesh);
+    });
+    box.setFromObject(target);
+    window.__stats = {
+      lawns: 1, treeVariants: treeGeos.length,
+      box: box.getSize(new THREE.Vector3()).toArray(),
+    };
   } else {
     const mod = await import('/__bundle/landmarks.mjs');
     const g = mod.buildLandmark(id);
@@ -247,6 +293,8 @@ def main() -> int:
         if s == "all":
             shots += [f"tile:{t}" for t in DEFAULT_TILES]
             shots += [f"landmark:{l}" for l in LANDMARKS]
+            shots += [f"bridge:{b}" for b in BRIDGES]
+            shots += ["greenery:lawns"]
         else:
             shots.append(s)
 
@@ -254,10 +302,13 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
     bundle = tmp / "landmarks.mjs"
-    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site") for s in shots):
+    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "greenery") for s in shots):
         entry = tmp / "entry.ts"
         entry.write_text(
             f'export {{ buildLandmark }} from {json.dumps(str(WEB / "src/game/landmarks.ts"))};\n'
+            f'export {{ buildBridge }} from {json.dumps(str(WEB / "src/game/bridges.ts"))};\n'
+            f'export {{ buildGreenery, buildLawnShowcase }} from {json.dumps(str(WEB / "src/game/greenery.ts"))};\n'
+            f'export {{ makeTreeGeometries }} from {json.dumps(str(WEB / "src/game/scenery.ts"))};\n'
             f'export {{ buildVehicleModel }} from {json.dumps(str(WEB / "src/game/vehicleModels.ts"))};\n'
             f'export {{ buildApartmentInterior, buildFirstPersonArms }} from {json.dumps(str(WEB / "src/game/interiorScene.ts"))};\n'
             f'export {{ buildApartmentSite }} from {json.dumps(str(WEB / "src/game/residential.ts"))};\n'
@@ -281,6 +332,9 @@ def main() -> int:
         if args.focus:
             fx, fz = args.focus.split(",")
             params += f"&fx={fx}&fz={fz}&radius={args.radius or '60'}"
+        elif mode == "bridge":
+            # bridges span 600-900 m; frame the deck and pylons instead of fitting the empty box corners
+            params += f"&fx=0&fz=0&radius={300 if ident == 'br_honggu_tunnel' else 360}"
         queries.append((shot, mode, ident, params))
     failed = 0
     try:

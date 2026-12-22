@@ -1,0 +1,142 @@
+import { describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as THREE from 'three';
+import { buildBridge, type BridgeMeta } from './bridges';
+import type { Manifest } from './contentTypes';
+
+const manifestPath = path.resolve(process.cwd(), '../world-build/manifest.json');
+const hasWorld = fs.existsSync(manifestPath);
+const manifest = hasWorld ? (JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest) : null;
+
+function triangleCount(group: THREE.Object3D): number {
+  let tris = 0;
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const g = mesh.geometry;
+    tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+  });
+  return tris;
+}
+
+function geometryChecksum(group: THREE.Object3D): number {
+  let sum = 0;
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const pos = mesh.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i += 7) sum += pos.getX(i) + pos.getY(i) * 1.7 + pos.getZ(i) * 2.3;
+  });
+  return Math.round(sum * 1000);
+}
+
+function assertFiniteGeometry(group: THREE.Object3D): void {
+  let meshes = 0;
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    meshes++;
+    const pos = mesh.geometry.attributes.position;
+    expect(pos.count).toBeGreaterThan(0);
+    for (let i = 0; i < pos.count; i++) {
+      expect(Number.isFinite(pos.getX(i))).toBe(true);
+      expect(Number.isFinite(pos.getY(i))).toBe(true);
+      expect(Number.isFinite(pos.getZ(i))).toBe(true);
+    }
+  });
+  expect(meshes).toBeGreaterThan(2);
+}
+
+const fixtures = [
+  { id: 'br_bayidaqiao', kind: 'bridge', half_width: 32, span: 720, expectKind: 'cable' },
+  { id: 'br_chaoyangdaqiao', kind: 'bridge', half_width: 28, span: 640, expectKind: 'cable' },
+  { id: 'br_nanchangdaqiao', kind: 'bridge', half_width: 34, span: 760, expectKind: 'beam' },
+  { id: 'br_honggu_tunnel', kind: 'tunnel', half_width: 20, span: 620, expectKind: 'tunnel' },
+] as const;
+
+describe('procedural bridges', () => {
+  it('builds distinct cable-stayed, beam and tunnel structures', () => {
+    for (const f of fixtures) {
+      const group = buildBridge({
+        id: f.id, name: f.id, kind: f.kind,
+        x1: -f.span / 2, z1: 0, x2: f.span / 2, z2: 0, half_width: f.half_width,
+      });
+      const meta = group.userData.bridgeMeta as BridgeMeta;
+      expect(group.name, f.id).toBe(`bridge_${f.id}`);
+      expect(meta.kind, f.id).toBe(f.expectKind);
+      expect(meta.width, f.id).toBe(f.half_width * 2);
+      expect(meta.span, f.id).toBe(Math.round(f.span));
+      assertFiniteGeometry(group);
+      expect(triangleCount(group), f.id).toBeGreaterThan(f.expectKind === 'tunnel' ? 120 : 900);
+      if (f.expectKind === 'cable') {
+        expect(meta.pylons, f.id).toBe(2);
+        expect(meta.cables, f.id).toBeGreaterThanOrEqual(40);
+        expect(meta.lamps, f.id).toBeGreaterThan(15);
+        expect(meta.piers, f.id).toBe(0);
+      } else if (f.expectKind === 'beam') {
+        expect(meta.piers, f.id).toBeGreaterThanOrEqual(3);
+        expect(meta.lamps, f.id).toBeGreaterThan(15);
+        expect(meta.cables, f.id).toBe(0);
+      } else {
+        expect(meta.lamps + meta.piers + meta.cables + meta.pylons, f.id).toBe(0);
+      }
+    }
+  });
+
+  it('aligns the deck with the crossing and spans the full river gap', () => {
+    const group = buildBridge({
+      id: 'br_bayidaqiao', name: '八一大桥', kind: 'bridge',
+      x1: -300, z1: 120, x2: 420, z2: 520, half_width: 32,
+    });
+    expect(group.position.x).toBeCloseTo(60, 6);
+    expect(group.position.z).toBeCloseTo(320, 6);
+    expect(group.rotation.y).toBeCloseTo(-Math.atan2(400, 720), 6);
+    const span = Math.hypot(720, 400);
+    const savedRot = group.rotation.y;
+    group.rotation.y = 0;
+    group.position.set(0, 0, 0);
+    group.updateMatrixWorld(true);
+    const size = new THREE.Box3().setFromObject(group).getSize(new THREE.Vector3());
+    group.rotation.y = savedRot;
+    expect(Math.abs(size.x - (span + 80))).toBeLessThan(6);
+    expect(size.z).toBeGreaterThan(64);
+    expect(size.y).toBeGreaterThan(50);
+  });
+
+  it('is deterministic and keeps draw calls low after material merging', () => {
+    const def = {
+      id: 'br_chaoyangdaqiao', name: '朝阳大桥', kind: 'bridge',
+      x1: -320, z1: 0, x2: 320, z2: 0, half_width: 28,
+    };
+    const a = buildBridge(def);
+    const b = buildBridge(def);
+    expect(geometryChecksum(a)).toBe(geometryChecksum(b));
+    expect(a.children.length).toBe(b.children.length);
+    expect(a.children.length).toBeLessThanOrEqual(20);
+    for (const child of a.children) {
+      expect((child as THREE.Mesh).isMesh).toBe(true);
+      expect(child.matrixAutoUpdate).toBe(false);
+    }
+  });
+
+  it('uses detailed models for every bridge in the shipped manifest', () => {
+    if (!manifest || !hasWorld) return;
+    expect(manifest.bridges.length).toBe(4);
+    const kinds = new Set<string>();
+    for (const bridge of manifest.bridges) {
+      const group = buildBridge(bridge);
+      const meta = group.userData.bridgeMeta as BridgeMeta;
+      assertFiniteGeometry(group);
+      kinds.add(meta.kind);
+      if (bridge.kind === 'tunnel') {
+        expect(meta.kind, bridge.id).toBe('tunnel');
+      } else {
+        expect(group.children.length, bridge.id).toBeGreaterThanOrEqual(5);
+        expect(triangleCount(group), bridge.id).toBeGreaterThan(1500);
+        expect(meta.lamps, bridge.id).toBeGreaterThanOrEqual(20);
+      }
+    }
+    expect(kinds).toEqual(new Set(['beam', 'cable', 'tunnel']));
+  });
+});

@@ -30,8 +30,8 @@ func schoolNameOf(lookup map[string]schoolInfo, uniformID *string) string {
 	return lookup[*uniformID].name
 }
 
-// handleLeaderboards serves the three public boards: bridge stamps collected,
-// best breakfast minigame score, and residents per school uniform.
+// handleLeaderboards serves the public boards: bridge stamps collected, best
+// breakfast, night-fishing and riddle minigame scores, and residents per school uniform.
 func (s *Server) handleLeaderboards(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
@@ -47,6 +47,8 @@ func (s *Server) handleLeaderboards(c *gin.Context) {
 
 	bridgesEntries, bridgesMe := s.bridgeBoard(ctx, rid, bridgeStamps, schools)
 	breakfastEntries, breakfastMe := s.breakfastBoard(ctx, rid, "mg_breakfast", schools)
+	fishingEntries, fishingMe := s.breakfastBoard(ctx, rid, "mg_fishing", schools)
+	riddleEntries, riddleMe := s.breakfastBoard(ctx, rid, "mg_riddle", schools)
 	alumniEntries, alumniMe := s.alumniBoard(ctx, rid, schools)
 
 	c.JSON(http.StatusOK, gin.H{
@@ -63,6 +65,18 @@ func (s *Server) handleLeaderboards(c *gin.Context) {
 			"unit":    "最佳成绩",
 			"entries": breakfastEntries,
 			"me":      breakfastMe,
+		},
+		"fishing": gin.H{
+			"title":   "赣江夜钓榜",
+			"unit":    "最佳成绩",
+			"entries": fishingEntries,
+			"me":      fishingMe,
+		},
+		"riddle": gin.H{
+			"title":   "绳金塔灯谜榜",
+			"unit":    "最佳成绩",
+			"entries": riddleEntries,
+			"me":      riddleMe,
 		},
 		"alumni": gin.H{
 			"title":   "校友人气榜",

@@ -43,6 +43,13 @@ describe('map model', () => {
     expect(landmarks.every((p) => poiGlyph(p).length === 1)).toBe(true);
     expect(poiGlyph(landmarks.find((p) => p.id === 'lm_tengwangge')!)).toBe('阁');
     expect(poiGlyph(landmarks.find((p) => p.id === 'lm_qiushui_square')!)).toBe('泉');
+    const fishing = collectMapPois(content, 'fishing');
+    expect(fishing.length).toBe(3);
+    expect(fishing.every((p) => p.kindLabel === '夜钓' && poiGlyph(p) === '钓')).toBe(true);
+    const riddle = collectMapPois(content, 'riddle');
+    expect(riddle.length).toBe(1);
+    expect(riddle[0].kindLabel).toBe('灯谜');
+    expect(poiGlyph(riddle[0])).toBe('谜');
   });
 
   it('sorts by distance to the player and formats distances', () => {

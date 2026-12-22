@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import * as THREE from 'three';
-import { buildApartmentInterior, buildFirstPersonArms, type InteriorModel } from '../game/interiorScene';
+import { buildApartmentInterior, buildFirstPersonArms, interiorVariantFor, type InteriorLightMode, type InteriorModel } from '../game/interiorScene';
+import { useSessionStore } from '../stores/session';
 
-const props = defineProps<{ apartment: { id: string; name: string } }>();
+const props = defineProps<{ apartment: { id: string; name: string; style?: string; tagline?: string } }>();
+const store = useSessionStore();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const stageEl = ref<HTMLDivElement | null>(null);
@@ -12,6 +14,25 @@ const floor = computed(() => {
   const m = props.apartment.name.match(/(\d{3,4})/);
   return m ? Math.max(1, Math.floor(Number(m[1]) / 100)) : 18;
 });
+const isSuite = computed(() => interiorVariantFor(props.apartment) === 'suite');
+const sceneNote = computed(() => isSuite.value ? '天际江景套房 · 夜景 · 21:20' : '一江两岸 · 晴 · 11:42');
+const lightMode = ref<InteriorLightMode>('bright');
+const tvOn = ref(true);
+const lightLabel = computed(() => (lightMode.value === 'bright' ? '明亮' : lightMode.value === 'mood' ? '氛围' : '关灯'));
+const hasGramophone = computed(() => (store.saveState?.inventory.decor ?? []).includes('decor_gramophone'));
+const musicOn = computed(() => store.saveState?.settings.music !== false);
+function toggleGramophone(): void {
+  store.updateSave((s) => { s.settings = { ...s.settings, music: !musicOn.value }; });
+  store.toast(musicOn.value ? '留声机开始放片' : '留声机已停', 'info');
+}
+function cycleLights(): void {
+  lightMode.value = lightMode.value === 'bright' ? 'mood' : lightMode.value === 'mood' ? 'off' : 'bright';
+  interior?.setLights?.(lightMode.value);
+}
+function toggleTv(): void {
+  tvOn.value = !tvOn.value;
+  interior?.setTv?.(tvOn.value);
+}
 
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
@@ -79,7 +100,9 @@ onMounted(() => {
   camera.rotation.order = 'YXZ';
   camera.position.set(0.25, 1.52, 2.55);
   scene.add(camera);
-  interior = buildApartmentInterior(floor.value);
+  interior = buildApartmentInterior(floor.value, interiorVariantFor(props.apartment), store.saveState?.inventory.decor ?? []);
+  interior.setLights?.(lightMode.value);
+  interior.setTv?.(tvOn.value);
   scene.add(interior.group);
   const armRig = buildFirstPersonArms(camera);
   arms = armRig.group;
@@ -138,9 +161,15 @@ onBeforeUnmount(() => {
         <div class="interior-hud">
           <div class="interior-kicker"><i></i>室内 · 第一人称</div>
           <h2>{{ apartment.name }}</h2>
-          <div class="interior-sub">{{ floor }} 层 · 一江两岸 · 晴 · 11:42</div>
+          <div class="interior-sub">{{ floor }} 层 · {{ sceneNote }}</div>
+          <div v-if="apartment.tagline" class="interior-tagline">{{ apartment.tagline }}</div>
         </div>
         <div class="interior-tip">拖动鼠标环视 · Esc 出门</div>
+        <div class="interior-controls" @pointerdown.stop>
+          <button class="ic-btn" @click.stop="cycleLights">灯光 · {{ lightLabel }}</button>
+          <button class="ic-btn" :class="{ active: tvOn }" @click.stop="toggleTv">电视 · {{ tvOn ? '开' : '关' }}</button>
+          <button v-if="hasGramophone" class="ic-btn" :class="{ active: musicOn }" @click.stop="toggleGramophone">留声机 · {{ musicOn ? '播放中' : '已停' }}</button>
+        </div>
         <button class="btn gold sm interior-exit" @click.stop="emit('close')">出门</button>
       </div>
     </div>
@@ -182,6 +211,7 @@ onBeforeUnmount(() => {
 .interior-kicker i { width: 7px; height: 7px; border-radius: 50%; background: #e7b94f; box-shadow: 0 0 0 3px rgba(231, 185, 79, .25); }
 .interior-hud h2 { margin: 7px 0 4px; font-family: var(--serif); font-size: 24px; font-weight: 900; letter-spacing: .03em; line-height: 1.15; }
 .interior-sub { font: 600 12px/1.4 var(--mono); color: rgba(251, 246, 234, .72); letter-spacing: .04em; }
+.interior-tagline { margin-top: 5px; font-size: 11.5px; line-height: 1.5; color: rgba(251, 246, 234, .62); }
 .interior-tip {
   position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
   padding: 6px 12px; border-radius: 999px; white-space: nowrap;
@@ -193,6 +223,17 @@ onBeforeUnmount(() => {
   position: absolute; right: 18px; bottom: 16px;
   box-shadow: 0 8px 20px rgba(8, 11, 14, .35);
 }
+.interior-controls {
+  position: absolute; left: 18px; bottom: 16px; display: flex; gap: 7px; align-items: center;
+}
+.ic-btn {
+  padding: 6px 11px; border-radius: 999px; cursor: pointer;
+  font: 600 11.5px/1 var(--mono); letter-spacing: .04em; color: rgba(251, 246, 234, .88);
+  background: rgba(15, 20, 25, .55); border: 1px solid rgba(251, 246, 234, .18);
+  backdrop-filter: blur(8px); transition: background 150ms ease, border-color 150ms ease;
+}
+.ic-btn:hover { background: rgba(28, 36, 44, .72); border-color: rgba(251, 246, 234, .36); }
+.ic-btn.active { color: #ffe0a3; border-color: rgba(231, 185, 79, .55); }
 @media (max-width: 720px) {
   .interior-layer { align-items: flex-end; padding: 12px 10px 12px; }
   .interior-stage { aspect-ratio: 4 / 5; max-height: calc(100dvh - 24px); border-radius: 22px; }
@@ -200,5 +241,6 @@ onBeforeUnmount(() => {
   .interior-hud h2 { font-size: 20px; }
   .interior-tip { display: none; }
   .interior-exit { right: 12px; bottom: 12px; }
+  .interior-controls { left: 12px; bottom: 56px; }
 }
 </style>

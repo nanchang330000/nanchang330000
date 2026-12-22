@@ -1,6 +1,7 @@
 package server
 
 import (
+	"math"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -236,6 +237,74 @@ func TestSanitizeSaveState(t *testing.T) {
 	if _, err := s.sanitizeSaveState(cur, incoming); err == nil {
 		t.Error("expected error for unknown uniform")
 	}
+	curWithDecor := cur
+	curWithDecor.Inventory.Decor = []string{"decor_gramophone"}
+	incoming = curWithDecor
+	incoming.Inventory.Decor = []string{"decor_gramophone", "decor_ink"} // client tries to grant decor
+	out, err = s.sanitizeSaveState(curWithDecor, incoming)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Inventory.Decor) != 1 || out.Inventory.Decor[0] != "decor_gramophone" {
+		t.Errorf("decor must stay server owned, got %v", out.Inventory.Decor)
+	}
+}
+
+func TestSaveStateAppearanceAndLocation(t *testing.T) {
+	s := testServer(t)
+	cur := s.defaultSaveState()
+	if len(cur.Inventory.Accessories) == 0 || cur.Appearance["skin"] != "fair" || len(cur.Appearance) != 7 {
+		t.Fatalf("default look state unexpected: acc=%v appearance=%v", cur.Inventory.Accessories, cur.Appearance)
+	}
+	incoming := cur
+	incoming.Inventory.Accessories = []string{"hat", "hat", "jetpack", "scarf", "glasses", "pack", "mask", "headphones", "scarf"}
+	incoming.Appearance = map[string]string{
+		"skin": "bronze", "hairStyle": "ponytail", "hairColor": "wine", "pants": "khaki",
+		"headShape": "oval", "gender": "girl", "height": "tall", "evil": "x", "bad": "<script>",
+	}
+	incoming.LastLocation = &SaveLocation{X: 3900.5, Z: 2550.25, Yaw: 1.2}
+	out, err := s.sanitizeSaveState(cur, incoming)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(out.Inventory.Accessories, ",") != "hat,scarf,glasses,pack,mask,headphones" {
+		t.Errorf("accessories sanitize unexpected: %v", out.Inventory.Accessories)
+	}
+	if out.Appearance["skin"] != "bronze" || out.Appearance["hairStyle"] != "ponytail" || len(out.Appearance) != 7 {
+		t.Errorf("appearance sanitize unexpected: %v", out.Appearance)
+	}
+	if _, ok := out.Appearance["evil"]; ok {
+		t.Error("unknown appearance key kept")
+	}
+	if out.LastLocation == nil || out.LastLocation.X != 3900.5 || out.LastLocation.Z != 2550.25 || out.LastLocation.Yaw != 1.2 {
+		t.Errorf("last location not persisted: %+v", out.LastLocation)
+	}
+	// intentionally emptying accessories is preserved as an empty slice
+	emptyLook := cur
+	emptyLook.Inventory.Accessories = []string{}
+	out, err = s.sanitizeSaveState(cur, emptyLook)
+	if err != nil || out.Inventory.Accessories == nil || len(out.Inventory.Accessories) != 0 {
+		t.Errorf("empty accessories should stay empty: %v err=%v", out.Inventory.Accessories, err)
+	}
+	// out-of-range or non-finite locations are rejected
+	for _, loc := range []*SaveLocation{{X: math.NaN(), Z: 1, Yaw: 0}, {X: 1e7, Z: 0, Yaw: 0}, {X: 0, Z: 0, Yaw: 200}} {
+		bad := cur
+		bad.LastLocation = loc
+		if _, err := s.sanitizeSaveState(cur, bad); err == nil {
+			t.Errorf("invalid location accepted: %+v", loc)
+		}
+	}
+	// legacy saves without appearance/location get sane defaults on next save
+	legacy := cur
+	legacy.Inventory.Accessories = nil
+	legacy.Appearance = nil
+	out, err = s.sanitizeSaveState(legacy, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Inventory.Accessories) == 0 || out.Appearance["skin"] != "fair" || out.LastLocation != nil {
+		t.Errorf("legacy defaults unexpected: acc=%v appearance=%v loc=%v", out.Inventory.Accessories, out.Appearance, out.LastLocation)
+	}
 }
 
 func TestAssignRoom(t *testing.T) {
@@ -256,6 +325,26 @@ func TestAssignRoom(t *testing.T) {
 	counts["line_core_2"] = 300
 	if _, ok := assignRoom(counts, names, 300); ok {
 		t.Fatal("expected all rooms full")
+	}
+}
+
+func TestSanitizePeerLook(t *testing.T) {
+	app := sanitizePeerAppearance(map[string]string{
+		"skin": "wheat", "hairStyle": "bun", "gender": "girl",
+		"evil": "x", "pants": "<script>", "height": strings.Repeat("a", 20),
+	})
+	if len(app) != 3 || app["skin"] != "wheat" || app["hairStyle"] != "bun" || app["gender"] != "girl" {
+		t.Fatalf("unexpected sanitized appearance: %v", app)
+	}
+	if _, ok := app["evil"]; ok {
+		t.Fatal("unknown appearance key should be dropped")
+	}
+	acc := sanitizePeerAccessories([]string{"hat", "hat", "mask", "jetpack", "glasses", "pack", "headphones", "scarf", "extra"})
+	if len(acc) != 6 || strings.Join(acc, ",") != "hat,mask,glasses,pack,headphones,scarf" {
+		t.Fatalf("unexpected sanitized accessories: %v", acc)
+	}
+	if empty := sanitizePeerAccessories([]string{}); empty == nil || len(empty) != 0 {
+		t.Fatalf("empty accessory list should stay non-nil empty slice, got %#v", empty)
 	}
 }
 
@@ -338,6 +427,46 @@ func TestContentPackNightMarket(t *testing.T) {
 	}
 	if len(g.Foods) != 6 {
 		t.Errorf("mg_stall foods = %d, want 6", len(g.Foods))
+	}
+}
+
+func TestContentPackFishing(t *testing.T) {
+	p := testPack(t)
+	g, ok := p.Minigames["mg_fishing"]
+	if !ok || g.DurationS != 30 || g.Hotspot == nil || g.Hotspot.Start != "19:00" || g.Hotspot.End != "23:00" || g.Hotspot.Multiplier != 1.5 {
+		t.Errorf("mg_fishing config unexpected: %+v", g)
+	}
+	if g.DailyRewardedRounds != 5 || len(g.RewardBands) != 4 || g.RewardBands[0][0] != 90 || g.RewardBands[0][1] != 20 {
+		t.Errorf("mg_fishing rewards unexpected: %+v", g)
+	}
+	q, ok := p.Quest("q_fishing")
+	if !ok || q.Reward != 10 || q.Trigger != "minigame:mg_fishing" {
+		t.Errorf("q_fishing quest unexpected: %+v", q)
+	}
+	if p.Economy.QuestRewards["q_fishing"] != 10 {
+		t.Errorf("q_fishing quest_rewards unexpected: %+v", p.Economy.QuestRewards)
+	}
+}
+
+func TestContentPackRiddle(t *testing.T) {
+	p := testPack(t)
+	g, ok := p.Minigames["mg_riddle"]
+	if !ok || g.DurationS != 45 || g.DailyRewardedRounds != 5 || len(g.RewardBands) != 4 || g.RewardBands[0][0] != 90 || g.RewardBands[0][1] != 18 {
+		t.Errorf("mg_riddle config unexpected: %+v", g)
+	}
+	if g.Hotspot != nil {
+		t.Errorf("mg_riddle should not have a hotspot: %+v", g.Hotspot)
+	}
+	eco, ok := p.Economy.Minigame["mg_riddle"]
+	if !ok || eco.DurationS != 45 || eco.DailyRewardedRounds != 5 {
+		t.Errorf("mg_riddle economy unexpected: %+v", eco)
+	}
+	q, ok := p.Quest("q_riddle")
+	if !ok || q.Reward != 10 || q.Trigger != "minigame:mg_riddle" {
+		t.Errorf("q_riddle quest unexpected: %+v", q)
+	}
+	if p.Economy.QuestRewards["q_riddle"] != 10 {
+		t.Errorf("q_riddle quest_rewards unexpected: %+v", p.Economy.QuestRewards)
 	}
 }
 

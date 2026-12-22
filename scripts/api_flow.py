@@ -125,6 +125,20 @@ def main():
     want_stall = 30 if 20 <= cst_hour < 23 else 20
     check("stall submit + hotspot", st == 200 and sub2.get("game_id") == "mg_stall" and sub2.get("base_reward") == 20
           and sub2.get("reward") == want_stall and "quest_completed" not in sub2, str((st, sub2)))
+
+    # night fishing minigame (mg_fishing): 88 -> 14 base, 19:00-23:00 hotspot x1.5, first round completes q_fishing (+10)
+    st, fs = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_fishing"})
+    check("fishing session", st == 200 and fs.get("session_id") and fs.get("game_id") == "mg_fishing", str((st, fs)))
+    st, fsub = a.call("POST", f"/api/v1/minigame/sessions/{fs.get('session_id')}/submit", {"score": 88, "steps": []}, headers={"Idempotency-Key": f"fish-{STAMP}"})
+    want_fish = (21 if 19 <= cst_hour < 23 else 14) + 10
+    check("fishing submit + quest", st == 200 and fsub.get("game_id") == "mg_fishing" and fsub.get("base_reward") == 14
+          and fsub.get("reward") == want_fish and fsub.get("quest_completed") == "q_fishing", str((st, fsub)))
+    # Shengjin Tower lantern riddle minigame (mg_riddle): 100 -> 18 base + first-round q_riddle 10
+    st, rs = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_riddle"})
+    check("riddle session", st == 200 and rs.get("session_id") and rs.get("game_id") == "mg_riddle", str((st, rs)))
+    st, rsub = a.call("POST", f"/api/v1/minigame/sessions/{rs.get('session_id')}/submit", {"score": 100, "steps": []}, headers={"Idempotency-Key": f"riddle-{STAMP}"})
+    check("riddle submit S grade", st == 200 and rsub.get("game_id") == "mg_riddle" and rsub.get("grade") == "S"
+          and rsub.get("base_reward") == 18 and rsub.get("reward") == 28 and rsub.get("quest_completed") == "q_riddle", str((st, rsub)))
     st, badg = a.call("POST", "/api/v1/minigame/sessions", {"game_id": "mg_nope"})
     check("unknown minigame rejected", st == 400 and badg.get("code") == "invalid_param", str((st, badg)))
 
@@ -175,13 +189,19 @@ def main():
 
     # leaderboards: public view and personal ranks
     st, lb = meta.call("GET", "/api/v1/leaderboards")
-    check("leaderboards public", st == 200 and all(k in lb for k in ("bridges", "breakfast", "alumni")), str((st, lb)))
+    check("leaderboards public", st == 200 and all(k in lb for k in ("bridges", "breakfast", "fishing", "riddle", "alumni")), str((st, lb)))
     st, lb = a.call("GET", "/api/v1/leaderboards")
     bf = lb.get("breakfast", {}) if isinstance(lb, dict) else {}
     br = lb.get("bridges", {}) if isinstance(lb, dict) else {}
     al = lb.get("alumni", {}) if isinstance(lb, dict) else {}
+    fi = lb.get("fishing", {}) if isinstance(lb, dict) else {}
+    ri = lb.get("riddle", {}) if isinstance(lb, dict) else {}
     check("leaderboards breakfast me", st == 200 and bf.get("me", {}).get("value") == 95 and bf.get("me", {}).get("rank", 0) >= 1
           and any(e.get("nickname") == f"测试{STAMP[-4:]}" for e in bf.get("entries", [])), str(bf.get("me")))
+    check("leaderboards fishing me", st == 200 and fi.get("me", {}).get("value") == 88 and fi.get("me", {}).get("rank", 0) >= 1
+          and any(e.get("nickname") == f"测试{STAMP[-4:]}" for e in fi.get("entries", [])), str(fi.get("me")))
+    check("leaderboards riddle me", st == 200 and ri.get("me", {}).get("value") == 100 and ri.get("me", {}).get("rank", 0) >= 1
+          and any(e.get("nickname") == f"测试{STAMP[-4:]}" for e in ri.get("entries", [])), str(ri.get("me")))
     check("leaderboards bridges me", st == 200 and br.get("me", {}).get("value", 0) >= 1 and br.get("total_stamps", 0) >= 8, str(br.get("me")))
     check("leaderboards alumni entry", st == 200 and any(e.get("uniform_id") == "uniform_ncu" and e.get("school_name") == "南昌大学" for e in al.get("entries", []))
           and al.get("me", {}).get("uniform_id") == "uniform_ncu", str(al.get("me")))

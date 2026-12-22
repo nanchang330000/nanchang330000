@@ -15,13 +15,17 @@ export interface Food { id: string; name: string; pos: Pos; intro: string }
 export interface Uniform { id: string; school_name: string; palette: string[]; pattern: string; is_default_owned: boolean }
 export interface Voice { id: string; category: string; subtitle: string; meaning: string; reviewed_by: string; audio_url?: string; audio_source?: string; audio_voice?: string }
 export interface Vehicle { id: string; name: string; price: number; max_speed_kmh: number; kind: string; is_default_owned: boolean }
-export interface Apartment { id: string; name: string; price: number; spawn: { x: number; z: number; yaw: number }; is_default_owned: boolean }
+export interface Apartment { id: string; name: string; price: number; spawn: { x: number; z: number; yaw: number }; is_default_owned: boolean; style?: string; tagline?: string }
 export interface Quest { id: string; title: string; description: string; reward: number; order: number; trigger: string }
 export interface Question { prompt: string; options: string[]; answer_index: number }
 export interface LandmarkTask { id: string; landmark_id: string; type: string; pass_correct: number; stamp_id: string; questions: Question[] }
+export interface FishingFish { id: string; name: string; rarity: string; hint?: string }
+export interface RiddleItem { id: string; prompt: string; options: string[]; answer_index: number; hint?: string }
 export interface MinigameConfig {
   duration_s: number; step_window_ms?: number; soup_window_ms?: number; steps?: string[]; keys?: string[];
   ingredients?: string[]; customer_window_ms?: number; foods?: string[];
+  attempts?: number; bite_window_ms?: number; slot_ms?: number; fish?: FishingFish[];
+  riddle_count?: number; riddles?: RiddleItem[];
   reward_bands: [number, number][]; daily_rewarded_rounds: number;
   hotspot?: { start: string; end: string; multiplier: number };
 }
@@ -31,10 +35,16 @@ export interface GameEvent {
 }
 export interface DignityZone { id: string; name: string; speed_limit_mps: number; polygon: [number, number][] }
 export interface DignityContent { id: string; zone_id: string; title: string; body: string; reviewed_by: string; reviewed_at: string }
-export interface ShopItem { item_id: string; kind: string; price: number; currency: string; name: string }
+export interface ShopItem { item_id: string; kind: string; price: number; currency: string; name: string; desc?: string }
 export interface TitleDef { id: string; name: string; unlock: string }
 export interface EarlyStall { id: string; name: string; pos: Pos; voice_id: string }
 export interface NightMarket { id: string; name: string; street_id: string; pos: Pos; voice_id: string; intro: string }
+export interface FishingSpot { id: string; name: string; pos: Pos; yaw: number; intro: string }
+export interface RiddleSpot { id: string; name: string; pos: Pos; yaw: number; intro: string }
+export interface ItineraryStop {
+  id: string; time: string; title: string; place: string; kind: string; target: Pos; detail: string;
+  optional?: boolean; done?: { type: 'quest' | 'stamp' | 'best'; id: string };
+}
 export interface ExtraPOI { id: string; name: string; kind: string; pos: Pos; poi_text: string }
 export interface CruiseDock { id: string; name: string; pos: Pos; landmark_id: string; voice_id: string }
 export interface CruiseSegment { from: string; to: string; duration_s: number; audio_id: string; subtitle: string }
@@ -51,7 +61,7 @@ export interface ContentPack {
   uniforms: Uniform[]; voices: Voice[]; vehicles: Vehicle[]; apartments: Apartment[]; quests: Quest[];
   landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
   dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
-  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; extra_pois: ExtraPOI[]; cruises?: Cruise[];
+  economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; fishing_spots?: FishingSpot[]; riddle_spots?: RiddleSpot[]; itinerary_stops?: ItineraryStop[]; extra_pois: ExtraPOI[]; cruises?: Cruise[];
   tourism_passes?: { id: string; name: string; intro: string; price: number; coupons: string[] }[];
   merchant_coupons?: { id: string; name: string; merchant: string; intro: string; reward: number }[];
   attribution: Record<string, string>;
@@ -68,6 +78,8 @@ export interface LeaderboardData {
   generated_at: string;
   bridges: LeaderboardBoard<LeaderboardResidentEntry> & { total_stamps: number };
   breakfast: LeaderboardBoard<LeaderboardResidentEntry>;
+  fishing?: LeaderboardBoard<LeaderboardResidentEntry>;
+  riddle?: LeaderboardBoard<LeaderboardResidentEntry>;
   alumni: LeaderboardBoard<LeaderboardAlumniEntry>;
 }
 
@@ -101,7 +113,7 @@ export interface SaveState {
   schema_version: number;
   tutorial: { step: string; seen_hints: string[] };
   home: { apartment_id: string };
-  inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; active_vehicle: string; active_uniform: string | null; accessories?: string[] };
+  inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; decor?: string[]; active_vehicle: string; active_uniform: string | null; accessories?: string[] };
   appearance?: AvatarAppearance;
   lastLocation?: { x: number; z: number; yaw: number };
   settings: { quality?: string; music?: boolean; ambient?: boolean; voice?: boolean } & Record<string, unknown>;

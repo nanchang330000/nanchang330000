@@ -32,7 +32,13 @@ function post<T>(path: string, body?: unknown, headers?: Record<string, string>)
   return request<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body), headers });
 }
 
-export interface GuestProgress { balance: number; quests: string[]; stamps: string[]; best_score: number }
+export interface GuestProgress {
+  balance: number; quests: string[]; stamps: string[]; best_score: number;
+  game_best?: Record<string, number>;
+  appearance?: Record<string, string>;
+  accessories?: string[];
+  last_location?: { x: number; z: number; yaw: number };
+}
 
 export const api = {
   meta: () => request<import('../game/contentTypes').Meta>('/meta'),
