@@ -602,17 +602,21 @@ export function createAvatar(
   const restZ = 0.14;
   const pose = (time: number, anim: string, seated: boolean): void => {
     if (seated) {
-      group.position.y = 0;
+      // 骑行坐姿：臀部落在车座，上身前倾约 33°，双手握住车把，双脚踩在踏板上
+      const moving = anim === 'run';
+      const sway = moving ? Math.sin(time * 6.4) * 0.022 : Math.sin(time * 1.7) * 0.007;
+      const bob = moving ? Math.sin(time * 12.8) * 0.006 : 0;
+      group.position.y = bob;
       upper.position.y = HIP;
-      upper.rotation.set(0.06, 0, 0);
-      head.rotation.set(0, 0, 0);
+      upper.rotation.set(0.58, 0, sway * 0.5);
+      head.rotation.set(-0.5, Math.sin(time * 0.8) * 0.05, -sway * 0.8);
       for (const [arm, side] of [[armL, -1], [armR, 1]] as const) {
-        arm.shoulder.rotation.set(-1.02, 0, side * 0.1);
-        arm.elbow.rotation.set(-0.55, 0, 0);
+        arm.shoulder.rotation.set(-1.2 + sway * 0.25, 0, -side * 0.18);
+        arm.elbow.rotation.set(0.18, 0, 0);
       }
-      for (const leg of [legL, legR]) {
-        leg.hip.rotation.set(-1.12, 0, 0);
-        leg.knee.rotation.set(1.05, 0, 0);
+      for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
+        leg.hip.rotation.set(-1.0, 0, side * 0.06);
+        leg.knee.rotation.set(1.22, 0, 0);
       }
       return;
     }

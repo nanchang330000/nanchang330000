@@ -456,7 +456,16 @@ window.addEventListener('beforeunload', handleUnload);
             <div class="brand-en">NANCHANG ONLINE</div>
           </div>
         </div>
-        <div class="minimap-wrap" style="width: 196px">
+        <div
+          class="minimap-wrap"
+          style="width: 196px"
+          role="button"
+          tabindex="0"
+          title="打开南昌探索地图"
+          aria-label="打开南昌探索地图"
+          @click="openPanel('map')"
+          @keydown.enter="openPanel('map')"
+        >
           <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :waypoint="ui.waypoint" :size="182" />
           <span class="compass">N</span>
         </div>

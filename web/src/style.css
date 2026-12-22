@@ -447,6 +447,16 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .minimap-wrap {
   position: relative; padding: 8px; border-radius: var(--r-xl); background: var(--card);
   border: 1px solid rgba(255, 253, 248, .7); box-shadow: var(--shadow-md);
+  pointer-events: auto; cursor: pointer;
+  transition: transform 160ms var(--ease-out), box-shadow 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .minimap-wrap:hover { transform: translateY(-1px); box-shadow: var(--shadow-lg); }
+}
+.minimap-wrap::after {
+  content: "地图 · M"; position: absolute; right: 12px; bottom: 12px; padding: 2px 7px; border-radius: 999px;
+  background: rgba(22, 24, 28, .72); color: var(--lime); font: 700 8.5px/1.4 var(--mono); letter-spacing: .05em;
+  pointer-events: none;
 }
 .minimap-wrap canvas.mini-map-canvas { border-radius: var(--r-md); border: 1px solid var(--line-soft); }
 .compass {

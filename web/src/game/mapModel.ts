@@ -1,0 +1,217 @@
+import type { ContentPack, Manifest } from './contentTypes';
+import { spanX, spanZ } from './worldMath';
+
+export type MapFilter = 'all' | 'landmark' | 'street' | 'food' | 'metro' | 'market' | 'cruise' | 'bridge';
+export type MapPoiKind = Exclude<MapFilter, 'all'>;
+
+export interface MapPoi {
+  id: string;
+  name: string;
+  kind: MapPoiKind;
+  kindLabel: string;
+  x: number;
+  z: number;
+  desc: string;
+  major: boolean;
+}
+
+export const MAP_FILTERS: { id: MapFilter; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'landmark', label: '地标' },
+  { id: 'street', label: '街区' },
+  { id: 'food', label: '美食' },
+  { id: 'metro', label: '地铁' },
+  { id: 'market', label: '夜市' },
+  { id: 'cruise', label: '游船' },
+  { id: 'bridge', label: '过江通道' },
+];
+
+export const POI_STYLE: Record<MapPoiKind, { color: string; label: string; glyph: string }> = {
+  landmark: { color: '#0f7a6a', label: '地标', glyph: '阁' },
+  street: { color: '#c8402e', label: '街区', glyph: '街' },
+  food: { color: '#b07d22', label: '美食', glyph: '食' },
+  metro: { color: '#2f62c9', label: '地铁', glyph: 'M' },
+  market: { color: '#8a4b1f', label: '夜市', glyph: '市' },
+  cruise: { color: '#1f7a9a', label: '游船', glyph: '船' },
+  bridge: { color: '#8c1f14', label: '过江通道', glyph: '桥' },
+};
+
+const LANDMARK_GLYPHS: Record<string, string> = {
+  lm_tengwangge: '阁',
+  lm_qiushui_square: '泉',
+  lm_bayi_square: '塔',
+  lm_bayi_memorial: '馆',
+  lm_nc_star: '星',
+  lm_wanshougong: '宫',
+  lm_shengjinta: '塔',
+  lm_greenland_303: '塔',
+  lm_jx_museum: '博',
+  lm_jx_art_museum: '美',
+  lm_youmin_temple: '寺',
+  lm_zhongshan_arcade: '楼',
+};
+
+export function poiGlyph(p: MapPoi): string {
+  if (p.kind === 'landmark') return LANDMARK_GLYPHS[p.id] ?? p.name.slice(0, 1);
+  return POI_STYLE[p.kind].glyph;
+}
+
+export function collectMapPois(content: ContentPack, filter: MapFilter = 'all', manifest?: Manifest): MapPoi[] {
+  const out: MapPoi[] = [];
+  const want = (k: MapPoiKind): boolean => filter === 'all' || filter === k;
+  if (want('landmark')) {
+    for (const l of content.landmarks) {
+      out.push({
+        id: l.id, name: l.name, kind: 'landmark', kindLabel: '地标',
+        x: l.pos.x, z: l.pos.z, desc: l.poi_text, major: l.level === 'L2',
+      });
+    }
+  }
+  if (want('street')) {
+    for (const s of content.streets) {
+      out.push({
+        id: s.id, name: s.name, kind: 'street', kindLabel: '街区',
+        x: s.pos.x, z: s.pos.z, desc: s.intro, major: true,
+      });
+    }
+  }
+  if (want('food')) {
+    for (const f of content.foods) {
+      out.push({
+        id: f.id, name: f.name, kind: 'food', kindLabel: '美食',
+        x: f.pos.x, z: f.pos.z, desc: f.intro, major: false,
+      });
+    }
+    for (const s of content.early_stalls ?? []) {
+      out.push({
+        id: s.id, name: s.name, kind: 'food', kindLabel: '过早摊',
+        x: s.pos.x, z: s.pos.z, desc: '街边过早摊，靠近可开始过早摊小游戏。', major: false,
+      });
+    }
+  }
+  if (want('metro')) {
+    for (const s of content.metro.stations) {
+      out.push({
+        id: s.id, name: s.name.endsWith('站') ? s.name : `${s.name}站`, kind: 'metro', kindLabel: '地铁',
+        x: s.pos.x, z: s.pos.z, desc: s.intro, major: false,
+      });
+    }
+  }
+  if (want('market')) {
+    for (const m of content.night_markets ?? []) {
+      out.push({
+        id: m.id, name: m.name, kind: 'market', kindLabel: '夜市',
+        x: m.pos.x, z: m.pos.z, desc: m.intro, major: true,
+      });
+    }
+  }
+  if (want('cruise')) {
+    for (const cr of content.cruises ?? []) {
+      for (const d of cr.docks) {
+        out.push({
+          id: d.id, name: d.name, kind: 'cruise', kindLabel: '游船',
+          x: d.pos.x, z: d.pos.z, desc: `${cr.name} · ${cr.intro}`, major: true,
+        });
+      }
+    }
+  }
+  if (want('bridge')) {
+    const bridges = manifest?.bridges?.length
+      ? manifest.bridges.map((b) => ({ id: b.id, name: b.name, x1: b.x1, z1: b.z1, x2: b.x2, z2: b.z2, kind: b.kind }))
+      : content.crossings.map((c) => ({ id: c.id, name: c.name, x1: c.trigger.x1, z1: c.trigger.z1, x2: c.trigger.x2, z2: c.trigger.z2, kind: c.kind }));
+    for (const b of bridges) {
+      out.push({
+        id: b.id, name: b.name, kind: 'bridge', kindLabel: '过江通道',
+        x: (b.x1 + b.x2) / 2, z: (b.z1 + b.z2) / 2,
+        desc: b.kind === 'tunnel' || b.name.includes('隧道') ? '过江隧道，经过即可盖印章。' : '跨赣江大桥，经过即可盖印章。',
+        major: false,
+      });
+    }
+  }
+  return out;
+}
+
+export function distanceTo(x: number, z: number, player: { x: number; z: number }): number {
+  return Math.hypot(x - player.x, z - player.z);
+}
+
+export function sortPoisByDistance(pois: MapPoi[], player: { x: number; z: number }): MapPoi[] {
+  return [...pois].sort((a, b) => distanceTo(a.x, a.z, player) - distanceTo(b.x, b.z, player));
+}
+
+export function formatDistance(meters: number): string {
+  if (meters < 995) return `${Math.max(1, Math.round(meters / 10) * 10)} m`;
+  const km = meters / 1000;
+  return `${km >= 10 ? km.toFixed(0) : km.toFixed(1)} km`;
+}
+
+export interface MapTransform {
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  sx(x: number): number;
+  sy(z: number): number;
+  wx(px: number): number;
+  wz(py: number): number;
+}
+
+export function clampMapCenter(
+  cx: number, cz: number, spanXm: number, spanZm: number,
+  zoom: number, width: number, height: number, pad: number,
+): { x: number; z: number } {
+  const fit = Math.min((width - 2 * pad) / spanXm, (height - 2 * pad) / spanZm);
+  const scale = Math.max(fit * zoom, 1e-6);
+  const halfW = (width - 2 * pad) / (2 * scale);
+  const halfH = (height - 2 * pad) / (2 * scale);
+  const clampAxis = (v: number, span: number, half: number): number => {
+    if (half * 2 >= span) return span / 2;
+    return Math.max(half, Math.min(span - half, v));
+  };
+  return { x: clampAxis(cx, spanXm, halfW), z: clampAxis(cz, spanZm, halfH) };
+}
+
+export function createMapTransform(
+  manifest: Manifest, width: number, height: number,
+  zoom: number, center: { x: number; z: number }, pad: number,
+): MapTransform {
+  const sxm = spanX(manifest);
+  const szm = spanZ(manifest);
+  const fit = Math.min((width - 2 * pad) / sxm, (height - 2 * pad) / szm);
+  const scale = Math.max(fit * zoom, 1e-6);
+  const c = clampMapCenter(center.x, center.z, sxm, szm, zoom, width, height, pad);
+  const offsetX = width / 2 - c.x * scale;
+  const offsetY = height / 2 - c.z * scale;
+  return {
+    scale, offsetX, offsetY,
+    sx: (x) => offsetX + x * scale,
+    sy: (z) => offsetY + z * scale,
+    wx: (px) => (px - offsetX) / scale,
+    wz: (py) => (py - offsetY) / scale,
+  };
+}
+
+export function hitTestPoi(
+  pois: MapPoi[], px: number, py: number, tf: MapTransform, threshold = 15,
+): MapPoi | null {
+  let best: MapPoi | null = null;
+  let bestD = threshold * threshold;
+  for (const p of pois) {
+    const dx = tf.sx(p.x) - px;
+    const dy = tf.sy(p.z) - py;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= bestD) { bestD = d2; best = p; }
+  }
+  return best;
+}
+
+export function labelPriority(p: Pick<MapPoi, 'kind' | 'major'>): number {
+  switch (p.kind) {
+    case 'landmark': return p.major ? 100 : 60;
+    case 'street': return 85;
+    case 'market': return 80;
+    case 'cruise': return 75;
+    case 'bridge': return 65;
+    case 'metro': return 45;
+    default: return 35;
+  }
+}

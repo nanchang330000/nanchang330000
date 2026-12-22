@@ -125,6 +125,7 @@ export class Engine {
   private vehiclePos = { x: 0, z: 0 };
   private vehicleMesh: THREE.Group | null = null;
   private vehicleKind = 'ebike';
+  private activeVehicleKey = '';
   private moving = false;
 
   private interactables: Interactable[] = [];
@@ -696,6 +697,7 @@ export class Engine {
       this.vehicleMesh = null;
     }
     const vid = this.store.activeVehicleId;
+    this.activeVehicleKey = vid ?? '';
     const v = this.content.vehicles.find((x) => x.id === vid) ?? this.content.vehicles[0];
     this.vehicleKind = v?.kind ?? 'ebike';
     const g = buildVehicleModel(this.vehicleKind, v?.id);
@@ -1562,6 +1564,7 @@ export class Engine {
   private update(dt: number, now: number): void {
     this.elapsed += dt;
     if ((this.store.activeUniformId ?? '') !== this.lookKey) this.applyUniformColor();
+    if ((this.store.activeVehicleId ?? '') !== this.activeVehicleKey) this.rebuildVehicleMesh();
     this.adaptQuality(dt);
     if (this.waterTex) {
       this.waterTex.offset.x += dt * 0.006;
@@ -1762,17 +1765,25 @@ export class Engine {
     this.anim = !moving ? 'idle' : (this.riding || speed > 3.5 ? 'run' : 'walk');
 
     // player & vehicle transforms
-    const rideHeight = this.riding ? (this.vehicleKind === 'car' ? 0.9 : 0.5) : 0;
+    // The vehicle models face +x; rotate them so +x points along the rider's forward (+z at yaw 0)
+    // and nudge the bike/car forward so its seat sits under the rider's hips.
+    const seatOffset = this.vehicleKind === 'car' ? 0.18 : 0.24;
+    const rideHeight = this.riding ? 0.32 : 0;
     this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.avatar?.pose(this.elapsed, this.anim, this.riding);
     if (this.vehicleMesh) {
       this.vehicleMesh.visible = this.vehicleReady;
       if (this.vehicleReady) {
-        const vx = this.riding ? this.pos.x : this.vehiclePos.x;
-        const vz = this.riding ? this.pos.z : this.vehiclePos.z;
-        this.vehicleMesh.position.set(vx, 0, vz);
-        this.vehicleMesh.rotation.y = this.riding ? this.yaw : 0.8;
+        if (this.riding) {
+          const fwdX = Math.sin(this.yaw);
+          const fwdZ = Math.cos(this.yaw);
+          this.vehicleMesh.position.set(this.pos.x + fwdX * seatOffset, 0, this.pos.z + fwdZ * seatOffset);
+          this.vehicleMesh.rotation.y = this.yaw - Math.PI / 2;
+        } else {
+          this.vehicleMesh.position.set(this.vehiclePos.x, 0, this.vehiclePos.z);
+          this.vehicleMesh.rotation.y = 0.8;
+        }
       }
     }
 
