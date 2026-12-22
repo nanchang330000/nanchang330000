@@ -127,6 +127,7 @@ type presenceClient struct {
 	mu       sync.Mutex
 	state    peerState
 	hasState bool
+	hadPeers bool
 	closed   bool
 	lastMsg  time.Time
 	msgCount int
@@ -200,14 +201,26 @@ func newHub(s *Server) *Hub {
 
 func (h *Hub) subscribeBus() {
 	ctx := context.Background()
-	pubsub := h.s.rdb.Subscribe(ctx, presenceBusChannel)
-	defer pubsub.Close()
-	for msg := range pubsub.Channel() {
-		var env hubBusEnvelope
-		if json.Unmarshal([]byte(msg.Payload), &env) != nil || env.Origin == h.instanceID {
-			continue
+	backoff := time.Second
+	for {
+		if h.s == nil || h.s.rdb == nil {
+			return
 		}
-		h.applyBusEnvelope(env)
+		pubsub := h.s.rdb.Subscribe(ctx, presenceBusChannel)
+		ch := pubsub.Channel()
+		for msg := range ch {
+			backoff = time.Second
+			var env hubBusEnvelope
+			if json.Unmarshal([]byte(msg.Payload), &env) != nil || env.Origin == h.instanceID {
+				continue
+			}
+			h.applyBusEnvelope(env)
+		}
+		_ = pubsub.Close()
+		time.Sleep(backoff)
+		if backoff < 10*time.Second {
+			backoff *= 2
+		}
 	}
 }
 
@@ -259,10 +272,21 @@ func (h *Hub) roomOf(rid string) string {
 
 func (h *Hub) subscribeKicks() {
 	ctx := context.Background()
-	pubsub := h.s.rdb.Subscribe(ctx, "presence:kick")
-	defer pubsub.Close()
-	for msg := range pubsub.Channel() {
-		h.KickResident(msg.Payload)
+	backoff := time.Second
+	for {
+		if h.s == nil || h.s.rdb == nil {
+			return
+		}
+		pubsub := h.s.rdb.Subscribe(ctx, "presence:kick")
+		for msg := range pubsub.Channel() {
+			backoff = time.Second
+			h.KickResident(msg.Payload)
+		}
+		_ = pubsub.Close()
+		time.Sleep(backoff)
+		if backoff < 10*time.Second {
+			backoff *= 2
+		}
 	}
 }
 
@@ -312,6 +336,18 @@ func (h *Hub) KickResident(rid string) {
 		c.mu.Unlock()
 		c.closeFn(websocket.StatusCode(4003), "banned")
 	}
+}
+
+func (h *Hub) OnlineSet() map[string]struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]struct{}, 64)
+	for _, room := range h.rooms {
+		for c := range room {
+			out[c.rid] = struct{}{}
+		}
+	}
+	return out
 }
 
 func (h *Hub) clientsOf(rid string) []*presenceClient {
@@ -504,6 +540,19 @@ func (h *Hub) broadcastPeers() {
 			sort.Slice(list, func(i, j int) bool { return list[i].dist < list[j].dist })
 			if len(list) > presenceMaxPeers {
 				list = list[:presenceMaxPeers]
+			}
+			if len(list) == 0 {
+				me.mu.Lock()
+				had := me.hadPeers
+				me.hadPeers = false
+				me.mu.Unlock()
+				if !had {
+					continue
+				}
+			} else {
+				me.mu.Lock()
+				me.hadPeers = true
+				me.mu.Unlock()
 			}
 			players := make([]peerState, 0, len(list))
 			for _, n := range list {

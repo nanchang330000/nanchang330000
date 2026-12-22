@@ -27,14 +27,42 @@ func (s *Server) handleSocialOverview(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
 	friends := []gin.H{}
-	rows, err := s.db.Query(ctx, `SELECT f.friend_id::text, r.nickname, r.resident_no, COALESCE(r.uniform_id, ''),
-			(SELECT count(*) FROM direct_messages m WHERE m.from_id = f.friend_id AND m.to_id = $1 AND m.read_at IS NULL)::int,
-			COALESCE((SELECT m.body FROM direct_messages m WHERE (m.from_id = f.friend_id AND m.to_id = $1) OR (m.from_id = $1 AND m.to_id = f.friend_id)
-				ORDER BY m.created_at DESC LIMIT 1), ''),
-			(SELECT m.created_at FROM direct_messages m WHERE (m.from_id = f.friend_id AND m.to_id = $1) OR (m.from_id = $1 AND m.to_id = f.friend_id)
-				ORDER BY m.created_at DESC LIMIT 1)
-		FROM friendships f JOIN residents r ON r.account_id = f.friend_id
-		WHERE f.resident_id = $1 ORDER BY r.nickname LIMIT 100`, rid)
+	var onlineSet map[string]struct{}
+	if s.hub != nil {
+		onlineSet = s.hub.OnlineSet()
+	}
+	rows, err := s.db.Query(ctx, `WITH my_friends AS (
+			SELECT f.friend_id
+			FROM friendships f
+			WHERE f.resident_id = $1
+		), unread AS (
+			SELECT m.from_id AS friend_id, count(*)::int AS cnt
+			FROM direct_messages m
+			JOIN my_friends mf ON mf.friend_id = m.from_id
+			WHERE m.to_id = $1 AND m.read_at IS NULL
+			GROUP BY m.from_id
+		), pair_msgs AS (
+			SELECT m.from_id AS friend_id, m.body, m.created_at
+			FROM direct_messages m
+			JOIN my_friends mf ON mf.friend_id = m.from_id
+			WHERE m.to_id = $1
+			UNION ALL
+			SELECT m.to_id AS friend_id, m.body, m.created_at
+			FROM direct_messages m
+			JOIN my_friends mf ON mf.friend_id = m.to_id
+			WHERE m.from_id = $1
+		), latest AS (
+			SELECT DISTINCT ON (friend_id) friend_id, body, created_at
+			FROM pair_msgs
+			ORDER BY friend_id, created_at DESC
+		)
+		SELECT mf.friend_id::text, r.nickname, r.resident_no, COALESCE(r.uniform_id, ''),
+			COALESCE(u.cnt, 0), COALESCE(l.body, ''), l.created_at
+		FROM my_friends mf
+		JOIN residents r ON r.account_id = mf.friend_id
+		LEFT JOIN unread u ON u.friend_id = mf.friend_id
+		LEFT JOIN latest l ON l.friend_id = mf.friend_id
+		ORDER BY r.nickname LIMIT 100`, rid)
 	if err != nil {
 		failErr(c, err)
 		return
@@ -45,9 +73,10 @@ func (s *Server) handleSocialOverview(c *gin.Context) {
 		var lastAt *time.Time
 		if rows.Scan(&id, &nickname, &rno, &uid, &unread, &last, &lastAt) == nil {
 			school, _ := s.uniformInfo(uid)
+			_, online := onlineSet[id]
 			friends = append(friends, gin.H{
 				"id": id, "nickname": nickname, "resident_no": strings.TrimSpace(rno), "uniform_id": uid, "school_name": school,
-				"online": s.hub != nil && s.hub.IsOnline(id), "unread": unread, "last_message": last, "last_message_at": lastAt,
+				"online": online, "unread": unread, "last_message": last, "last_message_at": lastAt,
 			})
 		}
 	}
@@ -115,6 +144,10 @@ func (s *Server) handleSocialOverview(c *gin.Context) {
 func (s *Server) handleFriendRequest(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
+	if !s.allow(ctx, "friendreq:"+rid, 20, time.Minute) {
+		fail(c, 429, "rate_limited", "好友申请太频繁，请稍后再试")
+		return
+	}
 	var req struct {
 		ResidentNo string `json:"resident_no"`
 		ResidentID string `json:"resident_id"`
@@ -361,6 +394,10 @@ func (s *Server) handleSocialSendMessage(c *gin.Context) {
 func (s *Server) handleRideInvite(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
+	if !s.allow(ctx, "rideinvite:"+rid, 20, time.Minute) {
+		fail(c, 429, "rate_limited", "邀请同乘太频繁，请稍后再试")
+		return
+	}
 	var req struct {
 		ToID string `json:"to_id"`
 	}
