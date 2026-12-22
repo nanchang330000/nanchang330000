@@ -193,6 +193,95 @@ describe('road junctions', () => {
     expect(ribbons.bridge!.boundingBox!.min.y).toBeGreaterThan(ribbons.arterial!.boundingBox!.max.y);
   });
 
+  it('places right-hand arrows centered inside both lanes and clear of lane dividers', () => {
+    const manifest = flatManifest();
+    // Straight east-bound (+x) 18 m arterial: right-hand side (+z) must point +x, left-hand side (-z) must point -x.
+    manifest.roads = [{ class: 'arterial', width: 18, points: [[0, 0], [300, 0]] }];
+    const surfaces = buildRoadSurfaces(manifest);
+    const pos = surfaces.markings.geometry.attributes.position;
+    const idx = surfaces.markings.geometry.index!;
+    const col = surfaces.markings.geometry.attributes.color;
+    // Collect arrow-head triangles: isolated triangles (not part of quads) identified by exact arrow color.
+    const triUse = new Map<number, number>();
+    const heads: { cx: number; cz: number; dirX: number }[] = [];
+    for (let t = 0; t < idx.count; t += 3) {
+      const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+      // Arrow color is MARK_ARROW [0.93, 0.91, 0.85]
+      if (Math.abs(col.getX(a) - 0.93) > 0.01 || Math.abs(col.getY(a) - 0.91) > 0.01) continue;
+      // Arrow head vertices are never shared with another triangle.
+      triUse.set(a, (triUse.get(a) ?? 0) + 1);
+      triUse.set(b, (triUse.get(b) ?? 0) + 1);
+      triUse.set(c, (triUse.get(c) ?? 0) + 1);
+    }
+    for (let t = 0; t < idx.count; t += 3) {
+      const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
+      if (triUse.get(a) !== 1 || triUse.get(b) !== 1 || triUse.get(c) !== 1) continue;
+      const xs = [pos.getX(a), pos.getX(b), pos.getX(c)];
+      const zs = [pos.getZ(a), pos.getZ(b), pos.getZ(c)];
+      const cx = (xs[0] + xs[1] + xs[2]) / 3;
+      const cz = (zs[0] + zs[1] + zs[2]) / 3;
+      // Tip is the single vertex furthest along x from the base pair.
+      const sorted = [...xs].sort((u, v) => u - v);
+      const dirX = Math.abs(sorted[2] - sorted[1]) > Math.abs(sorted[1] - sorted[0]) ? 1 : -1;
+      heads.push({ cx, cz, dirX });
+    }
+    expect(heads.length).toBeGreaterThanOrEqual(8);
+    const rightSide = heads.filter((h) => h.cz > 0);
+    const leftSide = heads.filter((h) => h.cz < 0);
+    expect(rightSide.length).toBeGreaterThanOrEqual(4);
+    expect(leftSide.length).toBeGreaterThanOrEqual(4);
+    // Right-hand traffic: +z lane points east (+1), -z lane points west (-1).
+    for (const h of rightSide) expect(h.dirX, `right arrow at z=${h.cz}`).toBe(1);
+    for (const h of leftSide) expect(h.dirX, `left arrow at z=${h.cz}`).toBe(-1);
+    // Arrows sit at inner/outer lane centres (~2.29, ~6.43), far from the white dashed divider (~4.36).
+    for (const h of heads) {
+      const az = Math.abs(h.cz);
+      expect(Math.abs(az - 4.36), `arrow straddling divider at |z|=${az}`).toBeGreaterThan(1.5);
+      expect(az < 3.0 ? Math.abs(az - 2.29) : Math.abs(az - 6.43)).toBeLessThan(0.2);
+    }
+  });
+
+  it('places zebra crossings outside wider crossing roads and limits stop lines to approaching lanes', () => {
+    const manifest = flatManifest();
+    // 10.5 m arterial (hw=5.25) meets an 18 m arterial (hw=9.0) at (0, 0).
+    manifest.roads = [
+      { class: 'arterial', width: 10.5, points: [[-80, 0], [0, 0], [80, 0]] },
+      { class: 'arterial', width: 18, points: [[0, -80], [0, 0], [0, 80]] },
+    ];
+    const surfaces = buildRoadSurfaces(manifest);
+    const pos = surfaces.markings.geometry.attributes.position;
+    const idx = surfaces.markings.geometry.index!;
+    const col = surfaces.markings.geometry.attributes.color;
+    // Collect white quads on the +x arm of the 10.5 m road (|z| < 5.5, x > 0).
+    const seenQuad = new Set<string>();
+    let minZebraX = Infinity;
+    let stopLineQuad: { minZ: number; maxZ: number; x: number } | null = null;
+    for (let t = 0; t < idx.count; t += 6) {
+      const v0 = idx.getX(t), v1 = idx.getX(t + 1), v2 = idx.getX(t + 2), v3 = idx.getX(t + 5);
+      const key = `${v0},${v1},${v2},${v3}`;
+      if (seenQuad.has(key)) continue;
+      seenQuad.add(key);
+      if (Math.abs(col.getX(v0) - 0.95) > 0.01) continue; // MARK_WHITE
+      const xs = [pos.getX(v0), pos.getX(v1), pos.getX(v2), pos.getX(v3)];
+      const zs = [pos.getZ(v0), pos.getZ(v1), pos.getZ(v2), pos.getZ(v3)];
+      const minX = Math.min(...xs), maxX = Math.max(...xs);
+      const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+      if (minX <= 0 || maxZ - minZ > 6) continue;
+      if (maxX - minX > 2.5 && maxZ - minZ < 1.0 && Math.abs((minZ + maxZ) / 2) < 5.0) {
+        minZebraX = Math.min(minZebraX, minX);
+      }
+      // Transverse stop bar (thin in x, spans one direction only).
+      if (maxX - minX < 0.6 && maxZ - minZ > 3.0 && minX > 9.0 && maxX < 18.0) {
+        stopLineQuad = { minZ, maxZ, x: (minX + maxX) / 2 };
+      }
+    }
+    // Crossing road edge is at x = 9.0; zebra bars must start outside it.
+    expect(minZebraX).toBeGreaterThan(9.2);
+    // Stop line on the +x arm serves traffic driving WEST (-x), whose right-hand lane is -z (< 0)!
+    expect(stopLineQuad).toBeTruthy();
+    expect(stopLineQuad!.maxZ).toBeLessThan(0);
+  });
+
   it('keeps trees, lamps and street props out of crossing carriageways and parallel dual carriageways', () => {
     const manifest = flatManifest();
     manifest.roads = [

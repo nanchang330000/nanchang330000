@@ -25,7 +25,7 @@ import {
   makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps, streetPropCollider,
   type LampSpot, type StreetPropKind, type StreetPropSpot,
 } from './streetscape';
-import { buildVehicleModel } from './vehicleModels';
+import { buildFirstPersonCockpit, buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
 import { heightScale, normalizeAppearance, type AvatarAppearance } from './appearance';
 import { buildApartmentSite } from './residential';
@@ -33,6 +33,7 @@ import { resolveHomeApartment } from './apartments';
 import { buildRiverLife, type RiverLife } from './riverLife';
 import { buildCityWalkers, type CityWalkers } from './cityLife';
 import { buildCityTraffic, type CityTraffic } from './traffic';
+import { paintLanduseTexture, scatterLanduseTrees, type LanduseDoc } from './landuse';
 
 export interface Interactable {
   id: string;
@@ -163,6 +164,7 @@ export class Engine {
   private qualityMode: 'auto' | 'low' | 'medium' | 'high' = 'auto';
   private qualityTier: 'low' | 'medium' | 'high' = 'medium';
   private treesVisible = true;
+  private landuseTrees: THREE.InstancedMesh[] = [];
   private fpsAcc = 0;
   private fpsFrames = 0;
   private lowFpsWindows = 0;
@@ -183,8 +185,13 @@ export class Engine {
   private vehicleMesh: THREE.Group | null = null;
   private vehicleNightRig: THREE.Group | null = null;
   private vehicleHeadlight: THREE.SpotLight | null = null;
+  private cockpitMesh: THREE.Group | null = null;
   private vehicleKind = 'ebike';
   private firstPerson = false;
+  private tandemRiding = false;
+  private tour = { active: false, startedAt: 0, manualPhase: -1 };
+  private tourCurve: THREE.CatmullRomCurve3 | null = null;
+  private tourLookCurve: THREE.CatmullRomCurve3 | null = null;
   private riverLife: RiverLife | null = null;
   private cityWalkers: CityWalkers | null = null;
   private cityTraffic: CityTraffic | null = null;
@@ -250,6 +257,7 @@ export class Engine {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.camera = new THREE.PerspectiveCamera(62, (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight), 0.3, 5200);
+    this.scene.add(this.camera);
     this.scene.background = new THREE.Color(ATMOSPHERE_PRESETS.day.background);
     this.scene.fog = new THREE.Fog(ATMOSPHERE_PRESETS.day.fogColor, 760, 3300);
   }
@@ -330,6 +338,11 @@ export class Engine {
       tile.props?.meshes.forEach((m) => m.dispose());
     }
     this.tiles.clear();
+    for (const m of this.landuseTrees) {
+      this.scene.remove(m);
+      m.dispose();
+    }
+    this.landuseTrees = [];
     if (this.riverLife) {
       this.scene.remove(this.riverLife.group);
       this.riverLife.dispose();
@@ -391,6 +404,7 @@ export class Engine {
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.treesVisible = this.qualityTier !== 'low';
+    for (const m of this.landuseTrees) m.visible = this.treesVisible;
     for (const tile of this.tiles.values()) {
       tile.trees?.forEach((m) => { m.visible = this.treesVisible; });
       if (tile.treePits) tile.treePits.visible = this.treesVisible;
@@ -994,6 +1008,7 @@ export class Engine {
     this.scene.add(this.cityWalkers.group);
     this.cityTraffic = buildCityTraffic(this.manifest, 92);
     if (this.cityTraffic) this.scene.add(this.cityTraffic.group);
+    void this.loadLanduse();
 
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     this.staticColliders.push(...propColliders(this.content));
@@ -1039,6 +1054,60 @@ export class Engine {
   clearWaypoint(): void {
     this.waypoint = null;
     if (this.beacon) this.beacon.visible = false;
+  }
+
+  private async loadLanduse(): Promise<void> {
+    try {
+      const resp = await fetch(`${import.meta.env.BASE_URL}world/landuse.json`, { cache: 'force-cache' });
+      if (!resp.ok || this.disposed) return;
+      const doc = (await resp.json()) as LanduseDoc;
+      if (this.disposed || !doc.areas || !doc.paths) return;
+      // Upgrade the 512 px base map to a crisp 2048 px OSM landuse + paths + building-pad ground map.
+      if (this.groundMat) {
+        const oldMap = this.groundMat.map;
+        const tex = paintLanduseTexture(this.manifest, doc, 2048);
+        this.groundMat.map = tex;
+        this.groundMat.needsUpdate = true;
+        oldMap?.dispose();
+      }
+      // Populate real OSM mapped trees plus deterministic park/woodland groves in 3 instanced draw calls.
+      if (this.treeGeos.length > 0) {
+        const existing = [...this.treeMap.values()].flat();
+        const spots = scatterLanduseTrees(this.manifest, doc, existing);
+        if (spots.length > 0 && !this.disposed) {
+          const variantCount = this.treeGeos.length;
+          const groups: TreeSpot[][] = Array.from({ length: variantCount }, () => []);
+          for (const t of spots) {
+            const vi = t.v !== undefined ? Math.abs(Math.floor(t.v)) % variantCount : 0;
+            groups[vi].push(t);
+          }
+          const pos = new THREE.Vector3();
+          const q = new THREE.Quaternion();
+          const e = new THREE.Euler();
+          const scale = new THREE.Vector3();
+          const mat = new THREE.Matrix4();
+          groups.forEach((list, vi) => {
+            if (!list.length) return;
+            const mesh = new THREE.InstancedMesh(this.treeGeos[vi], this.treeMat, list.length);
+            list.forEach((t, i) => {
+              pos.set(t.x, 0.02, t.z);
+              q.setFromEuler(e.set(0, t.r, 0));
+              scale.set(t.s, t.s, t.s);
+              mat.compose(pos, q, scale);
+              mesh.setMatrixAt(i, mat);
+            });
+            mesh.instanceMatrix.needsUpdate = true;
+            mesh.computeBoundingSphere();
+            mesh.receiveShadow = true;
+            mesh.visible = this.treesVisible;
+            this.scene.add(mesh);
+            this.landuseTrees.push(mesh);
+          });
+        }
+      }
+    } catch {
+      // keep the base zoned ground texture if landuse.json is unavailable
+    }
   }
 
   private addTreeCluster(cx: number, cz: number, radius: number, count: number, scale: number): void {
@@ -1249,6 +1318,14 @@ export class Engine {
     this.syncVehicleNightRig();
     this.vehicleMesh = g;
     this.scene.add(g);
+    if (this.cockpitMesh) {
+      this.camera.remove(this.cockpitMesh);
+      this.cockpitMesh = null;
+    }
+    const cockpit = buildFirstPersonCockpit(this.vehicleKind, v?.id);
+    cockpit.visible = false;
+    this.camera.add(cockpit);
+    this.cockpitMesh = cockpit;
   }
 
   // ---------- input ----------
@@ -2004,6 +2081,61 @@ export class Engine {
     this.followPeerId = null;
   }
 
+  startTour(): void {
+    if (!this.tourCurve || !this.tourLookCurve) {
+      // Closed scenic aerial loop over Qiushui -> Greenland 303 -> Bayi Bridge -> Tengwangge -> Nanchang Star.
+      this.tourCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(2820, 128, 2240),
+        new THREE.Vector3(1780, 195, 1960),
+        new THREE.Vector3(3460, 118, 1620),
+        new THREE.Vector3(3880, 108, 2460),
+        new THREE.Vector3(2120, 145, 4220),
+      ], true, 'catmullrom', 0.45);
+      this.tourLookCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(2209, 14, 2195),
+        new THREE.Vector3(1473, 120, 1790),
+        new THREE.Vector3(3924, 18, 1397),
+        new THREE.Vector3(4117, 24, 2387),
+        new THREE.Vector3(1060, 56, 5150),
+      ], true, 'catmullrom', 0.45);
+    }
+    this.tour.active = true;
+    this.tour.startedAt = performance.now();
+    this.tour.manualPhase = -1;
+    if (this.cockpitMesh) this.cockpitMesh.visible = false;
+  }
+
+  stopTour(): void {
+    this.tour.active = false;
+    this.tour.manualPhase = -1;
+  }
+
+  toggleTour(): boolean {
+    if (this.tour.active) this.stopTour();
+    else this.startTour();
+    return this.tour.active;
+  }
+
+  setTourPhase(t: number): void {
+    if (!this.tour.active) this.startTour();
+    this.tour.manualPhase = ((t % 1) + 1) % 1;
+  }
+
+  private updateTour(now: number): void {
+    if (!this.tourCurve || !this.tourLookCurve) return;
+    const t = this.tour.manualPhase >= 0
+      ? this.tour.manualPhase
+      : ((now - this.tour.startedAt) / 42000) % 1;
+    const pos = this.tourCurve.getPointAt(t);
+    const look = this.tourLookCurve.getPointAt(t);
+    this.camera.position.copy(pos);
+    this.camera.lookAt(look);
+    if (this.sky) this.sky.position.copy(this.camera.position);
+    this.skyDecor?.update(this.elapsed, this.camera.position);
+    if (this.cockpitMesh) this.cockpitMesh.visible = false;
+    if (!this.player.visible) this.player.visible = true;
+  }
+
   skipFerris(): void {
     if (!this.ferris.active) return;
     this.ferris.active = false;
@@ -2338,6 +2470,15 @@ export class Engine {
       this.emitPeerLabels();
       return;
     }
+    if (this.tour.active) {
+      if (this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD') || this.keys.has('Escape')) {
+        this.stopTour();
+      } else {
+        this.updateTour(now);
+        if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.06;
+        return;
+      }
+    }
 
     this.handleMovement(dt);
     this.updateShadowAnchor(this.pos.x, this.pos.z);
@@ -2442,27 +2583,27 @@ export class Engine {
   }
 
   private handleMovement(dt: number): void {
+    this.tandemRiding = false;
     if (this.followPeerId) {
       const peer = this.peers.get(this.followPeerId);
       if (peer) {
-        const tx = peer.x + Math.cos(peer.yaw) * 1.2;
-        const tz = peer.z + Math.sin(peer.yaw) * 1.2;
-        const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
-        if (d > 20) {
-          this.teleportTo(tx, tz);
-        } else {
-          const k = Math.min(1, dt * 7);
-          const nx = this.pos.x + (tx - this.pos.x) * k;
-          const nz = this.pos.z + (tz - this.pos.z) * k;
-          const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz));
-          this.pos.x = moved.x;
-          this.pos.z = moved.z;
-        }
+        const peerVeh = this.content.vehicles.find((v) => v.id === peer.vehicle);
+        const isCar = peerVeh?.kind === 'car';
+        const fwdX = Math.sin(peer.yaw);
+        const fwdZ = Math.cos(peer.yaw);
+        const rightX = Math.cos(peer.yaw);
+        const rightZ = -Math.sin(peer.yaw);
+        // Seat passenger right behind the rider on two-wheelers, or in the co-driver seat on cars.
+        const tx = peer.x + (isCar ? rightX * 0.42 + fwdX * 0.02 : -fwdX * 0.62);
+        const tz = peer.z + (isCar ? rightZ * 0.42 + fwdZ * 0.02 : -fwdZ * 0.62);
+        this.pos.x = tx;
+        this.pos.z = tz;
         this.yaw = peer.yaw;
         this.jumpY = 0;
         this.velY = 0;
         this.moving = false;
-        this.anim = 'run';
+        this.tandemRiding = true;
+        this.anim = 'idle';
         return;
       }
     }
@@ -2539,10 +2680,11 @@ export class Engine {
     // and nudge the bike/car forward so its seat sits under the rider's hips.
     const seatOffset = this.vehicleKind === 'car' ? 0.18 : 0.24;
     const hs = heightScale(this.store.appearance.height);
-    const rideHeight = this.riding ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
+    const seated = this.riding || this.tandemRiding;
+    const rideHeight = seated ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
     this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
     this.player.rotation.y = this.yaw;
-    this.avatar?.pose(this.elapsed, this.anim, this.riding);
+    this.avatar?.pose(this.elapsed, this.anim, seated);
     if (this.vehicleMesh) {
       this.vehicleMesh.visible = this.vehicleReady;
       if (this.vehicleReady) {
@@ -2559,6 +2701,7 @@ export class Engine {
     }
 
     // camera follow: first-person driving/walking eye view or third-person boom with wall collision
+    if (this.cockpitMesh) this.cockpitMesh.visible = this.firstPerson && this.riding;
     if (this.firstPerson) {
       const fwdX = Math.sin(this.camYaw);
       const fwdZ = Math.cos(this.camYaw);

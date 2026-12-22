@@ -63,6 +63,7 @@ const ui = reactive({
   payload: null as Record<string, unknown> | null,
   hudHidden: false,
   firstPerson: false,
+  touring: false,
   prompt: null as PromptInfo | null,
   minimap: { x: 0, z: 0, yaw: 0 } as MinimapState,
   dignity: null as DignityZone | null,
@@ -323,6 +324,12 @@ function toggleCameraView(): void {
   ui.firstPerson = fp;
   store.toast(fp ? '已切换：第一人称视角（按 K 返回）' : '已切换：第三人称视角', 'info');
 }
+function toggleAerialTour(): void {
+  if (!engine.value) return;
+  const on = engine.value.toggleTour();
+  ui.touring = on;
+  store.toast(on ? '洪城巡游已开启（移动或按 U/Esc 退出）' : '已退出洪城巡游', 'info');
+}
 const currentTod = computed(() => normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
 
 function onKeyDownGlobal(e: KeyboardEvent): void {
@@ -334,6 +341,15 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
   }
   if (e.code === 'KeyK' && !ui.panel && engine.value) {
     toggleCameraView();
+    return;
+  }
+  if (e.code === 'KeyU' && !ui.panel && engine.value) {
+    toggleAerialTour();
+    return;
+  }
+  if (e.code === 'Escape' && ui.touring && engine.value) {
+    engine.value.stopTour();
+    ui.touring = false;
     return;
   }
   if (e.code !== 'Escape' || !ui.panel) return;
@@ -461,6 +477,9 @@ async function startEngine(): Promise<void> {
       eng.setTimeOfDay(tod);
     },
     setFirstPerson: (flag: boolean) => { ui.firstPerson = flag; eng.setFirstPerson(flag); },
+    startTour: () => { ui.touring = true; eng.startTour(); },
+    setTourPhase: (t: number) => { ui.touring = true; eng.setTourPhase(t); },
+    stopTour: () => { ui.touring = false; eng.stopTour(); },
     callVehicle: () => eng.toggleVehicle(),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
@@ -591,6 +610,11 @@ window.addEventListener('beforeunload', handleUnload);
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>
             <span>{{ ui.firstPerson ? '第一人称' : '第三人称' }}</span>
             <kbd>K</kbd>
+          </button>
+          <button class="quick-pill" type="button" :class="{ active: ui.touring }" :title="'一键航拍洪城巡游（快捷键 U）'" @click="toggleAerialTour()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 9l8 6 8-6-8-6Z"/><path d="m4 15 8 6 8-6"/></svg>
+            <span>{{ ui.touring ? '退出巡游' : '巡游' }}</span>
+            <kbd>U</kbd>
           </button>
         </div>
       </div>

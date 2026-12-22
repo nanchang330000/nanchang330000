@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildVehicleModel, vehiclePalette } from './vehicleModels';
+import { buildFirstPersonCockpit, buildVehicleModel, vehiclePalette } from './vehicleModels';
 
 describe('vehicle models', () => {
   it('builds a detailed e-bike and car with sane dimensions and forward +x orientation', () => {
@@ -52,5 +52,26 @@ describe('vehicle models', () => {
     expect(vehiclePalette(undefined, 'car')).toEqual(car);
     expect(vehiclePalette(undefined, 'bike')).toEqual(bike);
     expect(vehiclePalette(undefined, 'ebike')).toEqual(shared);
+  });
+
+  it('builds specialty banfen delivery scooter, panda GT pop-up car, and first-person cockpits', () => {
+    const delivery = buildVehicleModel('ebike', 'vh_banfen_delivery');
+    const baseEbike = buildVehicleModel('ebike', 'vh_ebike_shared');
+    const gt = buildVehicleModel('car', 'vh_hongcheng_gt');
+    const baseCar = buildVehicleModel('car', 'vh_hongcheng_car');
+    const countMeshes = (g: THREE.Object3D) => {
+      let c = 0;
+      g.traverse((o) => { if ((o as THREE.Mesh).isMesh) c++; });
+      return c;
+    };
+    expect(countMeshes(delivery)).toBeGreaterThan(countMeshes(baseEbike));
+    expect(countMeshes(gt)).toBeGreaterThan(countMeshes(baseCar));
+    expect(vehiclePalette('vh_banfen_delivery', 'ebike').body).toBe(0xff9b28);
+    expect(vehiclePalette('vh_hongcheng_gt', 'car').body).toBe(0xf4f4f0);
+
+    const fpBike = buildFirstPersonCockpit('ebike', 'vh_banfen_delivery');
+    const fpCar = buildFirstPersonCockpit('car', 'vh_hongcheng_gt');
+    expect(countMeshes(fpBike)).toBeGreaterThanOrEqual(5);
+    expect(countMeshes(fpCar)).toBeGreaterThanOrEqual(6);
   });
 });

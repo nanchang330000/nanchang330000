@@ -13,6 +13,8 @@ const PALETTES: Record<string, VehiclePalette> = {
   vh_ebike_personal: { body: 0x2f9c8a, accent: 0x183a34, trim: 0xf1e4cd, seat: 0x3a2f26, glass: 0x384654 },
   vh_hongcheng_car: { body: 0xc8402e, accent: 0xf3e6cf, trim: 0xf7f1e3, seat: 0x2c3036, glass: 0x324250 },
   vh_ganjiang_bike: { body: 0x2b7a96, accent: 0x1b2a33, trim: 0xf1e4cd, seat: 0x5a3d2b, glass: 0x384654 },
+  vh_banfen_delivery: { body: 0xff9b28, accent: 0x23272e, trim: 0xfff3d4, seat: 0x262930, glass: 0x384654 },
+  vh_hongcheng_gt: { body: 0xf4f4f0, accent: 0x1b1e24, trim: 0x1b1e24, seat: 0x242830, glass: 0x263442 },
 };
 
 export function vehiclePalette(vehicleId?: string, kind = 'ebike'): VehiclePalette {
@@ -115,6 +117,16 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
     box(0.07, 0.15, 0.62, p.seat, 1.74, 0.7, 0);
     box(0.05, 0.14, 0.4, p.trim, 1.77, 0.58, 0);
     box(0.05, 0.14, 0.4, p.trim, -1.77, 0.6, 0);
+    if (vehicleId === 'vh_hongcheng_gt') {
+      // Panda two-tone lower skirt, pop-up headlights, and ducktail rear wing
+      box(3.50, 0.22, 1.68, 0x1b1e24, 0, 0.58, 0);
+      for (const pz of [-0.52, 0.52]) {
+        box(0.24, 0.18, 0.28, 0x1b1e24, 1.48, 1.24, pz, 0.08);
+        box(0.04, 0.14, 0.22, 0xfff5cf, 1.61, 1.24, pz, 0.08, true);
+      }
+      for (const pz of [-0.58, 0.58]) box(0.08, 0.22, 0.08, 0x1b1e24, -1.62, 1.28, pz);
+      box(0.32, 0.06, 1.54, 0x1b1e24, -1.65, 1.40, 0, 0.12);
+    }
     return group;
   }
 
@@ -223,5 +235,70 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
   box(0.33, 0.04, 0.39, 0x8d6a3f, 0.82, 1.03, 0);
   // front fender
   box(0.02, 0.18, 0.14, p.trim, 0.52, 0.58, 0, -0.15);
+  if (vehicleId === 'vh_banfen_delivery') {
+    // Signature orange Nanchang banfen delivery insulated box on rear rack
+    box(0.56, 0.52, 0.54, 0xff7b1c, -0.78, 1.00, 0);
+    box(0.58, 0.07, 0.56, 0xfff2d2, -0.78, 1.26, 0);
+    for (const pz of [-0.275, 0.275]) {
+      box(0.46, 0.07, 0.02, 0xfff4d6, -0.78, 0.96, pz);
+    }
+    box(0.02, 0.08, 0.44, 0xfff4d6, -1.07, 0.96, 0);
+    box(0.06, 0.04, 0.20, 0x262930, -0.78, 1.31, 0);
+  }
   return group;
+}
+
+/** Compact camera-space cockpit foreground attached while riding in first-person mode. */
+export function buildFirstPersonCockpit(kind = 'ebike', vehicleId?: string): THREE.Group {
+  const p = vehiclePalette(vehicleId, kind);
+  const g = new THREE.Group();
+  g.name = 'fp_cockpit';
+  const mat = (color: number) => new THREE.MeshLambertMaterial({ color });
+  const glow = (color: number) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
+
+  if (kind === 'car') {
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.08, 0.85), mat(p.body));
+    hood.position.set(0, -0.44, -0.95);
+    g.add(hood);
+    const dash = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.14, 0.28), mat(0x1e2228));
+    dash.position.set(0, -0.34, -0.58);
+    g.add(dash);
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.018, 8, 20), mat(0x14171c));
+    wheel.position.set(-0.22, -0.26, -0.46);
+    g.add(wheel);
+    const cluster = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.06, 0.02), glow(0x7be8d0));
+    cluster.position.set(-0.22, -0.26, -0.52);
+    g.add(cluster);
+    if (vehicleId === 'vh_hongcheng_gt') {
+      for (const sx of [-0.52, 0.52]) {
+        const pop = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.10, 0.16), mat(0x1b1e24));
+        pop.position.set(sx, -0.35, -1.24);
+        g.add(pop);
+      }
+    }
+    return g;
+  }
+
+  // Handlebar, grips, and mini speed display for e-bike / road bike
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.84, 8), mat(p.accent));
+  bar.rotation.z = Math.PI / 2;
+  bar.position.set(0, -0.28, -0.54);
+  g.add(bar);
+  for (const sx of [-0.36, 0.36]) {
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.16, 8), mat(p.seat));
+    grip.rotation.z = Math.PI / 2;
+    grip.position.set(sx, -0.28, -0.54);
+    g.add(grip);
+  }
+  const meter = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.03), mat(0x1e2228));
+  meter.position.set(0, -0.23, -0.56);
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.038, 0.01), glow(0xffe08a));
+  screen.position.set(0, -0.23, -0.542);
+  g.add(meter, screen);
+  if (kind === 'ebike') {
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.14, 0.24), mat(vehicleId === 'vh_banfen_delivery' ? 0xff7b1c : 0xb98b56));
+    basket.position.set(0, -0.36, -0.78);
+    g.add(basket);
+  }
+  return g;
 }

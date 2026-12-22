@@ -611,6 +611,69 @@ def strip_content_version(content: dict) -> dict:
     return c
 
 
+LANDUSE_KINDS = [
+    "residential", "commercial", "industrial", "construction",
+    "campus", "parking", "beach", "park", "wood", "pitch",
+]
+LANDUSE_KIND_CODE = {k: i for i, k in enumerate(LANDUSE_KINDS)}
+PATH_CLASSES = ["service", "living_street", "pedestrian", "footway", "path"]
+PATH_CLASS_CODE = {k: i for i, k in enumerate(PATH_CLASSES)}
+
+
+def build_landuse_doc(tile_buildings: dict[str, list[dict]]) -> dict | None:
+    src = DATA_DIR / "osm_landuse.json"
+    if not src.exists():
+        return None
+    raw = json.loads(src.read_text(encoding="utf-8"))
+    areas: list[list] = []
+    for a in raw.get("areas", []):
+        code = LANDUSE_KIND_CODE.get(a.get("kind"))
+        if code is None:
+            continue
+        flat: list[int] = []
+        for lon, lat in a.get("ring", []):
+            x, z = to_world(lon, lat)
+            flat.append(int(round(min(max(x, 0.0), SPAN_X))))
+            flat.append(int(round(min(max(z, 0.0), SPAN_Z))))
+        if len(flat) >= 6:
+            areas.append([code, flat])
+    paths: list[list] = []
+    for p in raw.get("paths", []):
+        code = PATH_CLASS_CODE.get(p.get("cls"))
+        if code is None:
+            continue
+        flat: list[int] = []
+        for lon, lat in p.get("pts", []):
+            x, z = to_world(lon, lat)
+            flat.append(int(round(min(max(x, 0.0), SPAN_X))))
+            flat.append(int(round(min(max(z, 0.0), SPAN_Z))))
+        if len(flat) >= 4:
+            paths.append([code, flat])
+    trees: list[int] = []
+    for lon, lat in raw.get("trees", []):
+        x, z = to_world(lon, lat)
+        if 6.0 <= x <= SPAN_X - 6.0 and 6.0 <= z <= SPAN_Z - 6.0:
+            trees.append(int(round(x)))
+            trees.append(int(round(z)))
+    pads: list[int] = []
+    for b_list in tile_buildings.values():
+        for b in b_list:
+            pads.extend([
+                int(round(b["x"])), int(round(b["z"])),
+                int(round(b["w"])), int(round(b["d"])),
+                int(round(b.get("yaw", 0.0) * 100)),
+            ])
+    return {
+        "schema_version": 1,
+        "kinds": LANDUSE_KINDS,
+        "path_classes": PATH_CLASSES,
+        "areas": areas,
+        "paths": paths,
+        "trees": trees,
+        "pads": pads,
+    }
+
+
 def main() -> int:
     content = json.loads(CONTENT_PATH.read_text(encoding="utf-8"))
     errors = validate_content(content)
@@ -728,6 +791,14 @@ def main() -> int:
     canon = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     world_version = hashlib.sha256(canon.encode("utf-8")).hexdigest()[:12]
     manifest["world_version"] = world_version
+    landuse_doc = build_landuse_doc(tile_buildings)
+    if landuse_doc is not None:
+        (OUT_DIR / "landuse.json").write_text(
+            json.dumps(landuse_doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8",
+        )
+        print(f"landuse: areas={len(landuse_doc['areas'])} paths={len(landuse_doc['paths'])} "
+              f"trees={len(landuse_doc['trees']) // 2} bytes={(OUT_DIR / 'landuse.json').stat().st_size}")
+
     (OUT_DIR / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     (OUT_DIR / "content.json").write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
 
