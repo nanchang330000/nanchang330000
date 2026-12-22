@@ -16,7 +16,11 @@ import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
 import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type TreeSpot } from './scenery';
-import { buildRoadSurfaces, createLampGlowTexture, makeLampPoleGeometry, scatterLamps, type LampSpot } from './streetscape';
+import {
+  buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry,
+  makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps, streetPropCollider,
+  type LampSpot, type StreetPropKind, type StreetPropSpot,
+} from './streetscape';
 import { buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
 import { heightScale, normalizeAppearance, type AvatarAppearance } from './appearance';
@@ -65,6 +69,8 @@ interface TileVisual {
   gltf?: THREE.Object3D;
   trees?: THREE.InstancedMesh[];
   lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; spots: LampSpot[] };
+  treePits?: THREE.InstancedMesh;
+  props?: { meshes: THREE.InstancedMesh[]; spots: StreetPropSpot[] };
   shopfronts?: THREE.Mesh;
   buildings: TileBuilding[];
 }
@@ -118,6 +124,10 @@ export class Engine {
   private lampMat!: THREE.MeshLambertMaterial;
   private lampGlowMat!: THREE.PointsMaterial;
   private lampMap = new Map<string, LampSpot[]>();
+  private streetMat!: THREE.MeshLambertMaterial;
+  private propGeos!: Record<StreetPropKind, THREE.BufferGeometry>;
+  private treePitGeo!: THREE.BufferGeometry;
+  private propMap = new Map<string, StreetPropSpot[]>();
   private roadIndex: RoadIndex | null = null;
   private shopfrontMat!: THREE.MeshLambertMaterial;
   private waterTex: THREE.CanvasTexture | null = null;
@@ -269,6 +279,8 @@ export class Engine {
       tile.mesh?.dispose();
       if (tile.gltf) this.disposeObject(tile.gltf);
       tile.trees?.forEach((m) => m.dispose());
+      tile.treePits?.dispose();
+      tile.props?.meshes.forEach((m) => m.dispose());
     }
     this.tiles.clear();
     if (this.riverLife) {
@@ -314,6 +326,7 @@ export class Engine {
     this.treesVisible = this.qualityTier !== 'low';
     for (const tile of this.tiles.values()) {
       tile.trees?.forEach((m) => { m.visible = this.treesVisible; });
+      if (tile.treePits) tile.treePits.visible = this.treesVisible;
     }
     const fog = this.scene.fog as THREE.Fog | null;
     if (fog) {
@@ -396,6 +409,10 @@ export class Engine {
     this.treeGeos = makeTreeGeometries();
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.treeMap = scatterTrees(this.manifest);
+    this.streetMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.propGeos = makeStreetPropGeometries();
+    this.treePitGeo = makeTreePitGeometry();
+    this.propMap = scatterStreetProps(this.manifest, this.content);
     const plaza = this.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
     if (plaza) this.addTreeCluster(plaza.pos.x, plaza.pos.z, 54, 16, 0.95);
     const spawn = this.content.apartments[0].spawn;
@@ -420,49 +437,23 @@ export class Engine {
     for (const poly of this.manifest.water.river.polygons) addWater(poly);
     for (const lake of this.manifest.water.lakes) addWater(lake.polygon);
 
-    // roads: merge every ribbon into one geometry per class to keep draw calls low
+    // roads: one merged textured ribbon per class, with UVs for the asphalt map
+    const asphalt = createAsphaltTexture();
     const roadMats: Record<string, THREE.MeshLambertMaterial> = {
-      arterial: new THREE.MeshLambertMaterial({ color: 0x8f8778 }),
-      local: new THREE.MeshLambertMaterial({ color: 0xa9a191 }),
-      bridge: new THREE.MeshLambertMaterial({ color: 0x898070 }),
-      tunnel: new THREE.MeshLambertMaterial({ color: 0x59534c }),
+      arterial: new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt }),
+      local: new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt }),
+      bridge: new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt }),
+      tunnel: new THREE.MeshLambertMaterial({ color: 0x5b554e, map: asphalt }),
     };
-    const roadPositions: Record<string, number[]> = {};
-    const roadIndices: Record<string, number[]> = {};
-    for (const road of this.manifest.roads) {
-      if (road.crossing_id) continue;
-      const cls = road.class === 'bridge' || road.class === 'tunnel' || road.class === 'local' ? road.class : 'arterial';
-      if (!roadPositions[cls]) { roadPositions[cls] = []; roadIndices[cls] = []; }
-      const pos = roadPositions[cls];
-      const idx = roadIndices[cls];
-      const base = pos.length / 3;
-      const hw = road.width / 2;
-      road.points.forEach(([x, z], i) => {
-        const prev = road.points[Math.max(0, i - 1)];
-        const next = road.points[Math.min(road.points.length - 1, i + 1)];
-        const dx = next[0] - prev[0];
-        const dz = next[1] - prev[1];
-        const len = Math.hypot(dx, dz) || 1;
-        const px = (-dz / len) * hw;
-        const pz = (dx / len) * hw;
-        pos.push(x + px, 0.045, z + pz, x - px, 0.045, z - pz);
-        if (i < road.points.length - 1) {
-          const a = base + i * 2;
-          idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-        }
-      });
-    }
-    for (const cls of Object.keys(roadPositions)) {
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(roadPositions[cls], 3));
-      geo.setIndex(roadIndices[cls]);
-      geo.computeVertexNormals();
-      this.scene.add(new THREE.Mesh(geo, roadMats[cls] ?? roadMats.arterial));
+    const roadGeos = buildRoadRibbons(this.manifest);
+    for (const cls of Object.keys(roadGeos) as ('arterial' | 'local' | 'bridge' | 'tunnel')[]) {
+      const geo = roadGeos[cls];
+      if (geo) this.scene.add(new THREE.Mesh(geo, roadMats[cls] ?? roadMats.arterial));
     }
 
     // sidewalks, lane markings and street lamps give the streets a human scale
     const surfaces = buildRoadSurfaces(this.manifest);
-    this.scene.add(surfaces.sidewalk, surfaces.markings);
+    this.scene.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
     this.lampGeo = makeLampPoleGeometry();
     this.lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.lampGlowMat = new THREE.PointsMaterial({
@@ -1042,7 +1033,7 @@ export class Engine {
           if (!list.length) return;
           const mesh = new THREE.InstancedMesh(this.treeGeos[vi], this.treeMat, list.length);
           list.forEach((t, i) => {
-            pos.set(t.x, 0.02, t.z);
+            pos.set(t.x, t.pit ? 0.024 : 0.02, t.z);
             q.setFromEuler(e.set(0, t.r, 0));
             scale.set(t.s, t.s, t.s);
             m.compose(pos, q, scale);
@@ -1055,20 +1046,36 @@ export class Engine {
           trees!.push(mesh);
         });
       }
+      let treePits: THREE.InstancedMesh | undefined;
+      const pitSpots = spots.filter((t) => t.pit);
+      if (pitSpots.length > 0) {
+        treePits = new THREE.InstancedMesh(this.treePitGeo, this.streetMat, pitSpots.length);
+        pitSpots.forEach((t, i) => {
+          pos.set(t.x, 0.024, t.z);
+          q.setFromEuler(e.set(0, t.r, 0));
+          scale.set(t.s, t.s, t.s);
+          m.compose(pos, q, scale);
+          treePits!.setMatrixAt(i, m);
+        });
+        treePits.instanceMatrix.needsUpdate = true;
+        treePits.computeBoundingSphere();
+        treePits.visible = this.treesVisible;
+        root.add(treePits);
+      }
       let lamps: TileVisual['lamps'];
       const lampSpots = (this.lampMap.get(key) ?? []).filter((l) => !doc.buildings.some((b) => spotHitsBuilding(l.x, l.z, 0.6, b)));
       if (lampSpots.length > 0) {
         const pole = new THREE.InstancedMesh(this.lampGeo, this.lampMat, lampSpots.length);
         const glowPos = new Float32Array(lampSpots.length * 3);
         lampSpots.forEach((l, i) => {
-          pos.set(l.x, 0, l.z);
+          pos.set(l.x, 0.024, l.z);
           q.setFromEuler(e.set(0, l.yaw, 0));
           scale.set(l.s, l.s, l.s);
           m.compose(pos, q, scale);
           pole.setMatrixAt(i, m);
-          glowPos[i * 3] = l.x + Math.cos(l.yaw) * 1.16 * l.s;
-          glowPos[i * 3 + 1] = 5.98 * l.s;
-          glowPos[i * 3 + 2] = l.z - Math.sin(l.yaw) * 1.16 * l.s;
+          glowPos[i * 3] = l.x + Math.cos(l.yaw) * 1.2 * l.s;
+          glowPos[i * 3 + 1] = 0.024 + 5.95 * l.s;
+          glowPos[i * 3 + 2] = l.z - Math.sin(l.yaw) * 1.2 * l.s;
         });
         pole.instanceMatrix.needsUpdate = true;
         pole.computeBoundingSphere();
@@ -1077,6 +1084,30 @@ export class Engine {
         const glow = new THREE.Points(glowGeo, this.lampGlowMat);
         root.add(pole, glow);
         lamps = { pole, glow, spots: lampSpots };
+      }
+      let propsVisual: TileVisual['props'];
+      const propSpots = (this.propMap.get(key) ?? []).filter((p) => !doc.buildings.some((b) => spotHitsBuilding(p.x, p.z, 0.85, b)));
+      if (propSpots.length > 0) {
+        const meshes: THREE.InstancedMesh[] = [];
+        const byKind: Record<StreetPropKind, StreetPropSpot[]> = { bench: [], planter: [], bin: [] };
+        for (const p of propSpots) byKind[p.kind].push(p);
+        (Object.keys(byKind) as StreetPropKind[]).forEach((kind) => {
+          const list = byKind[kind];
+          if (!list.length) return;
+          const mesh = new THREE.InstancedMesh(this.propGeos[kind], this.streetMat, list.length);
+          list.forEach((p, i) => {
+            pos.set(p.x, 0.024, p.z);
+            q.setFromEuler(e.set(0, p.yaw, 0));
+            scale.set(1, 1, 1);
+            m.compose(pos, q, scale);
+            mesh.setMatrixAt(i, m);
+          });
+          mesh.instanceMatrix.needsUpdate = true;
+          mesh.computeBoundingSphere();
+          root.add(mesh);
+          meshes.push(mesh);
+        });
+        propsVisual = { meshes, spots: propSpots };
       }
       let shopfronts: THREE.Mesh | undefined;
       if (this.roadIndex) {
@@ -1087,7 +1118,7 @@ export class Engine {
         }
       }
       this.scene.add(root);
-      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, lamps, shopfronts, buildings: doc.buildings });
+      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, treePits, lamps, props: propsVisual, shopfronts, buildings: doc.buildings });
       this.noteBootTile(key);
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
@@ -1118,6 +1149,8 @@ export class Engine {
         visual.mesh?.dispose();
         if (visual.gltf) this.disposeObject(visual.gltf);
         visual.trees?.forEach((m) => m.dispose());
+        visual.treePits?.dispose();
+        visual.props?.meshes.forEach((m) => m.dispose());
         visual.lamps?.pole.dispose();
         visual.lamps?.glow.geometry.dispose();
         visual.shopfronts?.geometry.dispose();
@@ -1433,6 +1466,14 @@ export class Engine {
           for (const lp of lamps) {
             if (Math.abs(lp.x - x) < 1.6 && Math.abs(lp.z - z) < 1.6) {
               out.push({ shape: 'circle', x: lp.x, z: lp.z, r: 0.2, h: 5.6 });
+            }
+          }
+        }
+        const props = t.props?.spots;
+        if (props) {
+          for (const sp of props) {
+            if (Math.abs(sp.x - x) < sp.w / 2 + 3 && Math.abs(sp.z - z) < sp.d / 2 + 3) {
+              out.push(streetPropCollider(sp));
             }
           }
         }

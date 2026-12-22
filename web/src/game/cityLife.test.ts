@@ -6,7 +6,7 @@ import {
 } from './cityLife';
 import { propColliders, landmarkColliders } from './collision';
 import { scatterTrees } from './scenery';
-import { scatterLamps } from './streetscape';
+import { scatterLamps, scatterStreetProps, streetPropCollider } from './streetscape';
 import { circleOverlaps, inWater, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
@@ -87,10 +87,11 @@ describe('city walkers', () => {
     walkers.dispose();
   });
 
-  it.skipIf(!fs.existsSync(path.join(root, 'manifest.json')))('keeps every walker loop clear of water, buildings, props, trees and lamps', () => {
+  it.skipIf(!fs.existsSync(path.join(root, 'manifest.json')))('keeps every walker loop clear of water, buildings, props, trees, lamps and street furniture', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8')) as Manifest;
     const trees = scatterTrees(manifest);
     const lamps = scatterLamps(manifest, content);
+    const streetProps = scatterStreetProps(manifest, content);
     const props = propColliders(content);
     const lmColliders = content.landmarks.flatMap((l) => landmarkColliders(l.id, l.pos.x, l.pos.z));
     const tileCache = new Map<string, BoxCollider[]>();
@@ -121,6 +122,11 @@ describe('city walkers', () => {
         }
         for (const lp of lamps.get(`t_${pc + dc}_${pr + dr}`) ?? []) {
           if (Math.hypot(lp.x - x, lp.z - z) < 0.2 + 0.55) return false;
+        }
+        for (const sp of streetProps.get(`t_${pc + dc}_${pr + dr}`) ?? []) {
+          if (Math.hypot(sp.x - x, sp.z - z) > 3) continue;
+          const c = streetPropCollider(sp);
+          if (boxHit(x, z, 0.55, c) || circleOverlaps(x, z, 0.55, [c])) return false;
         }
       }
       const near: Collider[] = [

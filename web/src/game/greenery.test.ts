@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as THREE from 'three';
 import { buildLawnPlants, buildLawnSurface, LAWN_TREES, LAWNS } from './greenery';
 import { landmarkApproach, landmarkColliders, propColliders } from './collision';
+import { scatterStreetProps, streetPropCollider } from './streetscape';
 import { canStand, circleOverlaps, inWater, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
@@ -171,6 +172,7 @@ describe('park lawns and planting beds', () => {
       return list;
     };
     const props = propColliders(content);
+    const streetProps = [...scatterStreetProps(manifest, content).values()].flat().map(streetPropCollider);
     const walk = (ox: number, oz: number, start: { x: number; z: number }, colliders: Collider[]): { x: number; z: number; penetrated: boolean } => {
       let px = start.x, pz = start.z;
       let penetrated = circleOverlaps(px, pz, PLAYER_RADIUS, colliders);
@@ -192,6 +194,7 @@ describe('park lawns and planting beds', () => {
       const blockers: Collider[] = [
         ...landmarkColliders(lm.id, lm.pos.x, lm.pos.z),
         ...props.filter((c) => Math.hypot(c.x - lm.pos.x, c.z - lm.pos.z) < 90),
+        ...streetProps.filter((c) => Math.hypot(c.x - lm.pos.x, c.z - lm.pos.z) < 90),
         ...LAWN_TREES.filter((t) => Math.hypot(t.x - lm.pos.x, t.z - lm.pos.z) < 8)
           .map((t) => ({ shape: 'circle' as const, x: t.x, z: t.z, r: 0.28 * t.s, h: 3.2 * t.s })),
       ];

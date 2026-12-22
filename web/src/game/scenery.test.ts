@@ -66,8 +66,11 @@ describe('tree models', () => {
     expect(total).toBeGreaterThan(100);
     expect(variants).toEqual(new Set([0, 1, 2]));
     const all = [...first.values()].flat();
+    expect(all.filter((t) => t.pit).length).toBeGreaterThan(100);
     for (const tree of LAWN_TREES) {
-      expect(all.some((t) => Math.hypot(t.x - tree.x, t.z - tree.z) < 0.2), `missing park tree ${tree.x},${tree.z}`).toBe(true);
+      const parkTree = all.find((t) => Math.hypot(t.x - tree.x, t.z - tree.z) < 0.2);
+      expect(parkTree, `missing park tree ${tree.x},${tree.z}`).toBeTruthy();
+      expect(parkTree!.pit, `park tree ${tree.x},${tree.z} should not sit in a street tree pit`).toBeFalsy();
     }
   });
 });

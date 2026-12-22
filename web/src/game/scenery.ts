@@ -206,17 +206,27 @@ function branchGeo(radius: number, len: number, baseY: number, tilt: number, ang
   return geo;
 }
 
-/** Broad camphor tree: flared trunk, spreading branches and layered rounded canopy. */
+/** Broad camphor tree: flared trunk, buttress roots, spreading branches and layered rounded canopy. */
 function makeCamphorTree(): THREE.BufferGeometry {
   const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
-  const trunk = new THREE.CylinderGeometry(0.15, 0.26, 2.6, 7);
-  trunk.translate(0, 1.3, 0);
+  const trunk = new THREE.CylinderGeometry(0.15, 0.26, 2.7, 7);
+  trunk.translate(0, 1.35, 0);
   parts.push({ geo: trunk, color: 0x6a5038 });
   const flare = new THREE.CylinderGeometry(0.25, 0.4, 0.42, 7);
   flare.translate(0, 0.21, 0);
   parts.push({ geo: flare, color: 0x5b4531 });
-  for (let i = 0; i < 3; i++) {
-    parts.push({ geo: branchGeo(0.085, 1.45, 1.85, 0.68, i * 2.1 + 0.35), color: 0x614a35 });
+  // buttress roots gripping the tree pit
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI * 0.5 + 0.35;
+    const root = new THREE.CylinderGeometry(0.055, 0.19, 0.72, 5);
+    root.rotateZ(0.52);
+    root.rotateY(a);
+    root.translate(Math.cos(a) * 0.28, 0.26, Math.sin(a) * 0.28);
+    parts.push({ geo: root, color: 0x58432f });
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.25 + 0.35;
+    parts.push({ geo: branchGeo(0.07 + (i % 2) * 0.015, 1.3 + (i % 3) * 0.16, 1.8 + (i % 2) * 0.12, 0.62 + (i % 2) * 0.12, a), color: 0x614a35 });
   }
   const blobs: [number, number, number, number, number, number, number, number][] = [
     // r, detail, x, y, z, scaleX, scaleY, scaleZ
@@ -227,63 +237,85 @@ function makeCamphorTree(): THREE.BufferGeometry {
     [1.0, 0, 0.28, 3.15, 1.02, 1.06, 0.86, 1.0],
     [1.0, 0, -0.35, 3.45, -1.02, 1.05, 0.88, 1.0],
     [0.78, 0, 0.95, 4.25, 0.55, 1.0, 0.9, 1.0],
+    [0.7, 0, -1.25, 4.05, -0.5, 1.04, 0.86, 1.02],
+    [0.62, 0, 1.45, 3.15, 0.62, 1.0, 0.86, 1.0],
+    [0.55, 0, -0.62, 2.82, 1.18, 1.02, 0.82, 1.0],
   ];
-  const tones = [0x3f7a4c, 0x4c8b57, 0x468153, 0x5b9b65, 0x54925d, 0x3b7348, 0x6aa873];
+  const tones = [0x3f7a4c, 0x4c8b57, 0x468153, 0x5b9b65, 0x54925d, 0x3b7348, 0x6aa873, 0x447d50, 0x61a06b, 0x39703f];
   blobs.forEach(([r, detail, x, y, z, sx, sy, sz], i) => {
     const geo = new THREE.IcosahedronGeometry(r, detail);
     geo.scale(sx, sy, sz);
     geo.translate(x, y, z);
     parts.push({ geo, color: tones[i] });
   });
-  return coloredTree(parts);
-}
-
-/** Tall metasequoia: straight trunk with stacked conical foliage tiers. */
-function makeMetasequoiaTree(): THREE.BufferGeometry {
-  const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
-  const trunk = new THREE.CylinderGeometry(0.09, 0.24, 5.4, 6);
-  trunk.translate(0, 2.7, 0);
-  parts.push({ geo: trunk, color: 0x6b533d });
-  const flare = new THREE.CylinderGeometry(0.22, 0.34, 0.38, 6);
-  flare.translate(0, 0.19, 0);
-  parts.push({ geo: flare, color: 0x5b4633 });
-  const tiers: [number, number, number, number, number][] = [
-    // radius, height, y centre, offset x, color
-    [1.38, 1.7, 2.35, 0.02, 0x356b46],
-    [1.16, 1.65, 3.25, -0.03, 0x3e7a4f],
-    [0.94, 1.55, 4.1, 0.03, 0x4a8758],
-    [0.72, 1.48, 4.9, -0.02, 0x589662],
-    [0.48, 1.3, 5.65, 0.01, 0x6aa673],
-  ];
-  tiers.forEach(([r, h, y, ox, color], i) => {
-    const geo = new THREE.ConeGeometry(r, h, 8);
-    geo.rotateY(i * 0.4);
-    geo.translate(ox, y, i % 2 ? 0.04 : -0.04);
-    parts.push({ geo, color });
-  });
-  // drooping lower boughs for a fuller silhouette
+  // bright leaf sprays catching the sun on the canopy rim
   for (let i = 0; i < 4; i++) {
-    const a = i * Math.PI * 0.5 + 0.5;
-    const bough = new THREE.ConeGeometry(0.34, 0.9, 5);
-    bough.rotateZ(Math.PI * 0.5);
-    bough.rotateY(a);
-    bough.translate(Math.cos(a) * 0.9, 2.25 - (i % 2) * 0.12, Math.sin(a) * 0.9);
-    parts.push({ geo: bough, color: 0x336743 });
+    const a = i * 1.57 + 0.6;
+    const geo = new THREE.IcosahedronGeometry(0.46, 0);
+    geo.scale(1.15, 0.72, 1.05);
+    geo.translate(Math.cos(a) * 1.42, 3.95 + (i % 2) * 0.3, Math.sin(a) * 1.28);
+    parts.push({ geo, color: 0x77b27b });
   }
   return coloredTree(parts);
 }
 
-/** Rounded osmanthus: dense canopy dotted with fragrant golden blossom clusters. */
+/** Tall metasequoia: straight trunk with layered whorls of conical foliage and drooping boughs. */
+function makeMetasequoiaTree(): THREE.BufferGeometry {
+  const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
+  const trunk = new THREE.CylinderGeometry(0.085, 0.24, 5.8, 6);
+  trunk.translate(0, 2.9, 0);
+  parts.push({ geo: trunk, color: 0x6b533d });
+  const flare = new THREE.CylinderGeometry(0.22, 0.36, 0.4, 6);
+  flare.translate(0, 0.2, 0);
+  parts.push({ geo: flare, color: 0x5b4633 });
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI * 0.5 + 0.2;
+    const root = new THREE.CylinderGeometry(0.04, 0.14, 0.5, 5);
+    root.rotateZ(0.5);
+    root.rotateY(a);
+    root.translate(Math.cos(a) * 0.24, 0.18, Math.sin(a) * 0.24);
+    parts.push({ geo: root, color: 0x55412f });
+  }
+  const tiers: [number, number, number, number, number][] = [
+    // radius, height, y centre, offset x, color
+    [1.46, 1.5, 2.15, 0.02, 0x326644],
+    [1.34, 1.55, 2.95, -0.03, 0x3a744b],
+    [1.18, 1.5, 3.75, 0.03, 0x438151],
+    [0.98, 1.42, 4.5, -0.02, 0x4e8d59],
+    [0.78, 1.32, 5.2, 0.02, 0x5c9b65],
+    [0.56, 1.2, 5.82, -0.01, 0x6aa873],
+    [0.34, 1.05, 6.34, 0.01, 0x78b57e],
+  ];
+  tiers.forEach(([r, h, y, ox, color], i) => {
+    const geo = new THREE.ConeGeometry(r, h, 8);
+    geo.rotateY(i * 0.42);
+    geo.translate(ox, y, i % 2 ? 0.04 : -0.04);
+    parts.push({ geo, color });
+  });
+  // drooping lower boughs for a fuller silhouette
+  for (let i = 0; i < 6; i++) {
+    const a = i * (Math.PI / 3) + 0.5;
+    const bough = new THREE.ConeGeometry(0.32, 1.0, 5);
+    bough.rotateZ(Math.PI * 0.5);
+    bough.rotateY(a);
+    bough.translate(Math.cos(a) * (0.98 - (i % 2) * 0.1), 2.08 - (i % 2) * 0.16, Math.sin(a) * (0.98 - (i % 2) * 0.1));
+    parts.push({ geo: bough, color: i % 2 ? 0x336743 : 0x3d7450 });
+  }
+  return coloredTree(parts);
+}
+
+/** Rounded osmanthus: dense canopy with leaf sprays and fragrant golden blossom clusters. */
 function makeOsmanthusTree(): THREE.BufferGeometry {
   const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
   const trunk = new THREE.CylinderGeometry(0.13, 0.23, 1.95, 6);
   trunk.translate(0, 0.98, 0);
   parts.push({ geo: trunk, color: 0x66503b });
-  const flare = new THREE.CylinderGeometry(0.22, 0.34, 0.38, 6);
-  flare.translate(0, 0.19, 0);
+  const flare = new THREE.CylinderGeometry(0.22, 0.36, 0.4, 6);
+  flare.translate(0, 0.2, 0);
   parts.push({ geo: flare, color: 0x57432f });
-  for (let i = 0; i < 3; i++) {
-    parts.push({ geo: branchGeo(0.07, 1.05, 1.45, 0.6, i * 2.0 + 0.8), color: 0x5e4835 });
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.6 + 0.8;
+    parts.push({ geo: branchGeo(0.06 + (i % 2) * 0.015, 1.05 + (i % 2) * 0.18, 1.42, 0.58 + (i % 2) * 0.1, a), color: 0x5e4835 });
   }
   const blobs: [number, number, number, number, number, number, number, number][] = [
     [1.5, 1, 0, 3.0, 0, 1.12, 0.94, 1.08],
@@ -291,18 +323,31 @@ function makeOsmanthusTree(): THREE.BufferGeometry {
     [1.05, 0, 0.92, 2.82, -0.24, 1.06, 0.88, 1.02],
     [0.95, 0, 0.14, 3.82, -0.08, 1.05, 0.9, 1.02],
     [0.85, 0, 0.2, 2.62, 0.92, 1.05, 0.86, 1.0],
+    [0.78, 0, -0.22, 2.64, -0.9, 1.04, 0.86, 1.0],
+    [0.68, 0, 1.22, 3.24, 0.32, 1.02, 0.88, 1.0],
+    [0.64, 0, -1.16, 3.24, -0.2, 1.02, 0.86, 1.0],
   ];
-  const tones = [0x3e7a4a, 0x4c8a56, 0x468153, 0x5c9a65, 0x4a8753];
+  const tones = [0x3e7a4a, 0x4c8a56, 0x468153, 0x5c9a65, 0x4a8753, 0x3c7547, 0x63a06b, 0x528f5c];
   blobs.forEach(([r, detail, x, y, z, sx, sy, sz], i) => {
     const geo = new THREE.IcosahedronGeometry(r, detail);
     geo.scale(sx, sy, sz);
     geo.translate(x, y, z);
     parts.push({ geo, color: tones[i] });
   });
+  // light leaf sprays around the crown
+  for (let i = 0; i < 4; i++) {
+    const a = i * 1.5 + 0.4;
+    const geo = new THREE.IcosahedronGeometry(0.42, 0);
+    geo.scale(1.1, 0.72, 1.05);
+    geo.translate(Math.cos(a) * 1.18, 3.42 + (i % 2) * 0.26, Math.sin(a) * 1.05);
+    parts.push({ geo, color: 0x79b57c });
+  }
   const blossoms: [number, number, number][] = [
     [0.55, 3.35, 1.18], [-0.62, 3.12, 1.0], [1.1, 3.22, 0.35], [-1.15, 2.95, 0.35],
     [0.45, 4.15, 0.85], [-0.35, 4.32, 0.42], [0.98, 3.85, -0.55], [-0.85, 3.55, -0.72],
     [0.15, 3.5, -1.15], [0.35, 2.75, 1.25], [-0.25, 3.88, -0.95], [1.35, 2.9, -0.12],
+    [-1.28, 3.45, 0.55], [0.78, 4.05, 0.9], [-0.72, 2.92, 1.1], [1.15, 3.55, 0.95],
+    [-0.92, 3.95, 0.72], [0.12, 2.62, 0.42],
   ];
   blossoms.forEach(([x, y, z], i) => {
     const geo = new THREE.IcosahedronGeometry(0.115, 0);
@@ -357,7 +402,7 @@ function mergeColored(geos: THREE.BufferGeometry[], colors: THREE.Color[]): THRE
   return out;
 }
 
-export interface TreeSpot { x: number; z: number; s: number; r: number; v?: number }
+export interface TreeSpot { x: number; z: number; s: number; r: number; v?: number; pit?: boolean }
 
 /**
  * Scatter street trees along OSM roads, bucketed by 800 m tile, skipping
@@ -407,6 +452,7 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
           x: Math.round(cx * 10) / 10, z: Math.round(cz * 10) / 10,
           s: 0.75 + h01(seq * 13) * 0.55, r: h01(seq * 17) * Math.PI * 2,
           v: Math.floor(h01(seq * 19) * 3) % 3,
+          pit: true,
         });
       }
       acc = (acc + len) % spacing;

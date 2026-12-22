@@ -23,6 +23,71 @@
 - 产物 `web/public/models/lm_shengjinta.glb`：309,296 字节、Draco 压缩、29 个材质网格、59,480 三角面、包络 53.0 × 52.95 × 49.8 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_shengjinta` 输出 `source: "glb"` 非空；`verify-models.py` 增加绳金塔包络门禁，`make blender-models` 重建两处资产。
 - 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`6811ef28d9dda02eda9b7febb81490d1e7a1f330b61439e4553792a1591127dc`）；`python3 scripts/verify-models.py` 两模型通过（合计 690,736 字节）；`render_world.py` 绳金塔全景与近景门楼核对通过；`make up` 后无头 Chrome 实测同时加载 `lm_tengwangge.glb`（381 KB，约 73 ms）与 `lm_shengjinta.glb`（309 KB，约 77 ms），绳金塔入口「查看 · 绳金塔」交互提示、门楼/香炉/石灯/花池/长椅/旗杆与塔身飞檐正常（截图 `/tmp/blender-shengjinta-game.png`、`/tmp/blender-shengjinta-game2.png`）；`vue-tsc --noEmit`、96 项前端单测、`npm run build`、`budget-check.mjs` 通过。
 
+## Blender 第三处主角资产：南昌之星与命名节点动态钩子（2026-12-22）
+
+- 新增 `scripts/blender/build_ncstar.py`，沿用无头 bmesh 与 Draco GLB 管线：160 m 摩天轮（轮径 146 m、轮心 84.5 m）与 60 个四色轿厢、双层轮缘/内环、60 根轮辐与斜撑、双侧轮缘与轮辐灯珠、可旋转轮毂灯环，以及候客厅/雨棚/票亭/售票拱门/排队栏杆/候车亭、升旗门楼、滨江木栈道、27.5 m 广场铺装与环带、8 棵树、10 盏庭院灯、4 个花瓮、4 张长椅、登轮平台与玻璃护栏、双侧 A 字钢支架与混凝土基础、轮毂红盖与金色五角星；几何位置与 `content/landmark_colliders.json` 的 58 个碰撞形状对齐。
+- 动态节点：旋转几何在 Blender 中挂到位于 `(0, 84.5, 0)` 的 `wheel` 空物体父节点；`landmarkModels.ts` 新增 `bindLandmarkModelHook()`，按 id 查找命名节点并写回 `userData.wheel`；`engine.ts` 在 GLB 替换后重绑 `ferrisWheel`，继续以 `rotation.z` 驱动登轮与待机旋转，碰撞与交互半径不变。
+- 产物 `web/public/models/lm_nc_star.glb`：153,324 字节、Draco 压缩、24 个材质、31 个网格、42,444 三角面、包络 151.1 × 160.9 × 67.0 m；`verify-models.py` 支持父子节点世界变换后的真实包络计算，并校验 `wheel` 节点存在、枢轴位置与子节点数量，允许带子节点的变换节点；`landmarkModels.test.ts` 新增命名节点绑定与南昌之星结构门禁。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`5f4485d59a603aea879cb6a975fd05ce7191ff60538ecc94c0977bdf4cd01bb6`）；`python3 scripts/verify-models.py` 三模型通过（合计 844,060 字节）；`render_world.py landmark:lm_nc_star` 输出 `source: "glb"` 非空；`vue-tsc --noEmit`、97 项前端单测、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_nc_star.glb`（150 KB，约 69 ms），入口显示「交互 · 南昌之星」，按 E 进入「登上南昌之星，看一江两岸灯光」并显示「南昌之星 · 一江两岸」横幅；固定机位间隔 3.2 秒两张截图显示轿厢位置随 `wheel.rotation.z` 转动（画面差异 2.26%），轮毂/支架/轿厢保持对齐（截图 `/tmp/blender-ncstar-game.png`、`/tmp/blender-ncstar-riding.png`、`/tmp/ncstar-rot-a.png`、`/tmp/ncstar-rot-b.png`）。
+
+## Blender 第四处主角资产：秋水广场与喷泉节点钩子（2026-12-22）
+
+- 新增 `scripts/blender/build_qiushui.py`：116 m 圆形广场与同心铺装环带/12 条放射铺装/饰面金砖/地埋灯、29.2 m 喷泉池（石质池壁、压顶石与 24 组浮雕栏板/墩柱、池水、三级中央基座、静态喷头环、暖白/红/青/蓝四色 LED 灯环）、东侧滨江观景台与下层栈道（台阶、白色栏杆、4 根 8.5 m 景观灯柱、座椅、花池）、西侧门楼（双柱、石瓮、旗杆红旗、蓝金匾额）、两座赭瓦曲檐亭、8 段草坪弧带/花丛、8 棵围树、8+8 张座椅、12 组花池、4 个花瓮、4 根道旗杆，位置与 `content/landmark_colliders.json` 的 71 个碰撞形状一致。
+- 动态喷泉节点：静态几何按材质合并为 25 个网格；73 股喷泉单独导出为 `fountainJets` 空父节点下的 73 个网格子节点（中心主喷命名为 `mainJet`，高 128 m、枢轴在喷头底部 `y=1.1`；四圈环形喷高 22/15/9/5 m、枢轴 `y=1.15`），材质 `jet_water` 为半透明自发光。`landmarkModels.ts` 已登记映射并通过 `bindLandmarkModelHook()` 绑定 `userData.fountainJets`，`engine.ts` 在 GLB 替换后继续隐藏/显示喷泉并逐子节点脉冲 `scale.y`。
+- 产物 `web/public/models/lm_qiushui_square.glb`：164,232 字节、Draco 压缩、26 个材质、98 个网格（25 静态 + 73 喷泉）、22,436 三角面、含喷泉包络 118.1 × 129.1 × 116.0 m（干池状态高 9.9 m）。`verify-models.py` 校验 `fountainJets` 节点、子节点数、`mainJet` 直接子网格与喷头枢轴；模型三角面下限由 30,000 调整为 20,000（秋水广场 22,436 仍高于旧程序化模型 21,804，且保留 73 个独立动态喷泉节点）。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`0657230a366e242c253e4bf8b58ec0d018d5cf47f539fbdb36d2e672eff39ea6`）；`python3 scripts/verify-models.py` 四模型通过（合计 1,008,292 字节）；`render_world.py landmark:lm_qiushui_square` 干池 `source: "glb"` 非空（隐藏喷泉时按可见网格计算包络），`--jets` 预览显示 128 m 主喷与四圈水柱；`vue-tsc --noEmit`、97 项前端单测、`npm run build`、`budget-check.mjs` 通过；`make up` 后无头 Chrome 实测加载 `lm_qiushui_square.glb`（160 KB，约 73 ms），入口显示「交互 · 秋水广场」，干池/池心基座/花池/双亭/门楼正常且喷泉默认隐藏（截图 `/tmp/blender-qiushui-game.png`、`/tmp/blender-qiushui-pool.png`、`/tmp/blender-shots/qiushui-dry.png`、`/tmp/blender-shots/qiushui-jets.png`）。
+
+## Blender 第五处主角资产：佑民寺（2026-12-22）
+
+- 新增 `scripts/blender/build_youmin.py`：52 × 68 m 黄墙青瓦院落与 3.2 m 围墙/瓦脊、重檐歇山式山门（红柱金钉门、双层斗拱与赭瓦曲线飞檐、金边蓝底匾额、石狮一对）、铜香炉（三足、双耳、四角金顶与香火灯）、钟鼓楼（西楼悬铜钟、东楼置红鼓与鼓架）、34 × 22 m 石台大雄宝殿（石栏、御路金徽、朱红柱廊、木格扇金棂与暖光窗、双层曲檐赭瓦殿顶、金脊与青绿鸱吻、金边蓝底匾额、垂挂灯笼与抱柱楹联）、绿瓦铜佛殿、东西回廊（灰瓦曲檐）、3 棵庭院树、2 座石灯与 4 根灯笼柱；主要体量/围墙/台阶/狮座/香炉/钟鼓楼/回廊/殿宇位置与 `content/landmark_colliders.json` 的 20 个碰撞形状一致。
+- 产物 `web/public/models/lm_youmin_temple.glb`：215,512 字节、Draco 压缩、30 个材质、42,218 三角面、包络 52.8 × 22.1 × 68.8 m，不内嵌贴图；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_youmin_temple` 输出 `source: "glb"` 非空；`verify-models.py` 增加佑民寺包络门禁，`make blender-models` 一次重建五处资产。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`944ced5d32a71e10fb7456ac236f5dd8f552a28ccb577a4ba19755040082a397`）；`python3 scripts/verify-models.py` 五模型通过（合计 1,223,804 字节）；`vue-tsc --noEmit`、97 项前端单测、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_youmin_temple.glb`（211 KB，约 112 ms），入口显示「查看 · 佑民寺」，山门双檐/石狮/灯笼与院内香炉/石灯/殿宇正常（截图 `/tmp/blender-youmin-game.png`、`/tmp/blender-youmin-hall.png`）。
+
+## Blender 第六处主角资产：八一广场与纪念塔（2026-12-22）
+
+- 新增 `scripts/blender/build_bayi.py`：230 × 190 m 广场铺装、中央圆形广场与同心环带/8 条放射铺装、十字步道、四片带条纹草坪/绿篱/花丛与 24 棵围树的草坪花坛、42 × 30 m 三级石台与白色石栏/御路台阶/浮雕纹带、9 × 7 m 基座与四向青铜浮雕、三段收分花岗岩塔身（深槽壁柱/大理石铭文板/金色竖排碑文）、双面红星金徽、6 × 6 m 柱顶与逐层收分塔冠、四层折面红旗雕塑、细长天线与金球（总高约 53.6 m）、北侧 48 m 旗台/5 根旗杆、南门石碑与 7 面荣誉旗、4 个地下商场玻璃入口（含石材雨棚/蓝色招牌/立柱）、8 个花箱、8 张座椅与 16 根灯柱，主要体量与 72 个碰撞形状一致。
+- 产物 `web/public/models/lm_bayi_square.glb`：114,968 字节、Draco 压缩、30 个材质、26,264 三角面、包络 230.0 × 53.8 × 190.0 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_bayi_square` 输出 `source: "glb"` 非空；`verify-models.py` 增加八一广场包络门禁，`make blender-models` 一次重建六处资产。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`b53617e71a9a2caa7d9e2517d96a14a07cbf9e026a345f93cf3af4ebed32e1e3`）；`python3 scripts/verify-models.py` 六模型通过（合计 1,338,772 字节）；`vue-tsc --noEmit`、97 项前端单测、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_bayi_square.glb`（113 KB，约 93 ms），入口显示「交互 · 八一广场」并出现庄重区提示条，纪念塔/浮雕基座/石台石栏/旗阵/草坪花坛/地铁口正常（截图 `/tmp/blender-bayi-game.png`、`/tmp/blender-bayi-far.png`）。
+
+## Blender 第七处主角资产：八一起义纪念馆（2026-12-22）
+
+- 新增 `scripts/blender/build_bayi_memorial.py`：92 × 64 m 铺装前场（70 × 26 m 内场拼格）、46 × 15 m 灰砖四层江西大旅社主体（深色墙裙、角墩、壁柱、腰线、44 组齿饰檐口、三角山花与金球、屋顶女儿墙/通风井/楼梯间）、正背 21 扇三层拱券窗（石套/红木框/深色玻璃/中梃横档/拱心石/窗台，共 126 层拱板）、连续三排石栏阳台与挑檐板、中央大拱门（石柱、双扇金钉门、五色扇形窗与放射窗棂、馆名匾额、垂挂灯笼）、屋顶旗杆与红旗、右侧现代展翼（石材体块、玻璃幕墙与竖梃横档、玻璃入口与金框、石材雨棚/柱、蓝色金字招牌、侧窗、天窗与屋面设备、入口台阶与暖色筒灯）、前场铜雕群（基座/铜座/旗杆、5 位青铜人物与举手姿态、四盏射灯）、花池、5 棵围树、2 根灯柱与 6 个金顶石墩，主要体量与 `content/landmark_colliders.json` 的 25 个碰撞形状一致。
+- 产物 `web/public/models/lm_bayi_memorial.glb`：120,380 字节、Draco 压缩、25 个材质、25,778 三角面、包络 92.0 × 30.8 × 64.0 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_bayi_memorial` 输出 `source: "glb"` 非空；`verify-models.py` 增加纪念馆包络门禁，`make blender-models` 一次重建七处资产。
+- 视觉修正：`greenery.ts` 的 `lawn_bayi_memorial` 由 `(4862,3118)` 迁到 `(4895,3155)`（14 × 9 m），避免公园草坪的灌木/花丛穿透纪念馆前场铺装；`greenery.test.ts` 的避让与可达性测试继续通过。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`6f1403aef677dd084d8757c270b01b6534ad3a32aae2087a86232bfabb008768`）；`python3 scripts/verify-models.py` 七模型通过（合计 1,459,152 字节）；`vue-tsc --noEmit`、97 项前端单测（含 greenery 5 项）、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_bayi_memorial.glb`（118 KB，约 78 ms），入口显示「交互 · 八一起义纪念馆」与庄重区提示条，灰砖拱窗立面、连续阳台、彩色扇形窗、展翼玻璃幕墙、铜雕群与前场（迁移草坪后无穿透花丛）正常（截图 `/tmp/blender-memorial-game.png`、`/tmp/blender-memorial-wing.png`、`/tmp/blender-memorial-game2.png`）。
+
+## Blender 第八处主角资产：中山路骑楼（2026-12-22）
+
+- 新增 `scripts/blender/build_zhongshan.py`：104 m 长五栋 3–4 层骑楼街（墙面三色/腰线/单位壁柱/落水管/山花女儿墙招牌）、连续拱券外廊（逐段拱券与石套线脚、骑楼柱墩/拱脚、廊顶板/檐口梁/暖光灯槽与每跨红灯笼）、内凹店面（玻璃橱窗/木柜台/门洞/暖光招牌/斜雨棚/店招与金字）、一至三层窗格与白色窗框、首层/顶层阳台栏杆、4 层凸出玻璃幕墙凸窗、空调机、楼层线脚、吊挂霓虹灯箱、平屋顶广告牌/空调/水箱/天线与瓦屋顶曲檐瓦垄、两栋高竖霓虹招牌；西端入口牌楼（双柱/柱帽/金球/灯笼/横梁/蓝色金字牌匾）；街道行道树与树池、6 根路灯（带花篮与挂灯）、5 个花箱、3 张长椅、4 个金顶石墩、公交候车亭、售货亭、2 辆带轮摊车、2 根信号灯杆、斑马线与车道标线，主要体量与 31 个碰撞形状一致。
+- 产物 `web/public/models/lm_zhongshan_arcade.glb`：140,464 字节、Draco 压缩、28 个材质、31,976 三角面、包络 112.0 × 24.0 × 29.0 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_zhongshan_arcade` 输出 `source: "glb"` 非空；`verify-models.py` 增加骑楼包络门禁，`make blender-models` 一次重建八处资产。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`09d544d7d3025c58939a1bde4e5e36616588fe22d370bfd1a9dfed491b4511fe`）；`python3 scripts/verify-models.py` 八模型通过（合计 1,599,616 字节）；`vue-tsc --noEmit`、97 项前端单测、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_zhongshan_arcade.glb`（137 KB，约 157 ms），入口显示「查看 · 中山路骑楼」，拱廊、店面雨棚、霓虹招牌、阳台凸窗、行道树/灯柱/摊车/斑马线与候车亭正常（截图 `/tmp/blender-zs-game.png`、`/tmp/blender-zs-game2.png`）。
+
+## Blender 第九处主角资产：江西省美术馆（2026-12-22）
+
+- 新增 `scripts/blender/build_jx_art_museum.py`：84 × 56 m 铺装前场与网格缝、72 × 34 m 石台与 26 m 宽五级前台阶/石质栏板、58 × 24 m 暖黄石材主楼与红褐墙裙/腰线/檐口、34 m 宽凹陷玻璃幕墙与 7 根 11.4 m 高方柱（柱础/柱帽/凹槽/金线）、38 m 檐部/金线额枋/25 组齿饰檐口/匾额/入口红旗横幅、藻井天花与暖光筒灯、入口平台与三级台阶/石瓮/金球/灯柱；两侧 18 m 展翼（三组通高玻璃窗格、石柱、檐口、屋顶红旗）；双 20.5 m 方塔与红褐双重檐灯亭（四柱、深色灯室四面暖光窗、金顶、挂灯与红星）、塔身凹槽/石箍/红色三角旗；屋顶 36 m 浮雕基座、左右三段红色旗帜浮雕（褶肋、白旗尖）、13 组金色云带球、斜金杆、16 道金色光芒、直径 11.2 m 金圆盘与直径 8.6 m 红五星；前场旗杆/花箱/灯柱/围树/石栏/金球，主要体量与 23 个碰撞形状一致。
+- 额外补充主楼与展翼屋顶石栏、前场两侧栏板、入口藻井、主楼两端竖窗、展翼外侧窗、檐口暖光灯珠；产物 `web/public/models/lm_jx_art_museum.glb`：118,088 字节、Draco 压缩、23 个材质、29,284 三角面、包络 93.0 × 29.2 × 56.0 m。
+- 视觉修正：`greenery.ts` 的 `lawn_jx_art_museum` 从 `(6139,3216)` 迁至 `(6140,3230)`（16 × 9 m），避免草坪与花丛侵入美术馆前场铺装；`greenery.test.ts` 继续通过。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`2f8ff1f87c750993bf44b1a49cfb94ba28de7c2613f7df3d2dd05dc384c80f1f`）；`python3 scripts/verify-models.py` 九模型通过（合计 1,717,704 字节）；`render_world.py landmark:lm_jx_art_museum` 全景与正面均为 `source: "glb"` 非空；`vue-tsc --noEmit`、97 项前端单测（含 greenery 5 项）、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_jx_art_museum.glb`（116 KB，约 87 ms），入口显示「查看 · 江西省美术馆」，七柱门廊、屋顶金盘红星、双灯亭、双展翼与前场设施正常（截图 `/tmp/blender-art-game.png`、`/tmp/blender-art-game2.png`）。
+
+## Blender 第十处主角资产：江西省博物馆（2026-12-22）
+
+- 新增 `scripts/blender/build_jx_museum.py`：88 × 64 m 广场铺装与拼缝、76 × 54 m 垫层与 70 × 46 m 深色抬升基座（顶部石压顶/四周暖光洗墙灯带/立面分缝）、三组 30/12/12 m 宽八级前阶与 20 m 宽后部服务阶（斜面扶手/立柱/金球/地灯）、深色基座玻璃带与青铜入口门廊（双青铜柱/玻璃门/金腰线/暖灯）、双 13.6 × 4.9 m 倒影池（石沿/水面/涌泉/暖灯）；62 × 25 × 38 m 米白“赣地宝盒”主体（四角石柱、底部及侧向通高玻璃带、四道水平分缝、49 + 49 根正面/背面主格栅 + 15 + 15 根侧面格栅与上下柱箍、96 根细次格栅、暖光洗墙灯带）、上部两块深色玻璃盒（13.5 × 7.2 m 与 19 × 8.4 m，石框/深色竖横梃/暖光窗格）、六字金蓝馆名、两侧玻璃楼梯核心筒与侧门雨棚；屋顶女儿墙/环廊栏杆/26 × 16 m 玻璃中庭天窗与井字梁/设备机房/4 组 10.5 × 5.2 m 倾角光伏板（含支架与银色栅线）；入口排队金柱与红绳、青铜浮雕柱一对、广场青铜大鼎（三足/鼎身/兽面带/双层乳钉/双耳/盖钮，配说明牌）、4 根旗杆与红旗、14 棵围树与树池、三面绿篱与花点、2 根路灯，与 34 个碰撞形状一致。
+- 产物 `web/public/models/lm_jx_museum.glb`：98,404 字节、Draco 压缩、26 个材质、22,196 三角面、包络 88.0 × 33.6 × 64.8 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_jx_museum` 输出 `source: "glb"` 非空；`verify-models.py` 增加博物馆包络门禁，`make blender-models` 一次重建十处资产。
+- 视觉修正：`greenery.ts` 的 `lawn_jx_museum` 由 `(3923,2874)` 迁至 `(3925,2880)`（16 × 9 m），避免草坪侵入博物馆前场及入口通道；`greenery.test.ts` 避让与可达性测试通过。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`24f3ec16313cfe755caf4df4ea17051c662dfa2ad7e47c8069d960cb11836561`）；`python3 scripts/verify-models.py` 十模型通过（合计 1,816,108 字节）；`vue-tsc --noEmit`、97 项前端单测（含 greenery 5 项）、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_jx_museum.glb`（98 KB，约 70 ms），入口显示「查看 · 江西省博物馆」，竖向格栅立面、深色玻璃盒、青铜门廊、大鼎、前阶/倒影池与旗阵正常（截图 `/tmp/blender-jxm-game.png`、`/tmp/blender-jxm-game2.png`、`/tmp/blender-jxm-game3.png`）。
+
+## Blender 第十一处主角资产：绿地 303 双子塔（2026-12-22）
+
+- 新增 `scripts/blender/build_greenland.py`：88 × 58 m 广场与铺装分缝、两侧 4 条绿篱花带（含石边/灌木/花球）；64 × 18 × 44 m 裙楼商场（四面真实玻璃幕墙竖横梃、石材立柱与柱础/柱帽、四道水平腰线、暖光橱窗与暗色橱窗交替、屋顶檐口/女儿墙/屋面、双屋顶花园与 3 对屋顶树、双玻璃天窗、金色入口大雨棚与灯带、玻璃门廊与金梃、两层金蓝招牌、红地毯、24 m 宽四级台阶与石侧墙、青铜大瓮一对、4 根旗杆与红旗、8 个花箱、6 张长椅、9 个金顶石墩、6 根灯柱与旗幡、4 个倒影池、10 棵围树）；两座 303 m 双塔（59 层、19 m 方形平面、中心距 30.4 m）：玻璃幕墙主体与四角/面层金属肋、56 道逐层横向窗槛带、8 道主要横带、4 道空中大堂/设备层玻璃带、四角通高与上部暖光 LED 条、五段金字楼体标识、三级退台冠部（每级独立幕墙格子与转角/顶部暖光边条）、冠顶平台、四根角部小尖塔与灯珠、桅杆与红色航标灯（顶高 303.65 m）。
+- 产物 `web/public/models/lm_greenland_303.glb`：112,224 字节、Draco 压缩、26 个材质、27,920 三角面、包络 106.6 × 303.65 × 58.0 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_greenland_303` 输出 `source: "glb"` 非空；`verify-models.py` 增加双子塔包络门禁，`make blender-models` 一次重建十一处资产。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`da3b626882de6207afeeee5029a5e3b5023d297a2a808680ae37de210332b511`）；`python3 scripts/verify-models.py` 十一模型通过（合计 1,928,332 字节）；`vue-tsc --noEmit`、101 项前端单测、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_greenland_303.glb`（110 KB，约 78 ms），入口显示「查看 · 绿地 303 双子塔」，金色雨棚/玻璃商场/倒影池/旗杆与双塔玻璃幕墙/退台冠部/航标灯正常（截图 `/tmp/blender-gl-game.png`、`/tmp/blender-gl-far.png`）。
+
+## Blender 第十二处主角资产：万寿宫街区（2026-12-22）
+
+- 新增 `scripts/blender/build_wanshougong.py`：96 × 80 m 街区铺装与 9 m 主巷/7 m 横巷/石板缝/路缘；22 栋赣派商铺（白墙或青砖墙、深色墙裙、楼层线脚、曲檐瓦顶与瓦垄、两端三级马头墙及瓦压顶、屋顶通风井、檐口挑檐、内凹木店面/柜台/暖光窗、双色店招与三条字块、上层窗棂/窗台/花箱/绿叶与红黄花朵、每跨红灯笼）；5 道灯笼串（每道 5 只）、8 面布幡、10 个花盆；北端铁柱万寿宫：36 × 23 m 石台与四级台阶/石栏/金球、26 × 11 m 红色大殿与 9 根红柱/8 扇金棂格扇门、青绿额枋、重檐下檐灰瓦与上檐绿琉璃瓦/金脊/吻兽、金匾、4 只灯笼、左右两座配殿（红柱/格扇/金匾/曲檐灰瓦+金脊）、石狮一对、抱柱楹联、三足铜香炉与一对花瓮；南端三间牌坊（四柱石础/两层石额/三段曲檐瓦顶/金脊/金边蓝匾/石鼓/灯笼）；西后巷古井（井台/水面/木架/木桶）、4 张巷边长椅、4 棵外围树与 2 座石灯，主要体量与 39 个碰撞形状一致，并去除原程序化中与商铺重叠的 4 棵庭院树。
+- 产物 `web/public/models/lm_wanshougong.glb`：283,736 字节、Draco 压缩、29 个材质、65,368 三角面、包络 96.0 × 14.1 × 80.0 m；`landmarkModels.ts` 已登记映射，12 处地标全部接入 Blender GLB；`render_world.py landmark:lm_wanshougong` 输出 `source: "glb"` 非空；`verify-models.py` 增加街区包络门禁，`make blender-models` 一次重建全部 12 处资产。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`9748dc75a3609529a0d9b8bd1bdc11b9836db85298b1c95b79095edfbe72c4ab`）；`python3 scripts/verify-models.py` 十二模型通过（合计 2,212,068 字节）；`vue-tsc --noEmit`、104 项前端单测、`npm run build`、`budget-check.mjs`、`verify-content.py`、`verify-world.py` 通过；`make up` 后无头 Chrome 实测加载 `lm_wanshougong.glb`（277 KB，约 112 ms），入口显示「查看 · 万寿宫街区」，主巷灯串/商铺/花箱/格扇门、重檐大殿与三间牌坊正常（截图 `/tmp/blender-wsg-lane.png`、`/tmp/blender-wsg-arch.png`）。
+
 ## 建筑建模升级（2026-12-22）
 
 问题：旧版将 9,202 条 OSM 轮廓压成最小外接矩形并由 `glb_writer.py` 挤出单一盒体（约 10 三角面/栋），12 个地标为少量原始几何体拼装，且缺少模型质量门禁。
@@ -223,6 +288,15 @@
 - 树木与花箱：`scenery.ts` 的 `makeTreeGeometries()` 提供香樟（板根树干、分叉枝干、7 团层次树冠）、水杉（通直树干 + 五层锥形枝叶与下垂枝）、桂花（紧凑树冠 + 12 簇金色花团）三种顶点色树种；`TreeSpot` 增加树种变体 `v`，`engine.ts` 按变体分组创建 `InstancedMesh`，画质切换与瓦片卸载同步处理全部变体。`residential.ts` 花箱改为带压顶石与角柱的石槽，灌木/花球加密并加入花茎与草丛；`landmarks.ts` 的 `tree()` 升级为分叉枝干 + 6 团多色树冠。
 - 测试与预览：新增 `bridges.test.ts`（4 项：结构分类与索/墩/灯数量、桥轴对齐与跨径、确定性/合并网格、真实 manifest 四桥）、`greenery.test.ts`（5 项：草坪与树种确定性、几何非空且有限、避水、避建筑/地标/道具、含公园树时 12 个地标入口仍可步行到达）、`scenery.test.ts`（2 项：三树种三角面/顶点色/确定性、街道树 + 公园树瓦片分桶）；`scripts/render_world.py` 新增 `bridge:` 与 `greenery:lawns` 预览模式并纳入 `all`（3 瓦片 + 12 地标 + 4 桥 + 1 绿化共 20 张）。
 - 验证：`vue-tsc --noEmit`、`npx vitest run` 93 项全绿、`npm run build`、`node scripts/budget-check.mjs` 通过；`python3 scripts/render_world.py --out /tmp/world-shots-all all` 20 张全部非空；`make up` 重建后在本地栈无头 Chrome 实拍：八一大桥 H 塔/斜拉索/车道/路灯与盖戳提示正常，朝阳大桥 A 字塔正常，南昌大桥桥面栏杆与车道正常，红谷隧道东洞口引道/门架/蓝色标牌正常，滕王阁与秋水广场草坪/花境/三树种正常，出生点新花箱与树木正常（截图 `/tmp/landscape-*.png`）。
+
+## 道路、街景与街道家具升级（2026-12-22）
+
+- 问题：旧道路、人行道与标线沿同一 winding 生成（法线朝 -y），从上方观察会被背面剔除；路面与铺装只是纯色，人行道条带直接横穿路口并盖住横向车道，路口没有斑马线/停止线；路灯是细方盒加方块灯头；全城人行道没有长椅、花台与垃圾桶，树池缺位；草坪花境只有四组点状花球。
+- 道路与标线：`streetscape.ts` 新增 `buildRoadRibbons()`（按类合并、世界尺度 UV、逐面校正朝上绕序、路口沥青补面），`engine.ts` 以程序化沥青贴图（细颗粒/低对比磨损/裂纹，平铺无缝）替换纯色路面；`buildRoadSurfaces()` 输出错缝混凝土铺装人行道（抬高路口铺装角、位于车行道之下避免横穿遮挡）、抬升路缘石（到路口自动断开）、双黄实线/黄色虚线中线、分道虚线、边线、导向箭头、斑马线与停止线，所有标线用顶点色分为白/黄两色并在路口盒内截断，避免车道线穿过斑马线。
+- 路灯、街具与树池：`makeLampPoleGeometry()` 升级为八角基座 + 锥形灯杆 + 弯臂 + 分层灯头与暖光镜片 + 金顶 + 双面红旗幡（308 三角面）；新增 `scatterStreetProps()` 沿人行道确定性布置长椅（朝向车道）、石槽花箱与双投口垃圾桶，避开路灯、行道树、水体、地标、夜市、码头、站点、出生点与行人回环路，按瓦片分桶并受 OSM 建筑过滤；`engine.ts` 以顶点色 `InstancedMesh` 渲染并把 `streetPropCollider()` 盒碰撞加入 `nearbyColliders()`；`makeTreePitGeometry()` 为 8,711 棵道路行道树添加石框树池、种植土与铜条格栅；`scatterTrees()` 的 `TreeSpot.pit` 区分道路树与公园树。全城实测 2,123 件街具（长椅 885 / 花箱 803 / 垃圾桶 435）分布在 92 个瓦片，单瓦片最多 26 件。
+- 树木与花坛：`scenery.ts` 三树种增加板根、分叉枝、光照叶簇与更多花团（香樟 696 / 水杉 300 / 桂花 848 三角面，均 <900）；`greenery.ts` 草坪路缘改为带顶面与内外立面的抬升石缘，花境加入石块围边与 6 处低矮花丘，灌木/花球/草丛保持确定性；`residential.ts` 公寓前场长椅升级为五座板 + 四条斜靠背 + 扶手框架。
+- 测试与预览：`streetscape.test.ts` 扩至 9 项（路灯/街具/树池确定性、三角面预算、真实世界街具数量与避让、路面上法线与 UV、人行道/路缘/标线几何与顶点色、路口盒内标线/路缘清除与路口铺装、长椅/花箱/垃圾桶碰撞体）；`cityLife.test.ts` 行人回环路新增街具碰撞避让；`greenery.test.ts` 地标入口可达性加入街具碰撞体；`scenery.test.ts` 校验道路树 `pit` 标记；`scripts/render_world.py` 新增 `street:demo` 预览模式（可配 `--focus 0,0 --radius 26 --el 24 --az 28`）用于快速核对路面、路口、灯具与街具。
+- 验证：`vue-tsc --noEmit`、`npx vitest run`（26 个文件 109 项）全绿、`npm run build`、`node scripts/budget-check.mjs`（入口 JS gzip 375,763 / 1,572,864；全量 JS gzip 495,735 / 5,242,880）通过；`render_world.py street:demo`、`greenery:lawns` 与 `site:` 非空；`make up` 重建后无头 Chrome 实测出生点、跨河路口与街边：沥青颗粒/车辙、错缝人行道与路缘、斑马线/停止线/箭头/双黄线、弯臂红旗路灯、长椅/花箱/垃圾桶、树池与新版香樟/水杉/桂花均正常显示，路口车道标线与路缘不再穿入斑马线，页面异常 0（截图 `/tmp/nc-street-spawn.png`、`/tmp/nc-street-junction2.png`、`/tmp/nc-street-bench.png`）。
 
 ## 模块对照
 

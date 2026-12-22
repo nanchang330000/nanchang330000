@@ -298,16 +298,27 @@ function buildPlanter(p: SiteProp, mats: Record<string, THREE.Material>): THREE.
 
 function buildBench(p: SiteProp, mats: Record<string, THREE.Material>): THREE.Group {
   const g = new THREE.Group();
-  const add = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number): void => {
+  const add = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number, rx = 0): void => {
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
     mesh.position.set(x, y, z);
+    mesh.rotation.x = rx;
     g.add(mesh);
   };
-  for (const dz of [-0.2, 0, 0.2]) add(p.w, 0.06, 0.17, mats.wood, 0, 0.5, dz);
-  for (const dy of [0.75, 0.91]) add(p.w, 0.12, 0.06, mats.wood, 0, dy, -0.3);
-  for (const dx of [-p.w / 2 + 0.25, p.w / 2 - 0.25]) {
-    add(0.08, 0.5, 0.56, mats.metal, dx, 0.25, 0);
-    add(0.08, 0.52, 0.07, mats.metal, dx, 0.76, -0.3);
+  // five seat slats
+  for (let i = 0; i < 5; i++) add(p.w - 0.06, 0.055, 0.105, mats.wood, 0, 0.47, -0.26 + i * 0.125);
+  // four reclined backrest slats
+  for (let i = 0; i < 4; i++) add(p.w - 0.06, 0.11, 0.045, mats.wood, 0, 0.62 + i * 0.14, -0.34 - i * 0.035, -0.12);
+  for (const dx of [-p.w / 2 + 0.22, 0, p.w / 2 - 0.22]) {
+    add(0.075, 0.45, 0.075, mats.metal, dx, 0.225, 0.24);
+    add(0.075, 0.82, 0.075, mats.metal, dx, 0.41, -0.32);
+    add(0.075, 0.07, 0.64, mats.metal, dx, 0.42, -0.04);
+    add(0.075, 0.06, 0.58, mats.metal, dx, 0.03, -0.03);
+    add(0.15, 0.045, 0.12, mats.metal, dx, 0.025, 0.25);
+  }
+  for (const dx of [-p.w / 2 + 0.22, p.w / 2 - 0.22]) {
+    add(0.085, 0.06, 0.66, mats.metal, dx, 0.72, -0.05);
+    add(0.07, 0.25, 0.07, mats.metal, dx, 0.595, 0.24);
+    add(0.085, 0.08, 0.45, mats.metal, dx, 0.52, -0.1);
   }
   g.position.set(p.x, 0, p.z);
   g.rotation.y = p.yaw;
