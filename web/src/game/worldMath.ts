@@ -58,50 +58,163 @@ export function canStand(x: number, z: number, manifest: Manifest): boolean {
   return true;
 }
 
-export interface Collider { x: number; z: number; w: number; d: number; h: number; yaw?: number }
+export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number }
+export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number }
+export type Collider = BoxCollider | CircleCollider;
 
-// pushCircleOut resolves a circle against oriented building boxes.
-export function pushCircleOut(x: number, z: number, radius: number, colliders: Collider[]): { x: number; z: number } {
+export function isCircleCollider(c: Collider): c is CircleCollider {
+  return c.shape === 'circle';
+}
+
+function boxCell(x: number, z: number, c: BoxCollider, radius: number): { lx: number; lz: number; cos: number; sin: number; d2: number } | null {
+  const yaw = c.yaw ?? 0;
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  const dx = x - c.x;
+  const dz = z - c.z;
+  // world -> building local frame
+  const lx = dx * cos - dz * sin;
+  const lz = dx * sin + dz * cos;
+  const hw = c.w / 2;
+  const hd = c.d / 2;
+  const nearestX = Math.max(-hw, Math.min(lx, hw));
+  const nearestZ = Math.max(-hd, Math.min(lz, hd));
+  const ddx = lx - nearestX;
+  const ddz = lz - nearestZ;
+  const d2 = ddx * ddx + ddz * ddz;
+  if (d2 >= radius * radius) return null;
+  return { lx, lz, cos, sin, d2 };
+}
+
+/** True when a circle at (x,z) penetrates any collider. Touching exactly is free. */
+export function circleOverlaps(x: number, z: number, radius: number, colliders: Collider[]): boolean {
+  for (const c of colliders) {
+    if (isCircleCollider(c)) {
+      const dx = x - c.x;
+      const dz = z - c.z;
+      const min = radius + c.r;
+      if (dx * dx + dz * dz < min * min - 1e-7) return true;
+    } else {
+      const hit = boxCell(x, z, c, radius);
+      if (hit && hit.d2 < radius * radius - 1e-7) return true;
+    }
+  }
+  return false;
+}
+
+// pushCircleOut resolves a circle against oriented boxes and circles over several passes.
+export function pushCircleOut(x: number, z: number, radius: number, colliders: Collider[], iterations = 4): { x: number; z: number } {
   let px = x;
   let pz = z;
-  for (const c of colliders) {
-    const yaw = c.yaw ?? 0;
-    const cos = Math.cos(yaw);
-    const sin = Math.sin(yaw);
-    const dx = px - c.x;
-    const dz = pz - c.z;
-    // world -> building local frame
-    let lx = dx * cos - dz * sin;
-    let lz = dx * sin + dz * cos;
-    const hw = c.w / 2;
-    const hd = c.d / 2;
-    const nearestX = Math.max(-hw, Math.min(lx, hw));
-    const nearestZ = Math.max(-hd, Math.min(lz, hd));
-    const ddx = lx - nearestX;
-    const ddz = lz - nearestZ;
-    const d2 = ddx * ddx + ddz * ddz;
-    if (d2 >= radius * radius) continue;
-    if (d2 > 1e-6) {
-      const d = Math.sqrt(d2);
-      lx = nearestX + (ddx / d) * radius;
-      lz = nearestZ + (ddz / d) * radius;
-    } else {
-      // center is inside the box: push out along the shallowest local axis
-      const left = lx + hw;
-      const right = hw - lx;
-      const top = lz + hd;
-      const bottom = hd - lz;
-      const m = Math.min(left, right, top, bottom);
-      if (m === left) lx = -hw - radius;
-      else if (m === right) lx = hw + radius;
-      else if (m === top) lz = -hd - radius;
-      else lz = hd + radius;
+  for (let pass = 0; pass < Math.max(1, iterations); pass++) {
+    let moved = false;
+    for (const c of colliders) {
+      if (isCircleCollider(c)) {
+        const dx = px - c.x;
+        const dz = pz - c.z;
+        const min = radius + c.r;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= min * min) continue;
+        const d = Math.sqrt(d2);
+        if (d > 1e-6) {
+          px = c.x + (dx / d) * min;
+          pz = c.z + (dz / d) * min;
+        } else {
+          px = c.x + min;
+        }
+        moved = true;
+        continue;
+      }
+      const cos = Math.cos(c.yaw ?? 0);
+      const sin = Math.sin(c.yaw ?? 0);
+      const dx = px - c.x;
+      const dz = pz - c.z;
+      let lx = dx * cos - dz * sin;
+      let lz = dx * sin + dz * cos;
+      const hw = c.w / 2;
+      const hd = c.d / 2;
+      const nearestX = Math.max(-hw, Math.min(lx, hw));
+      const nearestZ = Math.max(-hd, Math.min(lz, hd));
+      const ddx = lx - nearestX;
+      const ddz = lz - nearestZ;
+      const d2 = ddx * ddx + ddz * ddz;
+      if (d2 >= radius * radius) continue;
+      if (d2 > 1e-6) {
+        const d = Math.sqrt(d2);
+        lx = nearestX + (ddx / d) * radius;
+        lz = nearestZ + (ddz / d) * radius;
+      } else {
+        // center is inside the box: push out along the shallowest local axis
+        const left = lx + hw;
+        const right = hw - lx;
+        const top = lz + hd;
+        const bottom = hd - lz;
+        const m = Math.min(left, right, top, bottom);
+        if (m === left) lx = -hw - radius;
+        else if (m === right) lx = hw + radius;
+        else if (m === top) lz = -hd - radius;
+        else lz = hd + radius;
+      }
+      // building local frame -> world
+      px = c.x + lx * cos + lz * sin;
+      pz = c.z - lx * sin + lz * cos;
+      moved = true;
     }
-    // building local frame -> world
-    px = c.x + lx * cos + lz * sin;
-    pz = c.z - lx * sin + lz * cos;
+    if (!moved) break;
+  }
+  if (circleOverlaps(px, pz, radius, colliders)) {
+    // Adjacent boxes can ping-pong a shallow-axis push. Fall back to the nearest
+    // free point around the original target so a circle never stays inside solids.
+    for (let ring = 1; ring <= 40; ring++) {
+      const dist = ring * 0.25;
+      for (let k = 0; k < 32; k++) {
+        const a = (k / 32) * Math.PI * 2;
+        const nx = x + Math.cos(a) * dist;
+        const nz = z + Math.sin(a) * dist;
+        if (!circleOverlaps(nx, nz, radius, colliders)) return { x: nx, z: nz };
+      }
+    }
   }
   return { x: px, z: pz };
+}
+
+export interface MoveResult { x: number; z: number; blocked: boolean }
+
+/**
+ * Moves a circle from (prevX,prevZ) toward (targetX,targetZ) in small substeps.
+ * Never ends inside a collider or outside standable ground; slides along walls by
+ * retrying the X and Z axes separately when the full step is blocked.
+ */
+export function resolveGroundMove(
+  prevX: number, prevZ: number, targetX: number, targetZ: number,
+  radius: number, manifest: Manifest, colliders: Collider[], maxStep = 0.3,
+): MoveResult {
+  const ok = (x: number, z: number): boolean => canStand(x, z, manifest) && !circleOverlaps(x, z, radius, colliders);
+  const dx = targetX - prevX;
+  const dz = targetZ - prevZ;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-9) {
+    const pushed = pushCircleOut(prevX, prevZ, radius, colliders);
+    if (ok(pushed.x, pushed.z)) return { x: pushed.x, z: pushed.z, blocked: false };
+    return { x: prevX, z: prevZ, blocked: false };
+  }
+  const steps = Math.max(1, Math.ceil(len / maxStep));
+  const sx = dx / steps;
+  const sz = dz / steps;
+  let cx = prevX;
+  let cz = prevZ;
+  let blocked = false;
+  for (let i = 0; i < steps; i++) {
+    const full = pushCircleOut(cx + sx, cz + sz, radius, colliders);
+    if (ok(full.x, full.z)) { cx = full.x; cz = full.z; continue; }
+    let moved = false;
+    const ax = pushCircleOut(cx + sx, cz, radius, colliders);
+    if (ok(ax.x, ax.z)) { cx = ax.x; cz = ax.z; moved = true; }
+    const az = pushCircleOut(cx, cz + sz, radius, colliders);
+    if (ok(az.x, az.z)) { cx = az.x; cz = az.z; moved = true; }
+    if (!moved) blocked = true;
+  }
+  return { x: cx, z: cz, blocked };
 }
 
 export function zoneAt(x: number, z: number, zones: DignityZone[]): DignityZone | null {

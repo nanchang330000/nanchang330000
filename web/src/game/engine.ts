@@ -3,7 +3,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildBridgeDeck, buildCruiseDock, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
-import { canStand, dist, hash2, inCrossing, onCrossing, pushCircleOut, spanX, spanZ, zoneAt } from './worldMath';
+import { canStand, circleOverlaps, dist, hash2, inCrossing, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
+import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
 import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
@@ -54,6 +55,7 @@ interface TileVisual {
 interface PeerVisual { group: THREE.Group; avatar: Avatar; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
 
 const FERRIS_MS = 12000;
+const PLAYER_RADIUS = 0.65;
 
 export class Engine {
   private store = useSessionStore();
@@ -72,8 +74,7 @@ export class Engine {
   private content!: ContentPack;
   private tiles = new Map<string, TileVisual>();
   private loadingTiles = new Set<string>();
-  private colliders: TileBuilding[] = [];
-  private colliderTile = '';
+  private staticColliders: Collider[] = [];
 
   private player = new THREE.Group();
   private avatar: Avatar | null = null;
@@ -383,6 +384,7 @@ export class Engine {
       if (group) {
         group.position.set(lm.pos.x, 0, lm.pos.z);
         this.scene.add(group);
+        this.staticColliders.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z));
         this.landmarkGroups.set(lm.id, group);
         if (lm.id === 'lm_qiushui_square') {
           const jets = group.userData.fountainJets as THREE.Group | undefined;
@@ -398,7 +400,7 @@ export class Engine {
         id: lm.id, kind: 'landmark', title: lm.name,
         action: lm.level === 'L2' ? '交互' : '查看',
         x: lm.pos.x, z: lm.pos.z,
-        radius: lm.level === 'L2' ? 26 : 18,
+        radius: landmarkInteractRadius(lm.id, lm.level === 'L2' ? 26 : 18),
         data: { landmark: lm },
       });
     }
@@ -544,6 +546,9 @@ export class Engine {
       id: 'apt_1802', kind: 'apartment', title: '江景公寓 1802 室', action: '查看住所',
       x: apt.spawn.x, z: apt.spawn.z, radius: 8, data: { apartment: apt },
     });
+
+    // static colliders for stalls, night markets, docks, station signs and the apartment block
+    this.staticColliders.push(...propColliders(this.content));
 
     // waypoint beacon: tall translucent gold beam visible through buildings
     const beacon = new THREE.Group();
@@ -928,18 +933,6 @@ export class Engine {
         this.tiles.delete(key);
       }
     }
-    const nearKey = this.tileKey(pc, pr);
-    if (nearKey !== this.colliderTile) {
-      this.colliderTile = nearKey;
-      const list: TileBuilding[] = [];
-      for (let dc = -1; dc <= 1; dc++) {
-        for (let dr = -1; dr <= 1; dr++) {
-          const t = this.tiles.get(this.tileKey(pc + dc, pr + dr));
-          if (t) list.push(...t.buildings);
-        }
-      }
-      this.colliders = list;
-    }
   }
 
   private prewarm(): void {
@@ -1073,13 +1066,9 @@ export class Engine {
     const zone = this.dignityActiveZone();
     if (zone) { this.store.toast('庄重区内请步行，不使用载具', 'warn'); return; }
     if (!this.vehicleReady) {
-      const fx = Math.sin(this.yaw);
-      const fz = Math.cos(this.yaw);
-      this.vehiclePos.x = this.pos.x + fx * 2.4;
-      this.vehiclePos.z = this.pos.z + fz * 2.4;
-      if (!canStand(this.vehiclePos.x, this.vehiclePos.z, this.manifest)) {
-        this.vehiclePos.x = this.pos.x;
-        this.vehiclePos.z = this.pos.z;
+      if (!this.placeVehicleNear()) {
+        this.store.toast('周围空间不足，无法停靠载具', 'warn');
+        return;
       }
       this.vehicleReady = true;
       this.store.toast(`已呼叫${this.currentVehicleName()}`, 'info');
@@ -1087,9 +1076,8 @@ export class Engine {
       return;
     }
     // bring the vehicle next to the player
-    this.vehiclePos.x = this.pos.x + Math.sin(this.yaw) * 2.4;
-    this.vehiclePos.z = this.pos.z + Math.cos(this.yaw) * 2.4;
-    this.store.toast(`${this.currentVehicleName()}已停到身边，按 E 上车`, 'info');
+    if (this.placeVehicleNear()) this.store.toast(`${this.currentVehicleName()}已停到身边，按 E 上车`, 'info');
+    else this.store.toast('周围空间不足，载具保持原位', 'warn');
   }
 
   private currentVehicleName(): string {
@@ -1107,20 +1095,91 @@ export class Engine {
     const zone = this.dignityActiveZone();
     if (zone) { this.store.toast('庄重区内请步行，不使用载具', 'warn'); return; }
     this.riding = true;
+    this.settleCollision();
     void this.completeDownstairsOnce();
   }
 
   private dismount(auto = false): void {
     if (!this.riding) return;
     this.riding = false;
-    // place the vehicle a couple of metres to the side
-    this.vehiclePos.x = this.pos.x + Math.cos(this.yaw) * 2.2;
-    this.vehiclePos.z = this.pos.z - Math.sin(this.yaw) * 2.2;
-    if (!canStand(this.vehiclePos.x, this.vehiclePos.z, this.manifest)) {
-      this.vehiclePos.x = this.pos.x;
-      this.vehiclePos.z = this.pos.z;
-    }
+    // place the vehicle a couple of metres to the side, on free ground
+    this.placeVehicleNear();
+    this.settleCollision();
     if (!auto) this.store.toast('已下车', 'info');
+  }
+
+  private vehicleRadius(): number {
+    return this.vehicleKind === 'car' ? 1.7 : 0.85;
+  }
+
+  /** Collision radius grows when riding so the vehicle body cannot clip walls. */
+  private playerRadius(): number {
+    return this.riding ? this.vehicleRadius() : PLAYER_RADIUS;
+  }
+
+  /** Pick a free spot around the player for the parked vehicle; never overlaps solids, water or the player. */
+  private placeVehicleNear(): boolean {
+    const vr = this.vehicleRadius();
+    const offsets = [0, Math.PI / 2, -Math.PI / 2, Math.PI, Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4];
+    for (const d of [2.4, 3.2, 4.2, 5.4, 6.8]) {
+      for (const off of offsets) {
+        const a = this.yaw + off;
+        const px = this.pos.x + Math.sin(a) * d;
+        const pz = this.pos.z + Math.cos(a) * d;
+        if (!canStand(px, pz, this.manifest)) continue;
+        const near = this.nearbyColliders(px, pz, false);
+        if (circleOverlaps(px, pz, vr + 0.1, near)) continue;
+        if (circleOverlaps(px, pz, vr, [{ shape: 'circle', x: this.pos.x, z: this.pos.z, r: PLAYER_RADIUS, h: 2 }])) continue;
+        this.vehiclePos.x = px;
+        this.vehiclePos.z = pz;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Colliders near a point: static props/landmarks, loaded tile buildings and trees, plus the parked vehicle. */
+  private nearbyColliders(x: number, z: number, includeVehicle = true): Collider[] {
+    const out: Collider[] = [];
+    for (const c of this.staticColliders) out.push(c);
+    const size = this.manifest.tile_size_m;
+    const pc = Math.floor(x / size);
+    const pr = Math.floor(z / size);
+    for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        const key = this.tileKey(pc + dc, pr + dr);
+        const t = this.tiles.get(key);
+        if (!t) continue;
+        for (const b of t.buildings) {
+          const reach = Math.hypot(b.w, b.d) / 2 + 4;
+          if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(b);
+        }
+        const trees = this.treeMap.get(key);
+        if (trees) {
+          for (const tr of trees) {
+            if (Math.abs(tr.x - x) < 3 && Math.abs(tr.z - z) < 3) {
+              out.push({ shape: 'circle', x: tr.x, z: tr.z, r: 0.28 * tr.s, h: 3.2 * tr.s });
+            }
+          }
+        }
+      }
+    }
+    if (includeVehicle && this.vehicleReady && !this.riding) {
+      out.push({ shape: 'circle', x: this.vehiclePos.x, z: this.vehiclePos.z, r: this.vehicleRadius(), h: 2 });
+    }
+    return out;
+  }
+
+  /** Push the player out of any solid that appeared around them (tile load, teleport, etc.). */
+  private settleCollision(): void {
+    const r = this.playerRadius();
+    const near = this.nearbyColliders(this.pos.x, this.pos.z);
+    if (!circleOverlaps(this.pos.x, this.pos.z, r, near)) return;
+    const pushed = pushCircleOut(this.pos.x, this.pos.z, r, near);
+    if (canStand(pushed.x, pushed.z, this.manifest) && !circleOverlaps(pushed.x, pushed.z, r, near)) {
+      this.pos.x = pushed.x;
+      this.pos.z = pushed.z;
+    }
   }
 
   private dignityActiveZone(): DignityZone | null {
@@ -1141,6 +1200,7 @@ export class Engine {
     this.pos.z = z;
     this.jumpY = 0;
     this.velY = 0;
+    this.settleCollision();
   }
 
   setView(yaw: number, pitch?: number, dist?: number): void {
@@ -1164,6 +1224,7 @@ export class Engine {
     this.ferris.active = false;
     this.pos.x = this.ferris.savedX;
     this.pos.z = this.ferris.savedZ;
+    this.settleCollision();
     this.cb.onFerris(false);
   }
 
@@ -1528,12 +1589,14 @@ export class Engine {
         const tz = peer.z + Math.sin(peer.yaw) * 1.2;
         const d = Math.hypot(tx - this.pos.x, tz - this.pos.z);
         if (d > 20) {
-          this.pos.x = tx;
-          this.pos.z = tz;
+          this.teleportTo(tx, tz);
         } else {
           const k = Math.min(1, dt * 7);
-          this.pos.x += (tx - this.pos.x) * k;
-          this.pos.z += (tz - this.pos.z) * k;
+          const nx = this.pos.x + (tx - this.pos.x) * k;
+          const nz = this.pos.z + (tz - this.pos.z) * k;
+          const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz));
+          this.pos.x = moved.x;
+          this.pos.z = moved.z;
         }
         this.yaw = peer.yaw;
         this.jumpY = 0;
@@ -1565,31 +1628,12 @@ export class Engine {
     if (len > 0) {
       const nx = this.pos.x + wx * speed * dt;
       const nz = this.pos.z + wz * speed * dt;
-      if (canStand(nx, this.pos.z, this.manifest)) this.pos.x = nx;
-      if (canStand(this.pos.x, nz, this.manifest)) this.pos.z = nz;
-      // building collisions (only when not on a bridge deck)
-      if (!onCrossing(this.pos.x, this.pos.z, this.manifest)) {
-        const size = this.manifest.tile_size_m;
-        const pc = Math.floor(this.pos.x / size);
-        const pr = Math.floor(this.pos.z / size);
-        const near: TileBuilding[] = [];
-        for (let dc = -1; dc <= 1; dc++) {
-          for (let dr = -1; dr <= 1; dr++) {
-            const t = this.tiles.get(this.tileKey(pc + dc, pr + dr));
-            if (!t) continue;
-            for (const b of t.buildings) {
-              const reach = Math.hypot(b.w, b.d) / 2 + 4;
-              if (Math.abs(b.x - this.pos.x) < reach && Math.abs(b.z - this.pos.z) < reach) near.push(b);
-            }
-          }
-        }
-        const pushed = pushCircleOut(this.pos.x, this.pos.z, 0.65, near);
-        if (canStand(pushed.x, pushed.z, this.manifest)) {
-          this.pos.x = pushed.x;
-          this.pos.z = pushed.z;
-        }
-      }
+      const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz));
+      this.pos.x = moved.x;
+      this.pos.z = moved.z;
       this.yaw = Math.atan2(wx, wz);
+    } else {
+      this.settleCollision();
     }
 
     // jump

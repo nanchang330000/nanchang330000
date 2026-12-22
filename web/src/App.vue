@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import { useSessionStore } from './stores/session';
+import { waypointTarget } from './game/collision';
 import { Engine, type MinimapState, type PromptInfo, type ScreenPeer } from './game/engine';
 import type { DignityZone } from './game/contentTypes';
 import type { PresenceStatus } from './game/presence';
@@ -86,8 +87,9 @@ const nav = computed(() => {
 });
 
 function setWaypoint(x: number, z: number, label: string): void {
-  ui.waypoint = { x, z, label };
-  engine.value?.setWaypoint(x, z, label);
+  const target = store.content ? waypointTarget(x, z, store.content.landmarks) : { x, z };
+  ui.waypoint = { x: target.x, z: target.z, label };
+  engine.value?.setWaypoint(target.x, target.z, label);
 }
 function clearWaypoint(): void {
   ui.waypoint = null;

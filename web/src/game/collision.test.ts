@@ -1,0 +1,314 @@
+import { describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import {
+  LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, waypointTarget,
+} from './collision';
+import { canStand, circleOverlaps, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
+import type { ContentPack, Landmark, Manifest } from './contentTypes';
+
+const PLAYER_RADIUS = 0.65;
+
+function readContent(): ContentPack {
+  return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
+}
+
+function flatManifest(span = 9000): Manifest {
+  return {
+    schema_version: 1, world_version: 't', content_version: 't', generated_at: '', source: 'test',
+    tile_size_m: 800, grid: { cols: 12, rows: 12 }, world_span_m: span, budgets: {},
+    stats: { buildings: 0, road_segments: 0, water_bodies: 0, pois: 0 }, tiles: [], roads: [],
+    water: { river: { name: '赣江', polygons: [] }, lakes: [] }, bridges: [], landmarks: [],
+    spawn: { id: 'x', x: span / 2, z: span / 2, yaw: 0 }, allowed_ids: [], attribution: {},
+  };
+}
+
+/** Walk from the landmark approach straight toward its centre and return the final position. */
+function walkToCenter(ox: number, oz: number, start: { x: number; z: number }, colliders: Collider[], manifest: Manifest): { x: number; z: number; penetrated: boolean } {
+  let px = start.x;
+  let pz = start.z;
+  let penetrated = circleOverlaps(px, pz, PLAYER_RADIUS, colliders);
+  for (let i = 0; i < 1600; i++) {
+    const dx = ox - px;
+    const dz = oz - pz;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.05) break;
+    const step = Math.min(0.27, d);
+    const res = resolveGroundMove(px, pz, px + (dx / d) * step, pz + (dz / d) * step, PLAYER_RADIUS, manifest, colliders);
+    if (circleOverlaps(res.x, res.z, PLAYER_RADIUS, colliders)) penetrated = true;
+    px = res.x;
+    pz = res.z;
+  }
+  return { x: px, z: pz, penetrated };
+}
+
+interface OBB { x: number; z: number; w: number; d: number; yaw?: number }
+function obbCorners(b: OBB): [number, number][] {
+  const c = Math.cos(b.yaw ?? 0), s = Math.sin(b.yaw ?? 0);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sz]) => {
+    const lx = (sx * b.w) / 2, lz = (sz * b.d) / 2;
+    return [b.x + lx * c + lz * s, b.z - lx * s + lz * c] as [number, number];
+  });
+}
+function obbAxes(b: OBB): [number, number][] {
+  const c = Math.cos(b.yaw ?? 0), s = Math.sin(b.yaw ?? 0);
+  return [[c, -s], [s, c]];
+}
+function obbOverlap(a: OBB, b: OBB): boolean {
+  const ca = obbCorners(a), cb = obbCorners(b);
+  for (const [ax, az] of [...obbAxes(a), ...obbAxes(b)]) {
+    const pa = ca.map((pt) => pt[0] * ax + pt[1] * az);
+    const pb = cb.map((pt) => pt[0] * ax + pt[1] * az);
+    if (Math.max(...pa) <= Math.min(...pb) + 1e-6 || Math.max(...pb) <= Math.min(...pa) + 1e-6) return false;
+  }
+  return true;
+}
+function obbCircleOverlap(b: OBB, cx: number, cz: number, r: number): boolean {
+  const c = Math.cos(b.yaw ?? 0), s = Math.sin(b.yaw ?? 0);
+  const dx = cx - b.x, dz = cz - b.z;
+  const lx = dx * c - dz * s, lz = dx * s + dz * c;
+  const nx = Math.max(-b.w / 2, Math.min(lx, b.w / 2));
+  const nz = Math.max(-b.d / 2, Math.min(lz, b.d / 2));
+  return (lx - nx) ** 2 + (lz - nz) ** 2 < r * r - 1e-6;
+}
+function colliderHitsOBB(c: Collider, b: OBB): boolean {
+  if (c.shape === 'circle') return obbCircleOverlap(b, c.x, c.z, c.r);
+  return obbOverlap(c as OBB, b);
+}
+
+describe('landmark collision contract', () => {
+  const content = readContent();
+
+  it('every landmark has collision shapes and a walk-in approach point', () => {
+    expect(content.landmarks.length).toBe(12);
+    for (const lm of content.landmarks) {
+      const spec = LANDMARK_COLLISIONS[lm.id];
+      expect(spec, lm.id).toBeTruthy();
+      expect(spec.shapes.length, lm.id).toBeGreaterThan(0);
+      for (const sys of [spec.approach[0], spec.approach[1]]) expect(Number.isFinite(sys)).toBe(true);
+      for (const s of spec.shapes) {
+        expect(Number.isFinite(s.x) && Number.isFinite(s.z) && Number.isFinite(s.h), lm.id).toBe(true);
+        if (s.shape === 'circle') expect(s.r, lm.id).toBeGreaterThan(0);
+        else expect(s.w > 0 && s.d > 0, lm.id).toBe(true);
+      }
+    }
+  });
+
+  it('every approach point is outside solids and walking inward never penetrates walls', () => {
+    const manifest = flatManifest();
+    const ox = 4500;
+    const oz = 4500;
+    for (const lm of content.landmarks) {
+      const colliders = landmarkColliders(lm.id, ox, oz);
+      const approach = landmarkApproach(lm.id, ox, oz)!;
+      expect(circleOverlaps(approach.x, approach.z, PLAYER_RADIUS, colliders), `${lm.id} approach blocked`).toBe(false);
+      expect(canStand(approach.x, approach.z, manifest), `${lm.id} approach not standable`).toBe(true);
+      const end = walkToCenter(ox, oz, approach, colliders, manifest);
+      expect(end.penetrated, `${lm.id} penetrated a collider`).toBe(false);
+      expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, colliders), `${lm.id} ended inside`).toBe(false);
+      const radius = landmarkInteractRadius(lm.id, lm.level === 'L2' ? 26 : 18);
+      expect(Math.hypot(end.x - ox, end.z - oz), `${lm.id} interaction out of range`).toBeLessThanOrEqual(radius + 1e-6);
+    }
+  });
+
+  it('wall penetration is blocked for every landmark solid (spot checks)', () => {
+    const manifest = flatManifest();
+    const t1 = landmarkColliders('lm_tengwangge', 4500, 4500);
+    const before = { x: 4500, z: 4537.5 };
+    const end = walkToCenter(4500, 4500, before, t1, manifest);
+    expect(end.z).toBeGreaterThanOrEqual(4500 + 28 + PLAYER_RADIUS);
+    expect(end.penetrated).toBe(false);
+
+    const museum = landmarkColliders('lm_jx_museum', 4500, 4500);
+    const e2 = walkToCenter(4500, 4500, { x: 4500, z: 4533.8 }, museum, manifest);
+    expect(e2.penetrated).toBe(false);
+    expect(e2.z).toBeGreaterThan(4500 + 19 + PLAYER_RADIUS);
+  });
+
+  it('waypoint targeting snaps landmark coordinates to the approach point', () => {
+    const landmarks = content.landmarks.map((l) => ({ id: l.id, pos: l.pos }));
+    for (const lm of content.landmarks) {
+      const target = waypointTarget(lm.pos.x, lm.pos.z, landmarks);
+      const spec = LANDMARK_COLLISIONS[lm.id];
+      expect(target.x).toBeCloseTo(lm.pos.x + spec.approach[0], 6);
+      expect(target.z).toBeCloseTo(lm.pos.z + spec.approach[1], 6);
+    }
+    expect(waypointTarget(123, 456, landmarks)).toEqual({ x: 123, z: 456 });
+  });
+});
+
+describe('prop collision contract', () => {
+  const content = readContent();
+  const props = propColliders(content);
+
+  it('stalls, night markets, docks, station signs and the apartment all have colliders', () => {
+    const minExpected = content.early_stalls.length + content.night_markets.length
+      + content.cruises!.reduce((n, c) => n + c.docks.length * 2, 0) + content.metro.stations.length + 1;
+    expect(props.length).toBeGreaterThanOrEqual(minExpected);
+    for (const stall of content.early_stalls) {
+      expect(circleOverlaps(stall.pos.x, stall.pos.z + 0.5, 0.2, props), stall.id).toBe(true);
+    }
+    for (const market of content.night_markets) {
+      expect(circleOverlaps(market.pos.x + 1.6, market.pos.z, 0.2, props), market.id).toBe(true);
+    }
+    for (const st of content.metro.stations) {
+      expect(circleOverlaps(st.pos.x, st.pos.z, 0.1, props), st.id).toBe(true);
+    }
+  });
+
+  it('player spawn is not inside any prop or landmark collider', () => {
+    const spawn = content.apartments[0].spawn;
+    const all = [...props, ...content.landmarks.flatMap((l) => landmarkColliders(l.id, l.pos.x, l.pos.z))];
+    expect(circleOverlaps(spawn.x, spawn.z, PLAYER_RADIUS, all)).toBe(false);
+  });
+
+  it('cannot walk through a stall', () => {
+    const manifest = flatManifest();
+    const stall = content.early_stalls[0];
+    const local: BoxCollider[] = [{ shape: 'box', x: 4500, z: 4500, w: 4.8, d: 3.8, h: 3.4 }];
+    const end = walkToCenter(4500, 4500, { x: 4500, z: 4500 - 2.5 - 3 }, local, manifest);
+    expect(end.penetrated).toBe(false);
+    expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, local)).toBe(false);
+    expect(stall.id).toBeTruthy();
+  });
+});
+
+describe('shipped city map collision audit', () => {
+  const worldDir = path.resolve(process.cwd(), '../world-build');
+  const manifestPath = path.join(worldDir, 'manifest.json');
+  const hasWorld = fs.existsSync(manifestPath);
+
+  it.skipIf(!hasWorld)('all landmark approaches remain reachable with OSM tiles, trees and props loaded', async () => {
+    const content = readContent();
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const tileSize = manifest.tile_size_m;
+    type TileB = BoxCollider & { id?: number };
+    const tileCache = new Map<string, TileB[]>();
+    const loadTile = (key: string): TileB[] => {
+      if (tileCache.has(key)) return tileCache.get(key)!;
+      const meta = manifest.tiles.find((t) => t.id === key);
+      const list: TileB[] = [];
+      if (meta) {
+        const doc = JSON.parse(fs.readFileSync(path.join(worldDir, meta.file), 'utf8')) as { buildings: TileB[] };
+        list.push(...doc.buildings);
+      }
+      tileCache.set(key, list);
+      return list;
+    };
+    const nearTileBuildings = (x: number, z: number): TileB[] => {
+      const out: TileB[] = [];
+      const pc = Math.floor(x / tileSize);
+      const pr = Math.floor(z / tileSize);
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+        for (const b of loadTile(`t_${pc + dc}_${pr + dr}`)) {
+          const reach = Math.hypot(b.w, b.d) / 2 + 4;
+          if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(b);
+        }
+      }
+      return out;
+    };
+    const props = propColliders(content);
+    const nearbyProps = (x: number, z: number): Collider[] => props.filter((c) => Math.hypot(c.x - x, c.z - z) < 90);
+
+    // engine tree scatter + cluster around Qiushui Square
+    const { scatterTrees } = await import('./scenery');
+    const trees = scatterTrees(manifest);
+    const nearbyTrees = (x: number, z: number): Collider[] => {
+      const out: Collider[] = [];
+      const pc = Math.floor(x / tileSize);
+      const pr = Math.floor(z / tileSize);
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+        for (const tr of trees.get(`t_${pc + dc}_${pr + dr}`) ?? []) {
+          if (Math.abs(tr.x - x) < 3 && Math.abs(tr.z - z) < 3) out.push({ shape: 'circle', x: tr.x, z: tr.z, r: 0.28 * tr.s, h: 3.2 * tr.s });
+        }
+      }
+      return out;
+    };
+    const plaza = content.landmarks.find((l) => l.id === 'lm_qiushui_square');
+    const cluster: Collider[] = [];
+    if (plaza) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2 + 0.35;
+        const r = 54 * (0.88 + 0.12 * (((i * 37) % 10) / 10));
+        const x = plaza.pos.x + Math.cos(a) * r;
+        const z = plaza.pos.z + Math.sin(a) * r;
+        if (!canStand(x, z, manifest)) continue;
+        cluster.push({ shape: 'circle', x, z, r: 0.28 * 0.95, h: 3 });
+      }
+    }
+
+    const allAround = (x: number, z: number): TileB[] => {
+      const out: TileB[] = [];
+      const pc = Math.floor(x / tileSize);
+      const pr = Math.floor(z / tileSize);
+      for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) out.push(...loadTile(`t_${pc + dc}_${pr + dr}`));
+      return out;
+    };
+    const solids: string[] = [];
+    for (const lm of content.landmarks) {
+      const shapes = landmarkColliders(lm.id, lm.pos.x, lm.pos.z);
+      for (const b of allAround(lm.pos.x, lm.pos.z)) {
+        if (shapes.some((sh) => colliderHitsOBB(sh, b))) {
+          solids.push(`${lm.id}: OSM building ${b.id} overlaps landmark solid`);
+          break;
+        }
+      }
+    }
+    for (const market of content.night_markets) {
+      const stall: OBB = { x: market.pos.x + 1.6, z: market.pos.z, w: 8.4, d: 4.2 };
+      for (const b of allAround(market.pos.x, market.pos.z)) {
+        if (obbOverlap(stall, b)) solids.push(`${market.id}: OSM building ${b.id} overlaps night market`);
+      }
+    }
+    expect(solids).toEqual([]);
+
+    // the player spawn must be free of buildings, trees and props
+    const spawn = content.apartments[0].spawn;
+    const spawnColliders: Collider[] = [
+      ...nearTileBuildings(spawn.x, spawn.z),
+      ...nearbyTrees(spawn.x, spawn.z),
+      ...nearbyProps(spawn.x, spawn.z),
+    ];
+    expect(circleOverlaps(spawn.x, spawn.z, PLAYER_RADIUS, spawnColliders), 'spawn blocked').toBe(false);
+    expect(canStand(spawn.x, spawn.z, manifest)).toBe(true);
+
+    const problems: string[] = [];
+    for (const lm of content.landmarks) {
+      const colliders: Collider[] = [
+        ...landmarkColliders(lm.id, lm.pos.x, lm.pos.z),
+        ...nearTileBuildings(lm.pos.x, lm.pos.z),
+        ...nearbyProps(lm.pos.x, lm.pos.z),
+        ...nearbyTrees(lm.pos.x, lm.pos.z),
+        ...(lm.id === 'lm_qiushui_square' ? cluster : []),
+      ];
+      const ap = landmarkApproach(lm.id, lm.pos.x, lm.pos.z)!;
+      if (circleOverlaps(ap.x, ap.z, PLAYER_RADIUS, colliders)) problems.push(`${lm.id}: approach overlaps a collider`);
+      if (!canStand(ap.x, ap.z, manifest)) problems.push(`${lm.id}: approach not standable`);
+      const end = walkToCenter(lm.pos.x, lm.pos.z, ap, colliders, manifest);
+      if (end.penetrated) problems.push(`${lm.id}: penetration while walking in`);
+      const radius = landmarkInteractRadius(lm.id, lm.level === 'L2' ? 26 : 18);
+      const d = Math.hypot(end.x - lm.pos.x, end.z - lm.pos.z);
+      if (d > radius) problems.push(`${lm.id}: stopped ${d.toFixed(1)}m from centre, radius ${radius.toFixed(1)}`);
+    }
+    expect(problems).toEqual([]);
+
+    // walking straight into a real OSM tile building must stop at its wall
+    const sampleTile = manifest.tiles.find((t) => t.file === 'tiles/t_5_4.json') ?? manifest.tiles[0];
+    const buildings = loadTile(sampleTile.id);
+    const target = buildings.find((b) => b.w >= 12 && b.d >= 12) ?? buildings[0];
+    expect(target).toBeTruthy();
+    let start: { x: number; z: number } | null = null;
+    for (let k = 0; k < 16 && !start; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      for (let r = Math.max(target.w, target.d) / 2 + 4; r < 140; r += 2) {
+        const sx = target.x + Math.cos(a) * r;
+        const sz = target.z + Math.sin(a) * r;
+        if (canStand(sx, sz, manifest) && !circleOverlaps(sx, sz, PLAYER_RADIUS, [target])) { start = { x: sx, z: sz }; break; }
+      }
+    }
+    expect(start, 'no standable approach to sample OSM building').toBeTruthy();
+    const end = walkToCenter(target.x, target.z, start!, [target], manifest);
+    expect(end.penetrated).toBe(false);
+    expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, [target])).toBe(false);
+  });
+});

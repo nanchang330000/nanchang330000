@@ -118,14 +118,97 @@ def clip_polygon(pts: list[tuple[float, float]], x0: float, z0: float, x1: float
 polygon_area = wm.polygon_area
 
 
+def _box_corners(x: float, z: float, w: float, d: float, yaw: float) -> list[tuple[float, float]]:
+    c, s = math.cos(yaw), math.sin(yaw)
+    out = []
+    for lx, lz in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2)):
+        out.append((x + lx * c + lz * s, z - lx * s + lz * c))
+    return out
+
+
+def _box_axes(yaw: float) -> list[tuple[float, float]]:
+    c, s = math.cos(yaw), math.sin(yaw)
+    return [(c, -s), (s, c)]
+
+
+def _box_box_overlap(a: tuple[float, float, float, float, float], b: tuple[float, float, float, float, float]) -> bool:
+    ca = _box_corners(*a)
+    cb = _box_corners(*b)
+    for ax, az in _box_axes(a[4]) + _box_axes(b[4]):
+        pa = [px * ax + pz * az for px, pz in ca]
+        pb = [px * ax + pz * az for px, pz in cb]
+        if max(pa) <= min(pb) + 1e-6 or max(pb) <= min(pa) + 1e-6:
+            return False
+    return True
+
+
+def _box_circle_overlap(box: tuple[float, float, float, float, float], shape: dict) -> bool:
+    x, z, w, d, yaw = box
+    c, s = math.cos(yaw), math.sin(yaw)
+    dx, dz = shape["x"] - x, shape["z"] - z
+    lx = dx * c - dz * s
+    lz = dx * s + dz * c
+    nx = max(-w / 2, min(lx, w / 2))
+    nz = max(-d / 2, min(lz, d / 2))
+    return (lx - nx) ** 2 + (lz - nz) ** 2 < shape["r"] ** 2 - 1e-6
+
+
+def load_prop_exclusion_shapes(content: dict, margin: float = 1.0) -> list[tuple[str, list[dict]]]:
+    """World-space footprints for night-market stalls and docks that should not share ground with OSM buildings."""
+    out: list[tuple[str, list[dict]]] = []
+    for nm in content.get("night_markets", []):
+        out.append((nm["id"], [{"kind": "box", "x": nm["pos"]["x"] + 1.6, "z": nm["pos"]["z"],
+                                "w": 8.4 + margin * 2, "d": 4.2 + margin * 2, "yaw": 0.0}]))
+    for cr in content.get("cruises", []):
+        for dock in cr.get("docks", []):
+            out.append((dock["id"], [{"kind": "box", "x": dock["pos"]["x"], "z": dock["pos"]["z"],
+                                      "w": 8.4 + margin * 2, "d": 3.4 + margin * 2, "yaw": 0.0}]))
+    return out
+
+
+def load_landmark_shapes(content: dict, margin: float = 1.0) -> list[tuple[str, list[dict]]]:
+    """World-space landmark solids (from the shared collision table) used to keep OSM buildings out."""
+    table_path = ROOT / "content" / "landmark_colliders.json"
+    if not table_path.exists():
+        return []
+    table = json.loads(table_path.read_text(encoding="utf-8")).get("landmarks", {})
+    out: list[tuple[str, list[dict]]] = []
+    for lm in content["landmarks"]:
+        spec = table.get(lm["id"])
+        if not spec:
+            continue
+        ox, oz = lm["pos"]["x"], lm["pos"]["z"]
+        shapes = []
+        for sh in spec.get("shapes", []):
+            if sh.get("shape") == "circle":
+                shapes.append({"kind": "circle", "x": ox + sh["x"], "z": oz + sh["z"], "r": sh["r"] + margin})
+            else:
+                shapes.append({"kind": "box", "x": ox + sh["x"], "z": oz + sh["z"],
+                               "w": sh["w"] + margin * 2, "d": sh["d"] + margin * 2, "yaw": sh.get("yaw", 0.0)})
+        out.append((lm["id"], shapes))
+    return out
+
+
+def landmark_shape_hit(obb: tuple[float, float, float, float, float], shapes: list[dict]) -> bool:
+    for sh in shapes:
+        if sh["kind"] == "circle":
+            if _box_circle_overlap(obb, sh):
+                return True
+        elif _box_box_overlap(obb, (sh["x"], sh["z"], sh["w"], sh["d"], sh["yaw"])):
+            return True
+    return False
+
+
 def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, dict]:
     buildings_doc = json.loads((DATA_DIR / "osm_buildings.json").read_text(encoding="utf-8"))
     roads_doc = json.loads((DATA_DIR / "osm_roads.json").read_text(encoding="utf-8"))
     water_doc = json.loads((DATA_DIR / "osm_water.json").read_text(encoding="utf-8"))
     meta = json.loads((DATA_DIR / "osm_meta.json").read_text(encoding="utf-8"))
 
+    landmark_shapes = load_landmark_shapes(content, margin=1.0) + load_prop_exclusion_shapes(content, margin=1.0)
     exclusions: list[tuple[float, float, float]] = []
     for lm in content["landmarks"]:
+        # positive circle keeps larger reserved plazas clear (square/plazas use radius_m*0.8)
         exclusions.append((lm["pos"]["x"], lm["pos"]["z"], max(12.0, lm["radius_m"] * 0.8)))
     for st in content["metro"]["stations"]:
         exclusions.append((st["pos"]["x"], st["pos"]["z"], 14.0))
@@ -160,10 +243,16 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         if w < 3.0 or d < 3.0:
             continue
         skip = False
-        for ex, ez, er in exclusions:
-            if math.hypot(cx - ex, cz - ez) < er + max(w, d) * 0.25:
+        building_obb = (cx, cz, w, d, yaw)
+        for _lm_id, shapes in landmark_shapes:
+            if landmark_shape_hit(building_obb, shapes):
                 skip = True
                 break
+        if not skip:
+            for ex, ez, er in exclusions:
+                if math.hypot(cx - ex, cz - ez) < er + max(w, d) * 0.25:
+                    skip = True
+                    break
         if skip:
             continue
         # Keep the real footprint polygon. If OSM's ring is degenerate,

@@ -24,12 +24,14 @@
    - 每个 builder 要按真实原型建模并保留关键尺寸注释：滕王阁（明三暗七、三层重檐、绿琉璃瓦红柱白栏、约 57.5 m）、绳金塔（八角七层楼阁式砖塔、约 51 m、金顶）、绿地 303 双子塔（303 m / 59 层、玻璃幕墙、退台冠部）、南昌之星（高 160 m、约 60 个彩色轿厢、A 字支架）、秋水广场（同心铺装、音乐喷泉池与多环水柱）、八一起义纪念塔（台阶与浮雕基座+花岗岩塔身竖排金字碑文+红星+顶部红旗与天线，约 53.6 m）、八一起义纪念馆（灰砖四层拱券窗与连续石栏阳台“江西大旅社”+中央拱门+屋顶旗杆+现代展翼）、万寿宫街区（马头墙、白墙灰瓦、牌坊、红柱大殿）、江西省博物馆（“赣地宝盒”方盒体量+米白竖向格栅+深色玻璃盒子+退台基座与广场青铜鼎）、江西省美术馆（暖黄石材立面+七柱巨门廊+双塔楼灯亭+屋顶红绸金圆盘红星）、佑民寺（黄墙、重檐斗拱山门、钟鼓楼、斗拱重檐大雄宝殿）、中山路骑楼（连续拱廊、店面招牌、女儿墙招牌）。
    - 引擎钩子不可破坏：`lm_qiushui_square` 的 `userData.fountainJets`（子对象含 `mainJet`，喷泉时 `visible` 切换并缩放 `scale.y`）；`lm_nc_star` 的 `userData.wheel`（绕 z 轴旋转）。
    - `mergeStatic()` 按材质合并静态网格；动态分组标记 `userData.dynamic`，独立动画子对象标记 `userData.individual`。
+   - 碰撞与可达性：所有实体必须可碰撞。OSM 建筑使用瓦片 OBB；地标必须在 `content/landmark_colliders.json` 维护实体碰撞形状（box / circle）与 `approach` 可达点，改模型必须同步更新该表；摊位、夜市、码头、站牌、住宅、行道树与停放载具由 `web/src/game/collision.ts` 与 `engine.ts` 注册。玩家移动只能走 `resolveGroundMove`（子步进 + 多轮推出 + 轴分离滑动），禁止绕过碰撞直接改位置；`teleportTo` / `skipFerris` 后必须 `settleCollision`。地标的带路 / 导航目标统一用 `waypointTarget()` 落到 `approach` 点，交互半径用 `landmarkInteractRadius()` 保证从外部可触发。`pipeline/build_world.py` 必须剔除与地标、夜市与码头碰撞体重叠的 OSM 建筑（`landmark_shape_hit`），避免静态模型互相穿插。
 
 5. **质量门禁前置（修 bug 必须同时加门禁，不能只调模型）**
    - 单元测试：`python3 -m unittest discover -s pipeline -p 'test_*.py'`
    - 世界包门禁：`make world` 后执行 `python3 scripts/verify-world.py`（`make verify-world` 可单独跑）。阈值集中在 `scripts/verify-world.py` 的 `GATES`：轮廓保留率 ≥ 95%、非矩形轮廓 ≥ 10%、坡屋顶 ≥ 5%、塔楼 5–35%、立面风格 ≥ 8 种、屋型 ≥ 6 种、采用真实 OSM 高度/层数 ≥ 150 栋、平均每栋 ≥ 80 三角面（盒子模型约 10）、单瓦片 ≤ 150,000 三角面、每瓦片 ≤ 2 贴图，并核对 manifest/JSON/GLB 三角面数一致与几何边界。
    - 类型检查与构建：`cd web && npm run typecheck && npm run build`；`node scripts/budget-check.mjs`。
    - 视觉回归：`python3 scripts/render_world.py --out /tmp/world-shots all` 用无头 Chromium + three.js 渲染 3 个代表瓦片与 12 个地标 PNG；改模型后逐张核对轮廓、屋型、立面与地标辨识度（改前基线可保留在 `/tmp/nc-before/`）。
+   - 碰撞门禁：`web/src/game/collision.test.ts` 验证每个地标都有碰撞形状与可达 `approach`、从入口走向中心全程不穿透且交互半径可达、真实世界包中地标/夜市不与 OSM 建筑重叠、瓦片建筑不可穿越、出生点不在碰撞体内；`pipeline/test_world_model.py` 校验碰撞表覆盖全部地标且剔除函数命中重叠建筑。新增或调整地标、道具、世界生成后必须跑 `npm run test -- --run` 与 `python3 scripts/verify-world.py`。
    - 调整 `GATES` 阈值必须在提交说明中给出实测数据与理由；禁止用降低门禁来让回归通过。
 
 6. **边界与体积**
