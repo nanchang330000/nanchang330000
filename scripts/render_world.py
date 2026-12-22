@@ -252,6 +252,7 @@ try {
           const buffer = await res.arrayBuffer();
           const gltf = await loader.parseAsync(buffer, '');
           g = mod.adaptLandmarkModel(gltf.scene);
+          if (mod.batchStaticLandmarkMeshes) g = mod.batchStaticLandmarkMeshes(g);
           const hooks = mod.bindLandmarkModelHook ? mod.bindLandmarkModelHook(id, g) : {};
           if (hooks.fountainJets) hooks.fountainJets.visible = q.get('jets') === '1';
           source = 'glb';
@@ -407,7 +408,7 @@ def main() -> int:
         entry.write_text(
             f'export {{ buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry }} from {json.dumps(str(WEB / "src/game/streetscape.ts"))};\n'
             f'export {{ buildLandmark }} from {json.dumps(str(WEB / "src/game/landmarks.ts"))};\n'
-            f'export {{ LANDMARK_MODEL_FILES, adaptLandmarkModel, bindLandmarkModelHook }} from {json.dumps(str(WEB / "src/game/landmarkModels.ts"))};\n'
+            f'export {{ LANDMARK_MODEL_FILES, adaptLandmarkModel, batchStaticLandmarkMeshes, bindLandmarkModelHook }} from {json.dumps(str(WEB / "src/game/landmarkModels.ts"))};\n'
             f'export {{ buildBridge }} from {json.dumps(str(WEB / "src/game/bridges.ts"))};\n'
             f'export {{ buildGreenery, buildLawnShowcase }} from {json.dumps(str(WEB / "src/game/greenery.ts"))};\n'
             f'export {{ makeTreeGeometries }} from {json.dumps(str(WEB / "src/game/scenery.ts"))};\n'

@@ -1051,7 +1051,7 @@ button.list-item { width: 100%; text-align: left; }
   .minimap-wrap canvas.mini-map-canvas { width: 132px !important; height: 132px !important; }
   .hud-topright { right: 10px; top: 10px; width: 180px; }
   .hud-bottomright { right: 10px; left: 10px; bottom: 10px; align-items: flex-end; }
-  .hud-dock { max-width: 100%; overflow-x: auto; }
+  .dock { max-width: 100%; overflow-x: auto; }
   .bubble { display: none; }
   .dock-btn { padding: 8px 7px; flex: none; }
   .hud-banner { white-space: normal; max-width: calc(100vw - 20px); }

@@ -677,8 +677,7 @@ def _emit_hip_roof(mesh: _Mesh, ring, b: dict, eave_y: float, ridge_y: float, ro
             ln = math.hypot(dx, dz)
             if ln < 0.25:
                 continue
-            nx, nz = dz / ln, -dx / ln
-            # outward for area<0 ring is (-dz, dx); since we want outward use that
+            # outward for area<0 ring is (-dz, dx)
             nx, nz = -dz / ln, dx / ln
             pa = (ax + nx * 0.35, eave_y, az + nz * 0.35)
             pb = (bx + nx * 0.35, eave_y, bz + nz * 0.35)
@@ -721,6 +720,11 @@ def _emit_hip_roof(mesh: _Mesh, ring, b: dict, eave_y: float, ridge_y: float, ro
     e1 = (1, 0.6, 0) if along_x else (0, 0.6, 1)
     mesh.tri(A, B, R0, roof_color, e0)
     mesh.tri(D, Cc, R1, roof_color, e1)
+    if r >= 0.05:
+        # ridge cap beam for crisp silhouette
+        mesh.box((R0[0] + R1[0]) / 2, ridge_y - 0.20, (R0[2] + R1[2]) / 2,
+                 (2 * r + 0.45) if along_x else 0.34, 0.20, 0.34 if along_x else (2 * r + 0.45),
+                 b.get("yaw", 0.0), _shade_lin(roof_color, 0.72))
 
 
 def _emit_sawtooth_roof(mesh: _Mesh, b: dict, eave_y: float, ridge_y: float, roof_color) -> None:
@@ -763,6 +767,26 @@ def _inward_point(ring, cx: float, cz: float, fx: float, fz: float) -> tuple[flo
         return cx, cz
     gx, gz = wm.centroid(ring)
     return gx, gz
+
+
+def _emit_entrance_canopy(mesh: _Mesh, ring, h: float, ground_shop: bool, seed: float) -> None:
+    best_i, best_len = -1, 0.0
+    for i in range(len(ring)):
+        ax, az = ring[i]
+        bx, bz = ring[(i + 1) % len(ring)]
+        ln = math.hypot(bx - ax, bz - az)
+        if ln > best_len:
+            best_len, best_i = ln, i
+    if best_i >= 0 and h >= 4.5:
+        ax, az = ring[best_i]
+        bx, bz = ring[(best_i + 1) % len(ring)]
+        dx, dz = bx - ax, bz - az
+        ln = math.hypot(dx, dz)
+        nx, nz = -dz / ln, dx / ln
+        mx, mz = (ax + bx) / 2 + nx * 1.1, (az + bz) / 2 + nz * 1.1
+        canopy_y = GROUND_H if ground_shop else min(3.6, h * 0.45)
+        accent = (176, 60, 48) if seed > 0.66 else (32, 116, 102) if seed > 0.33 else (54, 88, 126)
+        mesh.box(mx, canopy_y, mz, min(ln * 0.4, 9.0), 0.32, 2.2, math.atan2(-dz, dx), lin(accent))
 
 
 def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
@@ -833,6 +857,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         idx = int(seed * 4) % 4
         roof_col = lin((58, 112, 88)) if style == "heritage" else lin(ROOF_TILE_COLORS[idx])
         _emit_gable_roof(mesh, b, eave_y, h, roof_col, wall_color)
+        _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
         return
     if roof == "hip":
         roof_h = max(1.6, min(5.0, 0.30 * h))
@@ -840,6 +865,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
         roof_col = lin((52, 114, 92)) if style == "heritage" else lin(ROOF_TILE_COLORS[int(seed * 4) % 4])
         _emit_hip_roof(mesh, ring, b, eave_y, h, roof_col)
+        _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
         if style == "heritage":
             mx, mz = lw(0.0, 0.0, cx, cz)
             mesh.box(mx, h - 0.35, mz, max(1.2, b["w"] * 0.12), 0.55, max(1.2, b["d"] * 0.12), yaw, lin((214, 172, 74)))
@@ -849,6 +875,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         eave_y = h - roof_h
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
         _emit_sawtooth_roof(mesh, b, eave_y, h, lin((118, 126, 128)))
+        _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
         return
 
     # flat / parapet / cornice / mech
@@ -873,23 +900,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
     else:
         _emit_parapet(mesh, ring, deck_y, h, trim, 0.32)
     # entrance canopy on the longest edge
-    best_i, best_len = -1, 0.0
-    for i in range(len(ring)):
-        ax, az = ring[i]
-        bx, bz = ring[(i + 1) % len(ring)]
-        ln = math.hypot(bx - ax, bz - az)
-        if ln > best_len:
-            best_len, best_i = ln, i
-    if best_i >= 0 and h >= 4.5:
-        ax, az = ring[best_i]
-        bx, bz = ring[(best_i + 1) % len(ring)]
-        dx, dz = bx - ax, bz - az
-        ln = math.hypot(dx, dz)
-        nx, nz = -dz / ln, dx / ln
-        mx, mz = (ax + bx) / 2 + nx * 1.1, (az + bz) / 2 + nz * 1.1
-        canopy_y = GROUND_H if ground_shop else min(3.6, h * 0.45)
-        accent = (176, 60, 48) if seed > 0.66 else (32, 116, 102) if seed > 0.33 else (54, 88, 126)
-        mesh.box(mx, canopy_y, mz, min(ln * 0.4, 9.0), 0.32, 2.2, math.atan2(-dz, dx), lin(accent))
+    _emit_entrance_canopy(mesh, ring, h, ground_shop, seed)
 
     # rooftop details
     if b.get("kind") == "construction" and area >= 80.0:
@@ -926,7 +937,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
                 mesh.box(gp[0], deck_y, gp[1], gw + 0.6, 0.45, gd + 0.6, yaw, lin((178, 174, 166)))
                 mesh.box(gp[0], deck_y + 0.45, gp[1], gw, 0.22, gd, yaw, lin((78, 118, 72)))
         # water tanks / solar heaters
-        if style in ("residential", "highrise", "oldtown", "stucco", "brick", "apartments") and area >= 140.0:
+        if style in ("residential", "highrise", "oldtown", "stucco", "brick") and area >= 140.0:
             tx, tz = lw(-local_z * 0.5, local_x * 0.4, cx, cz)
             tp = _inward_point(ring, cx, cz, tx - cx, tz - cz)
             if tp:

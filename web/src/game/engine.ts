@@ -85,6 +85,7 @@ interface TileVisual {
   props?: { meshes: THREE.InstancedMesh[]; spots: StreetPropSpot[] };
   shopfronts?: THREE.Mesh;
   buildings: TileBuilding[];
+  colliderIndex?: ColliderIndex;
 }
 interface PeerVisual {
   root: THREE.Group;
@@ -323,6 +324,7 @@ export class Engine {
       const model = await loadLandmarkModel(id, this.getGltfLoader());
       if (!model || this.disposed) return;
       model.name = id;
+      model.userData.isGlb = true;
       model.position.set(lm.pos.x, 0, lm.pos.z);
       const hooks = bindLandmarkModelHook(id, model);
       if (hooks.wheel) this.ferrisWheel = hooks.wheel as THREE.Group;
@@ -376,10 +378,19 @@ export class Engine {
     this.tiles.clear();
     for (const group of this.landmarkGroups.values()) {
       this.scene.remove(group);
-      this.disposeObject(group, false);
+      this.disposeObject(group, Boolean(group.userData.isGlb));
     }
     this.landmarkGroups.clear();
     this.landmarkMats.clear();
+    for (const vis of this.peerVisuals.values()) {
+      this.scene.remove(vis.root);
+      vis.avatar?.dispose();
+      if (vis.vehicle) this.disposeObject(vis.vehicle);
+    }
+    this.peerVisuals.clear();
+    this.peers.clear();
+    this.avatar?.dispose();
+    this.avatar = null;
     if (this.vehicleMesh) {
       this.scene.remove(this.vehicleMesh);
       this.disposeObject(this.vehicleMesh);
@@ -518,10 +529,12 @@ export class Engine {
     if (this.shouldUseBloom()) void this.ensurePostFx();
     this.postFx?.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
     const lightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
+    const allowLights = this.qualityTier !== 'low';
     for (const item of this.landmarkLights) {
-      item.light.visible = lightMul > 0;
+      item.light.visible = allowLights;
       item.light.intensity = item.baseIntensity * lightMul;
     }
+    this.syncVehicleNightRig();
   }
 
   setTimeOfDay(mode: TimeOfDay): void {
@@ -640,8 +653,9 @@ export class Engine {
       else bm.mat.color.setHex(bm.night);
     }
     const uplightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
+    const allowLights = this.qualityTier !== 'low';
     for (const item of this.landmarkLights) {
-      item.light.visible = uplightMul > 0;
+      item.light.visible = allowLights;
       item.light.intensity = item.baseIntensity * uplightMul;
     }
     this.cityTraffic?.setNight(this.timeOfDay !== 'day');
@@ -1373,7 +1387,7 @@ export class Engine {
     if (this.vehicleHeadlight) {
       const mul = this.qualityTier === 'low' || !active ? 0 : this.timeOfDay === 'dusk' ? 0.5 : 1;
       this.vehicleHeadlight.intensity = 22 * mul;
-      this.vehicleHeadlight.visible = mul > 0;
+      this.vehicleHeadlight.visible = this.qualityTier !== 'low';
     }
   }
 
@@ -1454,7 +1468,7 @@ export class Engine {
     spot.position.set(frontX, lampY + 0.15, 0);
     const target = new THREE.Object3D();
     target.position.set(frontX + 20, -0.5, 0);
-    nightRig.add(spot, target);
+    g.add(spot, target);
     spot.target = target;
 
     g.add(nightRig);
@@ -1821,8 +1835,13 @@ export class Engine {
           root.add(shopfronts);
         }
       }
+      const tileColliders: Collider[] = [...doc.buildings];
+      for (const tr of spots) tileColliders.push(treeCollider(tr));
+      for (const lp of lampSpots) tileColliders.push({ shape: 'circle', x: lp.x, z: lp.z, r: 0.2, h: 5.6 });
+      for (const sp of propSpots) tileColliders.push(streetPropCollider(sp));
+      const colliderIndex = buildColliderIndex(tileColliders, 32);
       this.scene.add(root);
-      this.tiles.set(key, { root, mesh, gltf: gltfObj, facadeMats, pbrMats, trees, treePits, lamps, props: propsVisual, shopfronts, buildings: doc.buildings });
+      this.tiles.set(key, { root, mesh, gltf: gltfObj, facadeMats, pbrMats, trees, treePits, lamps, props: propsVisual, shopfronts, buildings: doc.buildings, colliderIndex });
       this.noteBootTile(key);
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
@@ -2169,6 +2188,11 @@ export class Engine {
         const key = this.tileKey(pc + dc, pr + dr);
         const t = this.tiles.get(key);
         if (!t) continue;
+        if (t.colliderIndex) {
+          const hits = t.colliderIndex.query(x, z, 1);
+          for (const c of hits) out.push(c);
+          continue;
+        }
         for (const b of t.buildings) {
           const reach = Math.hypot(b.w, b.d) / 2 + 4;
           if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(b);
