@@ -5,6 +5,7 @@ import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuild
 import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from './landmarks';
 import { buildBridge } from './bridges';
 import { buildGreenery } from './greenery';
+import { LANDMARK_MODEL_FILES, loadLandmarkModel } from './landmarkModels';
 import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
@@ -224,6 +225,27 @@ export class Engine {
     };
     this.raf = requestAnimationFrame(loop);
     this.prewarm();
+    void this.loadLandmarkModels();
+  }
+
+  /** Swap in Blender-authored GLBs once available; procedural models stay as the fallback. */
+  private async loadLandmarkModels(): Promise<void> {
+    await Promise.all(Object.keys(LANDMARK_MODEL_FILES).map(async (id) => {
+      const lm = this.content.landmarks.find((l) => l.id === id);
+      if (!lm) return;
+      try {
+        const model = await loadLandmarkModel(id, this.getGltfLoader());
+        if (!model || this.disposed) return;
+        model.name = id;
+        model.position.set(lm.pos.x, 0, lm.pos.z);
+        const current = this.landmarkGroups.get(id);
+        if (current) this.scene.remove(current);
+        this.scene.add(model);
+        this.landmarkGroups.set(id, model);
+      } catch {
+        // keep the procedural landmark if the GLB asset is missing or fails to decode
+      }
+    }));
   }
 
   dispose(): void {

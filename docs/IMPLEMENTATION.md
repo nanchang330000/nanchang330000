@@ -2,6 +2,14 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## Blender 主角地标资产管线与滕王阁试点（2026-12-22）
+
+- 环境验证：本机 `/Applications/Blender.app` 为 Blender 4.5.18 LTS；无头命令行（`--background --factory-startup --python`）与 glTF 2.0 + Draco 导出均实测可用（探针球体 2880 三角面压缩至 11 KB）。采用脚本化无头构建，产物可复现，不依赖 GUI 或 MCP 插件常驻。
+- 建模脚本：新增 `scripts/blender/build_tengwangge.py`，用 `bmesh` 逐部件建模并按材质合并：两层台座 78 × 56 m、台基 9.5 m、明三暗七三重檐（总高约 57.5 m）、上翘曲线歇山屋面与瓦垄/垂脊/檐角风铃、鸱吻与金色宝顶、斗拱与彩绘额枋、朱红柱列、格扇窗与暖光窗、汉白玉栏杆、抱厦山花与金徽、两侧厢房与双层角亭、匾额、灯笼、青铜鼎、庭院灯与红旗。输出 `web/public/models/lm_tengwangge.glb`：381,440 字节、Draco 压缩、24 个材质网格、89,085 三角面、包络 79.0 × 58.8 × 63.9 m，不内嵌贴图。
+- 加载与回退：新增 `web/src/game/landmarkModels.ts`（`LANDMARK_MODEL_FILES` 映射、`adaptLandmarkModel()` 把 glTF PBR 材质转换为场景统一的 Lambert 材质并保留颜色/自发光/双面，`loadLandmarkModel()` 走 `BASE_URL` 兼容 `/nanchang330000/` 子路径）；`engine.ts` 启动后异步加载并替换滕王阁程序化组，失败或缺失则继续使用原程序化建筑；碰撞仍使用 `content/landmark_colliders.json`，未改动地标 id、POI 计数与动画钩子。
+- 构建、门禁与预览：`make blender-models`（可覆盖 `BLENDER=` 路径）重建 GLB；新增 `scripts/verify-models.py`（GLB 魔数/版本、Draco、无贴图、无空节点、网格/材质/三角面与体积预算、包络与台座对齐）并接入 `make verify-models` 与 `scripts/verify.sh`；新增 `web/src/game/landmarkModels.test.ts` 覆盖 GLB 结构、材质转换与未知 id；`render_world.py` 的 `landmark:` 预览会优先加载映射 GLB 并在 stats 标注 `source: "glb"`，失败回退程序化。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`2c05aebe2db228d10ac2602464c150c668bdf5f9d2becc358d3585388b92de01`）；`python3 scripts/verify-models.py` 通过（381,440 B / 24 meshes / 24 materials / 89,085 tris / 79.0×58.8×63.9 m）；`vue-tsc --noEmit`、前端全量单测（新增 3 项，共 96 项）、`npm run build`、`budget-check.mjs` 通过；`render_world.py landmark:lm_tengwangge` 输出 `source=glb` 非空；`make up` 后无头 Chrome 实测本地加载 `lm_tengwangge.glb`（381 KB，约 86 ms），滕王阁换为曲线琉璃瓦与细部完整的 Blender 模型；拦截该 GLB 请求后页面仍正常显示程序化回退模型（截图 `/tmp/blender-tengwangge-game.png`、`/tmp/blender-tengwangge-fallback.png`）。
+
 ## 建筑建模升级（2026-12-22）
 
 问题：旧版将 9,202 条 OSM 轮廓压成最小外接矩形并由 `glb_writer.py` 挤出单一盒体（约 10 三角面/栋），12 个地标为少量原始几何体拼装，且缺少模型质量门禁。

@@ -172,17 +172,52 @@ try {
     };
   } else {
     const mod = await import('/__bundle/landmarks.mjs');
-    const g = mod.buildLandmark(id);
-    if (!g) throw new Error('no landmark builder ' + id);
+    let g = null;
+    let source = 'procedural';
+    const file = mod.LANDMARK_MODEL_FILES && mod.LANDMARK_MODEL_FILES[id];
+    if (file) {
+      try {
+        const res = await fetch(`/web/public/${file}`);
+        if (res.ok) {
+          const loader = new GLTFLoader();
+          const draco = new DRACOLoader();
+          draco.setDecoderPath('/web/public/draco/');
+          loader.setDRACOLoader(draco);
+          const buffer = await res.arrayBuffer();
+          const gltf = await loader.parseAsync(buffer, '');
+          g = mod.adaptLandmarkModel(gltf.scene);
+          source = 'glb';
+        }
+      } catch (e) {
+        g = null;
+      }
+    }
+    if (!g) {
+      g = mod.buildLandmark(id);
+      if (!g) throw new Error('no landmark builder ' + id);
+    }
     target.add(g);
     g.updateMatrixWorld(true);
+    if (source === 'glb') {
+      box.setFromObject(g);
+    } else {
+      g.traverse((o) => {
+        if (!o.isMesh) return;
+        for (let p = o; p; p = p.parent) { if (!p.visible) return; }
+        o.geometry.computeBoundingBox();
+        box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+      });
+    }
+    let statsTris = 0, statsMeshes = 0;
     g.traverse((o) => {
       if (!o.isMesh) return;
-      for (let p = o; p; p = p.parent) { if (!p.visible) return; }
-      o.geometry.computeBoundingBox();
-      box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+      statsMeshes++;
+      statsTris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3;
     });
-    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray(), min: box.min.toArray(), max: box.max.toArray() };
+    window.__stats = {
+      source, meshes: statsMeshes, tris: statsTris,
+      box: box.getSize(new THREE.Vector3()).toArray(), min: box.min.toArray(), max: box.max.toArray(),
+    };
   }
   if (mode === 'interior') {
     const im = await import('/__bundle/landmarks.mjs');
@@ -306,6 +341,7 @@ def main() -> int:
         entry = tmp / "entry.ts"
         entry.write_text(
             f'export {{ buildLandmark }} from {json.dumps(str(WEB / "src/game/landmarks.ts"))};\n'
+            f'export {{ LANDMARK_MODEL_FILES, adaptLandmarkModel }} from {json.dumps(str(WEB / "src/game/landmarkModels.ts"))};\n'
             f'export {{ buildBridge }} from {json.dumps(str(WEB / "src/game/bridges.ts"))};\n'
             f'export {{ buildGreenery, buildLawnShowcase }} from {json.dumps(str(WEB / "src/game/greenery.ts"))};\n'
             f'export {{ makeTreeGeometries }} from {json.dumps(str(WEB / "src/game/scenery.ts"))};\n'
