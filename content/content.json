@@ -1717,6 +1717,57 @@
    "min_stay_s": 5,
    "reward": 10,
    "flag": "fireworks_enabled"
+  },
+  {
+   "id": "ev_fireworks_army_day",
+   "name": "八一建军节赣江焰火",
+   "kind": "fireworks",
+   "dates": [
+    "08-01"
+   ],
+   "start": "20:00",
+   "duration_s": 300,
+   "landmark_id": "lm_qiushui_square",
+   "radius_m": 220,
+   "min_stay_s": 5,
+   "reward": 10,
+   "flag": "fireworks_enabled"
+  },
+  {
+   "id": "ev_fireworks_national_day",
+   "name": "国庆赣江烟花",
+   "kind": "fireworks",
+   "dates": [
+    "10-01",
+    "10-02",
+    "10-03",
+    "10-04",
+    "10-05",
+    "10-06",
+    "10-07"
+   ],
+   "start": "20:30",
+   "duration_s": 300,
+   "landmark_id": "lm_qiushui_square",
+   "radius_m": 220,
+   "min_stay_s": 5,
+   "reward": 10,
+   "flag": "fireworks_enabled"
+  },
+  {
+   "id": "ev_fireworks_new_year",
+   "name": "跨年赣江烟花",
+   "kind": "fireworks",
+   "dates": [
+    "12-31"
+   ],
+   "start": "23:30",
+   "duration_s": 1800,
+   "landmark_id": "lm_qiushui_square",
+   "radius_m": 220,
+   "min_stay_s": 5,
+   "reward": 10,
+   "flag": "fireworks_enabled"
   }
  ],
  "dignity_zones": [

@@ -78,6 +78,7 @@ const ui = reactive({
   fountainActive: false,
   flagActive: false,
   fireworksActive: false,
+  fireworksName: '秋水广场周末烟花',
   ferris: false,
   waypoint: null as { x: number; z: number; label: string } | null,
   rideInvite: null as { id: string; fromId: string; nickname: string } | null,
@@ -461,7 +462,7 @@ async function startEngine(): Promise<void> {
     onEventHint: (text) => { ui.eventHint = text ?? ''; },
     onFountainWindow: (active) => { ui.fountainActive = active; },
     onFlagWindow: (active) => { ui.flagActive = active; },
-    onFireworksWindow: (active) => { ui.fireworksActive = active; },
+    onFireworksWindow: (active, name) => { ui.fireworksActive = active; if (name) ui.fireworksName = name; },
     onFerris: (active) => { ui.ferris = active; },
     onBootProgress: (loaded, total) => {
       bootProgress.loaded = loaded;
@@ -768,7 +769,7 @@ window.addEventListener('beforeunload', handleUnload);
         <button class="btn gold sm" @click="engine?.skipFerris()">跳过</button>
       </div>
       <div v-if="ui.fireworksActive && !ui.ferris" class="hud-banner jade" style="top: 132px">
-        <span>秋水广场周末烟花 · 一江两岸</span>
+        <span>{{ ui.fireworksName }} · 一江两岸</span>
         <button class="btn gold sm" @click="openPanel('calendar')">活动日历</button>
       </div>
 

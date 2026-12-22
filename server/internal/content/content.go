@@ -263,6 +263,7 @@ type Event struct {
 	Name       string   `json:"name"`
 	Kind       string   `json:"kind"`
 	Days       []string `json:"days"`
+	Dates      []string `json:"dates,omitempty"`
 	Start      string   `json:"start"`
 	DurationS  int      `json:"duration_s"`
 	LandmarkID string   `json:"landmark_id"`
@@ -411,12 +412,24 @@ type SuburbanRoute struct {
 }
 
 var (
-	usernameRe = regexp.MustCompile(`^[A-Za-z0-9_\p{Han}]{3,16}$`)
-	nicknameRe = regexp.MustCompile(`^[A-Za-z0-9\p{Han}]{3,16}$`)
+	usernameRe  = regexp.MustCompile(`^[A-Za-z0-9_\p{Han}]{3,16}$`)
+	nicknameRe  = regexp.MustCompile(`^[A-Za-z0-9\p{Han}]{3,16}$`)
+	monthDayRe  = regexp.MustCompile(`^(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$`)
+	monthLength = [...]int{31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}
 )
 
 func ValidUsername(v string) bool { return usernameRe.MatchString(v) }
 func ValidNickname(v string) bool { return nicknameRe.MatchString(v) }
+
+// validMonthDay accepts MM-DD calendar dates, allowing 02-29.
+func validMonthDay(s string) bool {
+	if !monthDayRe.MatchString(s) {
+		return false
+	}
+	m := int(s[0]-'0')*10 + int(s[1]-'0')
+	d := int(s[3]-'0')*10 + int(s[4]-'0')
+	return d <= monthLength[m-1]
+}
 
 func Load(path string) (*Pack, error) {
 	raw, err := os.ReadFile(path)
@@ -513,6 +526,14 @@ func (p *Pack) Validate() error {
 		case "fountain", "flag", "fireworks":
 		default:
 			return fmt.Errorf("content: event %s has unknown kind %s", e.ID, e.Kind)
+		}
+		if len(e.Days)+len(e.Dates) == 0 {
+			return fmt.Errorf("content: event %s needs days or dates", e.ID)
+		}
+		for _, d := range e.Dates {
+			if !validMonthDay(d) {
+				return fmt.Errorf("content: event %s has invalid date %s", e.ID, d)
+			}
 		}
 	}
 	zoneIDs := map[string]bool{}
@@ -808,7 +829,7 @@ func (p *Pack) UnlockedMVPStampIDs() []string {
 	return out
 }
 
-// DefaultUniformIDs returns the six school uniforms granted at registration.
+// DefaultUniformIDs returns the school uniforms granted at registration.
 func (p *Pack) DefaultUniformIDs() []string {
 	out := []string{}
 	for _, u := range p.Uniforms {

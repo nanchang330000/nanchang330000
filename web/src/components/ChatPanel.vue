@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSessionStore } from '../stores/session';
 import type { ChatScope } from '../game/presence';
 
@@ -14,6 +14,8 @@ const store = useSessionStore();
 const activeScope = ref<ChatScope>('city');
 const draft = ref('');
 const listEl = ref<HTMLElement | null>(null);
+const pendingSend = ref<{ scope: ChatScope; normalized: string; baseline: number } | null>(null);
+let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
 const selfId = computed(() => store.profile?.account.id ?? '');
 const messages = computed(() => store.chatMessages.filter((m) => m.scope === activeScope.value));
@@ -41,17 +43,59 @@ function switchScope(scope: ChatScope): void {
   scrollToBottom();
 }
 
+function normalizeBody(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function clearPendingTimer(): void {
+  if (pendingTimer) {
+    clearTimeout(pendingTimer);
+    pendingTimer = null;
+  }
+}
+
+function ownMatchCount(scope: ChatScope, normalized: string): number {
+  if (!selfId.value) return 0;
+  return store.chatMessages.filter((m) => m.from === selfId.value && m.scope === scope && normalizeBody(m.body) === normalized).length;
+}
+
+function resolvePendingSend(): void {
+  const pending = pendingSend.value;
+  if (!pending) return;
+  if (ownMatchCount(pending.scope, pending.normalized) > pending.baseline) {
+    if (normalizeBody(draft.value) === pending.normalized) draft.value = '';
+    pendingSend.value = null;
+    clearPendingTimer();
+  }
+}
+
 function submit(): void {
   const trimmed = draft.value.trim();
   if (!trimmed || !store.isLoggedIn || !props.connected) return;
+  const normalized = normalizeBody(trimmed);
+  pendingSend.value = { scope: activeScope.value, normalized, baseline: ownMatchCount(activeScope.value, normalized) };
+  clearPendingTimer();
+  pendingTimer = setTimeout(() => {
+    pendingSend.value = null;
+    pendingTimer = null;
+  }, 8000);
   emit('send', activeScope.value, trimmed);
-  draft.value = '';
   store.clearChatError();
   scrollToBottom();
 }
 
-watch(() => messages.value.length, () => scrollToBottom());
+watch(() => store.chatMessages.length, () => {
+  resolvePendingSend();
+  scrollToBottom();
+});
+watch(() => store.chatError?.at, () => {
+  if (store.chatError) {
+    pendingSend.value = null;
+    clearPendingTimer();
+  }
+});
 onMounted(() => scrollToBottom());
+onBeforeUnmount(clearPendingTimer);
 </script>
 
 <template>

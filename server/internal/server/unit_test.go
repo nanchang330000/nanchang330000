@@ -375,6 +375,15 @@ func TestContentPackIntegrity(t *testing.T) {
 	if ev, ok := p.Event("ev_fireworks_sat"); !ok || ev.Kind != "fireworks" || ev.Start != "20:30" || len(ev.Days) != 1 || ev.Days[0] != "sat" {
 		t.Errorf("fireworks event unexpected: %+v", ev)
 	}
+	if ev, ok := p.Event("ev_fireworks_army_day"); !ok || ev.Kind != "fireworks" || ev.Start != "20:00" || len(ev.Dates) != 1 || ev.Dates[0] != "08-01" {
+		t.Errorf("army day fireworks event unexpected: %+v", ev)
+	}
+	if ev, ok := p.Event("ev_fireworks_national_day"); !ok || ev.Kind != "fireworks" || ev.Start != "20:30" || len(ev.Dates) != 7 || ev.Dates[0] != "10-01" || ev.Dates[6] != "10-07" {
+		t.Errorf("national day fireworks event unexpected: %+v", ev)
+	}
+	if ev, ok := p.Event("ev_fireworks_new_year"); !ok || ev.Kind != "fireworks" || ev.Start != "23:30" || ev.DurationS != 1800 || len(ev.Dates) != 1 || ev.Dates[0] != "12-31" {
+		t.Errorf("new year fireworks event unexpected: %+v", ev)
+	}
 	if _, ok := p.RideableSegment("ms_qiushui", "ms_tengwangge"); !ok {
 		t.Error("missing rideable segment qiushui->tengwangge")
 	}
@@ -488,5 +497,36 @@ func TestEventWindowFireworks(t *testing.T) {
 	sun := time.Date(2026, 12, 27, 20, 31, 0, 0, cst)
 	if eventActive(ev, sun) {
 		t.Error("fireworks should not be active on Sunday")
+	}
+}
+
+func TestEventWindowDates(t *testing.T) {
+	nat := content.Event{ID: "ev_fireworks_national_day", Kind: "fireworks",
+		Dates: []string{"10-01", "10-02", "10-03", "10-04", "10-05", "10-06", "10-07"}, Start: "20:30", DurationS: 300}
+	if !eventActive(nat, time.Date(2026, 10, 3, 20, 30, 0, 0, cst)) {
+		t.Error("national day fireworks should be active 2026-10-03 20:30")
+	}
+	if eventActive(nat, time.Date(2026, 10, 3, 20, 35, 1, 0, cst)) {
+		t.Error("national day fireworks should end after 20:35")
+	}
+	if _, _, dayOK := eventWindow(nat, time.Date(2026, 10, 8, 20, 30, 0, 0, cst)); dayOK {
+		t.Error("national day fireworks date rule should not match 10-08")
+	}
+	if eventActive(nat, time.Date(2026, 10, 8, 20, 31, 0, 0, cst)) {
+		t.Error("national day fireworks should be inactive on 10-08")
+	}
+	army := content.Event{ID: "ev_fireworks_army_day", Kind: "fireworks", Dates: []string{"08-01"}, Start: "20:00", DurationS: 300}
+	if !eventActive(army, time.Date(2026, 8, 1, 20, 5, 0, 0, cst)) {
+		t.Error("army day fireworks should be active 2026-08-01 20:05")
+	}
+	ny := content.Event{ID: "ev_fireworks_new_year", Kind: "fireworks", Dates: []string{"12-31"}, Start: "23:30", DurationS: 1800}
+	if !eventActive(ny, time.Date(2026, 12, 31, 23, 45, 0, 0, cst)) {
+		t.Error("new year fireworks should be active 2026-12-31 23:45")
+	}
+	if _, _, dayOK := eventWindow(ny, time.Date(2027, 1, 1, 0, 0, 0, 0, cst)); dayOK {
+		t.Error("new year fireworks date rule should not match 2027-01-01 00:00")
+	}
+	if eventActive(ny, time.Date(2027, 1, 1, 0, 0, 0, 0, cst)) {
+		t.Error("new year fireworks should be inactive 2027-01-01 00:00")
 	}
 }

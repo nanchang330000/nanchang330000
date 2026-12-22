@@ -24,12 +24,23 @@ func eventWindow(ev content.Event, now time.Time) (start, end time.Time, ok bool
 		time.Monday: "mon", time.Tuesday: "tue", time.Wednesday: "wed", time.Thursday: "thu",
 		time.Friday: "fri", time.Saturday: "sat", time.Sunday: "sun",
 	}
+	dayMatches := false
 	for _, d := range ev.Days {
 		if d == dayNames[weekday] {
-			return start, end, true
+			dayMatches = true
+			break
 		}
 	}
-	return start, end, false
+	if !dayMatches {
+		monthDay := lt.Format("01-02")
+		for _, d := range ev.Dates {
+			if d == monthDay {
+				dayMatches = true
+				break
+			}
+		}
+	}
+	return start, end, dayMatches
 }
 
 func eventActive(ev content.Event, now time.Time) bool {
@@ -45,11 +56,24 @@ func (s *Server) handleEventAttend(c *gin.Context) {
 		s.attendEvent(c, ev.ID)
 		return
 	}
-	for _, ev := range s.content.Events {
-		if ev.Kind == key {
+	now := time.Now()
+	var first *content.Event
+	for i := range s.content.Events {
+		ev := &s.content.Events[i]
+		if ev.Kind != key {
+			continue
+		}
+		if first == nil {
+			first = ev
+		}
+		if eventActive(*ev, now) {
 			s.attendEvent(c, ev.ID)
 			return
 		}
+	}
+	if first != nil {
+		s.attendEvent(c, first.ID)
+		return
 	}
 	fail(c, 404, "not_found", "活动不存在")
 }
