@@ -20,9 +20,9 @@
 
 验证结果（本机，2026-12-22）：
 - `python3 pipeline/build_world.py`（Draco 89/89 瓦片）：`world_version=aca5c9862240`、`content_version=576f81d4f967`；9,082 栋（轮廓保留 9,073 / OBB 回落 9，非矩形 23.3%，坡屋顶 8.9%，塔楼 16.5%，10 种立面风格、7 种屋型，真实 OSM 高度/层数 325 栋）；总三角面 1,450,370（约 160/栋，旧版约 10/栋），单瓦片最大 52,832 / 150,000；GLB 合计 6.60 MB（Draco），JSON 瓦片约 2.12 MB，每瓦片 1 张贴图（最大 6.2 KB，全量 0.36 MB）；`verify-world.py` 通过。
-- `python3 -m unittest discover -s pipeline -p 'test_*.py'`：17 项通过。
-- `web`：`vue-tsc --noEmit` 通过；`npm run test`（24 项 Vitest）通过；`npm run build` 通过；`node scripts/budget-check.mjs` 通过；`python3 scripts/verify-content.py` 通过（ids=141, pois=60）。
-- 视觉核对：`scripts/render_world.py` 渲染 t_5_4 / t_7_4 / t_2_2 三个瓦片与 12 个地标（改前基线 `/tmp/nc-before/`），确认真实轮廓、坡屋顶、屋顶设备、商铺底层、玻璃幕墙塔楼与地标原型辨识度。
+- `python3 -m unittest discover -s pipeline -p 'test_*.py'`：18 项通过。
+- `web`：`vue-tsc --noEmit` 通过；`npm run test -- --run`（41 项 Vitest）通过；`npm run build` 通过；`node scripts/budget-check.mjs` 通过；`python3 scripts/verify-content.py` 通过（ids=141, pois=60）。
+- 视觉核对：`scripts/render_world.py` 渲染 t_5_4 / t_7_4 / t_2_2 三个瓦片、12 个地标、3 辆载具与 2 个公寓室内（`all vehicle:... interior:...` 共 21 张，全部非空并通过空白检测），确认真实轮廓、坡屋顶、屋顶设备、商铺底层、玻璃幕墙塔楼、地标原型辨识度、载具比例与室内构图。
 
 ## 碰撞与防穿透修复（2026-12-22）
 
@@ -34,6 +34,14 @@
 - 静态不穿插：`pipeline/build_world.py` 读取同一张地标碰撞表，剔除与地标实体、夜市摊位、码头重叠的 OSM 建筑（OBB-SAT / OBB-Circle 精确判定，外扩 1 m），重建世界包后建筑 9,082 → 9,068，`world_version=6780a43e5f2a`、`content_version=576f81d4f967`，`verify-world.py` 通过。
 - 载具停靠：呼叫、召回、下车统一使用 `placeVehicleNear()` 在周围 8 个方向与多圈半径中找不压建筑/道具/玩家的空位；停放载具本身是实体碰撞体，仅骑乘时取消。
 - 防回归门禁：`web/src/game/collision.test.ts`（35 项总 Web 单测中含碰撞 8 项，实际读取 `world-build/` 审计地标/夜市不与 OSM 建筑重叠、12 处 `approach` 可达且走向中心不穿透、真实瓦片建筑不可穿越、出生点不在碰撞体内）与 `pipeline/test_world_model.py` 第 18 项（碰撞表覆盖与剔除命中）；`AGENTS.md` 增补碰撞契约。`vue-tsc --noEmit`、`npm run test -- --run`、`npm run build`、`budget-check.mjs`、`verify-world.py` 均通过。
+
+## 街景氛围、3D 展车厅与可进入公寓（2026-12-22）
+
+- 街景：`web/src/game/streetscape.ts` 生成合并的人行道铺装、主干道虚线中线与宽路缘石边线、按瓦片实例化的路灯与暖光光晕（避开地标/摊位/夜市/码头/站牌/出生点与水域，按 OSM 建筑过滤）；`engine.ts` 随瓦片流式加载、卸载释放，并把路灯圆形碰撞体加入 `nearbyColliders`。实测全城 3,992 盏灯分布在 92 个瓦片，0 盏入水或压到出生点。
+- 载具：`web/src/game/vehicleModels.ts` 程序化生成共享电单车、小电驴与洪城小卡（车架、座椅、车筐、车灯、车窗、行李架、轮毂等）；世界内骑乘模型与 `VehicleShowroom.vue` 3D 展车厅共用。`ShopPanel.vue` 改为 `panel wide` 两栏，点击载具切换展台，展台可拖动旋转。
+- 公寓：`web/src/game/interiorScene.ts` 与 `ApartmentInterior.vue` 实现第一人称可拖动环视的公寓室内（木地板、沙发、茶几茶具、电视墙、餐桌、绿植、吊灯、窗外赣江与滕王阁/双子塔/南昌之星天际线、第一人称手臂）；楼下按 E 或车库面板「进入住所」打开，Esc 或「出门」返回。
+- 视觉回归门禁：`scripts/render_world.py` 改由 `scripts/cdp_shot.mjs` 通过 Chrome DevTools 协议等待 `window.__renderDone` 并检测画布像素方差，空白或报错判 FAIL；修复了 Chrome CLI 后备路径因 `--virtual-time-budget` 抢在 Draco 异步解码前截图导致瓦片全空白却判 ok 的问题；新增 `vehicle:` / `interior:` 渲染模式。
+- 验证：`vue-tsc --noEmit`、`npm run test -- --run`（41 项，新增 `streetscape.test.ts` 4 项与 `vehicleModels.test.ts` 2 项）、`npm run build`、`budget-check.mjs`（首屏入口 JS gzip 308 KB、首屏 1.29 MB）、`python3 -m unittest discover -s pipeline -p 'test_*.py'`（18 项）、`verify-world.py` 通过；`render_world.py` 21 张全部非空。未做整局游戏内截图（本地容器栈未启动），街景与组件的最终观感待联机环境复核。
 
 ## 模块对照
 

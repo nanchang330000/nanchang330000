@@ -1,10 +1,17 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import type { Apartment } from '../game/contentTypes';
+import VehicleShowroom from './VehicleShowroom.vue';
 
 const store = useSessionStore();
-const emit = defineEmits<{ (e: 'close'): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'enter-apartment', apartment: Apartment): void }>();
 const busy = ref('');
+const selectedVehicleId = ref(store.activeVehicleId || store.content?.vehicles[0]?.id || '');
+const previewVehicle = computed(() => {
+  const list = store.content?.vehicles ?? [];
+  return list.find((v) => v.id === selectedVehicleId.value) ?? list[0] ?? null;
+});
 
 function owned(itemId: string, kind: string): boolean {
   const inv = store.saveState?.inventory;
@@ -29,6 +36,7 @@ async function buy(itemId: string): Promise<void> {
 
 function setActiveVehicle(id: string): void {
   store.updateSave((s) => { s.inventory.active_vehicle = id; });
+  selectedVehicleId.value = id;
   store.toast('已设为当前载具', 'success');
 }
 
@@ -36,11 +44,15 @@ function setActiveApartment(id: string): void {
   store.updateSave((s) => { s.home.apartment_id = id; });
   store.toast('已设为当前住所', 'success');
 }
+
+function enterApartment(apartment: Apartment): void {
+  emit('enter-apartment', apartment);
+}
 </script>
 
 <template>
   <div class="panel-layer" @click.self="emit('close')">
-    <div class="panel card">
+    <div class="panel card wide">
       <div class="panel-head">
         <div>
           <h2>车库与公寓</h2>
@@ -48,39 +60,111 @@ function setActiveApartment(id: string): void {
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
-      <h3>载具</h3>
-      <div class="list">
-        <div v-for="v in store.content?.vehicles ?? []" :key="v.id" class="list-item">
-          <div>
-            <div style="font-weight: 800">{{ v.name }} <span class="chip">{{ v.max_speed_kmh }} km/h</span></div>
-            <div class="muted" style="font-size: 12px">{{ v.kind === 'car' ? '原创小型车，街机手感' : '电单车，穿街走巷最方便' }}</div>
+      <div class="garage-grid">
+        <section class="garage-stage">
+          <VehicleShowroom
+            v-if="previewVehicle"
+            :key="previewVehicle.id"
+            :vehicle-id="previewVehicle.id"
+            :kind="previewVehicle.kind"
+          />
+          <div class="garage-stage-meta">
+            <div>
+              <div class="garage-vehicle-name">{{ previewVehicle?.name }}</div>
+              <div class="muted garage-vehicle-desc">{{ previewVehicle?.kind === 'car' ? '原创小型车，街机手感' : '电单车，穿街走巷最方便' }}</div>
+            </div>
+            <span class="chip">{{ previewVehicle?.max_speed_kmh }} km/h</span>
           </div>
-          <div class="row">
-            <template v-if="owned(v.id, 'vehicle')">
-              <span v-if="store.activeVehicleId === v.id" class="chip jade">当前载具</span>
-              <button v-else class="btn ghost sm" @click="setActiveVehicle(v.id)">设为当前</button>
-            </template>
-            <button v-else class="btn gold sm" :disabled="busy !== ''" @click="buy(v.id)">{{ v.price }} 洪城币购买</button>
+        </section>
+        <section class="garage-lists">
+          <h3>载具</h3>
+          <div class="list">
+            <div
+              v-for="v in store.content?.vehicles ?? []"
+              :key="v.id"
+              class="list-item vehicle-row"
+              :class="{ selected: v.id === selectedVehicleId }"
+              @click="selectedVehicleId = v.id"
+            >
+              <div>
+                <div style="font-weight: 800">{{ v.name }} <span class="chip">{{ v.max_speed_kmh }} km/h</span></div>
+                <div class="muted" style="font-size: 12px">{{ v.kind === 'car' ? '原创小型车，街机手感' : '电单车，穿街走巷最方便' }}</div>
+              </div>
+              <div class="garage-actions">
+                <template v-if="owned(v.id, 'vehicle')">
+                  <span v-if="store.activeVehicleId === v.id" class="chip jade">当前载具</span>
+                  <button v-else class="btn ghost sm" @click.stop="setActiveVehicle(v.id)">设为当前</button>
+                </template>
+                <button v-else class="btn gold sm" :disabled="busy !== ''" @click.stop="buy(v.id)">{{ v.price }} 洪城币购买</button>
+              </div>
+            </div>
           </div>
-        </div>
+          <h3>公寓</h3>
+          <div class="list">
+            <div v-for="a in store.content?.apartments ?? []" :key="a.id" class="list-item">
+              <div>
+                <div style="font-weight: 800">{{ a.name }}</div>
+                <div class="muted" style="font-size: 12px">可进入的第一人称江景房间，窗外是赣江与滕王阁</div>
+              </div>
+              <div class="garage-actions">
+                <template v-if="owned(a.id, 'apartment')">
+                  <button class="btn jade sm" @click="enterApartment(a)">进入住所</button>
+                  <span v-if="store.saveState?.home.apartment_id === a.id" class="chip jade">当前住所</span>
+                  <button v-else class="btn ghost sm" @click="setActiveApartment(a.id)">设为住所</button>
+                </template>
+                <button v-else class="btn gold sm" :disabled="busy !== ''" @click="buy(a.id)">{{ a.price }} 洪城币升级</button>
+              </div>
+            </div>
+          </div>
+          <p class="hint" style="margin-top: 12px">按 G 打开车库；站在楼下按 E 也能直接回家。</p>
+        </section>
       </div>
-      <h3>公寓</h3>
-      <div class="list">
-        <div v-for="a in store.content?.apartments ?? []" :key="a.id" class="list-item">
-          <div>
-            <div style="font-weight: 800">{{ a.name }}</div>
-            <div class="muted" style="font-size: 12px">江景公寓，楼上能看到赣江与滕王阁</div>
-          </div>
-          <div class="row">
-            <template v-if="owned(a.id, 'apartment')">
-              <span v-if="store.saveState?.home.apartment_id === a.id" class="chip jade">当前住所</span>
-              <button v-else class="btn ghost sm" @click="setActiveApartment(a.id)">设为住所</button>
-            </template>
-            <button v-else class="btn gold sm" :disabled="busy !== ''" @click="buy(a.id)">{{ a.price }} 洪城币升级</button>
-          </div>
-        </div>
-      </div>
-      <p class="hint" style="margin-top: 12px">按 G 打开车库（在设置面板中也有入口）。</p>
     </div>
   </div>
 </template>
+
+<style scoped>
+.garage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 22px;
+  align-items: start;
+}
+.garage-stage-meta {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 0 4px;
+}
+.garage-vehicle-name {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: .02em;
+}
+.garage-vehicle-desc { font-size: 12.5px; margin-top: 3px; }
+.garage-lists h3:first-child { margin-top: 2px; }
+.vehicle-row {
+  cursor: pointer;
+  transition: border-color 150ms ease, box-shadow 160ms ease, background-color 150ms ease;
+}
+.vehicle-row.selected {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink), var(--shadow-sm);
+  background: #fff;
+}
+.garage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 820px) {
+  .garage-grid { grid-template-columns: 1fr; gap: 16px; }
+  .vehicle-row { flex-wrap: wrap; }
+  .garage-actions { justify-content: flex-start; }
+}
+</style>
