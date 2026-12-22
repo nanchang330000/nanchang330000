@@ -1,4 +1,4 @@
-import type { CreatorSubmissionView, LeaderboardData, LeagueData, MailItem, PassData, Profile, SaveState, SocialMessage, SocialOverview, SuburbanRouteView, WorldCommand } from '../game/contentTypes';
+import type { CreatorSubmissionView, DailyData, LeaderboardData, LeagueData, MailItem, PassData, Profile, SaveState, SocialMessage, SocialOverview, SuburbanRouteView, WorldCommand } from '../game/contentTypes';
 
 export class ApiError extends Error {
   status: number;
@@ -109,6 +109,9 @@ export const api = {
   creatorFeed: () => request<{ submissions: CreatorSubmissionView[] }>('/creator/feed'),
   creatorMine: () => request<{ submissions: CreatorSubmissionView[] }>('/creator/submissions'),
   creatorSubmit: (kind: string, title: string, payload: Record<string, unknown>) => post<{ id: string; status: string }>('/creator/submissions', { kind, title, payload }),
+  daily: () => request<DailyData>('/daily'),
+  dailyCheckin: () => post<{ checked_in: boolean; duplicate: boolean; day: string; streak: number; reward: number; wallet: { balance: number } }>('/daily/checkin'),
+  claimDailyCommission: (id: string) => post<{ commission_id: string; claimed: boolean; day: string; reward: number; wallet: { balance: number } }>(`/daily/commissions/${encodeURIComponent(id)}/claim`),
   trackEvents: (anon_id: string, events: { event_id: string; name: string; anon_id: string; client_ts: string; props: Record<string, unknown> }[]) => post<{ accepted: number; duplicates: number }>('/analytics/events', { anon_id, events }),
   clientError: (payload: { message: string; stack: string; app_build: string; world_version: string; actor?: string; fatal?: boolean }) => post<void>('/client-errors', payload),
 };

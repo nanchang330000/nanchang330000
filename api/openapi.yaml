@@ -732,6 +732,29 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
+  /api/v1/daily:
+    get:
+      summary: daily check-in streak and commissions
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '401': {description: unauthorized}
+  /api/v1/daily/checkin:
+    post:
+      summary: claim daily check-in streak reward
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '401': {description: unauthorized}
+  /api/v1/daily/commissions/{id}/claim:
+    post:
+      summary: claim reward for a completed daily commission
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '401': {description: unauthorized}
+        '404': {description: not_found}
+        '409': {description: conflict}
 components:
   securitySchemes:
     residentSessionCookie: {type: apiKey, in: cookie, name: nc_sid}
