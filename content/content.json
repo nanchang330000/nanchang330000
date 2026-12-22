@@ -1100,6 +1100,38 @@
    "max_speed_kmh": 52,
    "kind": "car",
    "is_default_owned": false
+  },
+  {
+   "id": "vh_ganjiang_cruiser",
+   "name": "赣江巡航电摩",
+   "price": 2600,
+   "max_speed_kmh": 44,
+   "kind": "ebike",
+   "is_default_owned": false
+  },
+  {
+   "id": "vh_hongcheng_xl",
+   "name": "洪城长轴轿车",
+   "price": 4200,
+   "max_speed_kmh": 58,
+   "kind": "car",
+   "is_default_owned": false
+  },
+  {
+   "id": "vh_hongdu_rs",
+   "name": "洪都风驰轿跑",
+   "price": 7600,
+   "max_speed_kmh": 66,
+   "kind": "car",
+   "is_default_owned": false
+  },
+  {
+   "id": "vh_yuzhang_gt",
+   "name": "豫章旗舰 GT",
+   "price": 12800,
+   "max_speed_kmh": 74,
+   "kind": "car",
+   "is_default_owned": false
   }
  ],
  "apartments": [
@@ -1338,6 +1370,48 @@
      "name": "赣江鳜鱼",
      "rarity": "珍稀",
      "hint": "老南昌说的“桂花鱼”"
+    },
+    {
+     "id": "fish_catfish",
+     "name": "赣江鲶鱼",
+     "rarity": "普通",
+     "hint": "夜里贴着江底慢慢游"
+    },
+    {
+     "id": "fish_yellow",
+     "name": "黄颡鱼",
+     "rarity": "普通",
+     "hint": "背鳍一竖就咬钩"
+    },
+    {
+     "id": "fish_grasscarp",
+     "name": "赣江草鱼",
+     "rarity": "普通",
+     "hint": "爱在岸边啃水草"
+    },
+    {
+     "id": "fish_bighead",
+     "name": "花鲢",
+     "rarity": "少见",
+     "hint": "成群浮在水面滤食"
+    },
+    {
+     "id": "fish_xenocypris",
+     "name": "黄尾鲴",
+     "rarity": "少见",
+     "hint": "尾鳍一抹金黄，出水快"
+    },
+    {
+     "id": "fish_longbarbel",
+     "name": "江团",
+     "rarity": "珍稀",
+     "hint": "石缝里的无鳞老客"
+    },
+    {
+     "id": "fish_golden",
+     "name": "金鳞锦鲤",
+     "rarity": "传说",
+     "hint": "月色下鳞光一闪，可遇不可求"
     }
    ],
    "reward_bands": [
@@ -1631,6 +1705,80 @@
    "currency": "HCC",
    "name": "赣江烟雨挂画",
    "desc": "水墨赣江、八一大桥与小舟，挂进两套公寓的客厅。"
+  },
+  {
+   "item_id": "vh_banfen_delivery",
+   "kind": "vehicle",
+   "price": 300,
+   "currency": "HCC",
+   "name": "拌粉外卖电驴"
+  },
+  {
+   "item_id": "vh_hongcheng_gt",
+   "kind": "vehicle",
+   "price": 1500,
+   "currency": "HCC",
+   "name": "洪城熊猫 GT"
+  },
+  {
+   "item_id": "vh_ganjiang_cruiser",
+   "kind": "vehicle",
+   "price": 2600,
+   "currency": "HCC",
+   "name": "赣江巡航电摩"
+  },
+  {
+   "item_id": "vh_hongcheng_xl",
+   "kind": "vehicle",
+   "price": 4200,
+   "currency": "HCC",
+   "name": "洪城长轴轿车"
+  },
+  {
+   "item_id": "vh_hongdu_rs",
+   "kind": "vehicle",
+   "price": 7600,
+   "currency": "HCC",
+   "name": "洪都风驰轿跑"
+  },
+  {
+   "item_id": "vh_yuzhang_gt",
+   "kind": "vehicle",
+   "price": 12800,
+   "currency": "HCC",
+   "name": "豫章旗舰 GT"
+  },
+  {
+   "item_id": "decor_teaset",
+   "kind": "decor",
+   "price": 240,
+   "currency": "HCC",
+   "name": "青瓷茶具",
+   "desc": "龙泉青瓷一壶四杯，摆在餐桌上做待客的门面。"
+  },
+  {
+   "item_id": "decor_aquarium",
+   "kind": "decor",
+   "price": 420,
+   "currency": "HCC",
+   "name": "赣江鱼缸",
+   "desc": "带灯的小鱼缸，几条金鳞在客厅里慢慢游。"
+  },
+  {
+   "item_id": "decor_clock",
+   "kind": "decor",
+   "price": 320,
+   "currency": "HCC",
+   "name": "洪城座钟",
+   "desc": "老洪城的木壳座钟，整点会轻轻敲一声。"
+  },
+  {
+   "item_id": "decor_bonsai",
+   "kind": "decor",
+   "price": 280,
+   "currency": "HCC",
+   "name": "香樟盆景",
+   "desc": "一盆袖珍香樟，把南昌的市树搬进客厅角落。"
   }
  ],
  "titles": [
@@ -1839,7 +1987,51 @@
     "z": 2396.0
    },
    "yaw": -1.1781,
-   "intro": "赣江东岸、滕王阁码头旁的木质钓台。入夜后对岸红谷滩灯火倒映江面，适合守鲤鱼与鳜鱼。"
+   "intro": "赣江东岸、滕王阁码头旁的木质钓台。入夜后对岸红谷滩灯火倒映江面，适合守鲤鱼与鳜鱼。",
+   "slots": [
+    {
+     "id": "fish_tengwangge_west",
+     "name": "西侧木台",
+     "intro": "正对滕王阁西山墙的木台，脚下江水回旋，是守长竿的好位置。",
+     "fish": [
+      "fish_carp",
+      "fish_crucian",
+      "fish_catfish",
+      "fish_yellow",
+      "fish_bream",
+      "fish_mandarin",
+      "fish_golden"
+     ]
+    },
+    {
+     "id": "fish_tengwangge_pier",
+     "name": "码头石阶",
+     "intro": "码头石阶尽头的下风口，江面平静，适合钓底。",
+     "fish": [
+      "fish_carp",
+      "fish_crucian",
+      "fish_grasscarp",
+      "fish_bream",
+      "fish_culter",
+      "fish_mandarin",
+      "fish_longbarbel"
+     ]
+    },
+    {
+     "id": "fish_tengwangge_shoal",
+     "name": "芦苇浅滩",
+     "intro": "阁后芦苇浅滩，水流平缓，小鱼成群。",
+     "fish": [
+      "fish_carp",
+      "fish_crucian",
+      "fish_yellow",
+      "fish_bighead",
+      "fish_culter",
+      "fish_xenocypris",
+      "fish_longbarbel"
+     ]
+    }
+   ]
   },
   {
    "id": "fish_qiushui",
@@ -1849,7 +2041,52 @@
     "z": 2256.9
    },
    "yaw": 0.7854,
-   "intro": "红谷滩秋水广场东侧江岸，正对滕王阁与周末烟花。夜晚江面开阔，翘嘴鲌常来追光。"
+   "intro": "红谷滩秋水广场东侧江岸，正对滕王阁与周末烟花。夜晚江面开阔，翘嘴鲌常来追光。",
+   "slots": [
+    {
+     "id": "fish_qiushui_terrace",
+     "name": "观景平台",
+     "intro": "秋水广场东侧观景平台，正对一江两岸灯光。",
+     "fish": [
+      "fish_carp",
+      "fish_crucian",
+      "fish_grasscarp",
+      "fish_bream",
+      "fish_culter",
+      "fish_bighead",
+      "fish_mandarin",
+      "fish_longbarbel"
+     ]
+    },
+    {
+     "id": "fish_qiushui_bank",
+     "name": "烟花堤岸",
+     "intro": "周末看烟花的堤岸，江面开阔，翘嘴常来追光。",
+     "fish": [
+      "fish_crucian",
+      "fish_yellow",
+      "fish_catfish",
+      "fish_bream",
+      "fish_xenocypris",
+      "fish_culter",
+      "fish_mandarin"
+     ]
+    },
+    {
+     "id": "fish_qiushui_steps",
+     "name": "亲水石阶",
+     "intro": "亲水石阶贴着水面，适合快竿抽鲢鳙。",
+     "fish": [
+      "fish_carp",
+      "fish_crucian",
+      "fish_grasscarp",
+      "fish_bighead",
+      "fish_xenocypris",
+      "fish_catfish",
+      "fish_longbarbel"
+     ]
+    }
+   ]
   },
   {
    "id": "fish_ncstar",
@@ -1859,7 +2096,53 @@
     "z": 5193.6
    },
    "yaw": 1.1781,
-   "intro": "南昌之星摩天轮下的江湾钓台。摩天轮灯光落在水面上，鲫鱼与鳊鱼常来光顾。"
+   "intro": "南昌之星摩天轮下的江湾钓台。摩天轮灯光落在水面上，鲫鱼与鳊鱼常来光顾。",
+   "slots": [
+    {
+     "id": "fish_ncstar_wheel",
+     "name": "摩天轮下",
+     "intro": "摩天轮正下方的钓位，彩色灯光落满江湾。",
+     "fish": [
+      "fish_crucian",
+      "fish_bream",
+      "fish_culter",
+      "fish_bighead",
+      "fish_yellow",
+      "fish_xenocypris",
+      "fish_catfish"
+     ]
+    },
+    {
+     "id": "fish_ncstar_bay",
+     "name": "江湾回水",
+     "intro": "江湾回水处水流缓慢，鱼群爱在此歇脚。",
+     "fish": [
+      "fish_carp",
+      "fish_crucian",
+      "fish_grasscarp",
+      "fish_bream",
+      "fish_culter",
+      "fish_bighead",
+      "fish_xenocypris",
+      "fish_mandarin"
+     ]
+    },
+    {
+     "id": "fish_ncstar_reed",
+     "name": "芦苇湾",
+     "intro": "下游芦苇湾，水草丰茂，夜里有大物出没。",
+     "fish": [
+      "fish_carp",
+      "fish_catfish",
+      "fish_yellow",
+      "fish_grasscarp",
+      "fish_longbarbel",
+      "fish_mandarin",
+      "fish_xenocypris",
+      "fish_bighead"
+     ]
+    }
+   ]
   }
  ],
  "riddle_spots": [

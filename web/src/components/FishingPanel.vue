@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useSessionStore, type MinigameResult } from '../stores/session';
 import { playTone } from '../game/audio';
 import { isHotspotActive } from '../game/hotspot';
 import { exportFishingCard } from '../share/fishingCard';
 import {
-  biteQuality, biteStartMs, FISHING_ALL_BONUS, FISHING_ATTEMPTS, FISHING_GOOD_MS, FISHING_PERFECT_MS,
+  biteQuality, biteStartMs, cstDayString, dailyFishingPool, FISHING_ALL_BONUS, FISHING_ATTEMPTS, FISHING_GOOD_MS, FISHING_PERFECT_MS,
   FISHING_POINTS, fishingQualityLabel, fishingScore, mulberry32, seededShuffle, type FishingOutcome,
 } from '../game/fishing';
 
@@ -14,6 +14,42 @@ const emit = defineEmits<{ (e: 'close'): void }>();
 const store = useSessionStore();
 const cfg = computed(() => store.content!.minigames.mg_fishing);
 const fishList = computed(() => cfg.value.fish ?? []);
+const fishById = computed(() => new Map(fishList.value.map((f) => [f.id, f])));
+const spot = computed(() => (store.content?.fishing_spots ?? []).find((s) => s.id === props.spotId) ?? null);
+const spotsSlots = computed(() => spot.value?.slots ?? []);
+const selectedSlotId = ref(spotsSlots.value[0]?.id ?? '');
+watch(spotsSlots, (list) => {
+  if (!list.some((s) => s.id === selectedSlotId.value)) selectedSlotId.value = list[0]?.id ?? '';
+});
+const selectedSlot = computed(() => spotsSlots.value.find((s) => s.id === selectedSlotId.value) ?? spotsSlots.value[0] ?? null);
+const todayDay = computed(() => cstDayString(new Date(nowTick.value + store.serverOffsetMs)));
+const localDailyIds = computed(() => {
+  const sl = selectedSlot.value;
+  const sp = spot.value;
+  if (!sl || !sp) return [];
+  return dailyFishingPool(sl.fish, todayDay.value, sp.id, sl.id);
+});
+const localDailyFish = computed(() => localDailyIds.value
+  .map((id) => fishById.value.get(id))
+  .filter((f): f is NonNullable<typeof f> => !!f));
+const roundPool = ref<string[] | null>(null);
+const roundFish = computed(() => {
+  if (roundPool.value && roundPool.value.length) {
+    const picked = roundPool.value
+      .map((id) => fishById.value.get(id))
+      .filter((f): f is NonNullable<typeof f> => !!f);
+    if (picked.length) return picked;
+  }
+  if (localDailyFish.value.length) return localDailyFish.value;
+  return fishList.value;
+});
+const caughtMap = computed(() => store.fishingCaught);
+const compendium = computed(() => fishList.value.map((f) => ({
+  ...f,
+  caught: !!caughtMap.value[f.id],
+  entry: caughtMap.value[f.id],
+})));
+const caughtCount = computed(() => Object.keys(caughtMap.value).filter((id) => fishById.value.has(id)).length);
 const ATTEMPTS = computed(() => cfg.value.attempts ?? FISHING_ATTEMPTS);
 const WINDOW_MS = computed(() => cfg.value.bite_window_ms ?? 1600);
 const SLOT_MS = computed(() => cfg.value.slot_ms ?? 5200);
@@ -23,12 +59,12 @@ type Phase = 'intro' | 'playing' | 'submitting' | 'result' | 'error';
 interface OutcomeNotice { attempt: number; outcome: FishingOutcome; fishName: string; at: number; early?: boolean }
 
 const phase = ref<Phase>('intro');
+const nowTick = ref(Date.now());
 const errorText = ref('');
 const sessionId = ref<string | null>(null);
 const exporting = ref(false);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
 const lastOutcome = ref<OutcomeNotice | null>(null);
-const nowTick = ref(Date.now());
 const best = computed(() => store.bestScoreOf('mg_fishing'));
 
 const S = reactive({
@@ -55,8 +91,10 @@ const timePct = computed(() => Math.max(0, Math.min(100, (remaining.value / (cfg
 const bitePct = computed(() => Math.max(0, Math.min(100, (S.biteElapsed / WINDOW_MS.value) * 100)));
 const caught = computed(() => S.outcomes.filter((o) => o && o !== 'miss').length);
 const liveScore = computed(() => fishingScore(S.outcomes.map((o) => o ?? 'miss')));
-const activeFish = computed(() => fishList.value[S.order[S.activeIdx] ?? -1] ?? null);
+const activeFish = computed(() => roundFish.value[S.order[S.activeIdx] ?? -1] ?? null);
 const completedQuest = computed(() => store.content?.quests.find((q) => q.id === S.result?.quest_completed) ?? null);
+const newCatches = computed(() => (S.result?.catches ?? []).filter((c) => c.is_new));
+const newCatchNames = computed(() => newCatches.value.map((c) => fishById.value.get(c.fish_id)?.name ?? c.fish_id));
 const statusText = computed(() => {
   if (S.biteActive) return '咬钩了！快提竿！';
   if (S.activeIdx >= 0) return '浮漂立稳，鱼正在靠近…';
@@ -81,13 +119,13 @@ function slotStart(i: number): number {
 }
 
 function fishNameAt(i: number): string {
-  const list = fishList.value;
+  const list = roundFish.value;
   const idx = S.order[i] ?? 0;
   return list[idx]?.name ?? '赣江鱼';
 }
 
 function fishAt(i: number): { id: string; name: string } {
-  const list = fishList.value;
+  const list = roundFish.value;
   const idx = S.order[i] ?? 0;
   return list[idx] ?? { id: 'fish_jiang', name: '赣江鱼' };
 }
@@ -96,7 +134,7 @@ function resetRound(seed: number): void {
   const rand = mulberry32(seed || 1234567);
   const n = ATTEMPTS.value;
   S.jitters = Array.from({ length: n }, () => rand());
-  const fishTotal = Math.max(1, fishList.value.length);
+  const fishTotal = Math.max(1, roundFish.value.length);
   const base = Array.from({ length: fishTotal }, (_, i) => i);
   const shuffled = seededShuffle(base, seed || 1234567);
   const order: number[] = [];
@@ -117,7 +155,13 @@ async function start(): Promise<void> {
   errorText.value = '';
   phase.value = 'submitting';
   try {
-    const s = await store.startMinigame('mg_fishing');
+    const sl = selectedSlot.value;
+    const sp = spot.value;
+    const s = await store.startMinigame('mg_fishing', sp && sl ? { spotId: sp.id, slotId: sl.id } : undefined);
+    const daily = s.dailyFish && s.dailyFish.length
+      ? s.dailyFish
+      : (sp && sl ? dailyFishingPool(sl.fish, s.day ?? todayDay.value, sp.id, sl.id) : null);
+    roundPool.value = daily;
     sessionId.value = s.sessionId;
     resetRound(s.seed || Math.floor(Math.random() * 2 ** 31));
     startedAt = performance.now();
@@ -711,6 +755,9 @@ onMounted(() => {
   window.addEventListener('keydown', onKey);
   clock = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   raf = requestAnimationFrame(loop);
+  if (store.isLoggedIn) {
+    void store.loadFishingCollection().catch(() => { /* keep previous collection on network error */ });
+  }
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey);
@@ -784,14 +831,33 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
+        <div v-if="spotsSlots.length > 0" class="fish-slots">
+          <div class="fish-slots-head">
+            <b>选个钓位</b>
+            <span class="hint">不同钓位鱼情不同，每天换一波</span>
+          </div>
+          <div class="fish-slot-list">
+            <button
+              v-for="sl in spotsSlots"
+              :key="sl.id"
+              class="fish-slot-btn"
+              :class="{ active: selectedSlot?.id === sl.id }"
+              @click="selectedSlotId = sl.id"
+            >{{ sl.name }}</button>
+          </div>
+          <p v-if="selectedSlot" class="fish-slot-intro">{{ selectedSlot.intro }}</p>
+          <div v-if="localDailyFish.length" class="fish-today">
+            <span class="hint">今日鱼情 · {{ todayDay }}</span>
+            <div class="fish-fishlist">
+              <span v-for="f in localDailyFish" :key="f.id" class="chip">{{ f.name }} · {{ f.rarity }}</span>
+            </div>
+          </div>
+        </div>
         <p>
           <b>玩法：</b>一局 {{ ATTEMPTS }} 竿，每竿水面先有鱼影靠近，浮漂猛沉时按 <span class="keycap">Space</span> 或点击水面提竿。
           起竿越快评价越高：{{ (FISHING_PERFECT_MS / 1000).toFixed(1) }} 秒内 <b>完美 +{{ FISHING_POINTS.perfect }}</b>，{{ (FISHING_GOOD_MS / 1000).toFixed(1) }} 秒内 <b>不错 +{{ FISHING_POINTS.good }}</b>，咬钩窗口内 <b>上鱼 +{{ FISHING_POINTS.ok }}</b>。
           鱼还没咬钩就提竿会惊跑它；{{ ATTEMPTS }} 条全中再 <b>+{{ FISHING_ALL_BONUS }}</b>。
         </p>
-        <div class="fish-fishlist">
-          <span v-for="f in fishList" :key="f.id" class="chip">{{ f.name }} · {{ f.rarity }}</span>
-        </div>
         <div class="row between" style="margin-top: 14px">
           <span class="hint">最高分：{{ best || 0 }}</span>
           <button class="btn gold" @click="start">抛竿，开钓！</button>
@@ -819,7 +885,22 @@ onBeforeUnmount(() => {
                 {{ fishNameAt(i) }}<small>{{ o ? fishingQualityLabel(o) : '未抛竿' }}</small>
               </span>
             </div>
+            <p v-if="newCatches.length" class="chip gold" style="display: table; margin: 6px 0">
+              新收录：{{ newCatchNames.join('、') }} · 图鉴 {{ caughtCount }}/{{ store.fishingTotal || fishList.length }}
+            </p>
           </div>
+        </div>
+        <div v-if="spotsSlots.length > 0" class="fish-slots fish-slots-compact">
+          <div class="fish-slot-list">
+            <button
+              v-for="sl in spotsSlots"
+              :key="sl.id"
+              class="fish-slot-btn"
+              :class="{ active: selectedSlot?.id === sl.id }"
+              @click="selectedSlotId = sl.id"
+            >{{ sl.name }}</button>
+          </div>
+          <p v-if="selectedSlot" class="fish-slot-intro">{{ selectedSlot.intro }}</p>
         </div>
         <div class="row between" style="margin-top: 12px">
           <span class="hint">最佳成绩 {{ S.result.best_score }} · 今日第 {{ S.result.rewarded_rounds_today }} 局</span>
@@ -837,6 +918,24 @@ onBeforeUnmount(() => {
         <div class="row between">
           <button class="btn ghost" @click="emit('close')">离开</button>
           <button class="btn gold" @click="start">重新开钓</button>
+        </div>
+      </div>
+
+      <div class="fish-compendium">
+        <div class="row between" style="margin-bottom: 6px">
+          <b>赣江鱼类图鉴</b>
+          <span class="hint">已收录 {{ caughtCount }}/{{ store.fishingTotal || fishList.length }}</span>
+        </div>
+        <div class="fish-compendium-grid">
+          <span
+            v-for="f in compendium"
+            :key="f.id"
+            class="chip fish-compendium-item"
+            :class="{ caught: f.caught }"
+          >
+            <template v-if="f.caught">{{ f.name }} · {{ f.rarity }}<small v-if="f.entry"> ×{{ f.entry.count }}</small></template>
+            <template v-else>未收录 · {{ f.rarity }}</template>
+          </span>
         </div>
       </div>
     </div>
@@ -909,6 +1008,23 @@ onBeforeUnmount(() => {
   font-size: 10px; color: rgba(226, 239, 248, .74);
 }
 .fish-fishlist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.fish-slots { margin-bottom: 12px; padding: 10px 12px; border-radius: 12px; background: #f4efe2; border: 1px solid #e4dcc8; }
+.fish-slots-compact { margin-top: 12px; }
+.fish-slots-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.fish-slot-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.fish-slot-btn {
+  padding: 5px 12px; border-radius: 999px; border: 1px solid #d8cfb9; background: #fffdf7;
+  font: 600 12px/1.2 inherit; color: var(--ink); cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+.fish-slot-btn.active { border-color: var(--ink); background: #2b2f36; color: #fff6e0; }
+.fish-slot-intro { margin: 7px 0 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
+.fish-today { margin-top: 8px; }
+.fish-compendium { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #ddd3be; }
+.fish-compendium-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.fish-compendium-item { opacity: .62; }
+.fish-compendium-item.caught { opacity: 1; border-color: #b9a06a; background: #fbf3d9; font-weight: 700; }
+.fish-compendium-item small { font-weight: 600; color: var(--muted); }
 .fish-result { display: flex; align-items: center; gap: 18px; }
 .fish-result .mg-result-big { min-width: 70px; font-size: 64px; }
 .fish-result-main { flex: 1; min-width: 0; }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { interiorLightLevels, interiorVariantFor } from './interiorScene';
+import { interiorLightLevels, interiorVariantFor, SUPPORTED_DECOR_IDS } from './interiorScene';
 import { resolveHomeApartment } from './apartments';
 import type { ContentPack } from './contentTypes';
 
@@ -42,11 +42,20 @@ describe('apartment interior variants', () => {
   it('ships purchasable decor items for both interiors', () => {
     const content = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
     const decor = content.shop.filter((s) => s.kind === 'decor');
-    expect(decor.map((s) => s.item_id).sort()).toEqual(['decor_gramophone', 'decor_ink', 'decor_porcelain']);
+    expect(decor.map((s) => s.item_id).sort()).toEqual([
+      'decor_aquarium', 'decor_bonsai', 'decor_clock', 'decor_gramophone', 'decor_ink', 'decor_porcelain', 'decor_teaset',
+    ]);
     for (const item of decor) {
       expect(item.price).toBeGreaterThan(0);
       expect(item.desc && item.desc.length > 4, item.item_id).toBe(true);
     }
+  });
+
+  it('keeps every shop decor item supported by the interior scene', () => {
+    const content = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
+    const shopDecor = content.shop.filter((s) => s.kind === 'decor').map((s) => s.item_id).sort();
+    expect([...SUPPORTED_DECOR_IDS].sort()).toEqual(shopDecor);
+    expect(shopDecor.length).toBe(7);
   });
 
   it('ships distinct style and tagline data for both apartments', () => {

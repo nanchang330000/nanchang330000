@@ -48,6 +48,7 @@ func (s *Server) handleLeaderboards(c *gin.Context) {
 	bridgesEntries, bridgesMe := s.bridgeBoard(ctx, rid, bridgeStamps, schools)
 	breakfastEntries, breakfastMe := s.breakfastBoard(ctx, rid, "mg_breakfast", schools)
 	fishingEntries, fishingMe := s.breakfastBoard(ctx, rid, "mg_fishing", schools)
+	fishingWeeklyEntries, fishingWeeklyMe := s.fishingWeeklyBoard(ctx, rid, schools)
 	riddleEntries, riddleMe := s.breakfastBoard(ctx, rid, "mg_riddle", schools)
 	alumniEntries, alumniMe := s.alumniBoard(ctx, rid, schools)
 
@@ -71,6 +72,12 @@ func (s *Server) handleLeaderboards(c *gin.Context) {
 			"unit":    "最佳成绩",
 			"entries": fishingEntries,
 			"me":      fishingMe,
+		},
+		"fishing_weekly": gin.H{
+			"title":   "赣江夜钓周榜",
+			"unit":    "最佳成绩",
+			"entries": fishingWeeklyEntries,
+			"me":      fishingWeeklyMe,
 		},
 		"riddle": gin.H{
 			"title":   "绳金塔灯谜榜",

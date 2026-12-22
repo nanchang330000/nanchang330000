@@ -3,8 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { ContentPack } from './contentTypes';
 import {
-  biteQuality, biteStartMs, FISHING_ALL_BONUS, FISHING_ATTEMPTS, FISHING_GOOD_MS, FISHING_PERFECT_MS,
-  FISHING_POINTS, fishingQualityLabel, fishingScore, mulberry32, seededShuffle,
+  biteQuality, biteStartMs, cstDayString, dailyFishingPool, FISHING_ALL_BONUS, FISHING_ATTEMPTS, FISHING_DAILY_COUNT,
+  FISHING_GOOD_MS, FISHING_PERFECT_MS, FISHING_POINTS, fishingQualityLabel, fishingScore, fnv1a32, mulberry32, seededShuffle,
 } from './fishing';
 
 describe('fishing scoring', () => {
@@ -46,16 +46,89 @@ describe('fishing scoring', () => {
 });
 
 describe('night fishing content contract', () => {
-  it('ships three spots, five fish, hotspot and the first-catch quest', () => {
+  it('ships three spots with three slots each, twelve fish, hotspot and the first-catch quest', () => {
     const content = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
     const cfg = content.minigames.mg_fishing;
     expect(cfg.duration_s).toBe(30);
     expect(cfg.attempts).toBe(5);
-    expect(cfg.fish?.length).toBe(5);
+    expect(cfg.fish?.length).toBe(12);
+    expect(new Set(cfg.fish!.map((f) => f.id)).size).toBe(12);
+    for (const f of cfg.fish!) {
+      expect(f.name.length).toBeGreaterThan(0);
+      expect(f.rarity.length).toBeGreaterThan(0);
+      expect(f.hint && f.hint.length).toBeGreaterThan(0);
+    }
     expect(cfg.hotspot).toEqual({ start: '19:00', end: '23:00', multiplier: 1.5 });
     expect(cfg.reward_bands[0]).toEqual([90, 20]);
     expect(content.fishing_spots?.length).toBe(3);
     expect(content.quests.some((q) => q.id === 'q_fishing' && q.reward === 10)).toBe(true);
     expect(content.economy.quest_rewards.q_fishing).toBe(10);
+
+    const fishIds = new Set(cfg.fish!.map((f) => f.id));
+    const rarityById = new Map(cfg.fish!.map((f) => [f.id, f.rarity]));
+    const allSlotIds = new Set<string>();
+    const appearances = new Map<string, number>();
+    for (const spot of content.fishing_spots!) {
+      expect(spot.slots?.length, spot.id).toBe(3);
+      const spotRarities = new Set<string>();
+      for (const slot of spot.slots!) {
+        expect(slot.id.startsWith(spot.id + '_'), slot.id).toBe(true);
+        expect(allSlotIds.has(slot.id), slot.id).toBe(false);
+        allSlotIds.add(slot.id);
+        expect(slot.name.length).toBeGreaterThan(0);
+        expect(slot.intro.length).toBeGreaterThan(0);
+        expect(slot.fish.length, slot.id).toBeGreaterThanOrEqual(7);
+        expect(slot.fish.length, slot.id).toBeLessThanOrEqual(9);
+        expect(new Set(slot.fish).size, slot.id).toBe(slot.fish.length);
+        for (const fid of slot.fish) {
+          expect(fishIds.has(fid), slot.id + ' -> ' + fid).toBe(true);
+          appearances.set(fid, (appearances.get(fid) ?? 0) + 1);
+          spotRarities.add(rarityById.get(fid)!);
+        }
+      }
+      expect(spotRarities.has('普通'), spot.id).toBe(true);
+      expect(spotRarities.has('少见') || spotRarities.has('珍稀'), spot.id).toBe(true);
+    }
+    expect(allSlotIds.size).toBe(9);
+    for (const fid of fishIds) expect(appearances.get(fid) ?? 0, fid).toBeGreaterThan(0);
+    expect(appearances.get('fish_golden')).toBe(1);
+  });
+});
+
+describe('night fishing daily pool', () => {
+  const content = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
+  const spot = content.fishing_spots!.find((s) => s.id === 'fish_tengwangge')!;
+  const slot = spot.slots!.find((s) => s.id === 'fish_tengwangge_west')!;
+
+  it('computes 32-bit FNV-1a hashes', () => {
+    expect(fnv1a32('')).toBe(2166136261);
+    expect(fnv1a32('a')).toBe(0xe40c292c);
+    expect(fnv1a32('foobar')).toBe(0xbf9cf968);
+  });
+
+  it('matches the Go content.DailyFishingFish parity fixture', () => {
+    // Same fixture as TestDailyFishingFishParityAndDeterminism in fishing_unit_test.go.
+    const pick = dailyFishingPool(slot.fish, '2026-12-22', 'fish_tengwangge', 'fish_tengwangge_west');
+    expect(pick).toEqual(['fish_bream', 'fish_mandarin', 'fish_golden', 'fish_crucian', 'fish_catfish']);
+    expect(dailyFishingPool(slot.fish, '2026-12-22', 'fish_tengwangge', 'fish_tengwangge_west')).toEqual(pick);
+    expect(FISHING_DAILY_COUNT).toBe(5);
+    expect(slot.fish).toHaveLength(7);
+    const otherDay = dailyFishingPool(slot.fish, '2026-01-01', 'fish_tengwangge', 'fish_tengwangge_west');
+    expect(otherDay).toHaveLength(5);
+    expect(otherDay).not.toEqual(pick);
+  });
+
+  it('returns every fish for short pools and handles empty pools', () => {
+    const pool = ['fish_c', 'fish_a', 'fish_b'];
+    const picked = dailyFishingPool(pool, '2026-12-22', 'fish_qiushui', 'fish_qiushui_bank');
+    expect(picked).toHaveLength(3);
+    expect([...picked].sort()).toEqual([...pool].sort());
+    expect(dailyFishingPool([], '2026-12-22', 'a', 'b')).toEqual([]);
+    expect(pool).toEqual(['fish_c', 'fish_a', 'fish_b']);
+  });
+
+  it('formats CST day strings at the UTC+8 boundary', () => {
+    expect(cstDayString(new Date('2026-12-22T15:59:59Z'))).toBe('2026-12-22');
+    expect(cstDayString(new Date('2026-12-22T16:00:00Z'))).toBe('2026-12-23');
   });
 });

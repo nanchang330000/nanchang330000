@@ -39,7 +39,8 @@ export interface ShopItem { item_id: string; kind: string; price: number; curren
 export interface TitleDef { id: string; name: string; unlock: string }
 export interface EarlyStall { id: string; name: string; pos: Pos; voice_id: string }
 export interface NightMarket { id: string; name: string; street_id: string; pos: Pos; voice_id: string; intro: string }
-export interface FishingSpot { id: string; name: string; pos: Pos; yaw: number; intro: string }
+export interface FishingSlot { id: string; name: string; intro: string; fish: string[] }
+export interface FishingSpot { id: string; name: string; pos: Pos; yaw: number; intro: string; slots?: FishingSlot[] }
 export interface RiddleSpot { id: string; name: string; pos: Pos; yaw: number; intro: string }
 export interface ItineraryStop {
   id: string; time: string; title: string; place: string; kind: string; target: Pos; detail: string;
@@ -82,6 +83,7 @@ export interface LeaderboardData {
   bridges: LeaderboardBoard<LeaderboardResidentEntry> & { total_stamps: number };
   breakfast: LeaderboardBoard<LeaderboardResidentEntry>;
   fishing?: LeaderboardBoard<LeaderboardResidentEntry>;
+  fishing_weekly?: LeaderboardBoard<LeaderboardResidentEntry>;
   riddle?: LeaderboardBoard<LeaderboardResidentEntry>;
   alumni: LeaderboardBoard<LeaderboardAlumniEntry>;
 }

@@ -112,6 +112,32 @@ for gid, mg in content.get("minigames", {}).items():
             errors.append(f"minigame {gid}: hotspot multiplier < 1")
     if gid not in content.get("economy", {}).get("minigame", {}):
         errors.append(f"minigame {gid}: missing economy entry")
+    seen_fish = set()
+    for f in mg.get("fish", []) or []:
+        fid = f.get("id")
+        if not fid or fid in seen_fish:
+            errors.append(f"minigame {gid}: missing or duplicate fish id {fid}")
+        seen_fish.add(fid)
+        if not f.get("name") or not f.get("rarity"):
+            errors.append(f"fish {fid}: missing name or rarity")
+fishing_fish_ids = {f.get("id") for f in content.get("minigames", {}).get("mg_fishing", {}).get("fish", []) or []}
+slot_ids = set()
+for sp in content.get("fishing_spots", []):
+    for sl in sp.get("slots", []) or []:
+        sid = sl.get("id")
+        if not sid or not str(sid).startswith(f"{sp.get('id')}_") or sid in slot_ids:
+            errors.append(f"fishing slot {sid}: invalid or duplicate id")
+        slot_ids.add(sid)
+        if not sl.get("name") or not sl.get("intro"):
+            errors.append(f"fishing slot {sid}: missing name or intro")
+        fishes = sl.get("fish") or []
+        if len(fishes) < 5:
+            errors.append(f"fishing slot {sid}: needs at least 5 fish")
+        if len(set(fishes)) != len(fishes):
+            errors.append(f"fishing slot {sid}: duplicate fish")
+        for fid in fishes:
+            if fid not in fishing_fish_ids:
+                errors.append(f"fishing slot {sid}: unknown fish {fid}")
 for gid, mg in content.get("economy", {}).get("minigame", {}).items():
     if gid not in content.get("minigames", {}):
         errors.append(f"economy.minigame {gid}: no matching minigame")
@@ -201,14 +227,28 @@ else:
             is_all = m.get("all") is True
             if has_count == is_all:
                 errors.append(f"journal milestone {m.get('title_id')}: needs exactly one of count > 0 or all=true")
+vehicle_by_id = {v["id"]: v for v in content.get("vehicles", [])}
+shop_vehicle_ids = set()
 for it in content.get("shop", []):
     if it.get("kind") not in ("vehicle", "apartment", "decor"):
         errors.append(f"shop item {it.get('item_id')}: unknown kind {it.get('kind')}")
     if it.get("price", -1) < 0:
         errors.append(f"shop item {it.get('item_id')}: negative price")
+    if it.get("kind") == "vehicle":
+        vid = it.get("item_id")
+        shop_vehicle_ids.add(vid)
+        veh = vehicle_by_id.get(vid)
+        if not veh:
+            errors.append(f"shop item {vid}: unknown vehicle")
+        elif veh.get("price") != it.get("price"):
+            errors.append(f"shop item {vid}: price {it.get('price')} != vehicle price {veh.get('price')}")
+    if it.get("kind") == "decor" and not it.get("desc"):
+        errors.append(f"decor {it.get('item_id')}: missing desc")
 for v in content.get("vehicles", []):
     if v.get("kind") not in ("ebike", "car", "bike"):
         errors.append(f"vehicle {v.get('id')}: unknown kind {v.get('kind')}")
+    if v.get("price", 0) > 0 and v["id"] not in shop_vehicle_ids:
+        errors.append(f"vehicle {v['id']}: missing shop item")
 apt_styles = set()
 for a in content.get("apartments", []):
     style = a.get("style")

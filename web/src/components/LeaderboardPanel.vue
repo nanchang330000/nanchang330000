@@ -7,6 +7,7 @@ const store = useSessionStore();
 type TabId = 'bridges' | 'breakfast' | 'fishing' | 'riddle' | 'alumni' | 'league';
 type BoardTab = 'bridges' | 'breakfast' | 'fishing' | 'riddle' | 'alumni';
 const tab = ref<TabId>('bridges');
+const fishingRange = ref<'all' | 'week'>('all');
 const loading = ref(false);
 const errorText = ref('');
 
@@ -23,6 +24,9 @@ const data = computed(() => store.leaderboards);
 const league = computed(() => store.league);
 const board = computed(() => {
   if (!data.value || tab.value === 'league') return null;
+  if (tab.value === 'fishing' && fishingRange.value === 'week') {
+    return data.value.fishing_weekly ?? data.value.fishing ?? null;
+  }
   return data.value[tab.value as BoardTab];
 });
 const me = computed(() => board.value?.me ?? null);
@@ -95,8 +99,14 @@ onMounted(refresh);
       </div>
 
       <div class="row between wrap" style="margin-bottom: 10px">
-        <div class="tabs" style="margin-bottom: 0">
-          <button v-for="t in tabs" :key="t.id" :class="{ active: tab === t.id }" @click="selectTab(t.id)">{{ t.label }}</button>
+        <div class="row wrap">
+          <div class="tabs" style="margin-bottom: 0">
+            <button v-for="t in tabs" :key="t.id" :class="{ active: tab === t.id }" @click="selectTab(t.id)">{{ t.label }}</button>
+          </div>
+          <div v-if="tab === 'fishing'" class="tabs" style="margin-bottom: 0">
+            <button :class="{ active: fishingRange === 'all' }" @click="fishingRange = 'all'">总榜</button>
+            <button :class="{ active: fishingRange === 'week' }" @click="fishingRange = 'week'">本周</button>
+          </div>
         </div>
         <div class="row">
           <span v-if="updatedAt()" class="hint mono">更新于 {{ updatedAt() }} CST</span>
@@ -107,7 +117,7 @@ onMounted(refresh);
       <p v-if="tab !== 'league'" class="hint" style="margin-top: 0">
         <template v-if="tab === 'bridges'">按已盖的过江通道印章数排名；同数时先集齐者在前。首版开放 4 枚，公测补齐十桥。</template>
         <template v-else-if="tab === 'breakfast'">按过早摊小游戏单局最高分排名；同分时更早取得成绩者在前。</template>
-        <template v-else-if="tab === 'fishing'">按赣江夜钓小游戏单局最高分排名；同分时更早取得成绩者在前。</template>
+        <template v-else-if="tab === 'fishing'">按赣江夜钓小游戏单局最高分排名；同分时更早取得成绩者在前。<template v-if="fishingRange === 'week'">当前为本周周榜（周一 00:00 起）。</template></template>
         <template v-else-if="tab === 'riddle'">按绳金塔灯谜会小游戏单局最高分排名；同分时更早取得成绩者在前。</template>
         <template v-else>按当前选择的校服统计各校居民人数；在居民证里切换校服即可为母校加一票。</template>
       </p>
