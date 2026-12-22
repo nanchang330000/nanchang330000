@@ -58,6 +58,11 @@ const VEHICLE_BOX: Record<string, { w: number; d: number; h: number }> = {
   bike: { w: 1.8, d: 0.55, h: 1.2 },
 };
 
+/** Trunk collider shared by street, lawn, cluster and landuse trees. */
+export function treeCollider(spot: { x: number; z: number; s: number }): CircleCollider {
+  return { shape: 'circle', x: spot.x, z: spot.z, r: 0.28 * spot.s, h: 3.2 * spot.s };
+}
+
 /** Oriented box for the player's parked vehicle; w runs along the vehicle's long (local x) axis. */
 export function vehicleCollider(kind: string, x: number, z: number, yaw: number): BoxCollider {
   const dims = VEHICLE_BOX[kind] ?? VEHICLE_BOX.ebike;

@@ -2,12 +2,23 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { buildBridge, type BridgeMeta } from './bridges';
+import { buildBridge, bridgeColliders, type BridgeMeta } from './bridges';
+import { circleOverlaps, resolveGroundMove, type Collider } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 const manifestPath = path.resolve(process.cwd(), '../world-build/manifest.json');
 const hasWorld = fs.existsSync(manifestPath);
 const manifest = hasWorld ? (JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest) : null;
+
+function flatManifest(span = 9000): Manifest {
+  return {
+    schema_version: 1, world_version: 't', content_version: 't', generated_at: '', source: 'test',
+    tile_size_m: 800, grid: { cols: 12, rows: 12 }, world_span_m: span, budgets: {},
+    stats: { buildings: 0, road_segments: 0, water_bodies: 0, pois: 0 }, tiles: [], roads: [],
+    water: { river: { name: '赣江', polygons: [] }, lakes: [] }, bridges: [], landmarks: [],
+    spawn: { id: 'x', x: span / 2, z: span / 2, yaw: 0 }, allowed_ids: [], attribution: {},
+  };
+}
 
 function triangleCount(group: THREE.Object3D): number {
   let tris = 0;
@@ -138,5 +149,57 @@ describe('procedural bridges', () => {
       }
     }
     expect(kinds).toEqual(new Set(['beam', 'cable', 'tunnel']));
+  });
+});
+
+describe('bridge solid colliders', () => {
+  const PLAYER = 0.65;
+
+  it('deck parapets and lamp posts stop the player from walking off the bridge', () => {
+    const bridge = {
+      id: 'br_bayidaqiao', name: '八一大桥', kind: 'bridge',
+      x1: 4000, z1: 4500, x2: 4800, z2: 4500, half_width: 32,
+    };
+    const cols: Collider[] = bridgeColliders([bridge]);
+    expect(cols.length).toBeGreaterThan(20);
+    // deck carriageway stays open for a car-sized circle
+    expect(circleOverlaps(4400, 4500, 1.7, cols)).toBe(false);
+    // walking sideways from mid-deck (between lamp posts) stops at the parapet, never beyond the deck edge
+    const end = resolveGroundMove(4410, 4500, 4410, 4560, PLAYER, flatManifest(), cols, 0.3);
+    const parapetInner = 32 - 0.34 - 0.21;
+    expect(end.z).toBeLessThanOrEqual(4500 + parapetInner - PLAYER + 0.05);
+    expect(end.z).toBeGreaterThanOrEqual(4500 + parapetInner - PLAYER - 0.05);
+    expect(circleOverlaps(end.x, end.z, PLAYER, cols)).toBe(false);
+    // a jump cannot clear the parapet rail either
+    expect(circleOverlaps(4400, 4500 + 31.6, PLAYER, cols, 0.9)).toBe(true);
+  });
+
+  it('tunnel portal barriers and jambs are solid but the tunnel mouth stays walkable', () => {
+    const tunnel = {
+      id: 'br_honggu_tunnel', name: '红谷隧道', kind: 'tunnel',
+      x1: 4000, z1: 4500, x2: 4400, z2: 4500, half_width: 20,
+    };
+    const cols: Collider[] = bridgeColliders([tunnel]);
+    expect(cols.length).toBeGreaterThan(8);
+    const manifest = flatManifest();
+    // tunnel mouth centre (portal at x=4400) is open
+    expect(circleOverlaps(4400, 4500, PLAYER, cols)).toBe(false);
+    const through = resolveGroundMove(4390, 4500, 4450, 4500, PLAYER, manifest, cols, 0.3);
+    expect(through.x).toBeGreaterThan(4449);
+    // approach barrier wall at z = 4500 ± (mouthHalf + 2.9) blocks stepping off sideways
+    const across = resolveGroundMove(4440, 4500, 4440, 4540, PLAYER, manifest, cols, 0.3);
+    expect(across.z).toBeLessThan(4500 + 15.4 - 0.2 - PLAYER + 0.05);
+    expect(circleOverlaps(across.x, across.z, PLAYER, cols)).toBe(false);
+    // portal side wall blocks entering through the masonry beside the mouth
+    expect(circleOverlaps(4400, 4500 + 14.1, PLAYER, cols, 0.9)).toBe(true);
+  });
+
+  it('every bridge in the shipped manifest carries solid colliders', () => {
+    if (!manifest || !hasWorld) return;
+    for (const bridge of manifest.bridges) {
+      const cols = bridgeColliders([bridge]);
+      expect(cols.length, bridge.id).toBeGreaterThan(8);
+      for (const c of cols) expect(c.h, bridge.id).toBeGreaterThan(0.9);
+    }
   });
 });

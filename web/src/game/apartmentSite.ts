@@ -19,8 +19,8 @@ export function spawnSiteProps(spawn: { x: number; z: number }): SiteProp[] {
   const x = spawn.x;
   const z = spawn.z;
   return [
-    { id: 'site_planter_w', kind: 'planter', x: x - 10.5, z: z - 8.5, yaw: 0.18, w: 3.2, d: 1.3, h: 0.62, r: 0 },
-    { id: 'site_planter_n', kind: 'planter', x: x + 2.5, z: z - 16.0, yaw: 0, w: 4.2, d: 1.4, h: 0.62, r: 0 },
+    { id: 'site_planter_w', kind: 'planter', x: x - 10.5, z: z - 8.5, yaw: 0.18, w: 3.2, d: 1.3, h: 1.15, r: 0 },
+    { id: 'site_planter_n', kind: 'planter', x: x + 2.5, z: z - 16.0, yaw: 0, w: 4.2, d: 1.4, h: 1.15, r: 0 },
     { id: 'site_bench_e1', kind: 'bench', x: x + 9.0, z: z - 4.5, yaw: Math.PI / 2, w: 2.2, d: 0.72, h: 0.95, r: 0 },
     { id: 'site_bench_e2', kind: 'bench', x: x + 9.0, z: z - 10.5, yaw: Math.PI / 2, w: 2.2, d: 0.72, h: 0.95, r: 0 },
     { id: 'site_rack', kind: 'rack', x: x - 11.5, z: z - 1.0, yaw: 0.1, w: 3.6, d: 0.9, h: 1.05, r: 0 },

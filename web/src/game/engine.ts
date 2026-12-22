@@ -3,11 +3,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from './landmarks';
-import { buildBridge } from './bridges';
+import { buildBridge, bridgeColliders } from './bridges';
 import { buildGreenery } from './greenery';
 import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
-import { landmarkColliders, landmarkInteractRadius, propColliders, vehicleCollider } from './collision';
+import { landmarkColliders, landmarkInteractRadius, propColliders, treeCollider, vehicleCollider } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
@@ -141,6 +141,7 @@ export class Engine {
   private propMap = new Map<string, StreetPropSpot[]>();
   private roadIndex: RoadIndex | null = null;
   private curbIndex: ColliderIndex | null = null;
+  private landuseTreeIndex: ColliderIndex | null = null;
   private shopfrontMat!: THREE.MeshLambertMaterial;
   private waterTex: THREE.CanvasTexture | null = null;
   private waterMat: THREE.MeshPhongMaterial | null = null;
@@ -809,6 +810,7 @@ export class Engine {
       });
       this.scene.add(group);
     }
+    this.staticColliders.push(...bridgeColliders(this.manifest.bridges));
 
     // landmarks
     this.landmarkLights = [];
@@ -1113,6 +1115,7 @@ export class Engine {
       if (this.treeGeos.length > 0) {
         const existing = [...this.treeMap.values()].flat();
         const spots = scatterLanduseTrees(this.manifest, doc, existing, 5200, infill);
+        this.landuseTreeIndex = buildColliderIndex(spots.map(treeCollider), 32);
         if (spots.length > 0 && !this.disposed) {
           const variantCount = this.treeGeos.length;
           const groups: TreeSpot[][] = Array.from({ length: variantCount }, () => []);
@@ -2025,7 +2028,7 @@ export class Engine {
         if (trees) {
           for (const tr of trees) {
             if (Math.abs(tr.x - x) < 3 && Math.abs(tr.z - z) < 3) {
-              out.push({ shape: 'circle', x: tr.x, z: tr.z, r: 0.28 * tr.s, h: 3.2 * tr.s });
+              out.push(treeCollider(tr));
             }
           }
         }
@@ -2062,6 +2065,7 @@ export class Engine {
         }
       }
     }
+    if (this.landuseTreeIndex) out.push(...this.landuseTreeIndex.query(x, z, 2));
     if (this.cityWalkers) out.push(...this.cityWalkers.collidersNear(x, z, 16));
     if (this.curbIndex) out.push(...this.curbIndex.query(x, z, 2.5));
     if (this.cityTraffic) out.push(...this.cityTraffic.collidersNear(x, z, 6));

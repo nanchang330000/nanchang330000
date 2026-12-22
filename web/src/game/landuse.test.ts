@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { scatterLanduseTrees, type LanduseDoc } from './landuse';
-import { inWater, isNearRoad } from './worldMath';
+import { treeCollider } from './collision';
+import { circleOverlaps, inWater, isNearRoad, resolveGroundMove } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 const worldDir = path.resolve(process.cwd(), '../world-build');
@@ -37,5 +38,22 @@ describe('landuse and park tree scatter', () => {
       if (bad.length >= 10) break;
     }
     expect(bad).toEqual([]);
+  });
+
+  it.skipIf(!hasWorld)('park and OSM trees are solid trunks that block walking through them', () => {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const doc = JSON.parse(fs.readFileSync(landusePath, 'utf8')) as LanduseDoc;
+    const spots = scatterLanduseTrees(manifest, doc);
+    expect(spots.length).toBeGreaterThan(3000);
+    for (const t of spots) {
+      const c = treeCollider(t);
+      expect(c.r).toBeGreaterThan(0.15);
+      expect(c.h).toBeGreaterThan(0.9);
+    }
+    const target = spots[0];
+    const col = treeCollider(target);
+    const end = resolveGroundMove(target.x - 3, target.z, target.x + 3, target.z, 0.65, manifest, [col], 0.3);
+    expect(end.x).toBeLessThanOrEqual(target.x - col.r - 0.65 + 0.05);
+    expect(circleOverlaps(end.x, end.z, 0.65, [col])).toBe(false);
   });
 });

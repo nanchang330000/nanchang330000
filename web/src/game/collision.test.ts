@@ -187,6 +187,51 @@ describe('prop collision contract', () => {
   });
 });
 
+describe('landmark railing, hedge and forecourt colliders', () => {
+  const content = readContent();
+
+  it('blocks jumping across the Qiushui riverside railing on the east terrace', () => {
+    const manifest = flatManifest();
+    const cols = landmarkColliders('lm_qiushui_square', 4500, 4500);
+    // from the terrace inward across the railing at local x=54.9 (feet at jump apex)
+    const end = resolveGroundMove(4500 + 50, 4500 + 5, 4500 + 58, 4500 + 5, PLAYER_RADIUS, manifest, cols, 0.3, 0.9);
+    expect(end.x).toBeLessThanOrEqual(4500 + 54.9 - 0.15 - PLAYER_RADIUS + 0.05);
+    expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, cols, 0.9)).toBe(false);
+  });
+
+  it('every hedged parterre, pool, lantern, censer and forecourt post is solid', () => {
+    const spots: [string, number, number][] = [
+      ['lm_bayi_square', 62, 48], ['lm_bayi_square', -62, -48],
+      ['lm_bayi_memorial', 2.6, -1.65], ['lm_bayi_memorial', 40.6, 4.7],
+      ['lm_qiushui_square', 54.9, 0], ['lm_qiushui_square', 57.8, 10],
+      ['lm_shengjinta', 8, 17],
+      ['lm_wanshougong', 0, -11.5], ['lm_wanshougong', 4.2, -9.5], ['lm_wanshougong', 5.4, 36.5],
+      ['lm_greenland_303', 24, -16], ['lm_greenland_303', 42, -16], ['lm_greenland_303', 23, 26],
+      ['lm_youmin_temple', 5.4, 10], ['lm_youmin_temple', 7.4, 20],
+    ];
+    for (const [id, x, z] of spots) {
+      const cols = landmarkColliders(id, 4500, 4500);
+      expect(lm(id), `${id} missing`).toBeTruthy();
+      expect(circleOverlaps(4500 + x, 4500 + z, 0.2, cols), `${id} (${x},${z}) not solid`).toBe(true);
+      expect(circleOverlaps(4500 + x, 4500 + z, 0.2, cols, 0.9), `${id} (${x},${z}) jumpable`).toBe(true);
+    }
+    function lm(id: string): unknown { return LANDMARK_COLLISIONS[id]; }
+  });
+
+  it('walking through an entrance lantern post or censer is stopped', () => {
+    const manifest = flatManifest();
+    const censer = landmarkColliders('lm_wanshougong', 4500, 4500);
+    const end = walkToCenter(4500, 4500 - 11.5, { x: 4500, z: 4500 - 5 }, censer, manifest);
+    expect(end.penetrated).toBe(false);
+    expect(end.z).toBeGreaterThanOrEqual(4500 - 11.5 + 2 + PLAYER_RADIUS - 0.05);
+    expect(end.z).toBeLessThanOrEqual(4500 - 11.5 + 2 + PLAYER_RADIUS + 0.05);
+    const posts = landmarkColliders('lm_youmin_temple', 4500, 4500);
+    const lantern = walkToCenter(4500 + 7.4, 4500 + 20, { x: 4500 + 10, z: 4500 + 20 }, posts, manifest);
+    expect(lantern.penetrated).toBe(false);
+    expect(lantern.x).toBeGreaterThanOrEqual(4500 + 7.4 + 0.3 + PLAYER_RADIUS - 0.05);
+  });
+});
+
 describe('vehicle collision contract', () => {
   it('parked car, ebike and bike are solid boxes too tall to jump', () => {
     for (const kind of ['car', 'ebike', 'bike']) {
