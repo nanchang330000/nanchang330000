@@ -109,8 +109,30 @@ def _shade(c: tuple[int, int, int], f: float) -> tuple[int, int, int]:
     return (max(0, min(255, int(c[0] * f))), max(0, min(255, int(c[1] * f))), max(0, min(255, int(c[2] * f))))
 
 
-def _window(img: _Img, x: int, y: int, w: int, h: int, style: str, r: float, r2: float) -> None:
-    """Crisp framed window with glass reflection and optional mullion."""
+def _emissive_window_color(style: str, r: float, r2: float) -> tuple[int, int, int] | None:
+    """Deterministic night-window glow colour; None keeps the window dark."""
+    if style in ("glass", "office_stone"):
+        if r > 0.56:
+            return (200, 226, 255) if r2 > 0.55 else (255, 214, 138)
+        return None
+    if style == "heritage":
+        return (255, 198, 108) if r > 0.28 else None
+    if style == "public":
+        return (255, 222, 156) if r > 0.55 else None
+    if style in ("residential", "highrise"):
+        if r > 0.68:
+            return (255, 206, 120) if r2 > 0.28 else (228, 232, 216)
+        return None
+    if style in ("brick", "oldtown", "stucco"):
+        return (255, 188, 104) if r > 0.72 else None
+    return (212, 230, 240) if r > 0.68 else None
+
+
+def _window(
+    img: _Img, x: int, y: int, w: int, h: int, style: str, r: float, r2: float,
+    em_img: _Img | None = None,
+) -> None:
+    """Crisp framed window with glass reflection, optional mullion and night glow."""
     if style in ("glass", "office_stone"):
         frame, glass, hi = (188, 200, 206), (68, 102, 128), (130, 168, 188)
         if r > 0.86:
@@ -140,9 +162,14 @@ def _window(img: _Img, x: int, y: int, w: int, h: int, style: str, r: float, r2:
         img.rect(x, y + h // 2 - 1, x + w, y + h // 2 + 1, frame)
     # sill
     img.rect(x - 3, y + h + 2, x + w + 3, y + h + 4, _shade(frame, 0.86))
+    if em_img is not None:
+        glow = _emissive_window_color(style, r, r2)
+        if glow is not None:
+            em_img.rect(x + 1, y + 1, x + w - 1, y + h - 1, glow)
+            em_img.rect(x + w // 2 - 1, y + 1, x + w // 2 + 1, y + h - 1, (16, 16, 18))
 
 
-def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
+def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | None = None) -> None:
     wall = WALL_BASE[cell]
     cw = CELL_PX // BAYS_PER_CELL       # 32 px per bay
     fh = CELL_PX // FLOORS_PER_CELL     # 64 px per floor
@@ -160,6 +187,7 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
                 r = _cell_rng(cell, bay=b, ix=0, iy=f)
+                r2 = _cell_rng(cell, bay=b, ix=1, iy=f)
                 tone = 0.88 + 0.24 * r
                 panel = _shade(wall, tone)
                 if r > 0.9:
@@ -167,6 +195,9 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
                 img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + fh - 10, panel)
                 img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + 14, _shade(panel, 1.22))
                 img.rect(x0 + 3, y0 + 14, x0 + cw // 2, y0 + fh - 12, _shade(panel, 1.12))
+                if em_img is not None and r > 0.54:
+                    glow = (206, 232, 255) if r2 > 0.45 else (255, 214, 140)
+                    em_img.rect(x0 + 4, y0 + 6, x0 + cw - 4, y0 + fh - 14, glow)
             # spandrel + slab band
             img.rect(ox, y0 + fh - 10, ox + CELL_PX, y0 + fh, _shade(wall, 0.62))
             img.rect(ox, y0 + fh - 11, ox + CELL_PX, y0 + fh - 9, _shade(wall, 0.42))
@@ -186,8 +217,11 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
             img.rect(ox + 4, y0 + 20, ox + CELL_PX - 4, y0 + 40, (84, 104, 116))
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
-                img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 40, (100, 124, 138) if _cell_rng(cell, bay=b, ix=0, iy=f) > 0.3 else (168, 190, 200))
+                r = _cell_rng(cell, bay=b, ix=0, iy=f)
+                img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 40, (100, 124, 138) if r > 0.3 else (168, 190, 200))
                 img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 24, (154, 176, 188))
+                if em_img is not None and r > 0.68:
+                    em_img.rect(x0 + 3, y0 + 22, x0 + cw - 3, y0 + 38, (214, 232, 240))
             for x in range(ox, ox + CELL_PX + 1, cw):
                 img.rect(x - 1, y0 + 18, x + 1, y0 + 42, (96, 104, 104))
         return
@@ -204,7 +238,7 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
             img.rect(ox, y0 + fh - 6, ox + CELL_PX, y0 + fh, (108, 34, 28))
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
-                _window(img, x0 + 8, y0 + 18, cw - 16, fh - 40, cell, 0.5, 0.8)
+                _window(img, x0 + 8, y0 + 18, cw - 16, fh - 40, cell, 0.5, 0.8, em_img)
                 # lattice
                 for lx in range(x0 + 12, x0 + cw - 8, 6):
                     img.rect(lx, y0 + 18, lx + 1, y0 + fh - 22, (214, 176, 104))
@@ -228,27 +262,27 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
                 # stone piers + tall narrow windows
                 img.rect(x0, y0, x0 + 4, y0 + fh, _shade(wall, 1.12))
                 img.rect(x0 + cw - 4, y0, x0 + cw, y0 + fh, _shade(wall, 0.86))
-                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 30, cell, r, 0.9)
+                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 30, cell, r, 0.9, em_img)
             elif cell == "office_stone":
                 img.rect(x0, y0 + fh - 18, x0 + cw, y0 + fh, _shade(wall, 0.94))
-                _window(img, x0 + 3, y0 + 14, cw - 6, fh - 38, cell, r, 0.6)
+                _window(img, x0 + 3, y0 + 14, cw - 6, fh - 38, cell, r, 0.6, em_img)
                 img.rect(x0, y0, x0 + 2, y0 + fh, _shade(wall, 0.88))
             elif cell in ("residential", "highrise"):
                 # balcony band on lower half of each floor
                 rail = (226, 222, 212) if cell == "highrise" else (198, 196, 190)
                 img.rect(x0 + 1, y0 + 30, x0 + cw - 1, y0 + fh - 9, _shade(rail, 0.84))
                 img.rect(x0 + 3, y0 + 33, x0 + cw - 3, y0 + fh - 12, _shade(wall, 0.72))
-                _window(img, x0 + 4, y0 + 8, cw - 8, 24, cell, r, 0.4)
+                _window(img, x0 + 4, y0 + 8, cw - 8, 24, cell, r, 0.4, em_img)
                 for bx in range(x0 + 3, x0 + cw - 2, 5):
                     img.rect(bx, y0 + 31, bx + 2, y0 + fh - 9, rail)
                 if r2 > 0.72:   # AC condenser on balcony
                     img.rect(x0 + cw - 11, y0 + 44, x0 + cw - 4, y0 + 54, (188, 190, 190))
             elif cell == "brick":
-                _window(img, x0 + 6, y0 + 12, cw - 12, fh - 32, cell, r, 0.5)
+                _window(img, x0 + 6, y0 + 12, cw - 12, fh - 32, cell, r, 0.5, em_img)
                 if r2 > 0.8:
                     img.rect(x0 + 4, y0 + fh - 22, x0 + 12, y0 + fh - 14, (176, 180, 180))
             else:  # oldtown / stucco
-                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 34, cell, r, 0.4)
+                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 34, cell, r, 0.4, em_img)
                 if r2 > 0.62:   # AC condenser under window (very Chinese street)
                     img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 12, (202, 204, 202))
                     img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 20, (150, 152, 152))
@@ -258,7 +292,7 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
                         img.rect(bx, y0 + 36, bx + 1, y0 + fh - 8, (176, 182, 186))
 
 
-def _draw_shopfront_cell(img: _Img, ox: int, oy: int) -> None:
+def _draw_shopfront_cell(img: _Img, ox: int, oy: int, em_img: _Img | None = None) -> None:
     wall = WALL_BASE["oldtown"]
     cw = CELL_PX // BAYS_PER_CELL
     img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, _shade(wall, 0.9))
@@ -285,6 +319,10 @@ def _draw_shopfront_cell(img: _Img, ox: int, oy: int) -> None:
         # door
         img.rect(x0 + cw - 11, oy + 48, x0 + cw - 3, oy + CELL_PX - 4, (52, 48, 44))
         img.rect(x0 + cw - 9, oy + 52, x0 + cw - 5, oy + 78, (120, 142, 156))
+        if em_img is not None:
+            em_img.rect(x0 + 4, oy + 10, x0 + cw - 4, oy + 26, _shade(sign, 0.9))
+            em_img.rect(x0 + 4, oy + 46, x0 + cw - 12, oy + CELL_PX - 12, (255, 200, 118))
+            em_img.rect(x0 + cw - 9, oy + 52, x0 + cw - 5, oy + 78, (214, 168, 96))
         # striped awning
         awn = awnings[int(_cell_rng("shop", bay=b, ix=1, iy=0) * len(awnings)) % len(awnings)]
         for sx in range(x0 + 1, x0 + cw - 1, 4):
@@ -294,23 +332,30 @@ def _draw_shopfront_cell(img: _Img, ox: int, oy: int) -> None:
     img.rect(ox, oy + CELL_PX - 6, ox + CELL_PX, oy + CELL_PX, (96, 90, 82))
 
 
-def facade_atlas_png(styles: list[str]) -> tuple[bytes, dict[str, int], int, int]:
-    """Render only the facade cells used by one tile -> (png, style->cell, cols, rows)."""
+def facade_atlases_png(styles: list[str]) -> tuple[bytes, bytes, dict[str, int], int, int]:
+    """Render paired base-colour and night-emissive facade atlases for one tile."""
     cells = [s for s in STYLE_CELL_ORDER if s in set(styles)]
     if not cells:
         cells = ["oldtown"]
     rows_n = (len(cells) + ATLAS_COLS - 1) // ATLAS_COLS
     img = _Img(ATLAS_COLS * CELL_PX, rows_n * CELL_PX, WALL_BASE["oldtown"])
+    em_img = _Img(ATLAS_COLS * CELL_PX, rows_n * CELL_PX, (0, 0, 0))
     mapping: dict[str, int] = {}
     for idx, style in enumerate(cells):
         mapping[style] = idx
         ox = (idx % ATLAS_COLS) * CELL_PX
         oy = (idx // ATLAS_COLS) * CELL_PX
         if style == "shopfront":
-            _draw_shopfront_cell(img, ox, oy)
+            _draw_shopfront_cell(img, ox, oy, em_img)
         else:
-            _draw_standard_cell(img, ox, oy, style)
-    return img.png(), mapping, ATLAS_COLS, rows_n
+            _draw_standard_cell(img, ox, oy, style, em_img)
+    return img.png(), em_img.png(), mapping, ATLAS_COLS, rows_n
+
+
+def facade_atlas_png(styles: list[str]) -> tuple[bytes, dict[str, int], int, int]:
+    """Render only the facade cells used by one tile -> (png, style->cell, cols, rows)."""
+    png, _em_png, mapping, cols, rows_n = facade_atlases_png(styles)
+    return png, mapping, cols, rows_n
 
 
 # ---------- mesh accumulation ----------
@@ -911,8 +956,8 @@ def build_tile_glb(tile_id: str, buildings: list[dict]) -> tuple[bytes | None, d
         styles_needed.add(b.get("style", "oldtown"))
         if b.get("ground"):
             styles_needed.add("shopfront")
-    png, cell_of, atlas_cols, atlas_rows = facade_atlas_png(sorted(styles_needed))
-    stats["texture_bytes"] = len(png)
+    png, em_png, cell_of, atlas_cols, atlas_rows = facade_atlases_png(sorted(styles_needed))
+    stats["texture_bytes"] = len(png) + len(em_png)
     mesh = _Mesh()
     for b in buildings:
         emit_building(mesh, b, atlas_cols, atlas_rows, cell_of)
@@ -969,6 +1014,7 @@ def build_tile_glb(tile_id: str, buildings: list[dict]) -> tuple[bytes | None, d
     s_col_acc = add_col(mesh.s_col)
     s_idx_acc = add_idx(mesh.s_idx)
     png_view = blob.add(png)
+    em_view = blob.add(em_png)
     stats["triangles"] = (len(mesh.w_idx) + len(mesh.s_idx)) // 3
     stats["vertices"] = len(mesh.w_pos) // 3 + len(mesh.s_pos) // 3
 
@@ -987,12 +1033,20 @@ def build_tile_glb(tile_id: str, buildings: list[dict]) -> tuple[bytes | None, d
             ],
         }],
         "materials": [
-            {"name": "facade", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.95}},
-            {"name": "roof", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.92}},
+            {
+                "name": "facade",
+                "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.85},
+                "emissiveTexture": {"index": 1},
+                "emissiveFactor": [1.0, 1.0, 1.0],
+            },
+            {"name": "roof", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.90}},
         ],
-        "textures": [{"sampler": 0, "source": 0}],
+        "textures": [{"sampler": 0, "source": 0}, {"sampler": 0, "source": 1}],
         "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
-        "images": [{"bufferView": png_view, "mimeType": "image/png"}],
+        "images": [
+            {"bufferView": png_view, "mimeType": "image/png"},
+            {"bufferView": em_view, "mimeType": "image/png"},
+        ],
         "accessors": accessors,
         "bufferViews": blob.views,
         "buffers": [{"byteLength": len(blob.data)}],

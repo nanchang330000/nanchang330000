@@ -376,6 +376,58 @@ function buildTunnelPortals(
   }
 }
 
+function buildNightStrip(bridge: BridgeDef, meta: BridgeMeta, len: number, span: number, totalW: number): THREE.Mesh | null {
+  if (meta.kind === 'tunnel') return null;
+  const color = bridge.id === 'br_bayidaqiao' ? 0xff7b4d : bridge.id === 'br_chaoyangdaqiao' ? 0xffb347 : 0xffdf99;
+  const mat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
+  const batch = new GeoBatch();
+  const half = totalW / 2;
+  for (const side of [-1, 1]) {
+    const zDeck = side * (half - 0.16);
+    batch.box(len, 0.22, 0.22, mat, 0, 1.12, zDeck);
+    batch.box(len, 0.24, 0.18, mat, 0, -0.58, side * half);
+  }
+  if (meta.kind === 'cable') {
+    const towerXs = [-span * 0.172, span * 0.172];
+    const height = bridge.id === 'br_bayidaqiao' ? 62 : 58;
+    const style = bridge.id === 'br_bayidaqiao' ? 'h' : 'a';
+    for (const tx of towerXs) {
+      if (style === 'h') {
+        const legZ = half + 2.2;
+        for (const side of [-1, 1]) {
+          batch.box(0.28, height, 0.28, mat, tx + 1.75, height / 2, side * legZ);
+          batch.box(0.28, height, 0.28, mat, tx - 1.75, height / 2, side * legZ);
+        }
+        batch.box(0.32, 0.42, legZ * 2 + 2.6, mat, tx + 1.6, 17, 0);
+        batch.box(0.32, 0.42, legZ * 2 + 2.2, mat, tx + 1.5, height - 8, 0);
+      } else {
+        const bottomZ = half + 2.8;
+        const topZ = 3.2;
+        for (const side of [-1, 1]) {
+          batch.orientedBox(
+            new THREE.Vector3(tx + 1.55, 0, side * bottomZ),
+            new THREE.Vector3(tx + 1.55, height, side * topZ),
+            0.28, 0.28, mat,
+          );
+          batch.orientedBox(
+            new THREE.Vector3(tx - 1.55, 0, side * bottomZ),
+            new THREE.Vector3(tx - 1.55, height, side * topZ),
+            0.28, 0.28, mat,
+          );
+        }
+      }
+    }
+  }
+  const holder = new THREE.Group();
+  batch.finish(holder);
+  const mesh = holder.children[0] as THREE.Mesh | undefined;
+  if (!mesh) return null;
+  mesh.name = `night_strip_${bridge.id}`;
+  mesh.visible = false;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
+}
+
 /** Detailed procedural bridge group, local +x along bridge, centred on the midpoint. */
 export function buildBridge(bridge: BridgeDef): THREE.Group {
   const group = new THREE.Group();
@@ -413,6 +465,11 @@ export function buildBridge(bridge: BridgeDef): THREE.Group {
     }
   }
   batch.finish(group);
+  const strip = buildNightStrip(bridge, meta, len, span, totalW);
+  if (strip) {
+    group.add(strip);
+    group.userData.nightStrip = strip;
+  }
   group.position.set((bridge.x1 + bridge.x2) / 2, meta.kind === 'tunnel' ? 0 : 0.12, (bridge.z1 + bridge.z2) / 2);
   group.rotation.y = -Math.atan2(dz, dx);
   group.userData.bridgeMeta = meta;

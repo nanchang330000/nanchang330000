@@ -42,8 +42,8 @@ export function bindLandmarkModelHook(id: string, group: THREE.Object3D): Landma
 }
 
 /**
- * Convert imported glTF PBR materials to the Lambert palette used by the city scene.
- * Double-sided flags, emissive lanterns and accents survive the conversion.
+ * Normalize imported glTF PBR materials so landmarks keep specular highlights,
+ * metallic roofs and emissive lanterns under the shared city environment map.
  */
 export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
   const group = root instanceof THREE.Group ? root : new THREE.Group();
@@ -53,19 +53,24 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
     const cached = cache.get(src);
     if (cached) return cached;
     const std = src as THREE.MeshStandardMaterial;
-    const lam = new THREE.MeshLambertMaterial({
+    const baseEmissive = typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 1;
+    const mat = new THREE.MeshStandardMaterial({
       color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+      roughness: typeof std.roughness === 'number' ? Math.max(0.25, Math.min(0.95, std.roughness)) : 0.72,
+      metalness: typeof std.metalness === 'number' ? Math.max(0, Math.min(0.72, std.metalness)) : 0.08,
       emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
-      emissiveIntensity: typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 1,
+      emissiveIntensity: baseEmissive,
       side: src.side,
       transparent: src.transparent,
       opacity: src.opacity,
       depthWrite: src.depthWrite,
       toneMapped: true,
     });
-    lam.name = src.name;
-    cache.set(src, lam);
-    return lam;
+    mat.name = src.name;
+    mat.userData.baseEmissiveIntensity = baseEmissive;
+    mat.userData.hasEmissive = Boolean(std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b) > 0.01);
+    cache.set(src, mat);
+    return mat;
   };
   group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;

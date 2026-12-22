@@ -6,7 +6,7 @@ import {
   scatterLamps, scatterStreetProps, streetPropCollider,
 } from './streetscape';
 import { scatterTrees } from './scenery';
-import { inWater, spanX, spanZ } from './worldMath';
+import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
 function readContent(): ContentPack {
@@ -91,6 +91,8 @@ describe('ship world streetscape', () => {
         expect(Math.hypot(s.x - (m.pos.x + 1.6), s.z - m.pos.z), `lamp at ${m.id}`).toBeGreaterThan(12);
       }
     }
+    const lampsOnRoad = spots.filter((s) => isNearRoad(s.x, s.z, manifest, 0.5));
+    expect(lampsOnRoad.slice(0, 10)).toEqual([]);
   });
 
   it.skipIf(!hasWorld)('builds textured sidewalk, raised kerb and lane-marking geometry for the real road network', () => {
@@ -166,6 +168,26 @@ describe('road junctions', () => {
     };
     expect(near(sw.array, sw.count * 3, 13)).toBe(true);
   });
+
+  it('keeps trees, lamps and street props out of crossing carriageways and parallel dual carriageways', () => {
+    const manifest = flatManifest();
+    manifest.roads = [
+      { class: 'arterial', width: 16, points: [[100, 1200], [1100, 1200]] },
+      // Parallel carriageway 14 m south: trees offset from the north road would land right inside it.
+      { class: 'arterial', width: 16, points: [[100, 1214], [1100, 1214]] },
+      // Crossing arterial.
+      { class: 'arterial', width: 14, points: [[600, 200], [600, 2200]] },
+    ];
+    const trees = [...scatterTrees(manifest).values()].flat();
+    const lamps = [...scatterLamps(manifest).values()].flat();
+    const props = [...scatterStreetProps(manifest).values()].flat();
+    expect(trees.length).toBeGreaterThan(4);
+    expect(lamps.length).toBeGreaterThan(4);
+    expect(props.length).toBeGreaterThan(2);
+    for (const t of trees) expect(isNearRoad(t.x, t.z, manifest, 1.1), `tree at ${t.x},${t.z}`).toBe(false);
+    for (const l of lamps) expect(isNearRoad(l.x, l.z, manifest, 0.5), `lamp at ${l.x},${l.z}`).toBe(false);
+    for (const p of props) expect(isNearRoad(p.x, p.z, manifest, 0.6), `prop at ${p.x},${p.z}`).toBe(false);
+  });
 });
 
 describe('street furniture', () => {
@@ -219,6 +241,8 @@ describe('street furniture', () => {
       expect(trees.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 1.2), `prop ${p.x},${p.z} on tree`).toBe(false);
       expect(lamps.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 1.2), `prop ${p.x},${p.z} on lamp`).toBe(false);
     }
+    const propsOnRoad = spots.filter((p) => isNearRoad(p.x, p.z, manifest, 0.6));
+    expect(propsOnRoad.slice(0, 10)).toEqual([]);
   });
 
   it('builds deterministic vertex-coloured geometry within the instancing triangle budget', () => {

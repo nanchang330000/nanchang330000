@@ -210,10 +210,10 @@ describe('Blender hero landmark models', () => {
     }
   });
 
-  it('converts PBR materials to shared Lambert materials without losing emissive or double sides', () => {
+  it('preserves and clamps PBR materials with shared instances, emissive metadata and double sides', () => {
     const rootGroup = new THREE.Group();
     const src = new THREE.MeshStandardMaterial({
-      name: 'roof_green', color: 0x2c7a5c, roughness: 0.42,
+      name: 'roof_green', color: 0x2c7a5c, roughness: 0.12, metalness: 0.95,
       emissive: 0x112233, emissiveIntensity: 1.4, side: THREE.DoubleSide,
     });
     const a = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), src);
@@ -223,14 +223,18 @@ describe('Blender hero landmark models', () => {
     rootGroup.add(a, b, noNormals);
     const adapted = adaptLandmarkModel(rootGroup);
     expect(adapted).toBe(rootGroup);
-    const ma = a.material as unknown as THREE.MeshLambertMaterial;
-    const mb = b.material as unknown as THREE.MeshLambertMaterial;
-    expect(ma).toBeInstanceOf(THREE.MeshLambertMaterial);
+    const ma = a.material as THREE.MeshStandardMaterial;
+    const mb = b.material as THREE.MeshStandardMaterial;
+    expect(ma).toBeInstanceOf(THREE.MeshStandardMaterial);
     expect(ma).toBe(mb);
     expect(ma.name).toBe('roof_green');
     expect(ma.color.getHex()).toBe(0x2c7a5c);
+    expect(ma.roughness).toBeCloseTo(0.25, 6);
+    expect(ma.metalness).toBeCloseTo(0.72, 6);
     expect(ma.emissive.getHex()).toBe(0x112233);
     expect(ma.emissiveIntensity).toBeCloseTo(1.4, 6);
+    expect(ma.userData.hasEmissive).toBe(true);
+    expect(ma.userData.baseEmissiveIntensity).toBeCloseTo(1.4, 6);
     expect(ma.side).toBe(THREE.DoubleSide);
     expect(noNormals.geometry.attributes.normal).toBeTruthy();
 
@@ -238,7 +242,7 @@ describe('Blender hero landmark models', () => {
     const wrapped = adaptLandmarkModel(single);
     expect(wrapped).toBeInstanceOf(THREE.Group);
     expect(wrapped.children).toContain(single);
-    expect(single.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+    expect(single.material).toBeInstanceOf(THREE.MeshStandardMaterial);
   });
 
   it('binds the named wheel node of imported landmark models to runtime hooks', () => {

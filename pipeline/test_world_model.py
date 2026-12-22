@@ -164,7 +164,10 @@ class TileGlbTests(unittest.TestCase):
         self.assertIsNotNone(glb)
         doc = _parse_glb(glb)
         self.assertEqual(len(doc["meshes"][0]["primitives"]), 2)
-        self.assertLessEqual(len(doc.get("images", [])), 2)
+        self.assertEqual(len(doc.get("images", [])), 2)
+        facade_mat = doc["materials"][0]
+        self.assertEqual(facade_mat["emissiveTexture"]["index"], 1)
+        self.assertEqual(facade_mat["emissiveFactor"], [1.0, 1.0, 1.0])
         self.assertGreater(stats["triangles"], 400)  # boxes-only would be ~40
         self.assertEqual(stats["buildings"], 4)
         for prim in doc["meshes"][0]["primitives"]:

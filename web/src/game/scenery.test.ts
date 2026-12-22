@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { makeTreeGeometries, scatterTrees } from './scenery';
 import { LAWN_TREES } from './greenery';
+import { distToSegment } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 const manifestPath = path.resolve(process.cwd(), '../world-build/manifest.json');
@@ -72,5 +73,103 @@ describe('tree models', () => {
       expect(parkTree, `missing park tree ${tree.x},${tree.z}`).toBeTruthy();
       expect(parkTree!.pit, `park tree ${tree.x},${tree.z} should not sit in a street tree pit`).toBeFalsy();
     }
+  });
+
+  it('keeps every tree and pit off carriageways, junctions, bridges, and other trees', () => {
+    if (!manifest) return;
+    const all = [...scatterTrees(manifest).values()].flat();
+    expect(all.length).toBeGreaterThan(2000);
+
+    // Independent spatial grid over every rendered road segment and named crossing.
+    const cell = 40;
+    const grid = new Map<string, { x1: number; z1: number; x2: number; z2: number; hw: number }[]>();
+    const addSeg = (x1: number, z1: number, x2: number, z2: number, hw: number) => {
+      const seg = { x1, z1, x2, z2, hw };
+      const pad = 2.0;
+      for (let cx = Math.floor((Math.min(x1, x2) - hw - pad) / cell); cx <= Math.floor((Math.max(x1, x2) + hw + pad) / cell); cx++) {
+        for (let cz = Math.floor((Math.min(z1, z2) - hw - pad) / cell); cz <= Math.floor((Math.max(z1, z2) + hw + pad) / cell); cz++) {
+          const k = `${cx},${cz}`;
+          let list = grid.get(k);
+          if (!list) { list = []; grid.set(k, list); }
+          list.push(seg);
+        }
+      }
+    };
+    const jMap = new Map<string, { x: number; z: number; roads: Set<number>; maxHalf: number }>();
+    manifest.roads.forEach((road, ri) => {
+      if (road.crossing_id) return;
+      const hw = road.width / 2;
+      for (let i = 0; i < road.points.length - 1; i++) {
+        const [x1, z1] = road.points[i];
+        const [x2, z2] = road.points[i + 1];
+        if (Math.hypot(x2 - x1, z2 - z1) >= 0.5) addSeg(x1, z1, x2, z2, hw);
+      }
+      if (road.class !== 'tunnel' && road.class !== 'bridge' && road.width >= 8) {
+        for (const [x, z] of road.points) {
+          const k = `${Math.round(x / 2)},${Math.round(z / 2)}`;
+          let j = jMap.get(k);
+          if (!j) { j = { x, z, roads: new Set(), maxHalf: 0 }; jMap.set(k, j); }
+          j.roads.add(ri);
+          j.maxHalf = Math.max(j.maxHalf, hw);
+        }
+      }
+    });
+    for (const b of manifest.bridges) addSeg(b.x1, b.z1, b.x2, b.z2, b.half_width);
+    const jGrid = new Map<string, { x: number; z: number; r: number }[]>();
+    for (const j of jMap.values()) {
+      if (j.roads.size < 2) continue;
+      const r = j.maxHalf + 1.2;
+      for (let cx = Math.floor((j.x - r - 2) / cell); cx <= Math.floor((j.x + r + 2) / cell); cx++) {
+        for (let cz = Math.floor((j.z - r - 2) / cell); cz <= Math.floor((j.z + r + 2) / cell); cz++) {
+          const k = `${cx},${cz}`;
+          let list = jGrid.get(k);
+          if (!list) { list = []; jGrid.set(k, list); }
+          list.push({ x: j.x, z: j.z, r });
+        }
+      }
+    }
+
+    const onRoad: string[] = [];
+    for (const t of all) {
+      const k = `${Math.floor(t.x / cell)},${Math.floor(t.z / cell)}`;
+      const minClear = t.pit ? Math.max(1.2, 1.0 * t.s) : 0.5;
+      for (const s of grid.get(k) ?? []) {
+        const clear = distToSegment(t.x, t.z, s.x1, s.z1, s.x2, s.z2) - s.hw;
+        if (clear < minClear - 0.01) {
+          onRoad.push(`(${t.x},${t.z}) clear=${clear.toFixed(2)}`);
+          break;
+        }
+      }
+      for (const j of jGrid.get(k) ?? []) {
+        const clear = Math.hypot(t.x - j.x, t.z - j.z) - j.r;
+        if (clear < minClear - 0.01) {
+          onRoad.push(`(${t.x},${t.z}) jclear=${clear.toFixed(2)}`);
+          break;
+        }
+      }
+    }
+    expect(onRoad.slice(0, 10)).toEqual([]);
+
+    // No two trees stacked inside each other.
+    const tGrid = new Map<string, [number, number][]>();
+    const tooClose: string[] = [];
+    for (const t of all) {
+      const cx = Math.floor(t.x / 4);
+      const cz = Math.floor(t.z / 4);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          for (const [ox, oz] of tGrid.get(`${cx + dx},${cz + dz}`) ?? []) {
+            if (Math.hypot(t.x - ox, t.z - oz) < 2.39) {
+              tooClose.push(`(${t.x},${t.z}) vs (${ox},${oz})`);
+            }
+          }
+        }
+      }
+      const key = `${cx},${cz}`;
+      let list = tGrid.get(key);
+      if (!list) { list = []; tGrid.set(key, list); }
+      list.push([t.x, t.z]);
+    }
+    expect(tooClose.slice(0, 10)).toEqual([]);
   });
 });

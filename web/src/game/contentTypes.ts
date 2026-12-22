@@ -119,7 +119,7 @@ export interface SaveState {
   inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; decor?: string[]; active_vehicle: string; active_uniform: string | null; accessories?: string[] };
   appearance?: AvatarAppearance;
   lastLocation?: { x: number; z: number; yaw: number };
-  settings: { quality?: string; music?: boolean; ambient?: boolean; voice?: boolean } & Record<string, unknown>;
+  settings: { quality?: string; timeOfDay?: 'day' | 'dusk' | 'night'; music?: boolean; ambient?: boolean; voice?: boolean } & Record<string, unknown>;
 }
 
 export interface Profile {

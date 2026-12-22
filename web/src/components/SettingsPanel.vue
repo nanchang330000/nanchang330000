@@ -16,16 +16,29 @@ async function previewVoice(): Promise<void> {
   const played = await playVoice(v.audio_url, true);
   previewStatus.value = played ? `正在播放：${v.subtitle}` : '播放失败，仅显示字幕';
 }
-const local = reactive({ quality: store.saveState?.settings.quality ?? 'auto', music: store.saveState?.settings.music !== false, ambient: store.saveState?.settings.ambient !== false, voice: store.saveState?.settings.voice !== false });
+const local = reactive({
+  quality: store.saveState?.settings.quality ?? 'auto',
+  timeOfDay: store.saveState?.settings.timeOfDay ?? 'day',
+  music: store.saveState?.settings.music !== false,
+  ambient: store.saveState?.settings.ambient !== false,
+  voice: store.saveState?.settings.voice !== false,
+});
 
 function apply(): void {
   store.updateSave((s) => {
-    s.settings = { ...s.settings, quality: local.quality, music: local.music, ambient: local.ambient, voice: local.voice };
+    s.settings = {
+      ...s.settings,
+      quality: local.quality,
+      timeOfDay: local.timeOfDay,
+      music: local.music,
+      ambient: local.ambient,
+      voice: local.voice,
+    };
   });
 }
 const keys = [
   ['W A S D', '移动 / 驾驶'], ['鼠标', '视角与转向'], ['Shift', '跑 / 加速'], ['Space', '跳跃 / 手刹'],
-  ['E', '交互：上下车、进站、盖章、登楼'], ['V', '呼叫或收起载具'], ['M', '地图'], ['J', '任务'], ['B', '洪城手记'],
+  ['E', '交互：上下车、进站、盖章、登楼'], ['V', '呼叫或收起载具'], ['O', '切换白天 / 黄昏 / 夜晚'], ['M', '地图'], ['J', '任务'], ['B', '洪城手记'],
   ['P', '护照'], ['L', '排行榜'], ['N', '信箱'], ['F', '街坊社交'], ['T', '近郊与共创'], ['C', '居民证'], ['H', '隐藏界面（拍照）'], ['Esc', '暂停与设置'],
 ];
 </script>
@@ -62,6 +75,14 @@ const keys = [
             <option value="high">高</option>
             <option value="medium">中</option>
             <option value="low">低</option>
+          </select>
+        </div>
+        <div class="field" style="min-width: 150px">
+          <label>时段</label>
+          <select v-model="local.timeOfDay" @change="apply">
+            <option value="day">白天</option>
+            <option value="dusk">黄昏</option>
+            <option value="night">夜晚</option>
           </select>
         </div>
         <label class="check"><input v-model="local.music" type="checkbox" @change="apply" /><span>音乐</span></label>
