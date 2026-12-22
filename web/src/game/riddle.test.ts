@@ -16,14 +16,14 @@ describe('riddle scoring', () => {
     expect(riddleOptionKey(3)).toBe('4');
   });
 
-  it('ships five valid Nanchang lantern riddles and reward bands', () => {
+  it('ships a rich pool of valid Nanchang lantern riddles and reward bands', () => {
     const content = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
     const cfg = content.minigames.mg_riddle;
     expect(cfg.duration_s).toBe(45);
     expect(cfg.daily_rewarded_rounds).toBe(5);
-    expect(cfg.riddles?.length).toBe(5);
+    expect((cfg.riddles ?? []).length).toBeGreaterThanOrEqual(20);
     expect(cfg.riddle_count).toBe(5);
-    expect(new Set((cfg.riddles ?? []).map((r) => r.id)).size).toBe(5);
+    expect(new Set((cfg.riddles ?? []).map((r) => r.id)).size).toBe(cfg.riddles?.length);
     for (const r of cfg.riddles ?? []) {
       expect(r.prompt.length).toBeGreaterThan(6);
       expect(r.options.length).toBe(4);

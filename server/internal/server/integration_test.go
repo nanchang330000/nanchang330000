@@ -795,7 +795,7 @@ func TestIntegrationExtensions(t *testing.T) {
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/pass_ganjiang/purchase", nil, nil)
 	mustStatus(t, "buy pass", r, 200)
-	if r.body["wallet"].(map[string]any)["balance"].(float64) != 32 {
+	if r.body["wallet"].(map[string]any)["balance"].(float64) != 54 {
 		t.Fatalf("wallet after pass = %s", r.raw)
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/pass_ganjiang/purchase", nil, nil)
@@ -805,7 +805,7 @@ func TestIntegrationExtensions(t *testing.T) {
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)
 	mustStatus(t, "claim coupon", r, 200)
-	if r.body["reward"].(float64) != 5 || r.body["wallet"].(map[string]any)["balance"].(float64) != 37 {
+	if r.body["reward"].(float64) != 5 || r.body["wallet"].(map[string]any)["balance"].(float64) != 59 {
 		t.Fatalf("claim coupon unexpected: %s", r.raw)
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)

@@ -1245,14 +1245,14 @@
    "id": "vh_ganjiang_cruiser",
    "name": "赣江巡航电摩",
    "price": 2600,
-   "max_speed_kmh": 44,
+   "max_speed_kmh": 56,
    "kind": "ebike",
    "is_default_owned": false
   },
   {
    "id": "vh_hongcheng_xl",
    "name": "洪城长轴轿车",
-   "price": 4200,
+   "price": 3200,
    "max_speed_kmh": 58,
    "kind": "car",
    "is_default_owned": false
@@ -1260,7 +1260,7 @@
   {
    "id": "vh_hongdu_rs",
    "name": "洪都风驰轿跑",
-   "price": 7600,
+   "price": 4600,
    "max_speed_kmh": 66,
    "kind": "car",
    "is_default_owned": false
@@ -1268,7 +1268,7 @@
   {
    "id": "vh_yuzhang_gt",
    "name": "豫章旗舰 GT",
-   "price": 12800,
+   "price": 6800,
    "max_speed_kmh": 74,
    "kind": "car",
    "is_default_owned": false
@@ -1642,6 +1642,186 @@
      ],
      "answer_index": 0,
      "hint": "打一南昌地标"
+    },
+    {
+     "id": "riddle_tengwangge",
+     "prompt": "落霞孤鹜齐飞处，秋水长天一色间，赣江东岸高楼立，初唐才子写名篇。",
+     "options": [
+      "滕王阁",
+      "八一起义纪念塔",
+      "绳金塔",
+      "江西省博物馆"
+     ],
+     "answer_index": 0,
+     "hint": "打一南昌地标"
+    },
+    {
+     "id": "riddle_banfen",
+     "prompt": "白条雪丝煮滚汤，淋上花生酱油香，再来一撮萝卜丁，南昌过早它当家。",
+     "options": [
+      "瓦罐汤",
+      "南昌拌粉",
+      "油条包麻糍",
+      "白糖糕"
+     ],
+     "answer_index": 1,
+     "hint": "打一南昌早餐"
+    },
+    {
+     "id": "riddle_waguan",
+     "prompt": "大缸肚里藏小罐，炭火慢煨一整晚，肉饼排骨鲜掉眉，早上配粉最暖胃。",
+     "options": [
+      "老鸭汤",
+      "胡辣汤",
+      "瓦罐汤",
+      "清炖鸡"
+     ],
+     "answer_index": 2,
+     "hint": "打一南昌名吃"
+    },
+    {
+     "id": "riddle_nc_star",
+     "prompt": "一百六十米高空，六十彩舱慢转动，赣江两岸夜景收，曾是全球第一环。",
+     "options": [
+      "绿地双子塔",
+      "八一大桥",
+      "秋水广场",
+      "南昌之星"
+     ],
+     "answer_index": 3,
+     "hint": "打一南昌地标"
+    },
+    {
+     "id": "riddle_qiushui",
+     "prompt": "名字出自滕王序，每晚七点半开场，水柱伴着音乐舞，红谷滩头最风光。",
+     "options": [
+      "八一广场",
+      "秋水广场",
+      "艾溪湖",
+      "象湖"
+     ],
+     "answer_index": 1,
+     "hint": "打一南昌广场"
+    },
+    {
+     "id": "riddle_poyang",
+     "prompt": "中国第一大淡水湖，秋冬白鹤飞满天，南昌东北五十里，湿地观鸟好去处。",
+     "options": [
+      "太湖",
+      "洞庭湖",
+      "鄱阳湖",
+      "巢湖"
+     ],
+     "answer_index": 2,
+     "hint": "打一江西名湖"
+    },
+    {
+     "id": "riddle_meiling",
+     "prompt": "城西有座清凉山，竹海松涛云雾环，夏日避暑秋赏叶，传说洪崖曾炼丹。",
+     "options": [
+      "庐山",
+      "梅岭",
+      "武功山",
+      "井冈山"
+     ],
+     "answer_index": 1,
+     "hint": "打一南昌名山"
+    },
+    {
+     "id": "riddle_camphor",
+     "prompt": "四季常青荫满街，叶片揉碎有清香，洪城选它当市树，遮阳挡风好街坊。",
+     "options": [
+      "银杏",
+      "水杉",
+      "香樟",
+      "梧桐"
+     ],
+     "answer_index": 2,
+     "hint": "打一南昌市树"
+    },
+    {
+     "id": "riddle_ganjiang",
+     "prompt": "千里北流汇鄱湖，劈开洪城一江水，西是新城东老城，两岸灯火映晚霞。",
+     "options": [
+      "抚河",
+      "信江",
+      "赣江",
+      "修水"
+     ],
+     "answer_index": 2,
+     "hint": "打一母亲河"
+    },
+    {
+     "id": "riddle_wanshougong",
+     "prompt": "灰瓦高翘马头墙，铁柱镇水传说扬，老街夜里红灯亮，茶香食味飘满巷。",
+     "options": [
+      "万寿宫",
+      "佑民寺",
+      "中山路",
+      "羊子巷"
+     ],
+     "answer_index": 0,
+     "hint": "打一历史街区"
+    },
+    {
+     "id": "riddle_bayi_bridge",
+     "prompt": "黑白双猫守桥头，H型双塔斜拉索，老城直通红谷滩，赣江名桥它最熟。",
+     "options": [
+      "朝阳大桥",
+      "南昌大桥",
+      "八一大桥",
+      "生米大桥"
+     ],
+     "answer_index": 2,
+     "hint": "打一跨江大桥"
+    },
+    {
+     "id": "riddle_porcelain",
+     "prompt": "白如玉来明如镜，薄如纸来声如磬，蓝花绘上赣窑坯，天下瓷都它最名。",
+     "options": [
+      "青花瓷",
+      "紫砂壶",
+      "青铜鼎",
+      "漆器"
+     ],
+     "answer_index": 0,
+     "hint": "打一江西名产"
+    },
+    {
+     "id": "riddle_baitanggao",
+     "prompt": "糯米搓圈下油锅，起锅滚满细白糖，外脆里软甜滋滋，老城夜市总排队。",
+     "options": [
+      "油条",
+      "白糖糕",
+      "米饺",
+      "糊羹"
+     ],
+     "answer_index": 1,
+     "hint": "打一南昌小吃"
+    },
+    {
+     "id": "riddle_haihun",
+     "prompt": "城北出土汉列侯，满箱闪亮马蹄金，还有失传论语简，考古震惊海内外。",
+     "options": [
+      "景德镇御窑",
+      "明王墓",
+      "海昏侯墓",
+      "绳金塔地宫"
+     ],
+     "answer_index": 2,
+     "hint": "打一南昌遗址"
+    },
+    {
+     "id": "riddle_umbrella",
+     "prompt": "平时靠墙瘦高个，出门逢雨开花朵，只愿替人挡风浪，从不抢着晒太阳。",
+     "options": [
+      "拐杖",
+      "雨伞",
+      "扫帚",
+      "风筝"
+     ],
+     "answer_index": 1,
+     "hint": "打一日用品"
     }
    ],
    "reward_bands": [
@@ -1921,21 +2101,21 @@
   {
    "item_id": "vh_hongcheng_xl",
    "kind": "vehicle",
-   "price": 4200,
+   "price": 3200,
    "currency": "HCC",
    "name": "洪城长轴轿车"
   },
   {
    "item_id": "vh_hongdu_rs",
    "kind": "vehicle",
-   "price": 7600,
+   "price": 4600,
    "currency": "HCC",
    "name": "洪都风驰轿跑"
   },
   {
    "item_id": "vh_yuzhang_gt",
    "kind": "vehicle",
-   "price": 12800,
+   "price": 6800,
    "currency": "HCC",
    "name": "豫章旗舰 GT"
   },
@@ -2702,8 +2882,8 @@
   {
    "id": "pass_ganjiang",
    "name": "赣江一江两岸套票",
-   "intro": "含滕王阁号游船立减券与夜市小吃券，适合第一次进城的居民。",
-   "price": 30,
+   "intro": "含滕王阁号游船立减券与夜市小吃券，兑换共返 10 洪城币（净赚 2 币）。",
+   "price": 8,
    "coupons": [
     "coupon_cruise_5",
     "coupon_night_5"
@@ -2712,8 +2892,8 @@
   {
    "id": "pass_oldtown",
    "name": "老城烟火套票",
-   "intro": "含过早摊拌粉券与万寿宫茶饮券，沿着老城街巷慢慢逛。",
-   "price": 20,
+   "intro": "含过早摊拌粉券与万寿宫茶饮券，兑换共返 6 洪城币（净赚 1 币）。",
+   "price": 5,
    "coupons": [
     "coupon_breakfast_3",
     "coupon_wanshou_3"
@@ -2778,11 +2958,11 @@
    "question": {
     "prompt": "梅岭位于南昌的哪个方向？",
     "options": [
-     "城西",
      "城东",
+     "城西",
      "城南"
     ],
-    "answer_index": 0
+    "answer_index": 1
    }
   },
   {
@@ -2795,11 +2975,11 @@
    "question": {
     "prompt": "鄱阳湖观鸟季主要在什么季节？",
     "options": [
-     "秋冬",
      "盛夏",
-     "初春"
+     "初春",
+     "秋冬"
     ],
-    "answer_index": 0
+    "answer_index": 2
    }
   }
  ]
