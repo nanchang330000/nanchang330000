@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -37,6 +38,19 @@ func assignRoom(counts map[string]int, names []string, capacity int) (string, bo
 		}
 	}
 	return "", false
+}
+
+// assignRoomPreferred tries to place the resident on their friend's line when
+// it is known and has spare capacity, otherwise falls back to assignRoom.
+func assignRoomPreferred(counts map[string]int, names []string, capacity int, preferred string) (string, bool) {
+	if preferred != "" {
+		for _, name := range names {
+			if name == preferred && counts[name] < capacity {
+				return name, true
+			}
+		}
+	}
+	return assignRoom(counts, names, capacity)
 }
 
 type peerState struct {
@@ -133,8 +147,27 @@ func (c *presenceClient) trySend(msg []byte) {
 	}
 }
 
+const presenceBusChannel = "presence:bus"
+
+type hubEventPayload struct {
+	Kind      string `json:"kind"`
+	Phase     string `json:"phase"`
+	DurationS int    `json:"duration_s"`
+}
+
+type hubBusEnvelope struct {
+	Origin  string           `json:"origin"`
+	Kind    string           `json:"kind"` // "chat" | "event" | "direct" | "words"
+	Target  string           `json:"target,omitempty"`
+	Chat    *chatMessage     `json:"chat,omitempty"`
+	Event   *hubEventPayload `json:"event,omitempty"`
+	Payload map[string]any   `json:"payload,omitempty"`
+	Words   []string         `json:"words,omitempty"`
+}
+
 type Hub struct {
 	s          *Server
+	instanceID string
 	mu         sync.Mutex
 	rooms      map[string]map[*presenceClient]struct{}
 	roomList   []string
@@ -156,12 +189,72 @@ func newHub(s *Server) *Hub {
 	for _, n := range names {
 		rooms[n] = map[*presenceClient]struct{}{}
 	}
-	h := &Hub{s: s, rooms: rooms, roomList: names, capacity: capacity}
+	h := &Hub{s: s, instanceID: newID(), rooms: rooms, roomList: names, capacity: capacity}
 	go h.run()
 	if s.rdb != nil {
 		go h.subscribeKicks()
+		go h.subscribeBus()
 	}
 	return h
+}
+
+func (h *Hub) subscribeBus() {
+	ctx := context.Background()
+	pubsub := h.s.rdb.Subscribe(ctx, presenceBusChannel)
+	defer pubsub.Close()
+	for msg := range pubsub.Channel() {
+		var env hubBusEnvelope
+		if json.Unmarshal([]byte(msg.Payload), &env) != nil || env.Origin == h.instanceID {
+			continue
+		}
+		h.applyBusEnvelope(env)
+	}
+}
+
+func (h *Hub) applyBusEnvelope(env hubBusEnvelope) {
+	switch env.Kind {
+	case "chat":
+		if env.Chat != nil && env.Chat.Scope == "city" {
+			h.deliverLocalCityChat(*env.Chat)
+		}
+	case "event":
+		if env.Event != nil && env.Event.Kind != "" {
+			h.deliverLocalEvent(env.Event.Kind, env.Event.Phase, env.Event.DurationS)
+		}
+	case "direct":
+		if env.Target != "" && env.Payload != nil {
+			h.deliverLocalDirect(env.Target, env.Payload)
+		}
+	case "words":
+		if h.s != nil && env.Words != nil {
+			h.s.setSensitiveWords(env.Words)
+		}
+	}
+}
+
+func (h *Hub) publishBus(env hubBusEnvelope) {
+	if h.s == nil || h.s.rdb == nil {
+		return
+	}
+	env.Origin = h.instanceID
+	raw, err := json.Marshal(env)
+	if err != nil {
+		return
+	}
+	_ = h.s.rdb.Publish(context.Background(), presenceBusChannel, raw).Err()
+}
+
+func (h *Hub) roomOf(rid string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for name, room := range h.rooms {
+		for c := range room {
+			if c.rid == rid {
+				return name
+			}
+		}
+	}
+	return ""
 }
 
 func (h *Hub) subscribeKicks() {
@@ -211,6 +304,12 @@ func (h *Hub) KickResident(rid string) {
 	}
 	h.mu.Unlock()
 	for _, c := range victims {
+		c.mu.Lock()
+		if !c.closed {
+			c.closed = true
+			close(c.send)
+		}
+		c.mu.Unlock()
 		c.closeFn(websocket.StatusCode(4003), "banned")
 	}
 }
@@ -229,7 +328,7 @@ func (h *Hub) clientsOf(rid string) []*presenceClient {
 	return out
 }
 
-func (h *Hub) SendToResident(rid string, payload map[string]any) {
+func (h *Hub) deliverLocalDirect(rid string, payload map[string]any) {
 	clients := h.clientsOf(rid)
 	if len(clients) == 0 {
 		return
@@ -241,6 +340,11 @@ func (h *Hub) SendToResident(rid string, payload map[string]any) {
 	for _, c := range clients {
 		c.trySend(raw)
 	}
+}
+
+func (h *Hub) SendToResident(rid string, payload map[string]any) {
+	h.deliverLocalDirect(rid, payload)
+	h.publishBus(hubBusEnvelope{Kind: "direct", Target: rid, Payload: payload})
 }
 
 func (h *Hub) IsOnline(rid string) bool {
@@ -282,7 +386,7 @@ func (h *Hub) PeekResident(rid string) (peerState, bool) {
 	return found.state, true
 }
 
-func (h *Hub) BroadcastEvent(kind, phase string, durationS int) {
+func (h *Hub) deliverLocalEvent(kind, phase string, durationS int) {
 	if kind == "" {
 		return
 	}
@@ -298,6 +402,17 @@ func (h *Hub) BroadcastEvent(kind, phase string, durationS int) {
 	for _, c := range clients {
 		c.trySend(payload)
 	}
+}
+
+func (h *Hub) BroadcastEvent(kind, phase string, durationS int) {
+	if kind == "" {
+		return
+	}
+	h.deliverLocalEvent(kind, phase, durationS)
+	h.publishBus(hubBusEnvelope{
+		Kind:  "event",
+		Event: &hubEventPayload{Kind: kind, Phase: phase, DurationS: durationS},
+	})
 }
 
 func (h *Hub) run() {
@@ -415,13 +530,17 @@ func (s *Server) handlePresence(c *gin.Context) {
 	}
 	client.state = peerState{ID: rid, Nickname: nickname, Uniform: uniform, Anim: "idle"}
 
+	preferredRoom := ""
+	if followID := strings.TrimSpace(c.Query("follow")); followID != "" && followID != rid && s.areFriends(ctx, rid, followID) {
+		preferredRoom = s.hub.roomOf(followID)
+	}
 	counts := make(map[string]int, len(s.hub.roomList))
 	s.hub.mu.Lock()
 	for _, name := range s.hub.roomList {
 		counts[name] = len(s.hub.rooms[name])
 	}
 	s.hub.mu.Unlock()
-	roomName, ok := assignRoom(counts, s.hub.roomList, s.hub.capacity)
+	roomName, ok := assignRoomPreferred(counts, s.hub.roomList, s.hub.capacity, preferredRoom)
 	if !ok {
 		msg, _ := json.Marshal(gin.H{"t": "error", "code": "room_full"})
 		_ = conn.Write(ctx, websocket.MessageText, msg)
