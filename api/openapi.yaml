@@ -189,6 +189,15 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
+  /api/v1/journal/discoveries:
+    post:
+      summary: record a 洪城手记 place discovery and pay its one-time reward
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
   /api/v1/shop/purchase:
     post:
       summary: purchase shop item

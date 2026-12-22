@@ -22,6 +22,7 @@ type guestProgress struct {
 	Appearance   map[string]string `json:"appearance,omitempty"`
 	Accessories  []string          `json:"accessories,omitempty"`
 	LastLocation *SaveLocation     `json:"last_location,omitempty"`
+	Discoveries  []string          `json:"discoveries,omitempty"`
 }
 
 type registerReq struct {
@@ -217,6 +218,13 @@ func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string
 		_, _ = tx.Exec(ctx, `INSERT INTO stamp_grants (resident_id, stamp_id, source)
 			VALUES ($1, $2, 'guest_merge') ON CONFLICT (resident_id, stamp_id) DO NOTHING`, rid, st)
 	}
+	for _, spot := range gp.Discoveries {
+		if !s.content.JournalSpot(spot) {
+			continue
+		}
+		_, _ = tx.Exec(ctx, `INSERT INTO journal_discoveries (resident_id, spot_id)
+			VALUES ($1, $2) ON CONFLICT (resident_id, spot_id) DO NOTHING`, rid, spot)
+	}
 	bal := gp.Balance
 	if bal < 0 {
 		bal = 0
@@ -271,6 +279,9 @@ func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string
 	_ = tx.QueryRow(ctx, `SELECT count(*) FROM stamp_grants WHERE resident_id = $1 AND stamp_id = ANY($2)`, rid, mvp).Scan(&count)
 	if count >= len(mvp) {
 		_, _ = tx.Exec(ctx, `UPDATE residents SET title_id = 'title_new_nanchang' WHERE account_id = $1 AND title_id <> 'title_new_nanchang'`, rid)
+	}
+	if titleID, changed, err := s.promoteJournalTitleTx(ctx, tx, rid); err == nil && changed {
+		s.track(ctx, tx, "title_changed", "", &rid, map[string]any{"title_id": titleID})
 	}
 }
 

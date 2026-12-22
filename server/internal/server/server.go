@@ -866,6 +866,17 @@ func (s *Server) loadProfile(ctx context.Context, q DBTX, rid string) (gin.H, er
 		}
 		rows.Close()
 	}
+	discoveries := []string{}
+	rows, err = q.Query(ctx, `SELECT spot_id FROM journal_discoveries WHERE resident_id = $1 ORDER BY discovered_at, spot_id`, rid)
+	if err == nil {
+		for rows.Next() {
+			var id string
+			if rows.Scan(&id) == nil {
+				discoveries = append(discoveries, id)
+			}
+		}
+		rows.Close()
+	}
 	return gin.H{
 		"account":         gin.H{"id": accountID, "username": username, "status": status, "created_at": accountCreated},
 		"resident":        gin.H{"resident_no": residentNo, "nickname": nickname, "title_id": titleID, "uniform_id": uniformID, "area_code": areaCode, "created_at": residentCreated},
@@ -873,6 +884,7 @@ func (s *Server) loadProfile(ctx context.Context, q DBTX, rid string) (gin.H, er
 		"stamps":          stamps,
 		"quests":          quests,
 		"alumni_checkins": checkins,
+		"discoveries":     discoveries,
 		"save":            gin.H{"revision": revision, "state": json.RawMessage(stateRaw)},
 		"best_scores":     bests,
 	}, nil

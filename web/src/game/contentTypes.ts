@@ -55,12 +55,15 @@ export interface Economy {
   alumni_checkin_reward?: number;
   fountain_daily: { reward: number; radius_m: number; min_stay_s: number };
 }
+export interface JournalMilestone { count?: number; all?: boolean; title_id: string }
+export interface JournalConfig { reward: number; milestones?: JournalMilestone[] }
 export interface ContentPack {
   schema_version: number; content_version: string;
   landmarks: Landmark[]; crossings: Crossing[]; stamps: Stamp[]; metro: Metro; streets: Street[]; foods: Food[];
   uniforms: Uniform[]; voices: Voice[]; vehicles: Vehicle[]; apartments: Apartment[]; quests: Quest[];
   landmark_tasks: LandmarkTask[]; minigames: Record<string, MinigameConfig>; events: GameEvent[];
   dignity_zones: DignityZone[]; dignity_content: DignityContent[]; shop: ShopItem[]; titles: TitleDef[];
+  journal?: JournalConfig;
   economy: Economy; early_stalls: EarlyStall[]; night_markets: NightMarket[]; fishing_spots?: FishingSpot[]; riddle_spots?: RiddleSpot[]; itinerary_stops?: ItineraryStop[]; extra_pois: ExtraPOI[]; cruises?: Cruise[];
   tourism_passes?: { id: string; name: string; intro: string; price: number; coupons: string[] }[];
   merchant_coupons?: { id: string; name: string; merchant: string; intro: string; reward: number }[];
@@ -126,6 +129,7 @@ export interface Profile {
   stamps: string[];
   quests: string[];
   alumni_checkins?: string[];
+  discoveries?: string[];
   save: { revision: number; state: SaveState };
   best_scores: Record<string, number>;
 }

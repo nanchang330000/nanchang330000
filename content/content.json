@@ -1627,8 +1627,31 @@
    "id": "title_new_nanchang",
    "name": "新南昌人",
    "unlock": "stamps:6"
+  },
+  {
+   "id": "title_city_walker",
+   "name": "洪城漫步者",
+   "unlock": "journal:20"
+  },
+  {
+   "id": "title_city_atlas",
+   "name": "洪城活地图",
+   "unlock": "journal:all"
   }
  ],
+ "journal": {
+  "reward": 5,
+  "milestones": [
+   {
+    "count": 20,
+    "title_id": "title_city_walker"
+   },
+   {
+    "all": true,
+    "title_id": "title_city_atlas"
+   }
+  ]
+ },
  "economy": {
   "currency": "HCC",
   "max_balance": 999999,

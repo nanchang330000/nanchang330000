@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -159,6 +160,7 @@ func TestIntegrationGuestMergeNewFields(t *testing.T) {
 			"appearance":    map[string]string{"skin": "bronze", "hairStyle": "ponytail", "hairColor": "wine", "pants": "khaki", "headShape": "oval", "gender": "girl", "height": "tall", "evil": "x"},
 			"accessories":   []string{"hat", "glasses", "jetpack", "pack"},
 			"last_location": map[string]any{"x": 3900.0, "z": 2550.0, "yaw": 1.2},
+			"discoveries":   []string{"lm_tengwangge", "nope"},
 		},
 	}, map[string]string{"X-Forwarded-For": "10.1.0.3"})
 	mustStatus(t, "register merged guest", r, 201)
@@ -196,6 +198,86 @@ func TestIntegrationGuestMergeNewFields(t *testing.T) {
 	}
 	if !strings.Contains(fmt.Sprint(r.body["quests"]), "q_riddle") {
 		t.Errorf("merged quests missing q_riddle: %v", r.body["quests"])
+	}
+	if got := strings.Join(toStrings(r.body["discoveries"].([]any)), ","); got != "lm_tengwangge" {
+		t.Errorf("merged discoveries = %q want lm_tengwangge", got)
+	}
+	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 60 {
+		t.Errorf("guest discovery merge changed balance: %v", bal)
+	}
+}
+
+func TestIntegrationJournalDiscoveries(t *testing.T) {
+	env := newTestEnv(t)
+	a := env.newClient(t)
+	r := env.register(t, a, "journal_01", "手记测试", "10.1.0.5", nil)
+	mustStatus(t, "register journal", r, 201)
+	rid := r.body["profile"].(map[string]any)["account"].(map[string]any)["id"].(string)
+
+	catalog := make([]string, 0, len(env.pack.JournalSpotIDs()))
+	for id := range env.pack.JournalSpotIDs() {
+		catalog = append(catalog, id)
+	}
+	sort.Strings(catalog)
+	if len(catalog) != 53 {
+		t.Fatalf("journal catalog size = %d, want 53", len(catalog))
+	}
+	first := catalog[0]
+
+	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": first}, map[string]string{"Idempotency-Key": "j1"})
+	mustStatus(t, "first discovery", r, 200)
+	if r.body["discovered"] != true || r.body["duplicate"] != false || r.body["spot_id"] != first ||
+		r.body["reward"].(float64) != 5 || r.body["title_id"] != "title_new_resident" || r.body["title_changed"] != false {
+		t.Fatalf("first discovery unexpected: %s", r.raw)
+	}
+	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 5 {
+		t.Fatalf("balance after first discovery = %v want 5", bal)
+	}
+	// A repeat under a different Idempotency-Key is a duplicate and pays nothing.
+	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": first}, map[string]string{"Idempotency-Key": "j2"})
+	mustStatus(t, "repeat discovery", r, 200)
+	if r.body["discovered"] != true || r.body["duplicate"] != true || r.body["reward"].(float64) != 0 ||
+		r.body["wallet"].(map[string]any)["balance"].(float64) != 5 {
+		t.Fatalf("repeat discovery unexpected: %s", r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": "lm_nope"}, map[string]string{"Idempotency-Key": "j3"})
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Fatalf("unknown spot should be 400 invalid_param, got %d %s", r.status, r.raw)
+	}
+	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
+	mustStatus(t, "me journal", r, 200)
+	if got := strings.Join(toStrings(r.body["discoveries"].([]any)), ","); got != first {
+		t.Fatalf("profile discoveries = %q want %q", got, first)
+	}
+
+	// 19 SQL-seeded spots plus one API discovery cross the 20-spot milestone.
+	seed := func(ids []string) {
+		t.Helper()
+		for _, id := range ids {
+			if _, err := env.pool.Exec(env.ctx, `INSERT INTO journal_discoveries (resident_id, spot_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, rid, id); err != nil {
+				t.Fatalf("seed discovery %s: %v", id, err)
+			}
+		}
+	}
+	seed(catalog[1:20])
+	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": catalog[20]}, map[string]string{"Idempotency-Key": "j4"})
+	mustStatus(t, "walker discovery", r, 200)
+	if r.body["title_id"] != "title_city_walker" || r.body["title_changed"] != true || r.body["reward"].(float64) != 5 ||
+		r.body["wallet"].(map[string]any)["balance"].(float64) != 10 {
+		t.Fatalf("walker milestone unexpected: %s", r.raw)
+	}
+	// Seed all remaining spots except the last, then complete the catalog.
+	seed(catalog[21 : len(catalog)-1])
+	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": catalog[len(catalog)-1]}, map[string]string{"Idempotency-Key": "j5"})
+	mustStatus(t, "atlas discovery", r, 200)
+	if r.body["title_id"] != "title_city_atlas" || r.body["title_changed"] != true {
+		t.Fatalf("atlas milestone unexpected: %s", r.raw)
+	}
+	// Duplicating after the atlas is earned never downgrades the title.
+	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": first}, map[string]string{"Idempotency-Key": "j6"})
+	mustStatus(t, "duplicate after atlas", r, 200)
+	if r.body["title_id"] != "title_city_atlas" || r.body["title_changed"] != false || r.body["duplicate"] != true {
+		t.Fatalf("duplicate after atlas unexpected: %s", r.raw)
 	}
 }
 

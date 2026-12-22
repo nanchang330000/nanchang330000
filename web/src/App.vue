@@ -18,6 +18,7 @@ import StallPanel from './components/StallPanel.vue';
 import FishingPanel from './components/FishingPanel.vue';
 import RiddlePanel from './components/RiddlePanel.vue';
 import ItineraryPanel from './components/ItineraryPanel.vue';
+import JournalPanel from './components/JournalPanel.vue';
 import LeaderboardPanel from './components/LeaderboardPanel.vue';
 import MobileGuide from './components/MobileGuide.vue';
 import CruiseOverlay from './components/CruiseOverlay.vue';
@@ -32,6 +33,8 @@ import CreatorPanel from './components/CreatorPanel.vue';
 import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, nextEventStart } from './game/events';
+import { collectJournalSpots, journalProgress, journalReward, nearestUndiscovered } from './game/journal';
+import { formatDistance } from './game/mapModel';
 import { unlockAudio } from './game/audio';
 import { soundscapeStatus, startSoundscape, stopSoundscape, updateSoundscape } from './game/soundscape';
 
@@ -79,6 +82,10 @@ const currentQuest = computed(() => {
 });
 const questDone = computed(() => (store.content?.quests ?? []).filter((q) => store.quests.includes(q.id)).length);
 const questTotal = computed(() => (store.content?.quests ?? []).length);
+const journalSpots = computed(() => (store.content ? collectJournalSpots(store.content, store.manifest ?? undefined) : []));
+const journalSummary = computed(() => journalProgress(journalSpots.value, store.discoveries));
+const journalNext = computed(() => nearestUndiscovered(journalSpots.value, store.discoveries, ui.minimap.x, ui.minimap.z));
+const journalRewardValue = computed(() => (store.content ? journalReward(store.content) : 0));
 const presenceLabel = computed(() => {
   switch (ui.presence) {
     case 'connected': return '同屏可见 · 在线';
@@ -173,6 +180,21 @@ function onMapWaypoint(t: { x: number; z: number; name: string }): void {
   closePanel();
   setWaypoint(t.x, t.z, t.name);
   store.toast('已设为带路目标：' + t.name, 'info');
+}
+function onJournalWaypoint(t: { x: number; z: number; name: string }): void {
+  closePanel();
+  setWaypoint(t.x, t.z, t.name);
+  store.toast('带路：' + t.name, 'info');
+}
+function guideToJournal(): void {
+  const next = journalNext.value;
+  if (!next) {
+    store.toast(`洪城手记 ${journalSummary.value.total} 处已全部收录`, 'info');
+    return;
+  }
+  setWaypoint(next.spot.x, next.spot.z, next.spot.name);
+  const d = Math.hypot(next.spot.x - ui.minimap.x, next.spot.z - ui.minimap.z);
+  store.toast(`带路：${next.spot.name} · ${formatDistance(d)}`, 'info');
 }
 function onCalendarWaypoint(t: { x: number; z: number; name: string }): void {
   closePanel();
@@ -491,6 +513,7 @@ window.addEventListener('beforeunload', handleUnload);
     <ResidentCardPanel v-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
     <LeaderboardPanel v-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
     <ItineraryPanel v-if="ui.panel === 'itinerary'" @close="closePanel" @waypoint="onCalendarWaypoint" />
+    <JournalPanel v-if="ui.panel === 'journal'" :player="store.content?.apartments[0]?.spawn" @close="closePanel" @waypoint="onJournalWaypoint" />
     <AuthModal v-if="ui.panel === 'auth'" @close="closePanel" />
   </div>
 
@@ -526,7 +549,7 @@ window.addEventListener('beforeunload', handleUnload);
 
       <!-- top-right quest tracker -->
       <div class="hud-topright">
-        <div class="quest-card card" @click="openPanel('quests')">
+        <div class="quest-card card" @click="openPanel(currentQuest ? 'quests' : 'journal')">
           <div class="q-top">
             <span class="label">今日任务 · {{ questDone }}/{{ questTotal }}</span>
             <span class="q-progress" aria-hidden="true">
@@ -543,8 +566,21 @@ window.addEventListener('beforeunload', handleUnload);
             </div>
           </template>
           <template v-else>
-            <div class="q-title">新手任务全部完成</div>
-            <div class="q-desc">集齐 6 枚印章即可升级为“新南昌人”。</div>
+            <div class="q-title">洪城手记 · {{ journalSummary.count }}/{{ journalSummary.total }}</div>
+            <template v-if="journalNext">
+              <div class="q-desc">下一处：{{ journalNext.spot.name }} · 距 {{ formatDistance(journalNext.dist) }}，收录得 +{{ journalRewardValue }} 洪城币</div>
+              <div class="q-reward"><i></i>每处首访 +{{ journalRewardValue }} 洪城币</div>
+              <div class="q-actions">
+                <button class="q-go" @click.stop="guideToJournal()">带路<span>→</span></button>
+                <span class="hint">按 B 看手记</span>
+              </div>
+            </template>
+            <template v-else>
+              <div class="q-desc">{{ journalSummary.total }} 处洪城风物已全部收录，继续自由逛南昌。</div>
+              <div class="q-actions">
+                <span class="hint">按 B 看手记</span>
+              </div>
+            </template>
           </template>
         </div>
         <div class="wallet-card card">
@@ -639,6 +675,10 @@ window.addEventListener('beforeunload', handleUnload);
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><path d="m3.5 6 1.4 1.4L7 5M3.5 12l1.4 1.4L7 11M3.5 18l1.4 1.4L7 17"/></svg>
             <span>任务</span><kbd>J</kbd>
           </button>
+          <button class="dock-btn" @click="openPanel('journal')" title="洪城手记">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5Z"/><path d="M9 7.5h6M9 11h4"/></svg>
+            <span>手记</span><kbd>B</kbd>
+          </button>
           <button class="dock-btn" @click="openPanel('passport')" title="十桥护照">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 17a2 2 0 0 1 2-2h11"/><circle cx="12" cy="9" r="2.2"/></svg>
             <span>护照</span><kbd>P</kbd>
@@ -703,6 +743,7 @@ window.addEventListener('beforeunload', handleUnload);
       <FishingPanel v-else-if="ui.panel === 'fishing'" :spot-name="(ui.payload as any)?.spot?.name" :spot-id="(ui.payload as any)?.spot?.id" @close="closePanel" />
       <RiddlePanel v-else-if="ui.panel === 'riddle'" :spot-name="(ui.payload as any)?.spot?.name" @close="closePanel" />
       <ItineraryPanel v-else-if="ui.panel === 'itinerary'" @close="closePanel" @waypoint="onCalendarWaypoint" />
+      <JournalPanel v-else-if="ui.panel === 'journal'" :player="ui.minimap" @close="closePanel" @waypoint="onJournalWaypoint" />
       <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MailPanel v-else-if="ui.panel === 'mail'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <SocialPanel v-else-if="ui.panel === 'social'" @close="closePanel" @open-panel="(p) => openPanel(p)" />

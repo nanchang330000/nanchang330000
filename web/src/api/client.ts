@@ -37,6 +37,7 @@ export interface GuestProgress {
   game_best?: Record<string, number>;
   appearance?: Record<string, string>;
   accessories?: string[];
+  discoveries?: string[];
   last_location?: { x: number; z: number; yaw: number };
 }
 
@@ -62,6 +63,7 @@ export const api = {
   cruiseStart: (fromDock: string, toDock: string) => post<{ ride_id: string; cruise_id: string; from_dock: string; to_dock: string; started_at: string; min_complete_after_s: number; duration_s: number; subtitle: string; audio_id: string }>('/cruises/rides', { from_dock: fromDock, to_dock: toDock }),
   cruiseComplete: (rideId: string) => post<{ completed: boolean; duplicate?: boolean; exit: { dock_id: string; name: string; x: number; z: number }; reward: number; daily_first: boolean; wallet: { balance: number } }>(`/cruises/rides/${rideId}/complete`, undefined, { 'Idempotency-Key': crypto.randomUUID() }),
   alumniCheckin: (uniformId: string) => post<{ checked_in: boolean; duplicate: boolean; uniform_id: string; school_name: string; reward: number; wallet: { balance: number } }>('/alumni/checkins', { uniform_id: uniformId }, { 'Idempotency-Key': crypto.randomUUID() }),
+  journalDiscover: (spotId: string) => post<{ discovered: boolean; duplicate: boolean; spot_id: string; reward: number; wallet: { balance: number }; title_id: string; title_changed: boolean }>('/journal/discoveries', { spot_id: spotId }, { 'Idempotency-Key': crypto.randomUUID() }),
   purchase: (itemId: string) => post<{ item_id: string; wallet: { balance: number }; save: { revision: number; state: SaveState } }>('/shop/purchase', { item_id: itemId }, { 'Idempotency-Key': crypto.randomUUID() }),
   report: (target_player_id: string, reason: string, detail: string) => post<{ report_id: string; status: string }>('/reports', { target_player_id, reason, detail }),
   mails: () => request<{ mails: MailItem[] }>('/mail'),
