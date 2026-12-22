@@ -37,7 +37,7 @@ make load-api          # 压测：200 RPS 混合读写（load-auth / load-saves 
 ## 中转页与线上部署
 
 - 中转页：[`launch/`](launch/README.md) → <https://nanchang330000.com>，主按钮跳转游戏；发布用 `make launch-publish`。
-- 游戏本体：`make deploy-oldbird` 调用 `deploy/scripts/deploy-oldbird.sh`，以 `VITE_PUBLIC_BASE=/nanchang333000/` 构建 web/admin，交叉编译 linux/amd64 的 Go API 为 scratch 镜像推到 OldBird 服务器；宿主机宝塔 Nginx 托管静态并反代 `/nanchang333000/api/`、`/admin/api/`、`/ws/`、`/healthz`，Docker Compose 只运行 postgres / redis / migrate / api。服务器密钥首次部署自动生成于 `/opt/nanchang333000/deploy/.env`。完整步骤与文件布局见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+- 游戏本体：`make deploy-oldbird` 调用 `deploy/scripts/deploy-oldbird.sh`，以 `VITE_PUBLIC_BASE=/nanchang330000/` 构建 web/admin，交叉编译 linux/amd64 的 Go API 为 scratch 镜像推到 OldBird 服务器；宿主机宝塔 Nginx 托管静态并反代 `/nanchang330000/api/`、`/admin/api/`、`/ws/`、`/healthz`，Docker Compose 只运行 postgres / redis / migrate / api。服务器密钥首次部署自动生成于 `/opt/nanchang333000/deploy/.env`。完整步骤与文件布局见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
 
 ## 仓库结构
 

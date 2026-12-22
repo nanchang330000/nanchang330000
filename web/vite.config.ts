@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue';
 
 const target = process.env.VITE_PROXY_TARGET || 'http://localhost:8088';
 
-// Public base path for sub-path deployments such as https://oldbird.run/nanchang333000/.
+// Public base path for sub-path deployments such as https://oldbird.run/nanchang330000/.
 // Defaults to '/' so local builds and tests are unchanged.
 function normalizeBase(raw: string | undefined): string {
   const trimmed = (raw || '').trim().replace(/^\/+|\/+$/g, '');

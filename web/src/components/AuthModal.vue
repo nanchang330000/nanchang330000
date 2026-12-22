@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
 import { ApiError } from '../api/client';
 
@@ -10,6 +10,7 @@ const username = ref('');
 const password = ref('');
 const nickname = ref('');
 const inviteCode = ref('');
+const inviteRequired = computed(() => !!store.meta?.flags.invite_required);
 const error = ref('');
 const busy = ref(false);
 
@@ -59,8 +60,8 @@ async function submit(): Promise<void> {
           <label>密码（至少 8 位，含字母与数字）</label>
           <input v-model="password" type="password" autocomplete="current-password" required />
         </div>
-        <div v-if="tab === 'register'" class="field">
-          <label>邀请码（内测期间按需填写）</label>
+        <div v-if="tab === 'register' && inviteRequired" class="field">
+          <label>邀请码（内测需要）</label>
           <input v-model="inviteCode" maxlength="24" />
         </div>
         <div v-if="error" class="error-text" style="margin-bottom: 8px">{{ error }}</div>

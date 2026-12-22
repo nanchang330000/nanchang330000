@@ -6,16 +6,16 @@
 https://nanchang330000.com/          →  GitHub Pages（launch/ 静态中转页）
         │  点击「进入游戏」
         ▼
-https://oldbird.run/nanchang333000/ →  OldBird 服务器宝塔 Nginx（/nanchang333000/ 子路径）
-        ├─ 静态：/opt/nanchang333000/www/nanchang333000/ 与 /opt/nanchang333000/world-build/
-        └─ 反代：/nanchang333000/api/、/admin/api/、/ws/、/healthz → 127.0.0.1:18080
+https://oldbird.run/nanchang330000/ →  OldBird 服务器宝塔 Nginx（/nanchang330000/ 子路径）
+        ├─ 静态：/opt/nanchang333000/www/nanchang330000/ 与 /opt/nanchang333000/world-build/
+        └─ 反代：/nanchang330000/api/、/admin/api/、/ws/、/healthz → 127.0.0.1:18080
                                                         │
                          Docker Compose（nanchang333000-oldbird）：api → postgres:16 + redis:7.4.7 + migrate
 ```
 
 ## 1. `launch/` 中转页（GitHub Pages）
 
-- 目录：[`launch/`](../launch/README.md)，纯静态页，主按钮「进入游戏」跳转 `https://oldbird.run/nanchang333000/`。
+- 目录：[`launch/`](../launch/README.md)，纯静态页，主按钮「进入游戏」跳转 `https://oldbird.run/nanchang330000/`。
 - 域名：`nanchang330000.com`（Cloudflare DNS：`@` 与 `www` CNAME 到 `nanchang333000.github.io`，仅 DNS；GitHub Pages 已开启 Enforce HTTPS）。
 - 发布：`make launch-publish`（推送到 `nanchang333000/nanchang333000.github.io` 的 `main`，并同步 Pages 自定义域名）。
 
@@ -28,10 +28,10 @@ https://oldbird.run/nanchang333000/ →  OldBird 服务器宝塔 Nginx（/nancha
   - 不用容器占 80/443，由宿主机 Nginx 直接托管静态文件并反代 API/WS；
   - Compose 项目名独立为 `nanchang333000-oldbird`，只运行 postgres / redis / migrate / api，复用服务器已有的
     `postgres:16-alpine` 与 `redis:7.4.7-alpine` 基础镜像，数据卷独立；API 仅绑定 `127.0.0.1:18080`；
-  - 子路径挂在 `https://oldbird.run/nanchang333000/`，Nginx 用 `rewrite ^/nanchang333000/(.*)$ /$1 break;`
+  - 子路径挂在 `https://oldbird.run/nanchang330000/`，Nginx 用 `rewrite ^/nanchang330000/(.*)$ /$1 break;`
     去前缀转发 API 与 WebSocket（WS 独立 location，带 Upgrade 头与 3600s 超时），并 `proxy_cache off`
     避开宝塔全局 `proxy.conf` 的默认缓存。
-- 前端支持子路径：`VITE_PUBLIC_BASE=/nanchang333000/` 构建时写入 Vite `base`，API / world / draco / 语音 /
+- 前端支持子路径：`VITE_PUBLIC_BASE=/nanchang330000/` 构建时写入 Vite `base`，API / world / draco / 语音 /
   WebSocket / admin API 全部走 `import.meta.env.BASE_URL` 前缀；默认 `/` 时行为与原来完全一致
   （本地 `make up`、`make ui-smoke` 不受影响）。
 - API 镜像：本机交叉编译 `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` 的静态二进制，用
@@ -58,15 +58,22 @@ SSHPASS='<服务器密码>' make deploy-oldbird
 
 ```
 /opt/nanchang333000/
-├── www/nanchang333000/            # web/dist（index.html、assets、draco、voices）
+├── www/nanchang330000/            # web/dist（index.html、assets、draco、voices）
 │   └── admin/                     # admin/dist（城主后台）
 ├── content/                       # 内容包（api 只读挂载）
 ├── world-build/                   # 世界瓦片与 manifest（Nginx 静态 + api 只读挂载）
 └── deploy/
     ├── .env                       # 服务器唯一密钥文件（600）
     ├── compose.oldbird.yaml
-    ├── nginx/nanchang333000.conf  # 已安装到 extension/oldbird.run/nanchang333000.conf
+    ├── nginx/nanchang330000.conf  # 已安装到 extension/oldbird.run/nanchang330000.conf
     └── scripts/{oldbird-env-init.sh,smoke.sh}
 ```
 
 部署脚本不会停止或修改宿主机已有的 `ayqichen-db`、`oldbird_server`、`mongo` 容器与 `oldbird.run` 其他子站点。
+
+
+## 3. 路径与内测邀请码变更（2026-12-22）
+
+- 线上公网路径由误用的 `https://oldbird.run/nanchang333000/` 改为 `https://oldbird.run/nanchang330000/`；旧前缀在 Nginx 中永久 301 到新路径，旧链接与旧中转页仍可用。
+- 前端以 `VITE_PUBLIC_BASE=/nanchang330000/` 构建；Nginx 配置源文件与服务器安装目标统一为 `nanchang330000.conf`，部署脚本自动清理旧 `nanchang333000.conf`。
+- 内测阶段在服务器 `feature_flags` 将 `invite_required` 设为 `true`，并确保存在可用邀请码；客户端注册表单仅在 `invite_required` 开启时显示邀请码输入框。
