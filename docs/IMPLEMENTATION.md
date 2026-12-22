@@ -10,6 +10,12 @@
 - 构建、门禁与预览：`make blender-models`（可覆盖 `BLENDER=` 路径）重建 GLB；新增 `scripts/verify-models.py`（GLB 魔数/版本、Draco、无贴图、无空节点、网格/材质/三角面与体积预算、包络与台座对齐）并接入 `make verify-models` 与 `scripts/verify.sh`；新增 `web/src/game/landmarkModels.test.ts` 覆盖 GLB 结构、材质转换与未知 id；`render_world.py` 的 `landmark:` 预览会优先加载映射 GLB 并在 stats 标注 `source: "glb"`，失败回退程序化。
 - 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`2c05aebe2db228d10ac2602464c150c668bdf5f9d2becc358d3585388b92de01`）；`python3 scripts/verify-models.py` 通过（381,440 B / 24 meshes / 24 materials / 89,085 tris / 79.0×58.8×63.9 m）；`vue-tsc --noEmit`、前端全量单测（新增 3 项，共 96 项）、`npm run build`、`budget-check.mjs` 通过；`render_world.py landmark:lm_tengwangge` 输出 `source=glb` 非空；`make up` 后无头 Chrome 实测本地加载 `lm_tengwangge.glb`（381 KB，约 86 ms），滕王阁换为曲线琉璃瓦与细部完整的 Blender 模型；拦截该 GLB 请求后页面仍正常显示程序化回退模型（截图 `/tmp/blender-tengwangge-game.png`、`/tmp/blender-tengwangge-fallback.png`）。
 
+## Blender 第二处主角资产：绳金塔（2026-12-22）
+
+- 新增 `scripts/blender/build_shengjinta.py`，沿用无头 bmesh 构建与 Draco GLB 管线：八角广场与双层台座、前阶、16 柱回廊、白墙红柱底层、六层收分塔身（曲檐灰瓦、瓦垄垂脊、檐角风铃、红栏平座、格扇窗与暖光窗）、层叠八角攒尖顶、七重相轮与宝珠塔刹及八条刹链；前院含 `z=21` 门楼、青铜香炉、石灯（含 r=19.5 环列 8 盏）、6 座花池、5 张长椅、双旗杆与 6 棵围院树，位置与 `content/landmark_colliders.json` 保持一致。
+- 产物 `web/public/models/lm_shengjinta.glb`：309,296 字节、Draco 压缩、29 个材质网格、59,480 三角面、包络 53.0 × 52.95 × 49.8 m；`landmarkModels.ts` 已登记映射，`render_world.py landmark:lm_shengjinta` 输出 `source: "glb"` 非空；`verify-models.py` 增加绳金塔包络门禁，`make blender-models` 重建两处资产。
+- 验证：Blender 无头重建成功且两次重建 SHA-256 一致（`6811ef28d9dda02eda9b7febb81490d1e7a1f330b61439e4553792a1591127dc`）；`python3 scripts/verify-models.py` 两模型通过（合计 690,736 字节）；`render_world.py` 绳金塔全景与近景门楼核对通过；`make up` 后无头 Chrome 实测同时加载 `lm_tengwangge.glb`（381 KB，约 73 ms）与 `lm_shengjinta.glb`（309 KB，约 77 ms），绳金塔入口「查看 · 绳金塔」交互提示、门楼/香炉/石灯/花池/长椅/旗杆与塔身飞檐正常（截图 `/tmp/blender-shengjinta-game.png`、`/tmp/blender-shengjinta-game2.png`）；`vue-tsc --noEmit`、96 项前端单测、`npm run build`、`budget-check.mjs` 通过。
+
 ## 建筑建模升级（2026-12-22）
 
 问题：旧版将 9,202 条 OSM 轮廓压成最小外接矩形并由 `glb_writer.py` 挤出单一盒体（约 10 三角面/栋），12 个地标为少量原始几何体拼装，且缺少模型质量门禁。
