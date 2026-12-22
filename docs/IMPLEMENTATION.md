@@ -51,6 +51,13 @@
 - 实机问题修复：`deploy/Dockerfile.gateway` 的 web 构建阶段补拷贝 `content/landmark_colliders.json`，修复 `make up` 构建失败（`collision.ts` 引用该文件）。
 - 验证：`vue-tsc --noEmit`、`npm run test -- --run`（47 项）、`npm run build`、`budget-check.mjs`（入口 JS gzip 313 KB、首屏 1.30 MB）、pipeline 单测 18 项、`verify-world.py` 通过；本地 `make up` + 无头 Chrome 实拍出生点、街面、中山路骑楼、展车厅与公寓室内全部正常。
 
+## 加载页重做（2026-12-22）
+
+- 视觉：`web/src/components/SplashScreen.vue` 与 `web/src/style.css` 重做为纸色落霞天际线入城页，与中转页、HUD 同一套纸/墨/朱金/青绿设计语言：右侧 SVG 场景含滕王阁（重檐绿瓦红柱）、绿地双子塔、南昌之星摩天轮（慢速旋转）、八一大桥、赣江小船、落霞与飞鸟；左侧为「豫章故郡 · 洪都新府」、大号宋体标题、说明文案与半透明进度面板（大号百分比、阶段状态、渐变进度条、四阶段刻度、轮播小贴士）；顶部品牌与状态胶囊，底部数据脚注。
+- 状态与切换：`loading` / `booting` / `error` 三态共用一套布局；错误态给出错误详情、「刷新重试」与「返回首页」；`.ls-booting` 取消入场动画并即时显示内容；`booting` 阶段 `App.vue` 不渲染 HUD，`SplashScreen` 以不透明纸色背景覆盖画布，修复旧版 loading → booting 时闪出 HUD 与 3D 场景的问题；`ls-wheel` 旋转原点随 viewBox 对齐。
+- 弱网首屏：`web/index.html` 新增内联 `#boot-splash` 静态品牌预启动页（纸色渐变、印、进度条动画），`web/src/main.ts` 在 Vue 挂载后移除，JS 未到达时不再显示空白页；`theme-color` 改为 `#f4f0e6`。
+- 验证：限速 150–200 KB/s + 250 ms 延迟下用无头 Chrome 实拍桌面 loading（1440×900）、booting、错误态、移动端（390×844，无横向/纵向溢出）与 28 KB/s 弱网静态预启动页；`vue-tsc --noEmit`、`npm run test -- --run`（47 项）、`npm run build`、`budget-check.mjs`（入口 JS gzip 315 KB、首屏 1.31 MB）、`verify-content.py` 通过。
+
 ## 模块对照
 
 | 方案模块 | 实现位置 | 验证方式 | 状态 |

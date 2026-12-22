@@ -16,4 +16,5 @@ function registerServiceWorker(): void {
 }
 
 createApp(App).use(createPinia()).mount('#app');
+requestAnimationFrame(() => document.getElementById('boot-splash')?.remove());
 registerServiceWorker();

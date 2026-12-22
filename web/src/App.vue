@@ -434,7 +434,7 @@ window.addEventListener('beforeunload', handleUnload);
 
     <SplashScreen v-if="!booted" variant="booting" />
 
-    <div class="hud" :class="{ 'hidden-hud': ui.hudHidden }">
+    <div v-if="booted" class="hud" :class="{ 'hidden-hud': ui.hudHidden }">
       <!-- top-left brand + minimap -->
       <div class="hud-topleft">
         <div class="brand-lockup">
