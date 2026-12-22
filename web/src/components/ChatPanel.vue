@@ -18,6 +18,7 @@ const pendingSend = ref<{ scope: ChatScope; normalized: string; baseline: number
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
 
 const selfId = computed(() => store.profile?.account.id ?? '');
+const chatEnabled = computed(() => store.flags.chat_enabled !== false);
 const messages = computed(() => store.chatMessages.filter((m) => m.scope === activeScope.value));
 
 function fmt(at: number): string {
@@ -71,7 +72,7 @@ function resolvePendingSend(): void {
 
 function submit(): void {
   const trimmed = draft.value.trim();
-  if (!trimmed || !store.isLoggedIn || !props.connected) return;
+  if (!trimmed || !store.isLoggedIn || !props.connected || !chatEnabled.value) return;
   const normalized = normalizeBody(trimmed);
   pendingSend.value = { scope: activeScope.value, normalized, baseline: ownMatchCount(activeScope.value, normalized) };
   clearPendingTimer();
@@ -143,7 +144,10 @@ onBeforeUnmount(clearPendingTimer);
           <button class="chat-error-close" type="button" aria-label="关闭提示" @click="store.clearChatError()">×</button>
         </div>
 
-        <div v-if="!connected" class="chat-offline">实时连接未就绪，请稍后再试</div>
+        <div v-if="!chatEnabled" class="chat-error" role="status">
+          <span>聊天功能已暂时关闭，当前全线禁聊</span>
+        </div>
+        <div v-else-if="!connected" class="chat-offline">实时连接未就绪，请稍后再试</div>
 
         <div ref="listEl" class="chat-box">
           <div v-if="messages.length === 0" class="chat-empty">{{ activeScope === 'city' ? '全城频道还没有消息，先说一句吧。' : '附近 150 米内还没有人说话。' }}</div>
@@ -157,10 +161,10 @@ onBeforeUnmount(clearPendingTimer);
           <input
             v-model="draft"
             maxlength="80"
-            :disabled="!connected"
-            :placeholder="connected ? (activeScope === 'city' ? '对全城居民说点什么（最多 80 字）' : '对附近 150 米内的居民说点什么（最多 80 字）') : '实时连接未就绪'"
+            :disabled="!connected || !chatEnabled"
+            :placeholder="!chatEnabled ? '聊天功能已暂时关闭' : (connected ? (activeScope === 'city' ? '对全城居民说点什么（最多 80 字）' : '对附近 150 米内的居民说点什么（最多 80 字）') : '实时连接未就绪')"
           />
-          <button class="btn gold sm" type="submit" :disabled="!connected || !draft.trim()">发送</button>
+          <button class="btn gold sm" type="submit" :disabled="!connected || !chatEnabled || !draft.trim()">发送</button>
         </form>
       </template>
 

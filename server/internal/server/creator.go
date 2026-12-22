@@ -33,7 +33,7 @@ func (s *Server) handleSuburbanRoutes(c *gin.Context) {
 	for _, r := range s.content.SuburbanRoutes {
 		out = append(out, gin.H{
 			"id": r.ID, "name": r.Name, "destination": r.Destination, "intro": r.Intro, "eta": r.ETA,
-			"reward": r.Reward, "question": r.Question, "visited": visited[r.ID],
+			"reward": r.Reward, "question": gin.H{"prompt": r.Question.Prompt, "options": r.Question.Options}, "visited": visited[r.ID],
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"routes": out})
@@ -175,6 +175,10 @@ func (s *Server) handleCreatorSubmit(c *gin.Context) {
 	}
 	if err := validateCreatorPayload(req.Kind, req.Payload); err != nil {
 		fail(c, 400, "invalid_param", err.Error())
+		return
+	}
+	if s.hasSensitive(req.Title) || s.hasSensitive(string(req.Payload)) {
+		fail(c, 400, "sensitive", "作品内容包含敏感词")
 		return
 	}
 	id := newID()

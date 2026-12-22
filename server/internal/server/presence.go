@@ -416,9 +416,11 @@ func (s *Server) handlePresence(c *gin.Context) {
 	client.state = peerState{ID: rid, Nickname: nickname, Uniform: uniform, Anim: "idle"}
 
 	counts := make(map[string]int, len(s.hub.roomList))
+	s.hub.mu.Lock()
 	for _, name := range s.hub.roomList {
 		counts[name] = len(s.hub.rooms[name])
 	}
+	s.hub.mu.Unlock()
 	roomName, ok := assignRoom(counts, s.hub.roomList, s.hub.capacity)
 	if !ok {
 		msg, _ := json.Marshal(gin.H{"t": "error", "code": "room_full"})

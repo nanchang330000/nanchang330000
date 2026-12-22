@@ -54,10 +54,10 @@ func (s *Server) handleMetroRideComplete(c *gin.Context) {
 			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
 		}
 		defer tx.Rollback(ctx)
-		var status, toStation string
+		var status, fromStation, toStation string
 		var startedAt time.Time
-		err = tx.QueryRow(ctx, `SELECT status, to_station, started_at FROM metro_rides
-			WHERE id = $1 AND resident_id = $2 FOR UPDATE`, rideID, rid).Scan(&status, &toStation, &startedAt)
+		err = tx.QueryRow(ctx, `SELECT status, from_station, to_station, started_at FROM metro_rides
+			WHERE id = $1 AND resident_id = $2 FOR UPDATE`, rideID, rid).Scan(&status, &fromStation, &toStation, &startedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 404, gin.H{"code": "not_found", "message": "乘车记录不存在", "request_id": reqID}
 		}
@@ -87,7 +87,7 @@ func (s *Server) handleMetroRideComplete(c *gin.Context) {
 		}
 		bal, _ := s.walletBalanceTx(ctx, tx, rid)
 		s.track(ctx, tx, "metro_ride_completed", "", &rid, map[string]any{
-			"from_station": "", "to_station": station.ID, "duration_ms": elapsed.Milliseconds(),
+			"from_station": fromStation, "to_station": station.ID, "duration_ms": elapsed.Milliseconds(),
 		})
 		if err := tx.Commit(ctx); err != nil {
 			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}

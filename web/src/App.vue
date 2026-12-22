@@ -81,6 +81,7 @@ const ui = reactive({
   fireworksName: '秋水广场周末烟花',
   ferris: false,
   waypoint: null as { x: number; z: number; label: string } | null,
+  peerMenuId: '' as string,
   rideInvite: null as { id: string; fromId: string; nickname: string } | null,
   ride: null as { id: string; partnerId: string; partnerName: string; role: 'driver' | 'passenger' } | null,
 });
@@ -254,7 +255,10 @@ const eventCountdown = computed(() => {
 function checkWebGL2(): boolean {
   try {
     const c = document.createElement('canvas');
-    return !!c.getContext('webgl2');
+    const gl = c.getContext('webgl2');
+    if (!gl) return false;
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
   } catch { return false; }
 }
 
@@ -305,7 +309,33 @@ function onMetroArrived(exit: { x: number; z: number }): void {
   engine.value?.teleportTo(exit.x, exit.z);
 }
 
+const activePeerMenu = computed(() => (ui.peerMenuId ? ui.peers.find((p) => p.id === ui.peerMenuId) ?? null : null));
+function openPeerMenu(peer: ScreenPeer): void {
+  if (peer.id === store.profile?.account.id) return;
+  ui.peerMenuId = ui.peerMenuId === peer.id ? '' : peer.id;
+}
+async function quickAddFriend(peer: ScreenPeer): Promise<void> {
+  ui.peerMenuId = '';
+  if (!store.isLoggedIn) { store.toast('登录后才能添加好友', 'info'); openPanel('auth'); return; }
+  try {
+    const res = await api.sendFriendRequestById(peer.id);
+    store.toast(res.status === 'accepted' ? `已与 ${peer.nickname} 成为好友` : `已向 ${peer.nickname} 发送好友申请`, 'success');
+  } catch (e) {
+    store.toast(e instanceof Error ? e.message : '发送申请失败', 'warn');
+  }
+}
+async function quickInviteRide(peer: ScreenPeer): Promise<void> {
+  ui.peerMenuId = '';
+  if (!store.isLoggedIn) { store.toast('登录后才能邀请同乘', 'info'); openPanel('auth'); return; }
+  try {
+    await api.inviteRide(peer.id);
+    store.toast(`已向 ${peer.nickname} 发出同乘邀请`, 'success');
+  } catch (e) {
+    store.toast(e instanceof Error ? e.message : '邀请失败（需先成为好友）', 'warn');
+  }
+}
 function openReport(peer: ScreenPeer): void {
+  ui.peerMenuId = '';
   if (!store.isLoggedIn) { store.toast('登录后才能举报其他居民', 'info'); return; }
   if (peer.id === store.profile?.account.id) return;
   reportReason.value = 'nickname';
@@ -357,6 +387,11 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
   }
   if (e.code === 'KeyU' && !ui.panel && engine.value) {
     toggleAerialTour();
+    return;
+  }
+  if (e.code === 'KeyH' && !ui.panel && booted.value) {
+    ui.hudHidden = !ui.hudHidden;
+    store.toast(ui.hudHidden ? '已隐藏界面（按 H 恢复）' : '已恢复界面', 'info');
     return;
   }
   if (e.code === 'Escape' && ui.touring && engine.value) {
@@ -473,6 +508,7 @@ async function startEngine(): Promise<void> {
       store.track('boot_ready', { load_ms: loadMs, quality: 'auto', tiles_loaded: bootProgress.total });
     },
     onLocation: (loc) => { store.rememberLocation(loc.x, loc.z, loc.yaw); },
+    onTourChange: (active) => { ui.touring = active; },
     onWaypointReached: (label) => {
       ui.waypoint = null;
       store.toast('已到达 ' + label, 'success');
@@ -572,6 +608,7 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onFirstGesture);
   window.addEventListener('keydown', onFirstGesture);
   window.addEventListener('resize', onViewportResize);
+  window.addEventListener('beforeunload', handleUnload);
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   await store.init();
   startMetaPoll();
@@ -591,6 +628,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onViewportResize);
   window.removeEventListener('pointerdown', onFirstGesture);
   window.removeEventListener('keydown', onFirstGesture);
+  window.removeEventListener('beforeunload', handleUnload);
   stopSoundscape();
   if (tickTimer) clearInterval(tickTimer);
   if (metaTimer) { clearInterval(metaTimer); metaTimer = null; }
@@ -604,7 +642,6 @@ function handleUnload(): void {
   void flush();
 }
 function onViewportResize(): void { viewportW.value = window.innerWidth; }
-window.addEventListener('beforeunload', handleUnload);
 </script>
 
 <template>
@@ -756,7 +793,7 @@ window.addEventListener('beforeunload', handleUnload);
       </div>
 
       <!-- banners -->
-      <div v-if="ui.dignity" class="hud-banner" style="top: auto; bottom: 172px">
+      <div v-if="ui.dignity" class="hud-banner" :style="{ top: 'auto', bottom: nav && !ui.panel ? '224px' : '172px' }">
         <span>庄重区 · {{ ui.dignity.name }} · 只做观礼与史料讲解</span>
         <button class="btn gold sm" @click="openPanel('dignity', { zoneId: ui.dignity.id })">查看史料</button>
       </div>
@@ -775,8 +812,20 @@ window.addEventListener('beforeunload', handleUnload);
 
       <!-- peer labels -->
       <template v-if="ui.presence === 'connected'">
-        <div v-for="p in ui.peers" :key="p.id" class="peer-label" :style="{ left: p.sx + 'px', top: p.sy + 'px' }" @click="openReport(p)">
+        <div v-for="p in ui.peers" :key="p.id" class="peer-label" :style="{ left: p.sx + 'px', top: p.sy + 'px' }" @click="openPeerMenu(p)">
           {{ p.nickname }}<small>{{ Math.round(p.distance) }}m</small>
+        </div>
+        <div v-if="activePeerMenu && !ui.panel" class="peer-menu card" :style="{ left: activePeerMenu.sx + 'px', top: activePeerMenu.sy + 'px' }">
+          <div class="peer-menu-head">
+            <b>{{ activePeerMenu.nickname }}</b>
+            <small>{{ Math.round(activePeerMenu.distance) }}m</small>
+          </div>
+          <div class="peer-menu-actions">
+            <button class="btn gold sm" @click="quickAddFriend(activePeerMenu)">加好友</button>
+            <button class="btn jade sm" @click="quickInviteRide(activePeerMenu)">邀请同乘</button>
+            <button class="btn ghost sm" @click="openReport(activePeerMenu)">举报</button>
+            <button class="btn ghost sm" @click="ui.peerMenuId = ''">关闭</button>
+          </div>
         </div>
       </template>
 
@@ -893,7 +942,7 @@ window.addEventListener('beforeunload', handleUnload);
       <MailPanel v-else-if="ui.panel === 'mail'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <SocialPanel v-else-if="ui.panel === 'social'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ChatPanel v-else-if="ui.panel === 'chat'" :connected="ui.presence === 'connected'" @close="closePanel" @open-panel="(p) => openPanel(p)" @send="handleChatSend" />
-      <CreatorPanel v-else-if="ui.panel === 'creator'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+      <CreatorPanel v-else-if="ui.panel === 'creator'" @close="closePanel" @open-panel="(p) => openPanel(p)" @waypoint="onCalendarWaypoint" />
       <CruiseOverlay v-else-if="ui.panel === 'cruise' && (ui.payload as any)?.dock" :dock="(ui.payload as any).dock" :cruise="(ui.payload as any).cruise" @close="closePanel" @arrived="onMetroArrived" />
       <EventCalendarPanel v-else-if="ui.panel === 'calendar'" @close="closePanel" @waypoint="onCalendarWaypoint" />
       <MetroOverlay v-else-if="ui.panel === 'metro' && infoPayload.station" :station="(ui.payload as any).station" @close="closePanel" @arrived="onMetroArrived" />

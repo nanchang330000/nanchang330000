@@ -123,6 +123,7 @@ const FLAG_META: Record<string, { title: string; desc: string; tone: string }> =
   dignity_mode_enabled: { title: '庄重区模式', desc: '纪念馆与广场只做观礼、史料与讲解，不摆放载具。', tone: 'ink' },
   content_safety_api: { title: '第三方内容安全', desc: '昵称与文本内容走外部内容安全接口（预留）。', tone: 'ink' },
   maintenance_mode: { title: '维护模式', desc: '开启后玩家 API 与联机入口返回维护提示，后台仍可使用。', tone: 'coral' },
+  chat_enabled: { title: '全线聊天', desc: '关闭后全城频道、附近 150 米频道与好友私信将全部禁用。', tone: 'jade' },
 };
 const flagEntries = computed(() => Object.entries(flags.value).map(([key, value]) => ({
   key, value, ...(FLAG_META[key] ?? { title: key, desc: '', tone: 'ink' }),
@@ -276,7 +277,7 @@ async function loadRecentChat(): Promise<void> {
   recentChatMax.value = res.max;
 }
 async function loadModeration(): Promise<void> {
-  const results = await Promise.allSettled([loadModerationWords(), loadRecentChat()]);
+  const results = await Promise.allSettled([loadModerationWords(), loadRecentChat(), loadFlags()]);
   for (const r of results) {
     if (r.status === 'rejected') ElMessage.error(errMsg(r.reason));
   }
@@ -1215,6 +1216,20 @@ onMounted(async () => {
 
         <!-- ============ 内容安全 ============ -->
         <section v-else-if="tab === 'moderation'" class="view">
+          <div class="panel-card" style="margin-bottom: 14px">
+            <div class="card-head" style="margin-bottom: 0">
+              <div>
+                <h3>全线聊天开关</h3>
+                <p>关闭后全城频道、附近 150 米频道与好友私信将立即全部禁聊（服务端实时拦截，客户端 60 秒内同步状态）。</p>
+              </div>
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span class="soft-tag" :class="flags.chat_enabled !== false ? 'jade' : 'coral'">
+                  {{ flags.chat_enabled !== false ? '已开启' : '全线禁聊' }}
+                </span>
+                <el-switch :model-value="flags.chat_enabled !== false" @change="(v: any) => toggleFlag('chat_enabled', !!v)" />
+              </div>
+            </div>
+          </div>
           <div class="split-grid wide-left">
             <div class="panel-card">
               <div class="card-head">

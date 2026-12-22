@@ -117,19 +117,26 @@ func (s *Server) handleFriendRequest(c *gin.Context) {
 	rid := residentID(c)
 	var req struct {
 		ResidentNo string `json:"resident_no"`
+		ResidentID string `json:"resident_id"`
 	}
 	if !bindJSON(c, &req) {
 		return
 	}
 	rno := strings.TrimSpace(req.ResidentNo)
-	if rno == "" {
+	tid := strings.TrimSpace(req.ResidentID)
+	if rno == "" && tid == "" {
 		fail(c, 400, "invalid_param", "请填写居民号")
 		return
 	}
 	var targetID, targetNick, targetRNO string
-	err := s.db.QueryRow(ctx, `SELECT account_id::text, nickname, resident_no FROM residents WHERE trim(resident_no) = $1`, rno).Scan(&targetID, &targetNick, &targetRNO)
+	var err error
+	if tid != "" {
+		err = s.db.QueryRow(ctx, `SELECT account_id::text, nickname, resident_no FROM residents WHERE account_id = $1`, tid).Scan(&targetID, &targetNick, &targetRNO)
+	} else {
+		err = s.db.QueryRow(ctx, `SELECT account_id::text, nickname, resident_no FROM residents WHERE trim(resident_no) = $1`, rno).Scan(&targetID, &targetNick, &targetRNO)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		fail(c, 404, "not_found", "没有找到这个居民号")
+		fail(c, 404, "not_found", "没有找到这位居民")
 		return
 	}
 	if err != nil {
@@ -297,6 +304,10 @@ func (s *Server) handleSocialMessages(c *gin.Context) {
 func (s *Server) handleSocialSendMessage(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
+	if !s.chatEnabled(ctx) {
+		fail(c, 403, "chat_disabled", "聊天功能已暂时关闭")
+		return
+	}
 	var req struct {
 		ToID string `json:"to_id"`
 		Body string `json:"body"`
@@ -312,6 +323,10 @@ func (s *Server) handleSocialSendMessage(c *gin.Context) {
 	}
 	if n := len([]rune(req.Body)); n > 300 {
 		fail(c, 400, "invalid_param", "私信最长 300 字")
+		return
+	}
+	if s.hasSensitive(req.Body) {
+		fail(c, 400, "sensitive", "消息包含敏感词")
 		return
 	}
 	muted, err := s.isMuted(ctx, rid)
@@ -391,8 +406,14 @@ func (s *Server) handleRideRespond(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	defer tx.Rollback(ctx)
 	var fromID string
-	err := s.db.QueryRow(ctx, `SELECT from_id::text FROM ride_invites WHERE id = $1 AND to_id = $2 AND status = 'pending' AND expires_at > now() FOR UPDATE`, inviteID, rid).Scan(&fromID)
+	err = tx.QueryRow(ctx, `SELECT from_id::text FROM ride_invites WHERE id = $1 AND to_id = $2 AND status = 'pending' AND expires_at > now() FOR UPDATE`, inviteID, rid).Scan(&fromID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(c, 404, "not_found", "同乘邀请不存在或已过期")
 		return
@@ -404,15 +425,19 @@ func (s *Server) handleRideRespond(c *gin.Context) {
 	status := "declined"
 	if req.Accept {
 		status = "accepted"
-		if _, err := s.db.Exec(ctx, `UPDATE ride_invites SET status = 'accepted', responded_at = now(), expires_at = now() + interval '10 minutes' WHERE id = $1`, inviteID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE ride_invites SET status = 'accepted', responded_at = now(), expires_at = now() + interval '10 minutes' WHERE id = $1`, inviteID); err != nil {
 			failErr(c, err)
 			return
 		}
 	} else {
-		if _, err := s.db.Exec(ctx, `UPDATE ride_invites SET status = 'declined', responded_at = now() WHERE id = $1`, inviteID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE ride_invites SET status = 'declined', responded_at = now() WHERE id = $1`, inviteID); err != nil {
 			failErr(c, err)
 			return
 		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		failErr(c, err)
+		return
 	}
 	fromNick, _, _, _ := s.residentBrief(ctx, fromID)
 	myNick, _, _, _ := s.residentBrief(ctx, rid)
@@ -423,7 +448,7 @@ func (s *Server) handleRideRespond(c *gin.Context) {
 		}
 		driver := gin.H{"x": 0.0, "z": 0.0, "yaw": 0.0, "vehicle": nil}
 		if st, ok := s.hub.PeekResident(fromID); ok {
-			driver = gin.H{"x": st.X, "y": st.Z, "yaw": st.Yaw, "vehicle": st.Vehicle}
+			driver = gin.H{"x": st.X, "z": st.Z, "yaw": st.Yaw, "vehicle": st.Vehicle}
 		}
 		out["driver"] = driver
 	} else if s.hub != nil {
@@ -436,8 +461,14 @@ func (s *Server) handleRideEnd(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
 	inviteID := c.Param("id")
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
+	defer tx.Rollback(ctx)
 	var fromID, toID string
-	err := s.db.QueryRow(ctx, `SELECT from_id::text, to_id::text FROM ride_invites
+	err = tx.QueryRow(ctx, `SELECT from_id::text, to_id::text FROM ride_invites
 		WHERE id = $1 AND (from_id = $2 OR to_id = $2) AND status = 'accepted' FOR UPDATE`, inviteID, rid).Scan(&fromID, &toID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(c, 404, "not_found", "同乘不存在或已结束")
@@ -447,7 +478,11 @@ func (s *Server) handleRideEnd(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
-	if _, err := s.db.Exec(ctx, `UPDATE ride_invites SET status = 'ended' WHERE id = $1`, inviteID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE ride_invites SET status = 'ended' WHERE id = $1`, inviteID); err != nil {
+		failErr(c, err)
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		failErr(c, err)
 		return
 	}

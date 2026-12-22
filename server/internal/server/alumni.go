@@ -24,6 +24,15 @@ func (s *Server) handleAlumniCheckin(c *gin.Context) {
 		fail(c, 400, "invalid_param", "校服不存在")
 		return
 	}
+	var currentUniform *string
+	if err := s.db.QueryRow(ctx, `SELECT uniform_id FROM residents WHERE account_id = $1`, rid).Scan(&currentUniform); err != nil {
+		failErr(c, err)
+		return
+	}
+	if currentUniform == nil || *currentUniform != uniform.ID {
+		fail(c, 400, "invalid_param", "请先换上对应校服后再打卡")
+		return
+	}
 	rewardCfg := s.content.Economy.AlumniCheckinReward
 	if rewardCfg < 0 {
 		rewardCfg = 0

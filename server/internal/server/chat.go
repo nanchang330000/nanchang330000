@@ -138,6 +138,10 @@ func (h *Hub) sendChatError(c *presenceClient, code, message string) {
 // Frames from one connection are handled sequentially by the read loop, so the
 // rate limiter needs no extra lock beyond the client mutex.
 func (s *Server) handlePresenceChat(ctx context.Context, client *presenceClient, scope, rawBody string) {
+	if !s.chatEnabled(ctx) {
+		s.hub.sendChatError(client, "chat_disabled", "聊天功能已暂时关闭")
+		return
+	}
 	if scope != "city" && scope != "nearby" {
 		s.hub.sendChatError(client, "invalid_param", "频道参数无效")
 		return

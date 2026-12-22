@@ -141,7 +141,7 @@ async function pollChat(): Promise<void> {
 async function sendMessage(): Promise<void> {
   const body = draft.value.trim();
   const friend = chatFriend.value;
-  if (!body || !friend || sending.value) return;
+  if (!body || !friend || sending.value || store.flags.chat_enabled === false) return;
   sending.value = true;
   try {
     const msg = await api.sendSocialMessage(friend.id, body);
@@ -162,7 +162,7 @@ onMounted(() => {
     if (document.hidden) return;
     void refreshOverview(true);
     void pollChat();
-  }, 2500);
+  }, 6000);
 });
 
 onBeforeUnmount(() => {
@@ -206,9 +206,10 @@ onBeforeUnmount(() => {
             <span class="mono">{{ fmt(m.created_at) }}</span>
           </div>
         </div>
+        <div v-if="store.flags.chat_enabled === false" class="hint" style="margin-top: 8px; color: var(--coral-ink); font-weight: 700">聊天功能已暂时关闭，当前全线禁聊</div>
         <form class="chat-form" @submit.prevent="sendMessage">
-          <input v-model="draft" maxlength="300" placeholder="写一句私信（最多 300 字）" :disabled="sending" />
-          <button class="btn gold sm" type="submit" :disabled="sending || !draft.trim()">{{ sending ? '发送中…' : '发送' }}</button>
+          <input v-model="draft" maxlength="300" :placeholder="store.flags.chat_enabled === false ? '聊天功能已暂时关闭' : '写一句私信（最多 300 字）'" :disabled="sending || store.flags.chat_enabled === false" />
+          <button class="btn gold sm" type="submit" :disabled="sending || store.flags.chat_enabled === false || !draft.trim()">{{ sending ? '发送中…' : '发送' }}</button>
         </form>
       </template>
 
