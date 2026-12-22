@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { adaptLandmarkModel, bindLandmarkModelHook, LANDMARK_MODEL_FILES, LANDMARK_PRELOAD_RADIUS_M, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
+import { adaptLandmarkModel, batchStaticLandmarkMeshes, bindLandmarkModelHook, LANDMARK_MODEL_FILES, LANDMARK_PRELOAD_RADIUS_M, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import type { ContentPack } from './contentTypes';
 
 const root = path.resolve(process.cwd(), '..');
@@ -308,5 +308,27 @@ describe('Blender hero landmark models', () => {
     ];
     expect(nearbyLandmarkModelIds(landmarks, 0, 0, 20)).toEqual(['lm_shengjinta', 'lm_tengwangge']);
     expect(nearbyLandmarkModelIds(landmarks, 0, 0, 5)).toEqual([]);
+  });
+
+  it('batches static same-material landmark meshes while preserving dynamic hooks', () => {
+    const root = new THREE.Group();
+    const matA = new THREE.MeshStandardMaterial({ name: 'wall', color: 0xffffff });
+    const s1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+    const s2 = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), matA);
+    s2.position.set(3, 0, 0);
+    const wheel = new THREE.Group();
+    wheel.name = 'wheel';
+    const w1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+    const w2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matA);
+    wheel.add(w1, w2);
+    root.add(s1, s2, wheel);
+
+    batchStaticLandmarkMeshes(root);
+
+    let meshCount = 0;
+    root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshCount++; });
+    // s1 + s2 merged into 1 static mesh; w1 + w2 stay untouched under wheel.
+    expect(meshCount).toBe(3);
+    expect(wheel.children).toHaveLength(2);
   });
 });

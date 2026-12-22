@@ -181,9 +181,11 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
             for x in range(ox + off, ox + CELL_PX, 24):
                 img.rect(x, y, x + 1, y + 8, (176, 128, 104))
     elif cell == "glass":
-        # curtain wall grid: 4 bays x 2 floors, slight panel tone variation
+        # curtain wall grid: 4 bays x 2 floors, slight panel tone variation + realistic office floor bands at night
         for f in range(FLOORS_PER_CELL):
             y0 = oy + f * fh
+            floor_lit = _cell_rng(cell, bay=99, ix=3, iy=f) > 0.56
+            floor_cool = _cell_rng(cell, bay=98, ix=4, iy=f) > 0.42
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
                 r = _cell_rng(cell, bay=b, ix=0, iy=f)
@@ -195,8 +197,8 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                 img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + fh - 10, panel)
                 img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + 14, _shade(panel, 1.22))
                 img.rect(x0 + 3, y0 + 14, x0 + cw // 2, y0 + fh - 12, _shade(panel, 1.12))
-                if em_img is not None and r > 0.54:
-                    glow = (206, 232, 255) if r2 > 0.45 else (255, 214, 140)
+                if em_img is not None and ((floor_lit and r > 0.18) or r > 0.68):
+                    glow = (206, 232, 255) if (floor_cool or r2 > 0.55) else (255, 214, 140)
                     em_img.rect(x0 + 4, y0 + 6, x0 + cw - 4, y0 + fh - 14, glow)
             # spandrel + slab band
             img.rect(ox, y0 + fh - 10, ox + CELL_PX, y0 + fh, _shade(wall, 0.62))
@@ -815,9 +817,13 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
             mesh.box(cx, crown_top, cz, 1.1, spire_h * 0.72, 1.1, yaw, lin((188, 196, 202)))
             mesh.box(cx, crown_top + spire_h * 0.72, cz, 0.45, spire_h * 0.28, 0.45, yaw, lin((168, 176, 182)))
             mesh.box(cx, h - 0.9, cz, 0.8, 0.9, 0.8, yaw, lin((196, 64, 48)))
-        # mechanical units on crown
+        # mechanical units & cooling towers on crown
         mx, mz = lw(0.0, 0.0, cx, cz)
         mesh.box(mx, crown_top, mz, min(8.0, b["w"] * 0.3), 2.2, min(6.0, b["d"] * 0.3), yaw, lin((176, 180, 184)))
+        if style in ("glass", "office_stone") and area >= 400.0:
+            for side in (-1.0, 1.0):
+                tx, tz = lw(side * min(4.2, b["w"] * 0.16), min(3.2, b["d"] * 0.14), cx, cz)
+                mesh.prism(tx, crown_top, tz, 1.05, 1.9, 6, lin((148, 160, 170)), seed * 2.0)
         return
 
     if roof == "gable":
@@ -886,7 +892,18 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         mesh.box(mx, canopy_y, mz, min(ln * 0.4, 9.0), 0.32, 2.2, math.atan2(-dz, dx), lin(accent))
 
     # rooftop details
-    if area >= 90.0:
+    if b.get("kind") == "construction" and area >= 80.0:
+        # minimalist tower crane silhouette (mast + jib + counter-jib + cab)
+        crane_h = max(10.0, min(22.0, h * 0.65))
+        jib_l = max(14.0, min(28.0, max(b["w"], b["d"]) * 0.9))
+        yellow = lin((218, 164, 42))
+        mesh.box(cx, deck_y, cz, 1.1, crane_h, 1.1, yaw, yellow)
+        mesh.box(cx, deck_y + crane_h - 1.4, cz, 2.0, 1.8, 2.0, yaw, lin((196, 144, 34)))
+        jx, jz = lw(jib_l * 0.25, 0.0, cx, cz)
+        mesh.box(jx, deck_y + crane_h, jz, jib_l, 0.75, 0.85, yaw, yellow)
+        cbx, cbz = lw(-jib_l * 0.26, 0.0, cx, cz)
+        mesh.box(cbx, deck_y + crane_h - 0.5, cbz, 2.6, 1.2, 1.5, yaw, lin((128, 132, 136)))
+    elif area >= 90.0:
         r1 = (seed * 7.17 + 0.13) % 1.0
         r2 = (seed * 13.7 + 0.41) % 1.0
         local_x = (r1 - 0.5) * b["w"] * 0.45
@@ -899,6 +916,15 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
                 mesh.box(px, deck_y, pz, 4.6, 2.7, 3.2, yaw, _shade_lin(wall_color, 0.86), _shade_lin(wall_color, 0.96))
             if style in ("glass", "office_stone", "public", "heritage") or (is_tower is False and h > 26):
                 mesh.box(px, deck_y, pz, 5.4, 2.4, 3.8, yaw, lin((174, 178, 180)), lin((198, 202, 204)))
+        # rooftop garden planter strip on larger flat decks for aerial richness
+        if area >= 350.0 and seed > 0.42 and style in ("residential", "highrise", "public", "office_stone"):
+            gx, gz = lw(-local_x * 0.45, -local_z * 0.45, cx, cz)
+            gp = _inward_point(ring, cx, cz, gx - cx, gz - cz)
+            if gp:
+                gw = min(9.0, b["w"] * 0.34)
+                gd = min(5.5, b["d"] * 0.24)
+                mesh.box(gp[0], deck_y, gp[1], gw + 0.6, 0.45, gd + 0.6, yaw, lin((178, 174, 166)))
+                mesh.box(gp[0], deck_y + 0.45, gp[1], gw, 0.22, gd, yaw, lin((78, 118, 72)))
         # water tanks / solar heaters
         if style in ("residential", "highrise", "oldtown", "stucco", "brick", "apartments") and area >= 140.0:
             tx, tz = lw(-local_z * 0.5, local_x * 0.4, cx, cz)

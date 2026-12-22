@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Blender-authored hero assets under web/public; unknown landmarks keep their procedural builder. */
 export const LANDMARK_MODEL_FILES: Record<string, string> = {
@@ -81,6 +82,14 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
       metalness: typeof std.metalness === 'number' ? Math.max(0, Math.min(0.72, std.metalness)) : 0.08,
       emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
       emissiveIntensity: baseEmissive,
+      map: std.map ?? null,
+      normalMap: std.normalMap ?? null,
+      roughnessMap: std.roughnessMap ?? null,
+      metalnessMap: std.metalnessMap ?? null,
+      emissiveMap: std.emissiveMap ?? null,
+      alphaMap: std.alphaMap ?? null,
+      aoMap: std.aoMap ?? null,
+      bumpMap: std.bumpMap ?? null,
       side: src.side,
       transparent: src.transparent,
       opacity: src.opacity,
@@ -89,7 +98,9 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
     });
     mat.name = src.name;
     mat.userData.baseEmissiveIntensity = baseEmissive;
-    mat.userData.hasEmissive = Boolean(std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b) > 0.01);
+    mat.userData.hasEmissive = Boolean(
+      std.emissiveMap || (std.emissive && (std.emissive.r + std.emissive.g + std.emissive.b) > 0.01),
+    );
     cache.set(src, mat);
     return mat;
   };
@@ -101,11 +112,67 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
     if (mesh.geometry && !mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
   });
   for (const src of cache.keys()) {
-    const s = src as unknown as Record<string, { dispose?: () => void } | undefined>;
-    for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap', 'bumpMap']) {
-      s[k]?.dispose?.();
-    }
     src.dispose();
+  }
+  return group;
+}
+
+const DYNAMIC_HOOK_NAMES = new Set(['wheel', 'fountainJets', 'mainJet']);
+
+/**
+ * Merge static meshes sharing the same material into one draw call per material
+ * while leaving dynamic hook subtrees (wheel, fountainJets) completely untouched.
+ */
+export function batchStaticLandmarkMeshes(group: THREE.Group): THREE.Group {
+  group.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(group.matrixWorld).invert();
+
+  const isUnderDynamic = (obj: THREE.Object3D): boolean => {
+    let cur: THREE.Object3D | null = obj;
+    while (cur && cur !== group) {
+      if (DYNAMIC_HOOK_NAMES.has(cur.name)) return true;
+      cur = cur.parent;
+    }
+    return false;
+  };
+
+  interface Bucket { mat: THREE.Material; geos: THREE.BufferGeometry[]; sources: THREE.Mesh[] }
+  const buckets = new Map<string, Bucket>();
+
+  group.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || isUnderDynamic(mesh) || Array.isArray(mesh.material) || !mesh.geometry) return;
+    const mat = mesh.material;
+    const g = mesh.geometry;
+    const attrKey = Object.keys(g.attributes).sort().join(',');
+    const key = `${mat.uuid}|${attrKey}`;
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = { mat, geos: [], sources: [] };
+      buckets.set(key, bucket);
+    }
+    const clone = g.index ? g.toNonIndexed() : g.clone();
+    const rel = new THREE.Matrix4().multiplyMatrices(invRoot, mesh.matrixWorld);
+    clone.applyMatrix4(rel);
+    bucket.geos.push(clone);
+    bucket.sources.push(mesh);
+  });
+
+  for (const bucket of buckets.values()) {
+    if (bucket.sources.length <= 1) {
+      bucket.geos.forEach((g) => g.dispose());
+      continue;
+    }
+    const merged = mergeGeometries(bucket.geos, false);
+    bucket.geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    const mergedMesh = new THREE.Mesh(merged, bucket.mat);
+    mergedMesh.name = `batched_${bucket.mat.name || 'part'}`;
+    for (const src of bucket.sources) {
+      src.parent?.remove(src);
+      src.geometry.dispose();
+    }
+    group.add(mergedMesh);
   }
   return group;
 }
@@ -121,5 +188,5 @@ export async function loadLandmarkModel(
   if (!res.ok) return null;
   const buffer = await res.arrayBuffer();
   const gltf = await loader.parseAsync(buffer, '');
-  return adaptLandmarkModel(gltf.scene);
+  return batchStaticLandmarkMeshes(adaptLandmarkModel(gltf.scene));
 }
