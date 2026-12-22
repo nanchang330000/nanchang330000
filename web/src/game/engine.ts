@@ -146,6 +146,8 @@ export class Engine {
   private sunLight: THREE.DirectionalLight | null = null;
   private fillLight: THREE.DirectionalLight | null = null;
   private bridgeStrips: THREE.Mesh[] = [];
+  private bridgeMats: { mat: THREE.MeshLambertMaterial; day: number; night: number }[] = [];
+  private landmarkLights: { light: THREE.PointLight; baseIntensity: number }[] = [];
   private landmarkMats = new Map<string, THREE.MeshStandardMaterial[]>();
   private envTex: THREE.Texture | null = null;
   private postFx: PostFxPipeline | null = null;
@@ -387,6 +389,11 @@ export class Engine {
     this.postFx?.resize(w, h, this.renderer.getPixelRatio());
     if (this.shouldUseBloom()) void this.ensurePostFx();
     this.postFx?.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
+    const lightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
+    for (const item of this.landmarkLights) {
+      item.light.visible = lightMul > 0;
+      item.light.intensity = item.baseIntensity * lightMul;
+    }
   }
 
   setTimeOfDay(mode: TimeOfDay): void {
@@ -498,6 +505,16 @@ export class Engine {
       strip.visible = p.bridgeStripVisible;
       const mat = strip.material as THREE.MeshBasicMaterial;
       if (mat.color) mat.color.multiplyScalar(1); // keep hue; bloom controls apparent glow
+    }
+    for (const bm of this.bridgeMats) {
+      if (this.timeOfDay === 'day') bm.mat.color.setHex(bm.day);
+      else if (this.timeOfDay === 'dusk') bm.mat.color.setHex(bm.day).lerp(new THREE.Color(bm.night), 0.35);
+      else bm.mat.color.setHex(bm.night);
+    }
+    const uplightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
+    for (const item of this.landmarkLights) {
+      item.light.visible = uplightMul > 0;
+      item.light.intensity = item.baseIntensity * uplightMul;
     }
     for (const tile of this.tiles.values()) {
       tile.pbrMats?.forEach((m) => {
@@ -644,7 +661,8 @@ export class Engine {
       const geo = new THREE.ShapeGeometry(shape);
       geo.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, waterMat);
-      mesh.position.y = 0.07;
+      // Keep water above ground (-0.03) but below sidewalks (0.022), roads (0.045) and bridges (0.054).
+      mesh.position.y = 0.008;
       this.scene.add(mesh);
     };
     for (const poly of this.manifest.water.river.polygons) addWater(poly);
@@ -696,10 +714,25 @@ export class Engine {
 
     // bridges & tunnel portals
     this.bridgeStrips = [];
+    this.bridgeMats = [];
+    const bridgeNightColors: Record<string, number> = {
+      asphalt: 0x6f82a3,
+      pylon: 0xa1b5d4,
+      parapet: 0x8ea4c7,
+      sidewalk: 0x7c90b2,
+      structure: 0x7083a3,
+    };
     for (const bridge of this.manifest.bridges) {
       const group = buildBridge(bridge);
       const strip = group.userData.nightStrip as THREE.Mesh | undefined;
       if (strip) this.bridgeStrips.push(strip);
+      const nm = group.userData.nightMaterials as Record<string, THREE.MeshLambertMaterial> | undefined;
+      if (nm) {
+        for (const [k, nightHex] of Object.entries(bridgeNightColors)) {
+          const mat = nm[k];
+          if (mat) this.bridgeMats.push({ mat, day: mat.color.getHex(), night: nightHex });
+        }
+      }
       group.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh || mesh === strip) return;
@@ -710,7 +743,29 @@ export class Engine {
     }
 
     // landmarks
+    this.landmarkLights = [];
+    const uplightDefs: Record<string, { pos: [number, number, number]; color: number; intensity: number; distance: number }[]> = {
+      lm_tengwangge: [
+        { pos: [-16, 18, 30], color: 0xffc97d, intensity: 42, distance: 130 },
+        { pos: [16, 18, 30], color: 0xffc97d, intensity: 42, distance: 130 },
+        { pos: [0, 38, 22], color: 0xffd592, intensity: 36, distance: 120 },
+      ],
+      lm_shengjinta: [{ pos: [0, 20, 24], color: 0xffc97d, intensity: 34, distance: 120 }],
+      lm_greenland_303: [{ pos: [0, 14, 34], color: 0xffda99, intensity: 32, distance: 120 }],
+      lm_bayi_square: [{ pos: [0, 18, 22], color: 0xffd191, intensity: 30, distance: 120 }],
+      lm_wanshougong: [{ pos: [0, 12, 24], color: 0xffc276, intensity: 26, distance: 110 }],
+    };
     for (const lm of this.content.landmarks) {
+      const defs = uplightDefs[lm.id];
+      if (defs) {
+        for (const d of defs) {
+          const pl = new THREE.PointLight(d.color, 0, d.distance, 1.15);
+          pl.position.set(lm.pos.x + d.pos[0], d.pos[1], lm.pos.z + d.pos[2]);
+          pl.visible = false;
+          this.scene.add(pl);
+          this.landmarkLights.push({ light: pl, baseIntensity: d.intensity });
+        }
+      }
       const group = buildLandmark(lm.id);
       if (group) {
         group.position.set(lm.pos.x, 0, lm.pos.z);
