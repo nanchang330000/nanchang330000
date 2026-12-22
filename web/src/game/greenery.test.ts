@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { buildLawnPlants, buildLawnSurface, LAWN_TREES, LAWNS } from './greenery';
 import { landmarkApproach, landmarkColliders, propColliders } from './collision';
 import { scatterStreetProps, streetPropCollider } from './streetscape';
-import { canStand, circleOverlaps, inWater, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
+import { canStand, circleOverlaps, inWater, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
 const worldDir = path.resolve(process.cwd(), '../world-build');
@@ -212,5 +212,21 @@ describe('park lawns and planting beds', () => {
       if (end.penetrated) problems.push(`${lm.id} penetration on walk-in`);
     }
     expect(problems).toEqual([]);
+  });
+
+  it.skipIf(!hasWorld)('keeps every park lawn rim clear of surface road carriageways', () => {
+    const overlaps: string[] = [];
+    for (const lawn of LAWNS) {
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const px = lawn.x + Math.cos(a) * lawn.rx;
+        const pz = lawn.z + Math.sin(a) * lawn.rz;
+        if (isNearRoad(px, pz, manifest!, 0)) {
+          overlaps.push(`${lawn.id}@(${px.toFixed(1)},${pz.toFixed(1)})`);
+          break;
+        }
+      }
+    }
+    expect(overlaps).toEqual([]);
   });
 });

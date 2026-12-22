@@ -199,11 +199,67 @@ def landmark_shape_hit(obb: tuple[float, float, float, float, float], shapes: li
     return False
 
 
+def _point_to_seg_dist(px: float, pz: float, x1: float, z1: float, x2: float, z2: float) -> float:
+    dx, dz = x2 - x1, z2 - z1
+    l2 = dx * dx + dz * dz
+    if l2 <= 1e-12:
+        return math.hypot(px - x1, pz - z1)
+    t = max(0.0, min(1.0, ((px - x1) * dx + (pz - z1) * dz) / l2))
+    return math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
+
+
+def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cell: float = 40.0):
+    segs: list[tuple[float, float, float, float, float]] = []
+    grid: dict[tuple[int, int], list[int]] = {}
+    for r in roads_raw:
+        if r.get("name", "") in crossing_names or r.get("bridge") or r.get("tunnel"):
+            continue
+        _cls, width = ROAD_STYLE.get(r.get("class", "residential"), ("local", 6.0))
+        hw = width / 2.0
+        pts = [to_world(lon, lat) for lon, lat in r["pts"]]
+        for i in range(len(pts) - 1):
+            x1, z1 = pts[i]
+            x2, z2 = pts[i + 1]
+            if math.hypot(x2 - x1, z2 - z1) < 0.5:
+                continue
+            sid = len(segs)
+            segs.append((x1, z1, x2, z2, hw))
+            for cx in range(int(math.floor((min(x1, x2) - hw) / cell)), int(math.floor((max(x1, x2) + hw) / cell)) + 1):
+                for cz in range(int(math.floor((min(z1, z2) - hw) / cell)), int(math.floor((max(z1, z2) + hw) / cell)) + 1):
+                    grid.setdefault((cx, cz), []).append(sid)
+    return segs, grid, cell
+
+
+def point_on_surface_road(px: float, pz: float, road_grid) -> bool:
+    segs, grid, cell = road_grid
+    for sid in grid.get((int(math.floor(px / cell)), int(math.floor(pz / cell))), ()):
+        x1, z1, x2, z2, hw = segs[sid]
+        if _point_to_seg_dist(px, pz, x1, z1, x2, z2) < hw:
+            return True
+    return False
+
+
+def is_underground_or_bridge_shell(b: dict, cx: float, cz: float, ring_w: list[tuple[float, float]], road_grid) -> bool:
+    """Filter OSM non-building shells extruded across streets: footbridges and underground metro station boxes."""
+    btype = b.get("type", "")
+    if btype == "bridge":
+        return True
+    if btype == "train_station":
+        if point_on_surface_road(cx, cz, road_grid):
+            return True
+        if any(point_on_surface_road(x, z, road_grid) for x, z in ring_w):
+            return True
+    return False
+
+
 def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, dict]:
     buildings_doc = json.loads((DATA_DIR / "osm_buildings.json").read_text(encoding="utf-8"))
     roads_doc = json.loads((DATA_DIR / "osm_roads.json").read_text(encoding="utf-8"))
     water_doc = json.loads((DATA_DIR / "osm_water.json").read_text(encoding="utf-8"))
     meta = json.loads((DATA_DIR / "osm_meta.json").read_text(encoding="utf-8"))
+
+    crossing_names = {c["name"] for c in content["crossings"]}
+    road_grid = build_surface_road_grid(roads_doc["roads"], crossing_names)
 
     landmark_shapes = load_landmark_shapes(content, margin=1.0) + load_prop_exclusion_shapes(content, margin=1.0)
     exclusions: list[tuple[float, float, float]] = []
@@ -241,6 +297,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         except (AssertionError, ValueError):
             continue
         if w < 3.0 or d < 3.0:
+            continue
+        if is_underground_or_bridge_shell(b, cx, cz, ring_w, road_grid):
             continue
         skip = False
         building_obb = (cx, cz, w, d, yaw)
@@ -292,7 +350,6 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
                               ("height_sources", spec.h_src), ("kinds", spec.kind)):
             model_counts[bucket][value] = model_counts[bucket].get(value, 0) + 1
 
-    crossing_names = {c["name"] for c in content["crossings"]}
     roads: list[dict] = []
     for r in roads_doc["roads"]:
         name = r.get("name", "")

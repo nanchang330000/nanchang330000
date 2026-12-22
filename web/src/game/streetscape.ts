@@ -851,6 +851,25 @@ function collectJunctions(manifest: Manifest): Map<string, Junction> {
   return out;
 }
 
+/** Shared road vertices (within a 2 m bucket) where two or more non-tunnel surface roads meet (including narrow streets and bridges). */
+function collectKerbBreaks(manifest: Manifest): Map<string, number> {
+  const seen = new Map<string, Set<number>>();
+  manifest.roads.forEach((road, ri) => {
+    if (road.crossing_id || road.class === 'tunnel') return;
+    for (const [x, z] of road.points) {
+      const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
+      let set = seen.get(key);
+      if (!set) { set = new Set(); seen.set(key, set); }
+      set.add(ri);
+    }
+  });
+  const out = new Map<string, number>();
+  for (const [key, set] of seen) {
+    if (set.size >= 2) out.set(key, set.size);
+  }
+  return out;
+}
+
 /**
  * Straight road ribbons per class, each merged into one geometry with UVs for
  * the asphalt texture. Winding faces up so the road is visible from above.
@@ -865,8 +884,9 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
     if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
     const frames = roadFrames(road.points);
     const hw = road.width / 2;
+    const y = cls === 'bridge' ? 0.054 : 0.045;
     for (let i = 0; i < frames.length - 1; i++) {
-      pushFramedQuad(pos[cls], idx[cls], frames[i], frames[i + 1], -hw, hw, 0.045, uv[cls], 10);
+      pushFramedQuad(pos[cls], idx[cls], frames[i], frames[i + 1], -hw, hw, y, uv[cls], 10);
     }
   }
   // asphalt discs under shared junctions close off any small gaps between meeting ribbons
@@ -919,8 +939,9 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   const kerbIdx: number[] = [];
   const mark = { pos: [] as number[], col: [] as number[], idx: [] as number[] };
 
-  // Junction detection for zebra crossings and corner aprons.
+  // Junction detection for zebra crossings, corner aprons, and kerb breaks (including narrow side streets & bridges).
   const junctionMap = collectJunctions(manifest);
+  const kerbBreakMap = collectKerbBreaks(manifest);
   const junctionKey = (x: number, z: number): string => `${Math.round(x / 2)},${Math.round(z / 2)}`;
 
   manifest.roads.forEach((road, ri) => {
@@ -929,16 +950,22 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
     const frames = roadFrames(road.points);
     const hw = road.width / 2;
     const junctionS: number[] = [];
+    const kerbBreakS: number[] = [];
     const markSeen = new Set<string>();
+    const kerbSeen = new Set<string>();
     for (let i = 0; i < frames.length; i++) {
       const f = frames[i];
       const key = junctionKey(f.x, f.z);
+      if (kerbBreakMap.has(key) && !kerbSeen.has(key)) {
+        kerbSeen.add(key);
+        kerbBreakS.push(f.s);
+      }
       const jn = junctionMap.get(key);
       if (!jn || jn.roads.size < 2 || markSeen.has(key)) continue;
       markSeen.add(key);
       junctionS.push(f.s);
     }
-    const kerbSkip: [number, number][] = junctionS.map((js) => [js - hw - 2.4, js + hw + 2.4]);
+    const kerbSkip: [number, number][] = kerbBreakS.map((js) => [js - hw - 2.4, js + hw + 2.4]);
     const skipRanges: [number, number][] = junctionS.map((js) => [js - hw - 6.2, js + hw + 6.2]);
     const skipped = (s: number): boolean => skipRanges.some(([a, b]) => s > a && s < b);
     if (!isBridge) {

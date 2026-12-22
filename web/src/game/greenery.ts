@@ -15,7 +15,7 @@ export const LAWNS: LawnSpec[] = [
   { id: 'lawn_qiushui', x: 2154, z: 2195, rx: 13, rz: 8 },
   { id: 'lawn_bayi_square', x: 6290, z: 3162, rx: 16, rz: 6 },
   { id: 'lawn_bayi_memorial', x: 4895, z: 3155, rx: 14, rz: 9 },
-  { id: 'lawn_nc_star', x: 1023, z: 5140, rx: 12, rz: 7 },
+  { id: 'lawn_nc_star', x: 1050, z: 5121, rx: 12, rz: 7 },
   { id: 'lawn_wanshougong', x: 4582, z: 3222, rx: 16, rz: 9 },
   { id: 'lawn_shengjinta', x: 5848, z: 4590, rx: 15, rz: 7 },
   { id: 'lawn_greenland_303', x: 1473, z: 1754, rx: 16, rz: 9 },

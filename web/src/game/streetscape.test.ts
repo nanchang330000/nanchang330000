@@ -169,6 +169,30 @@ describe('road junctions', () => {
     expect(near(sw.array, sw.count * 3, 13)).toBe(true);
   });
 
+  it('breaks raised kerbs where a narrow local street meets an arterial road and keeps bridge ribbons above surface roads', () => {
+    const manifest = flatManifest();
+    manifest.roads = [
+      { class: 'arterial', width: 14, points: [[-80, 0], [0, 0], [80, 0]] },
+      { class: 'local', width: 6, points: [[0, 0], [0, 60]] },
+      { class: 'bridge', width: 8, points: [[120, -40], [120, 40]] },
+    ];
+    const surfaces = buildRoadSurfaces(manifest);
+    const kb = surfaces.curbs.geometry.attributes.position;
+    // The arterial kerb on the +z side (z = 7.02) must break around the mouth of the narrow local road (x = 0).
+    let blockedMouth = false;
+    for (let i = 0; i < kb.count * 3; i += 3) {
+      const x = kb.array[i];
+      const z = kb.array[i + 2];
+      if (Math.abs(x) < 3.0 && z > 6.5 && z < 8.0) { blockedMouth = true; break; }
+    }
+    expect(blockedMouth).toBe(false);
+
+    const ribbons = buildRoadRibbons(manifest);
+    ribbons.arterial!.computeBoundingBox();
+    ribbons.bridge!.computeBoundingBox();
+    expect(ribbons.bridge!.boundingBox!.min.y).toBeGreaterThan(ribbons.arterial!.boundingBox!.max.y);
+  });
+
   it('keeps trees, lamps and street props out of crossing carriageways and parallel dual carriageways', () => {
     const manifest = flatManifest();
     manifest.roads = [
