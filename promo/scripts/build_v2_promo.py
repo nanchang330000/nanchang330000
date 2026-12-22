@@ -24,7 +24,7 @@ SHOTS = [
     {'id': '03_twg_night', 'label': '滕王阁', 'sub': 'TENGWANG PAVILION · NIGHT', 'dur': 3.4,
      'js': 'window.__nc.stopTour(); window.__nc.setTimeOfDay("night"); window.__nc.teleportTo(4116.6, 2450); window.__nc.setView(Math.PI, 0.08, 20);', 'wait': 3000, 'zoom': '1.0->1.07'},
     {'id': '04_greenland_night', 'label': '绿地双子塔', 'sub': 'GREENLAND 303 · 303m', 'dur': 3.2,
-     'js': 'window.__nc.stopTour(); window.__nc.setTimeOfDay("night"); window.__nc.teleportTo(1473, 1865); window.__nc.setView(Math.PI, 0.04, 22);', 'wait': 3000, 'zoom': '1.06->1.0'},
+     'js': 'window.__nc.setFirstPerson(false); window.__nc.setTimeOfDay("night"); window.__nc.setTourPhase(0.13);', 'wait': 3200, 'zoom': '1.06->1.0'},
     {'id': '05_fp_night', 'label': '夜过赣江', 'sub': 'FIRST-PERSON RIDE · K', 'dur': 3.2,
      'js': 'window.__nc.stopTour(); window.__nc.setTimeOfDay("night"); window.__nc.teleportTo(3924, 1397); window.__nc.setView(-1.28, 0.16, 12); window.__nc.callVehicle();', 'wait': 2200, 'mount_fp': True, 'zoom': '1.0->1.05'},
     {'id': '06_outro_aerial', 'label': '网上南昌', 'sub': 'oldbird.run/nanchang330000', 'dur': 3.6,
@@ -43,8 +43,8 @@ def capture_stills() -> list[Path]:
         page.goto('http://localhost:8088/', wait_until='domcontentloaded')
         page.wait_for_function('() => window.__nc && document.querySelector(".hud")', timeout=45000)
         page.wait_for_timeout(3500)
-        # Hide HUD for clean cinematic 3D shots.
-        page.keyboard.press('KeyH')
+        # Force-hide all HUD overlays for clean cinematic 3D shots.
+        page.add_style_tag(content='.hud, .hud-prompt, .toasts, .toast, .toast-stack, .announce, .event-hint { display: none !important; opacity: 0 !important; pointer-events: none !important; }')
         page.wait_for_timeout(300)
 
         for sc in SHOTS:

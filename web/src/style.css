@@ -561,7 +561,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   border-radius: 999px; border: 1px solid rgba(22, 24, 28, .16);
   background: rgba(255, 253, 248, .92); color: var(--ink); font-size: 12px; font-weight: 700;
   box-shadow: 0 4px 12px rgba(22, 24, 28, .14); backdrop-filter: blur(8px); cursor: pointer;
-  transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
+  transition: transform 140ms var(--ease-out), background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 .quick-pill svg { width: 14px; height: 14px; flex: none; }
 .quick-pill kbd {
