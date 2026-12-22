@@ -3,19 +3,49 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#16181c" />
+  <meta name="theme-color" content="#f4f0e6" />
   <meta name="description" content="一江两岸的南昌城市漫游：滕王阁、秋水广场、赣江游船与洪城日常。" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="网上南昌" />
   <title>网上南昌 · NANCHANG ONLINE</title>
   <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%icons/favicon-32.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%icons/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%icons/apple-touch-icon.png" />
+  <style>
+    #boot-splash {
+      position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+      background:
+        radial-gradient(760px 500px at 78% 16%, rgba(246, 201, 92, .46), transparent 66%),
+        linear-gradient(180deg, #f8efdc 0%, #f4ecdb 52%, #ebe2cf 100%);
+      color: #16181c; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    }
+    #boot-splash .bs { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 24px; }
+    #boot-splash .bs-seal {
+      width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+      background: #16181c; color: #f2c14e; font: 900 21px/1 "Songti SC", "STSong", Georgia, serif;
+    }
+    #boot-splash .bs-name { margin-top: 14px; font: 900 26px/1.2 "Songti SC", "STSong", Georgia, serif; letter-spacing: .14em; }
+    #boot-splash .bs-en { margin-top: 6px; font: 700 9.5px/1 ui-monospace, Menlo, monospace; letter-spacing: .28em; color: #625f56; }
+    #boot-splash .bs-bar { position: relative; width: 190px; height: 6px; margin-top: 22px; border-radius: 99px; background: #e5dcc8; overflow: hidden; }
+    #boot-splash .bs-bar i { position: absolute; top: 0; bottom: 0; width: 42%; border-radius: inherit; background: linear-gradient(90deg, #0f7a6a, #2fa895 46%, #f2c14e); animation: bs-slide 1.4s ease-in-out infinite; }
+    #boot-splash .bs-note { margin-top: 12px; font: 600 11px/1.5 ui-monospace, Menlo, monospace; letter-spacing: .06em; color: #625f56; }
+    @keyframes bs-slide { 0% { left: -44%; } 100% { left: 104%; } }
+    @media (prefers-reduced-motion: reduce) { #boot-splash .bs-bar i { animation: none; left: 12%; width: 76%; opacity: .6; } }
+  </style>
 </head>
 <body>
+  <div id="boot-splash" role="status" aria-live="polite">
+    <div class="bs">
+      <span class="bs-seal" aria-hidden="true">昌</span>
+      <strong class="bs-name">网上南昌</strong>
+      <span class="bs-en">NANCHANG ONLINE</span>
+      <div class="bs-bar" aria-hidden="true"><i></i></div>
+      <span class="bs-note">正在载入入城页…</span>
+    </div>
+  </div>
   <div id="app"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
