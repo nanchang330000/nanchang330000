@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
 import { useSessionStore } from './stores/session';
 import { waypointTarget } from './game/collision';
 import { Engine, type MinimapState, type PromptInfo, type ScreenPeer } from './game/engine';
@@ -7,32 +7,32 @@ import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/at
 import type { DignityZone } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
-import MapPanel from './components/MapPanel.vue';
-import QuestPanel from './components/QuestPanel.vue';
-import PassportPanel from './components/PassportPanel.vue';
-import ResidentCardPanel from './components/ResidentCardPanel.vue';
-import SettingsPanel from './components/SettingsPanel.vue';
-import ShopPanel from './components/ShopPanel.vue';
-import ApartmentInterior from './components/ApartmentInterior.vue';
-import MinigamePanel from './components/MinigamePanel.vue';
-import StallPanel from './components/StallPanel.vue';
-import FishingPanel from './components/FishingPanel.vue';
-import RiddlePanel from './components/RiddlePanel.vue';
-import ItineraryPanel from './components/ItineraryPanel.vue';
-import JournalPanel from './components/JournalPanel.vue';
-import LeaderboardPanel from './components/LeaderboardPanel.vue';
 import MobileGuide from './components/MobileGuide.vue';
-import CruiseOverlay from './components/CruiseOverlay.vue';
-import EventCalendarPanel from './components/EventCalendarPanel.vue';
 import SplashScreen from './components/SplashScreen.vue';
 import MaintenanceScreen from './components/MaintenanceScreen.vue';
-import MetroOverlay from './components/MetroOverlay.vue';
-import PoemPanel from './components/PoemPanel.vue';
-import AuthModal from './components/AuthModal.vue';
-import MailPanel from './components/MailPanel.vue';
-import SocialPanel from './components/SocialPanel.vue';
-import ChatPanel from './components/ChatPanel.vue';
-import CreatorPanel from './components/CreatorPanel.vue';
+const MapPanel = defineAsyncComponent(() => import('./components/MapPanel.vue'));
+const QuestPanel = defineAsyncComponent(() => import('./components/QuestPanel.vue'));
+const PassportPanel = defineAsyncComponent(() => import('./components/PassportPanel.vue'));
+const ResidentCardPanel = defineAsyncComponent(() => import('./components/ResidentCardPanel.vue'));
+const SettingsPanel = defineAsyncComponent(() => import('./components/SettingsPanel.vue'));
+const ShopPanel = defineAsyncComponent(() => import('./components/ShopPanel.vue'));
+const ApartmentInterior = defineAsyncComponent(() => import('./components/ApartmentInterior.vue'));
+const MinigamePanel = defineAsyncComponent(() => import('./components/MinigamePanel.vue'));
+const StallPanel = defineAsyncComponent(() => import('./components/StallPanel.vue'));
+const FishingPanel = defineAsyncComponent(() => import('./components/FishingPanel.vue'));
+const RiddlePanel = defineAsyncComponent(() => import('./components/RiddlePanel.vue'));
+const ItineraryPanel = defineAsyncComponent(() => import('./components/ItineraryPanel.vue'));
+const JournalPanel = defineAsyncComponent(() => import('./components/JournalPanel.vue'));
+const LeaderboardPanel = defineAsyncComponent(() => import('./components/LeaderboardPanel.vue'));
+const CruiseOverlay = defineAsyncComponent(() => import('./components/CruiseOverlay.vue'));
+const EventCalendarPanel = defineAsyncComponent(() => import('./components/EventCalendarPanel.vue'));
+const MetroOverlay = defineAsyncComponent(() => import('./components/MetroOverlay.vue'));
+const PoemPanel = defineAsyncComponent(() => import('./components/PoemPanel.vue'));
+const AuthModal = defineAsyncComponent(() => import('./components/AuthModal.vue'));
+const MailPanel = defineAsyncComponent(() => import('./components/MailPanel.vue'));
+const SocialPanel = defineAsyncComponent(() => import('./components/SocialPanel.vue'));
+const ChatPanel = defineAsyncComponent(() => import('./components/ChatPanel.vue'));
+const CreatorPanel = defineAsyncComponent(() => import('./components/CreatorPanel.vue'));
 import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, nextEventStart } from './game/events';
@@ -82,6 +82,7 @@ const ui = reactive({
   ferris: false,
   waypoint: null as { x: number; z: number; label: string } | null,
   peerMenuId: '' as string,
+  chatUnread: 0,
   rideInvite: null as { id: string; fromId: string; nickname: string } | null,
   ride: null as { id: string; partnerId: string; partnerName: string; role: 'driver' | 'passenger' } | null,
 });
@@ -282,6 +283,7 @@ function onFirstGesture(): void {
 function openPanel(panel: string, payload?: unknown): void {
   ui.payload = (payload as Record<string, unknown>) ?? null;
   ui.panel = panel;
+  if (panel === 'chat') ui.chatUnread = 0;
 }
 function closePanel(): void {
   ui.panel = '';
@@ -514,7 +516,10 @@ async function startEngine(): Promise<void> {
       store.toast('已到达 ' + label, 'success');
     },
     onSocial: (kind, data) => handleSocial(kind, data),
-    onChat: (msg) => { store.pushChatMessage(msg); },
+    onChat: (msg) => {
+      store.pushChatMessage(msg);
+      if (ui.panel !== 'chat' && msg.from !== store.profile?.account.id) ui.chatUnread = Math.min(99, ui.chatUnread + 1);
+    },
     onChatError: (code, message) => {
       store.setChatError(code, message);
       store.toast(message || '消息发送失败', 'warn');
@@ -881,9 +886,10 @@ function onViewportResize(): void { viewportW.value = window.innerWidth; }
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.8 5.5-4.8s5 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.4.1 4.3 1.6 4.7 4.1"/></svg>
             <span>社交</span><kbd>F</kbd>
           </button>
-          <button class="dock-btn" @click="openPanel('chat')" title="全城与附近 150 米频道">
+          <button class="dock-btn" style="position: relative" @click="openPanel('chat')" title="全城与附近 150 米频道">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 3 13.5v-8Z"/><path d="M8 7.5h8M8 11h5"/></svg>
             <span>频道</span>
+            <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
           </button>
           <button class="dock-btn" @click="openPanel('mail')" title="信箱">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>

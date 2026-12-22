@@ -569,6 +569,12 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .peer-menu-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .peer-menu-head small { color: var(--muted); font-family: var(--mono); font-size: 11px; }
 .peer-menu-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.dock-badge {
+  position: absolute; top: 3px; right: 3px; min-width: 15px; height: 15px; padding: 0 4px;
+  border-radius: 99px; background: var(--coral); color: #fff; font-style: normal;
+  font-size: 9.5px; font-weight: 800; line-height: 15px; text-align: center;
+  box-shadow: 0 0 0 1.5px var(--card);
+}
 
 .hud-prompt { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); }
 .prompt-box {
