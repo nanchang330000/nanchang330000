@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, toRaw, watch } from 'vue';
 import { useSessionStore } from './stores/session';
 import { waypointTarget } from './game/collision';
 import { Engine, type MinimapState, type PromptInfo, type ScreenPeer } from './game/engine';
@@ -36,6 +36,11 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 const engine = shallowRef<Engine | null>(null);
 const webglSupported = ref(true);
 const booted = ref(false);
+const bootProgress = reactive({ loaded: 0, total: 9 });
+const bootPercent = computed(() => {
+  const total = bootProgress.total || 9;
+  return 55 + 45 * Math.min(1, bootProgress.loaded / total);
+});
 const mobileForced = ref(false);
 const viewportW = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
 const isCoarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
@@ -319,7 +324,10 @@ async function endRide(): Promise<void> {
 
 async function startEngine(): Promise<void> {
   if (engine.value || !canvasEl.value || !store.manifest || !store.content) return;
-  const eng = new Engine(canvasEl.value, store.manifest, store.content, {
+  bootProgress.loaded = 0;
+  bootProgress.total = 9;
+  // Pinia state is deeply reactive; unwrap once so geometry/physics loops never run through proxies.
+  const eng = new Engine(canvasEl.value, toRaw(store.manifest), toRaw(store.content), {
     onOpenPanel: (panel, payload) => openPanel(panel, payload),
     onPrompt: (info) => { ui.prompt = info; },
     onMinimap: (s) => { ui.minimap = s; },
@@ -331,9 +339,13 @@ async function startEngine(): Promise<void> {
     onFlagWindow: (active) => { ui.flagActive = active; },
     onFireworksWindow: (active) => { ui.fireworksActive = active; },
     onFerris: (active) => { ui.ferris = active; },
+    onBootProgress: (loaded, total) => {
+      bootProgress.loaded = loaded;
+      bootProgress.total = total || 9;
+    },
     onBootReady: (loadMs) => {
       booted.value = true;
-      store.track('boot_ready', { load_ms: loadMs, quality: 'auto', tiles_loaded: 9 });
+      store.track('boot_ready', { load_ms: loadMs, quality: 'auto', tiles_loaded: bootProgress.total });
     },
     onWaypointReached: (label) => {
       ui.waypoint = null;
@@ -404,7 +416,7 @@ window.addEventListener('beforeunload', handleUnload);
 <template>
   <SplashScreen v-if="store.error" variant="error" :error="store.error" />
 
-  <SplashScreen v-else-if="!store.ready" variant="loading" :step="store.loadStep" />
+  <SplashScreen v-else-if="!store.ready" variant="loading" :step="store.loadStep" :progress="store.loadProgress" />
 
   <div v-else-if="!webglSupported" class="fade-screen fallback-screen">
     <div class="fallback-card">
@@ -432,7 +444,7 @@ window.addEventListener('beforeunload', handleUnload);
   <template v-else>
     <canvas ref="canvasEl" class="scene-canvas" />
 
-    <SplashScreen v-if="!booted" variant="booting" />
+    <SplashScreen v-if="!booted" variant="booting" :progress="bootPercent" :tiles="bootProgress" />
 
     <div v-if="booted" class="hud" :class="{ 'hidden-hud': ui.hudHidden }">
       <!-- top-left brand + minimap -->

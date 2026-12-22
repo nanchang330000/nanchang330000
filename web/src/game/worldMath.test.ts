@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
+import { canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, inWater, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 function miniManifest(): Manifest {
@@ -104,6 +104,16 @@ describe('worldMath', () => {
     const zones = [{ id: 'z', name: '庄重区', speed_limit_mps: 1.2, polygon: [[0, 0], [10, 0], [10, 10], [0, 10]] as [number, number][] }];
     expect(zoneAt(5, 5, zones)?.id).toBe('z');
     expect(zoneAt(50, 5, zones)).toBeNull();
+  });
+
+  it('inWater finds river and lake interiors and rejects points outside their bounding boxes', () => {
+    const m = miniManifest();
+    m.water.lakes.push({ name: '湖', polygon: [[200, 200], [300, 200], [300, 300], [200, 300]] });
+    expect(inWater(1200, 500, m)).toBe(true);
+    expect(inWater(250, 250, m)).toBe(true);
+    expect(inWater(999, 500, m)).toBe(false);
+    expect(inWater(320, 320, m)).toBe(false);
+    expect(inWater(500, 500, m)).toBe(false);
   });
 
   it('hash2 is deterministic and in range', () => {

@@ -30,7 +30,7 @@ def main() -> int:
             page.wait_for_timeout(500)
             booted = page.evaluate(
                 "() => !!document.querySelector('canvas.scene-canvas')"
-                " && !document.body.innerText.includes('正在铺开赣江两岸')"
+                " && !!document.querySelector('.hud') && !document.body.innerText.includes('正在铺开街巷')"
             )
             if booted:
                 break

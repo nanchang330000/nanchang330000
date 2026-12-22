@@ -44,6 +44,7 @@ export interface EngineCallbacks {
   onFireworksWindow(active: boolean): void;
   onFerris(active: boolean): void;
   onBootReady(loadMs: number): void;
+  onBootProgress?(loaded: number, total: number): void;
   onWaypointReached(label: string): void;
   onWorldEvent?(kind: string, phase: string, durationS: number): void;
   onSocial?(kind: string, data: Record<string, unknown>): void;
@@ -146,6 +147,10 @@ export class Engine {
   private streamAt = 0;
   private minimapAt = 0;
   private booted = false;
+  private bootTargets: Set<string> | null = null;
+  private bootLoaded = new Set<string>();
+  private bootFinishing = false;
+  private bootStartedAt = 0;
   private bootStart = typeof performance !== 'undefined' ? performance.now() : 0;
   private apartmentLeft = false;
 
@@ -935,6 +940,7 @@ export class Engine {
       }
       this.scene.add(root);
       this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, lamps, shopfronts, buildings: doc.buildings });
+      this.noteBootTile(key);
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
     } finally {
@@ -943,6 +949,8 @@ export class Engine {
   }
 
   private updateStreaming(now: number, force = false): void {
+    // during boot only the 3x3 core tiles are requested, so they don't compete for bandwidth
+    if (!this.booted) return;
     if (!force && now - this.streamAt < 300) return;
     this.streamAt = now;
     const size = this.manifest.tile_size_m;
@@ -971,20 +979,60 @@ export class Engine {
   }
 
   private prewarm(): void {
-    this.updateStreaming(performance.now(), true);
-    const check = () => {
-      if (this.disposed || this.booted) return;
-      const size = this.manifest.tile_size_m;
-      const pc = Math.floor(this.pos.x / size);
-      const pr = Math.floor(this.pos.z / size);
-      if (this.tiles.has(this.tileKey(pc, pr))) {
-        this.booted = true;
-        this.cb.onBootReady(Math.round(performance.now()));
-      } else {
-        setTimeout(check, 50);
+    const size = this.manifest.tile_size_m;
+    const { cols, rows } = this.manifest.grid;
+    const pc = Math.min(cols - 1, Math.max(0, Math.floor(this.pos.x / size)));
+    const pr = Math.min(rows - 1, Math.max(0, Math.floor(this.pos.z / size)));
+    // the first screen waits for the 3x3 tiles around the player and reports real progress
+    this.bootTargets = new Set<string>();
+    for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        const c = pc + dc;
+        const r = pr + dr;
+        if (c >= 0 && r >= 0 && c < cols && r < rows) this.bootTargets.add(this.tileKey(c, r));
       }
+    }
+    this.bootLoaded = new Set();
+    this.bootStartedAt = performance.now();
+    this.cb.onBootProgress?.(0, this.bootTargets.size);
+    for (const key of this.bootTargets) {
+      const [, c, r] = key.split('_');
+      void this.loadTile(Number(c), Number(r));
+    }
+    const spawnKey = this.tileKey(pc, pr);
+    const check = () => {
+      if (this.disposed || this.booted || this.bootFinishing) return;
+      const total = this.bootTargets?.size ?? 0;
+      const loaded = this.bootLoaded.size;
+      if (loaded >= total) {
+        this.bootFinishing = true;
+        this.cb.onBootProgress?.(total, total);
+        setTimeout(() => this.finishBoot(), 320);
+        return;
+      }
+      // never trap the player behind the splash if one tile keeps failing
+      if (performance.now() - this.bootStartedAt > 12000 && this.tiles.has(spawnKey)) {
+        this.bootFinishing = true;
+        this.cb.onBootProgress?.(total, total);
+        this.finishBoot();
+        return;
+      }
+      setTimeout(check, 60);
     };
-    setTimeout(check, 30);
+    setTimeout(check, 40);
+  }
+
+  private noteBootTile(key: string): void {
+    if (!this.bootTargets || this.booted || !this.bootTargets.has(key) || this.bootLoaded.has(key)) return;
+    this.bootLoaded.add(key);
+    this.cb.onBootProgress?.(this.bootLoaded.size, this.bootTargets.size);
+  }
+
+  private finishBoot(): void {
+    if (this.booted || this.disposed) return;
+    this.booted = true;
+    this.updateStreaming(performance.now(), true);
+    this.cb.onBootReady(Math.round(performance.now()));
   }
 
   // ---------- interactions ----------

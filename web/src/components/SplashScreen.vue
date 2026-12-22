@@ -2,10 +2,18 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { LoadStep } from '../stores/session';
 
-const props = withDefaults(defineProps<{ variant?: 'loading' | 'booting' | 'error'; error?: string; step?: LoadStep }>(), {
+const props = withDefaults(defineProps<{
+  variant?: 'loading' | 'booting' | 'error';
+  error?: string;
+  step?: LoadStep;
+  progress?: number | null;
+  tiles?: { loaded: number; total: number } | null;
+}>(), {
   variant: 'loading',
   error: '',
   step: 'meta',
+  progress: null,
+  tiles: null,
 });
 
 interface LoadStage {
@@ -16,10 +24,10 @@ interface LoadStage {
 }
 
 const stages: LoadStage[] = [
-  { id: 'meta', label: '城市档案', detail: '读取城市档案与城主公告', target: 16 },
-  { id: 'world', label: '一江两岸', detail: '下载街区内容与世界清单', target: 40 },
-  { id: 'save', label: '居民档案', detail: '恢复居民证、存档与游客身份', target: 68 },
-  { id: 'tiles', label: '核心瓦片', detail: '载入核心区瓦片 · 建筑 · 地标', target: 94 },
+  { id: 'meta', label: '城市档案', detail: '读取城市档案与城主公告', target: 14 },
+  { id: 'world', label: '一江两岸', detail: '下载街区内容与世界清单', target: 30 },
+  { id: 'save', label: '居民档案', detail: '恢复居民证、存档与游客身份', target: 55 },
+  { id: 'tiles', label: '核心瓦片', detail: '载入核心街区瓦片 · 建筑 · 地标', target: 100 },
 ];
 const STEP_INDEX: Record<LoadStep, number> = { meta: 0, world: 1, save: 2, ready: 3 };
 
@@ -58,29 +66,39 @@ const leadText = computed(() => {
   return '一江两岸，8.8 × 7.2 公里真实街区。正在把瓦片、建筑与生活搬进浏览器。';
 });
 const currentLabel = computed(() => {
-  if (isBooting.value) return '点亮街巷与灯火';
+  if (isBooting.value) return '载入核心街区';
   return stages[activeStage.value].label;
 });
 const currentDetail = computed(() => {
-  if (isBooting.value) return '铺开核心区瓦片、建筑、地标与行道树';
+  if (isBooting.value) {
+    const t = props.tiles;
+    if (t && t.total > 0) return `核心瓦片已就绪 ${t.loaded} / ${t.total} · 建筑 · 地标 · 行道树`;
+    return '铺开核心区瓦片、建筑、地标与行道树';
+  }
   return stages[activeStage.value].detail;
 });
 const errorText = computed(() => props.error || '初始化未完成');
 
 const targetProgress = computed(() => {
   if (isError.value) return 0;
+  if (typeof props.progress === 'number' && Number.isFinite(props.progress)) {
+    return Math.max(0, Math.min(100, props.progress));
+  }
   const idx = isBooting.value ? stages.length - 1 : activeStage.value;
   return stages[idx].target;
 });
 
 function stageStatus(i: number): string {
   if (i < activeStage.value) return '完成';
-  if (i === activeStage.value) return isBooting.value ? '铺展中' : '进行中';
+  if (i === activeStage.value) {
+    if (isBooting.value && props.tiles) return `${props.tiles.loaded} / ${props.tiles.total}`;
+    return isBooting.value ? '铺展中' : '载入中';
+  }
   return '等待';
 }
 
 const shown = ref(0);
-const displayPercent = computed(() => Math.max(0, Math.min(99, Math.round(shown.value))));
+const displayPercent = computed(() => Math.max(0, Math.min(100, Math.round(shown.value))));
 const tipsVisible = computed(() => !isError.value);
 const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -94,10 +112,11 @@ function tick(t: number): void {
   const dt = Math.min(0.12, (t - lastT) / 1000);
   lastT = t;
   const goal = targetProgress.value;
-  if (shown.value < goal) {
-    const ease = (goal - shown.value) * Math.min(1, dt * (isBooting.value ? 2.4 : 6));
-    const creep = dt * (isBooting.value ? 1.5 : 2.2);
-    shown.value = Math.min(goal, shown.value + ease + creep);
+  const diff = goal - shown.value;
+  if (Math.abs(diff) > 0.05) {
+    shown.value += diff * Math.min(1, dt * 10 + 0.08);
+  } else if (shown.value !== goal) {
+    shown.value = goal;
   }
   raf = requestAnimationFrame(tick);
 }
@@ -107,9 +126,8 @@ watch(targetProgress, (goal) => {
 });
 
 onMounted(() => {
-  // 从 loading 的居民档案阶段续上，进入 booting 后进度条不倒退
-  const start = reduceMotion ? targetProgress.value : Math.min(isBooting.value ? stages[2].target : 5, targetProgress.value);
-  shown.value = start;
+  // 真实进度：初始值与 store / 瓦片回调一致，进入 booting 时从 55% 无缝续上
+  shown.value = targetProgress.value;
   if (!reduceMotion) raf = requestAnimationFrame(tick);
   if (tipsVisible.value) {
     tipTimer = window.setInterval(() => {
@@ -235,59 +253,122 @@ function reload(): void {
         </g>
 
         <!-- 滕王阁 -->
-        <g transform="translate(700 556)">
-          <rect x="-112" y="-12" width="224" height="12" fill="#b9ad97" opacity=".7" />
-          <rect x="-86" y="-20" width="172" height="8" fill="#cfc4ae" />
-          <rect x="-72" y="-74" width="144" height="54" fill="#f1e6d2" />
-          <!-- 底层红柱与栏板 -->
+        <g transform="translate(770 556)">
+          <!-- 台基与台阶 -->
+          <rect x="-132" y="-16" width="264" height="16" fill="#c6b89f" />
+          <rect x="-112" y="-26" width="224" height="10" fill="#e3d7c0" />
+          <rect x="-30" y="-12" width="60" height="12" fill="#b9ab92" />
+          <path d="M-22 -18H22M-18 -13H18M-14 -8H14" stroke="#8f836e" stroke-width="1.6" opacity=".6" />
+          <!-- 底层明层 -->
+          <rect x="-82" y="-104" width="164" height="78" fill="#f3e8d3" />
+          <rect x="-82" y="-104" width="164" height="6" fill="#d8c8ad" />
           <g fill="#b6382a">
-            <rect x="-70" y="-74" width="6" height="54" />
-            <rect x="-42" y="-74" width="6" height="54" />
-            <rect x="-14" y="-74" width="6" height="54" />
-            <rect x="14" y="-74" width="6" height="54" />
-            <rect x="42" y="-74" width="6" height="54" />
-            <rect x="64" y="-74" width="6" height="54" />
+            <rect x="-82" y="-104" width="7" height="78" /><rect x="-54" y="-104" width="6" height="78" />
+            <rect x="-27" y="-104" width="6" height="78" /><rect x="21" y="-104" width="6" height="78" />
+            <rect x="48" y="-104" width="6" height="78" /><rect x="75" y="-104" width="7" height="78" />
           </g>
-          <rect x="-66" y="-54" width="132" height="4" fill="#fffdf8" opacity=".75" />
-          <!-- 重檐屋顶 -->
-          <path d="M-104 -74 Q-70 -86 -58 -108 L58 -108 Q70 -86 104 -74 L84 -68 L-84 -68 Z" fill="url(#ls-roof)" />
-          <rect x="-50" y="-128" width="100" height="22" fill="#f1e6d2" />
-          <path d="M-82 -128 Q-52 -140 -42 -160 L42 -160 Q52 -140 82 -128 L64 -122 L-64 -122 Z" fill="url(#ls-roof)" />
-          <rect x="-34" y="-178" width="68" height="20" fill="#f1e6d2" />
-          <path d="M-60 -178 Q-36 -190 -24 -208 L24 -208 Q36 -190 60 -178 L44 -173 L-44 -173 Z" fill="url(#ls-roof)" />
-          <rect x="-2" y="-226" width="4" height="20" fill="#c8402e" />
-          <circle cx="0" cy="-228" r="3" fill="#f2c14e" />
+          <g fill="#3b5560">
+            <rect x="-74" y="-88" width="16" height="26" rx="1" /><rect x="52" y="-88" width="16" height="26" rx="1" />
+            <rect x="-48" y="-90" width="18" height="30" rx="1" /><rect x="24" y="-90" width="18" height="30" rx="1" />
+          </g>
+          <g fill="#f2c14e" opacity=".86">
+            <rect x="-70" y="-83" width="8" height="6" rx="1" /><rect x="56" y="-83" width="8" height="6" rx="1" />
+            <rect x="-44" y="-84" width="10" height="7" rx="1" /><rect x="28" y="-84" width="10" height="7" rx="1" />
+            <rect x="-44" y="-70" width="10" height="6" rx="1" /><rect x="28" y="-70" width="10" height="6" rx="1" />
+          </g>
+          <!-- 中门 -->
+          <rect x="-18" y="-78" width="36" height="52" fill="#2c3e46" />
+          <path d="M-10 -74V-32M0 -74V-32M10 -74V-32" stroke="#e7b94f" stroke-width="1.4" opacity=".65" />
+          <!-- 白栏杆 -->
+          <rect x="-78" y="-56" width="156" height="3" fill="#fffdf8" opacity=".9" />
+          <path d="M-78 -56V-46M-66 -56V-46M-54 -56V-46M-42 -56V-46M-30 -56V-46M30 -56V-46M42 -56V-46M54 -56V-46M66 -56V-46M78 -56V-46" stroke="#fffdf8" stroke-width="2" opacity=".8" />
+          <!-- 一层屋檐 -->
+          <path d="M-52 -148 Q-82 -126 -132 -114 Q-114 -106 -100 -104 L100 -104 Q114 -106 132 -114 Q82 -126 52 -148 Z" fill="url(#ls-roof)" />
+          <path d="M-52 -148 Q-82 -126 -132 -114 M52 -148 Q82 -126 132 -114" fill="none" stroke="#f2c14e" stroke-width="2.4" opacity=".85" stroke-linecap="round" />
+          <rect x="-54" y="-150" width="108" height="5" rx="2" fill="#1d6f63" />
+          <rect x="-70" y="-118" width="140" height="7" fill="#1a5f55" opacity=".6" />
+          <!-- 二层明层 -->
+          <rect x="-64" y="-184" width="128" height="36" fill="#f3e8d3" />
+          <g fill="#b6382a">
+            <rect x="-64" y="-184" width="6" height="36" /><rect x="-28" y="-184" width="5" height="36" />
+            <rect x="23" y="-184" width="5" height="36" /><rect x="58" y="-184" width="6" height="36" />
+          </g>
+          <g fill="#3b5560">
+            <rect x="-48" y="-176" width="20" height="18" rx="1" /><rect x="-18" y="-176" width="20" height="18" rx="1" />
+            <rect x="-2" y="-176" width="20" height="18" rx="1" /><rect x="28" y="-176" width="20" height="18" rx="1" />
+          </g>
+          <g fill="#f2c14e" opacity=".8">
+            <rect x="-44" y="-171" width="12" height="6" rx="1" /><rect x="-14" y="-171" width="12" height="6" rx="1" />
+            <rect x="2" y="-171" width="12" height="6" rx="1" /><rect x="32" y="-171" width="12" height="6" rx="1" />
+          </g>
+          <rect x="-60" y="-160" width="120" height="2.6" fill="#fffdf8" opacity=".85" />
+          <!-- 二层屋檐 -->
+          <path d="M-40 -220 Q-64 -200 -104 -190 Q-88 -184 -76 -183 L76 -183 Q88 -184 104 -190 Q64 -200 40 -220 Z" fill="url(#ls-roof)" />
+          <path d="M-40 -220 Q-64 -200 -104 -190 M40 -220 Q64 -200 104 -190" fill="none" stroke="#f2c14e" stroke-width="2.2" opacity=".85" stroke-linecap="round" />
+          <rect x="-42" y="-222" width="84" height="4.5" rx="2" fill="#1d6f63" />
+          <!-- 三层明层 -->
+          <rect x="-44" y="-254" width="88" height="32" fill="#f3e8d3" />
+          <g fill="#b6382a">
+            <rect x="-44" y="-254" width="5" height="32" /><rect x="-16" y="-254" width="4" height="32" />
+            <rect x="12" y="-254" width="4" height="32" /><rect x="39" y="-254" width="5" height="32" />
+          </g>
+          <g fill="#3b5560">
+            <rect x="-30" y="-247" width="18" height="16" rx="1" /><rect x="-6" y="-247" width="18" height="16" rx="1" />
+            <rect x="16" y="-247" width="18" height="16" rx="1" />
+          </g>
+          <g fill="#f2c14e" opacity=".8">
+            <rect x="-26" y="-243" width="10" height="5" rx="1" /><rect x="-2" y="-243" width="10" height="5" rx="1" /><rect x="20" y="-243" width="10" height="5" rx="1" />
+          </g>
+          <!-- 顶层屋檐与鸱吻 -->
+          <path d="M-26 -288 Q-46 -270 -74 -262 Q-58 -256 -48 -254 L48 -254 Q58 -256 74 -262 Q46 -270 26 -288 Z" fill="url(#ls-roof)" />
+          <path d="M-26 -288 Q-46 -270 -74 -262 M26 -288 Q46 -270 74 -262" fill="none" stroke="#f2c14e" stroke-width="2.2" opacity=".9" stroke-linecap="round" />
+          <rect x="-28" y="-290" width="56" height="4.5" rx="2" fill="#1d6f63" />
+          <path d="M-28 -290 q-7 -5 -4 -11 M28 -290 q7 -5 4 -11" fill="none" stroke="#e7b94f" stroke-width="2.4" stroke-linecap="round" />
+          <!-- 宝顶与檐角灯 -->
+          <rect x="-2" y="-308" width="4" height="20" fill="#c8402e" />
+          <circle cx="0" cy="-310" r="4" fill="#f2c14e" />
+          <circle cx="-88" cy="-116" r="3" fill="#e7b94f" />
+          <circle cx="88" cy="-116" r="3" fill="#e7b94f" />
         </g>
 
         <!-- 南昌之星 -->
         <g>
-          <path d="M1238 560 L1288 400 M1328 560 L1288 400" stroke="#3d4b52" stroke-width="4" opacity=".62" />
+          <path d="M1240 556 L1288 398 M1336 556 L1288 398" stroke="#3d4b52" stroke-width="4" opacity=".62" />
+          <path d="M1262 478H1314" stroke="#3d4b52" stroke-width="3" opacity=".5" />
           <g class="ls-wheel">
             <circle cx="1288" cy="398" r="92" fill="none" stroke="#3d4b52" stroke-width="4" opacity=".68" />
-            <circle cx="1288" cy="398" r="78" fill="none" stroke="#3d4b52" stroke-width="2" opacity=".45" />
-            <g stroke="#3d4b52" stroke-width="2" opacity=".48">
-              <path d="M1288 306V490M1196 398H1380M1223 333L1353 463M1223 463L1353 333M1251 314L1325 482M1251 482L1325 314" />
+            <circle cx="1288" cy="398" r="78" fill="none" stroke="#3d4b52" stroke-width="2" opacity=".42" />
+            <g stroke="#3d4b52" stroke-width="2" opacity=".46">
+              <path d="M1288 306V490" />
+              <path d="M1323.2 313 1252.8 483" />
+              <path d="M1353.1 333 1222.9 463" />
+              <path d="M1373 362.8 1203 433.2" />
+              <path d="M1380 398H1196" />
+              <path d="M1373 433.2 1203 362.8" />
+              <path d="M1353.1 463 1222.9 333" />
+              <path d="M1323.2 483 1252.8 313" />
             </g>
             <g>
               <circle cx="1288" cy="306" r="4.6" fill="#c8402e" />
-              <circle cx="1333" cy="308" r="4.6" fill="#f2c14e" />
-              <circle cx="1369" cy="332" r="4.6" fill="#0f7a6a" />
-              <circle cx="1380" cy="372" r="4.6" fill="#fffdf8" />
-              <circle cx="1380" cy="414" r="4.6" fill="#2f62c9" />
-              <circle cx="1369" cy="458" r="4.6" fill="#c8402e" />
-              <circle cx="1332" cy="482" r="4.6" fill="#f2c14e" />
-              <circle cx="1288" cy="490" r="4.6" fill="#0f7a6a" />
-              <circle cx="1243" cy="482" r="4.6" fill="#fffdf8" />
-              <circle cx="1207" cy="458" r="4.6" fill="#2f62c9" />
-              <circle cx="1196" cy="414" r="4.6" fill="#c8402e" />
-              <circle cx="1207" cy="372" r="4.6" fill="#f2c14e" />
-              <circle cx="1243" cy="332" r="4.6" fill="#0f7a6a" />
-              <circle cx="1250" cy="314" r="4.6" fill="#fffdf8" />
-              <circle cx="1325" cy="314" r="4.6" fill="#c8402e" />
-              <circle cx="1353" cy="463" r="4.6" fill="#f2c14e" />
+              <circle cx="1323.2" cy="313" r="4.6" fill="#f2c14e" />
+              <circle cx="1353.1" cy="333" r="4.6" fill="#0f7a6a" />
+              <circle cx="1373" cy="362.8" r="4.6" fill="#fffdf8" />
+              <circle cx="1380" cy="398" r="4.6" fill="#2f62c9" />
+              <circle cx="1373" cy="433.2" r="4.6" fill="#c8402e" />
+              <circle cx="1353.1" cy="463" r="4.6" fill="#f2c14e" />
+              <circle cx="1323.2" cy="483" r="4.6" fill="#0f7a6a" />
+              <circle cx="1288" cy="490" r="4.6" fill="#fffdf8" />
+              <circle cx="1252.8" cy="483" r="4.6" fill="#2f62c9" />
+              <circle cx="1222.9" cy="463" r="4.6" fill="#c8402e" />
+              <circle cx="1203" cy="433.2" r="4.6" fill="#f2c14e" />
+              <circle cx="1196" cy="398" r="4.6" fill="#0f7a6a" />
+              <circle cx="1203" cy="362.8" r="4.6" fill="#fffdf8" />
+              <circle cx="1222.9" cy="333" r="4.6" fill="#2f62c9" />
+              <circle cx="1252.8" cy="313" r="4.6" fill="#c8402e" />
             </g>
           </g>
           <circle cx="1288" cy="398" r="9" fill="#f4f0e6" stroke="#3d4b52" stroke-width="3" />
+          <circle cx="1288" cy="398" r="3" fill="#f2c14e" />
         </g>
 
         <!-- 赣江与倒影 -->
@@ -338,10 +419,10 @@ function reload(): void {
 
         <!-- 场景标注 -->
         <g class="ls-scene-labels">
-          <text x="700" y="350" text-anchor="middle">滕王阁</text>
-          <text x="1098" y="242" text-anchor="middle">绿地双子塔</text>
-          <text x="1288" y="520" text-anchor="middle">南昌之星</text>
-          <text x="420" y="566" text-anchor="middle">八一大桥</text>
+          <text x="770" y="228" text-anchor="middle">滕王阁</text>
+          <text x="1098" y="224" text-anchor="middle">绿地双子塔</text>
+          <text x="1288" y="292" text-anchor="middle">南昌之星</text>
+          <text x="300" y="566" text-anchor="middle">八一大桥</text>
         </g>
       </svg>
       <i class="ls-shade"></i>

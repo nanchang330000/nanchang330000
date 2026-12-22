@@ -38,12 +38,43 @@ export function spanZ(m: Manifest): number {
   return m.world_span_z_m ?? m.world_span_m;
 }
 
-export function inWater(x: number, z: number, manifest: Manifest): boolean {
-  for (const poly of manifest.water.river.polygons) {
-    if (pointInPolygon(x, z, poly)) return true;
+interface WaterShape { poly: number[][]; minX: number; maxX: number; minZ: number; maxZ: number }
+interface WaterIndex { river: WaterShape[]; lakes: WaterShape[] }
+
+const waterIndexCache = new WeakMap<Manifest, WaterIndex>();
+
+function waterShape(poly: number[][]): WaterShape {
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const [x, z] of poly) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
   }
-  for (const lake of manifest.water.lakes) {
-    if (pointInPolygon(x, z, lake.polygon)) return true;
+  return { poly, minX, maxX, minZ, maxZ };
+}
+
+function waterIndex(manifest: Manifest): WaterIndex {
+  let idx = waterIndexCache.get(manifest);
+  if (!idx) {
+    idx = {
+      river: manifest.water.river.polygons.map(waterShape),
+      lakes: manifest.water.lakes.map((l) => waterShape(l.polygon)),
+    };
+    waterIndexCache.set(manifest, idx);
+  }
+  return idx;
+}
+
+export function inWater(x: number, z: number, manifest: Manifest): boolean {
+  const idx = waterIndex(manifest);
+  for (const s of idx.river) {
+    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+    if (pointInPolygon(x, z, s.poly)) return true;
+  }
+  for (const s of idx.lakes) {
+    if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+    if (pointInPolygon(x, z, s.poly)) return true;
   }
   return false;
 }

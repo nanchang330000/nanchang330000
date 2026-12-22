@@ -52,7 +52,7 @@ def main():
         booted = False
         for _ in range(48):
             page.wait_for_timeout(500)
-            booted = page.evaluate("() => !!document.querySelector('canvas.scene-canvas') && !document.body.innerText.includes('正在铺开赣江两岸')")
+            booted = page.evaluate("() => !!document.querySelector('canvas.scene-canvas') && !!document.querySelector('.hud') && !document.body.innerText.includes('正在铺开街巷')")
             if booted:
                 break
         page.wait_for_timeout(700)

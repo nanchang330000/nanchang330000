@@ -58,6 +58,15 @@
 - 弱网首屏：`web/index.html` 新增内联 `#boot-splash` 静态品牌预启动页（纸色渐变、印、进度条动画），`web/src/main.ts` 在 Vue 挂载后移除，JS 未到达时不再显示空白页；`theme-color` 改为 `#f4f0e6`。
 - 验证：限速 150–200 KB/s + 250 ms 延迟下用无头 Chrome 实拍桌面 loading（1440×900）、booting、错误态、移动端（390×844，无横向/纵向溢出）与 28 KB/s 弱网静态预启动页；`vue-tsc --noEmit`、`npm run test -- --run`（47 项）、`npm run build`、`budget-check.mjs`（入口 JS gzip 315 KB、首屏 1.31 MB）、`verify-content.py` 通过。
 
+## 加载进度真实化与启动性能修复（2026-12-22）
+
+- 进度不动根因：`Engine.start()` 内的同步建城在浏览器主线程耗时约 28 秒，期间加载页停在 40%–55% 且界面冻结。CPU profile 显示约 90% 时间花在 `pointInPolygon` 与 Pinia 深层响应式代理（`get` / `has` / `isReadonly` 等）上：传给引擎的 `manifest` / `content` 来自 Pinia，热循环里每次访问数组都过 Proxy；同时 `inWater()` 每次遍历全部赣江与 54 个湖泊多边形。修复：`App.vue` 用 `toRaw()` 传入引擎；`worldMath.ts` 为水体建 `WeakMap` 缓存与逐多边形包围盒预筛。本地无头 Chrome 实测从导航到 booting 由约 28.5 秒降到约 0.7 秒、进入 HUD 约 1.2 秒；新增 `inWater` 包围盒单测（48 项）。
+- 真实进度：`session.ts` 新增 `loadProgress`（4 → 14 → 30 → 44 → 55）；`EngineCallbacks` 新增 `onBootProgress(loaded, total)`，`prewarm()` 只请求出生点周围 3×3 共 9 块核心瓦片（其余 5×5 在 `finishBoot()` 后再流式加载，避免抢带宽），每完成一块上报真实进度；`App.vue` 映射为 55% + 45% × loaded / total；`SplashScreen.vue` 接收 `progress` 与 `tiles`，百分比与进度条按真实进度平滑推进，booting 面板显示「核心瓦片已就绪 n / 9」，第四阶段小字显示 `n / 9`，9/9 后停留约 320ms 到 100% 再入城；去掉旧的假时间爬升。限速 80 KB/s 实测进度依次经过 4 → 14 → 36 → 42 → 55 → 59 → 61 → 64 → 65 → 86 → 97 → 100 并进入 HUD。
+- 生产 Nginx：`deploy/nginx/nanchang330000.conf` 的 `/nanchang330000/world/` 开启 gzip（`application/json` 等），`manifest.json` 由 1,026,623 字节降到约 159 KB，避免「一江两岸」阶段在未压缩清单上长时间停住。
+- 场景修整：重绘滕王阁（三层明层、翘角重檐绿瓦、红柱、窗格、白栏杆、台基台阶与宝顶，右移到进度面板外侧）；南昌之星改为 16 个等角彩色轿厢与 8 条穿过轮心的辐条，旋转原点改为 `fill-box center` 修复轮心偏移；场景标注加纸色描边并调整位置避开面板与轮体。
+- 测试脚本：`ui_smoke.py` / `ui_gallery.py` / `avatar_shots.py` 的启动等待条件改为检测 HUD 挂载与新文案「正在铺开街巷」。
+- 验证：`vue-tsc --noEmit`、`npm run test -- --run`（48 项）、`npm run build`、`budget-check.mjs`（入口 JS gzip 316 KB、首屏 1.31 MB）、`verify-content.py` 通过；限速与无头 Chrome 实拍 loading / booting（n/9 变化）/ HUD，以及桌面和 390×844 移动端无溢出。
+
 ## 模块对照
 
 | 方案模块 | 实现位置 | 验证方式 | 状态 |

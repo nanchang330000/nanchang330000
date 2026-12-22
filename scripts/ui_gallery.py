@@ -21,7 +21,7 @@ def wait_boot(page, timeout_s: int = 40) -> bool:
         page.wait_for_timeout(500)
         if page.evaluate(
             "() => !!document.querySelector('canvas.scene-canvas')"
-            " && !document.body.innerText.includes('正在铺开赣江两岸')"
+            " && !!document.querySelector('.hud') && !document.body.innerText.includes('正在铺开街巷')"
         ):
             page.wait_for_timeout(900)
             return True
