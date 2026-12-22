@@ -432,7 +432,7 @@ export function renderFishingCard(d: FishingCardData): HTMLCanvasElement {
   // footer
   ctx.fillStyle = '#6f6a5e';
   ctx.font = '600 22px "PingFang SC", sans-serif';
-  ctx.fillText('网上南昌 · 一江两岸 · 灯火洪城', cx + 44, cy + ch - 36);
+  ctx.fillText('网上南昌 · nanchang330000.com', cx + 44, cy + ch - 36);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#b0732a';
   ctx.font = '700 20px "PingFang SC", sans-serif';

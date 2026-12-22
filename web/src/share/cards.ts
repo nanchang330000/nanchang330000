@@ -242,7 +242,7 @@ function drawPostcard(ctx: CanvasRenderingContext2D, d: ShareData): void {
   ctx.fillRect(0, 1010, SHARE_WIDTH, SHARE_HEIGHT - 1010);
   ctx.fillStyle = '#6c6a60';
   ctx.font = '600 28px "PingFang SC", sans-serif';
-  ctx.fillText('滕王阁明信片', 70, 1090);
+  ctx.fillText('滕王阁明信片 · nanchang330000.com', 70, 1090);
   ctx.fillStyle = '#16181c';
   ctx.font = `800 ${fitNameSize(d.nickname, 96, 52)}px "PingFang SC", sans-serif`;
   ctx.fillText(`来自 ${d.nickname}`, 70, 1190);

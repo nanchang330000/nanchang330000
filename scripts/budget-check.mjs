@@ -33,7 +33,7 @@ for (const f of files) {
   if (f.endsWith('.js')) totalJsGzip += gz(f);
 }
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
-const entryRefs = [...html.matchAll(/(?:src|href)="\/([^"]+\.(?:js|css))"/g)].map((m) => m[1]);
+const entryRefs = [...html.matchAll(/(?:src|href)="(?:\/[^"/]+)?\/(assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
 let entryJsGzip = 0;
 let firstLoadBytes = 0;
 let firstLoadRequests = 0;
