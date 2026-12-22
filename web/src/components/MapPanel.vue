@@ -1,73 +1,456 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
-import MiniMap from './MiniMap.vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { drawCityMap } from '../game/mapRender';
+import {
+  clampMapCenter, collectMapPois, distanceTo, formatDistance, hitTestPoi,
+  MAP_FILTERS, POI_STYLE, poiGlyph, sortPoisByDistance,
+  type MapFilter, type MapPoi, type MapTransform,
+} from '../game/mapModel';
+import { spanX, spanZ } from '../game/worldMath';
+
+const props = defineProps<{
+  player: { x: number; z: number; yaw: number };
+  waypoint?: { x: number; z: number; label?: string; name?: string } | null;
+}>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'waypoint', target: { x: number; z: number; name: string }): void }>();
 
 const store = useSessionStore();
-defineProps<{ player: { x: number; z: number; yaw: number }; waypoint?: { x: number; z: number } | null }>();
-const emit = defineEmits<{ (e: 'close'): void; (e: 'waypoint', target: { x: number; z: number; name: string }): void }>();
-const filter = ref('all');
+const filter = ref<MapFilter>('all');
+const selectedId = ref<string | null>(null);
+const hoverId = ref<string | null>(null);
+const hoverPos = ref<{ x: number; y: number } | null>(null);
+const zoom = ref(1);
+const center = ref<{ x: number; z: number } | null>(null);
+const mapEl = ref<HTMLDivElement | null>(null);
+const canvasEl = ref<HTMLCanvasElement | null>(null);
+const size = reactive({ w: 640, h: 520 });
+const PAD = 14;
 
-const items = computed(() => {
-  const c = store.content;
-  if (!c) return [];
-  const list: { id: string; name: string; kind: string; text: string; pos: { x: number; z: number } }[] = [];
-  if (filter.value === 'all' || filter.value === 'landmark') {
-    c.landmarks.forEach((l) => list.push({ id: l.id, name: l.name, kind: '地标', text: l.poi_text, pos: l.pos }));
-  }
-  if (filter.value === 'all' || filter.value === 'street') {
-    c.streets.forEach((l) => list.push({ id: l.id, name: l.name, kind: '街区', text: l.intro, pos: l.pos }));
-  }
-  if (filter.value === 'all' || filter.value === 'food') {
-    c.foods.forEach((l) => list.push({ id: l.id, name: l.name, kind: '美食', text: l.intro, pos: l.pos }));
-  }
-  if (filter.value === 'all' || filter.value === 'metro') {
-    c.metro.stations.forEach((l) => list.push({ id: l.id, name: l.name + '站', kind: '地铁', text: l.intro, pos: l.pos }));
-  }
-  if (filter.value === 'all' || filter.value === 'bridge') {
-    c.crossings.forEach((l) => list.push({ id: l.id, name: l.name, kind: '过江通道', text: '经过即可盖印章（已开放的首版通道）', pos: { x: (l.trigger.x1 + l.trigger.x2) / 2, z: l.trigger.z1 } }));
-  }
-  if (filter.value === 'all' || filter.value === 'market') {
-    (c.night_markets ?? []).forEach((m) => list.push({ id: m.id, name: m.name, kind: '夜市', text: m.intro, pos: m.pos }));
-  }
-  if (filter.value === 'all' || filter.value === 'cruise') {
-    (c.cruises ?? []).forEach((cr) => cr.docks.forEach((d) => list.push({ id: d.id, name: d.name, kind: '游船', text: cr.name + ' · ' + cr.intro, pos: d.pos })));
-  }
-  const p = { x: 0, z: 0 };
-  void p;
-  return list;
+const rawManifest = computed(() => (store.manifest ? toRaw(store.manifest) : null));
+const rawContent = computed(() => (store.content ? toRaw(store.content) : null));
+const worldCenter = computed(() => {
+  const m = rawManifest.value;
+  return m ? { x: spanX(m) / 2, z: spanZ(m) / 2 } : { x: 0, z: 0 };
 });
-const tabs = [
-  { id: 'all', label: '全部' }, { id: 'landmark', label: '地标' }, { id: 'street', label: '街区' },
-  { id: 'food', label: '美食' }, { id: 'metro', label: '地铁' }, { id: 'market', label: '夜市' }, { id: 'cruise', label: '游船' }, { id: 'bridge', label: '过江通道' },
-];
+const wp = computed(() => (props.waypoint ? {
+  x: props.waypoint.x, z: props.waypoint.z, name: props.waypoint.name ?? props.waypoint.label,
+} : null));
+
+const allPois = computed<MapPoi[]>(() => {
+  if (!rawContent.value || !rawManifest.value) return [];
+  return collectMapPois(rawContent.value, filter.value, rawManifest.value);
+});
+const pois = computed(() => sortPoisByDistance(allPois.value, props.player));
+const filtersWithCounts = computed(() => MAP_FILTERS.map((t) => ({
+  ...t,
+  count: rawContent.value && rawManifest.value ? collectMapPois(rawContent.value, t.id, rawManifest.value).length : 0,
+  color: t.id === 'all' ? '#16181c' : POI_STYLE[t.id].color,
+})));
+const selectedPoi = computed(() => allPois.value.find((p) => p.id === selectedId.value) ?? null);
+const hoverPoi = computed(() => (hoverId.value ? allPois.value.find((p) => p.id === hoverId.value) ?? null : null));
+const hoverDistance = computed(() => (hoverPoi.value ? formatDistance(distanceTo(hoverPoi.value.x, hoverPoi.value.z, props.player)) : ''));
+
+let tf: MapTransform | null = null;
+let raf = 0;
+let ro: ResizeObserver | null = null;
+
+function scheduleDraw(): void {
+  if (raf) return;
+  raf = requestAnimationFrame(() => {
+    raf = 0;
+    draw();
+  });
+}
+
+function draw(): void {
+  const el = canvasEl.value;
+  const m = rawManifest.value;
+  const c = rawContent.value;
+  if (!el || !m || !c) return;
+  const w = Math.max(120, size.w);
+  const h = Math.max(120, size.h);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const bw = Math.round(w * dpr);
+  const bh = Math.round(h * dpr);
+  if (el.width !== bw || el.height !== bh) {
+    el.width = bw;
+    el.height = bh;
+  }
+  const ctx = el.getContext('2d');
+  if (!ctx) return;
+  tf = drawCityMap({
+    ctx, width: w, height: h, dpr, pad: PAD,
+    manifest: m, content: c,
+    filter: filter.value,
+    zoom: zoom.value,
+    center: center.value ?? worldCenter.value,
+    player: props.player,
+    waypoint: wp.value,
+    selectedId: selectedId.value,
+    hoverId: hoverId.value,
+  });
+}
+
+function clampCenter(x: number, z: number, zLevel = zoom.value): { x: number; z: number } {
+  const m = rawManifest.value;
+  if (!m) return { x, z };
+  return clampMapCenter(x, z, spanX(m), spanZ(m), zLevel, size.w, size.h, PAD);
+}
+
+function localPoint(e: { clientX: number; clientY: number }): { x: number; y: number } {
+  const r = canvasEl.value!.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+const drag = { active: false, moved: false, pointerId: 0, startX: 0, startY: 0, startCenter: { x: 0, z: 0 } };
+
+function onPointerDown(e: PointerEvent): void {
+  if (e.button !== 0) return;
+  drag.active = true;
+  drag.moved = false;
+  drag.pointerId = e.pointerId;
+  drag.startX = e.clientX;
+  drag.startY = e.clientY;
+  drag.startCenter = { ...(center.value ?? worldCenter.value) };
+  (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+}
+
+function hitAt(p: { x: number; y: number }): MapPoi | null {
+  if (!tf) return null;
+  const hit = hitTestPoi(allPois.value, p.x, p.y, tf, 15);
+  if (!hit) return null;
+  if (hit.kind === 'bridge' && filter.value !== 'bridge' && hit.id !== selectedId.value) return null;
+  return hit;
+}
+
+function onPointerMove(e: PointerEvent): void {
+  const el = canvasEl.value;
+  if (!el) return;
+  const p = localPoint(e);
+  if (drag.active) {
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (drag.moved) {
+      if (zoom.value > 1 && tf) {
+        center.value = clampCenter(drag.startCenter.x - dx / tf.scale, drag.startCenter.z - dy / tf.scale);
+      }
+      hoverId.value = null;
+      hoverPos.value = null;
+      el.style.cursor = 'grabbing';
+      scheduleDraw();
+    }
+    return;
+  }
+  if (!tf) return;
+  const hit = hitAt(p);
+  const id = hit ? hit.id : null;
+  if (id !== hoverId.value) {
+    hoverId.value = id;
+    scheduleDraw();
+  }
+  hoverPos.value = id ? { x: p.x, y: p.y } : null;
+  el.style.cursor = id ? 'pointer' : zoom.value > 1 ? 'grab' : 'default';
+}
+
+function onPointerUp(e: PointerEvent): void {
+  if (!drag.active) return;
+  const wasDrag = drag.moved;
+  drag.active = false;
+  (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
+  if (canvasEl.value) canvasEl.value.style.cursor = hoverId.value ? 'pointer' : zoom.value > 1 ? 'grab' : 'default';
+  if (wasDrag) return;
+  const p = localPoint(e);
+  const hit = hitAt(p);
+  if (hit) selectPoi(hit);
+  else selectedId.value = null;
+  scheduleDraw();
+}
+
+function onPointerLeave(): void {
+  if (drag.active) return;
+  hoverId.value = null;
+  hoverPos.value = null;
+  scheduleDraw();
+}
+
+function onWheel(e: WheelEvent): void {
+  const m = rawManifest.value;
+  const el = canvasEl.value;
+  if (!m || !el || !tf) return;
+  const p = localPoint(e);
+  const oldZoom = zoom.value;
+  const nextZoom = Math.max(1, Math.min(6, oldZoom * (e.deltaY < 0 ? 1.25 : 0.8)));
+  if (Math.abs(nextZoom - oldZoom) < 0.01) return;
+  const wx = tf.wx(p.x);
+  const wz = tf.wz(p.y);
+  const fit = Math.min((size.w - 2 * PAD) / spanX(m), (size.h - 2 * PAD) / spanZ(m));
+  const scale = fit * nextZoom;
+  const cx = wx - (p.x - size.w / 2) / scale;
+  const cz = wz - (p.y - size.h / 2) / scale;
+  zoom.value = nextZoom;
+  center.value = nextZoom <= 1.001 ? null : clampMapCenter(cx, cz, spanX(m), spanZ(m), nextZoom, size.w, size.h, PAD);
+  hoverId.value = null;
+  hoverPos.value = null;
+  scheduleDraw();
+}
+
+function zoomBy(factor: number): void {
+  const m = rawManifest.value;
+  if (!m) return;
+  const nextZoom = Math.max(1, Math.min(6, zoom.value * factor));
+  zoom.value = nextZoom;
+  if (nextZoom <= 1.001) {
+    center.value = null;
+  } else {
+    const cur = center.value ?? worldCenter.value;
+    center.value = clampCenter(cur.x, cur.z, nextZoom);
+  }
+  scheduleDraw();
+}
+
+function fitAll(): void {
+  zoom.value = 1;
+  center.value = null;
+  scheduleDraw();
+}
+
+function locateMe(): void {
+  const m = rawManifest.value;
+  if (!m) return;
+  const z = Math.max(zoom.value, 1.8);
+  zoom.value = z;
+  center.value = clampMapCenter(props.player.x, props.player.z, spanX(m), spanZ(m), z, size.w, size.h, PAD);
+  scheduleDraw();
+}
+
+function selectPoi(p: MapPoi, fromList = false): void {
+  selectedId.value = p.id;
+  const m = rawManifest.value;
+  if (m && zoom.value > 1.05 && fromList) center.value = clampCenter(p.x, p.z);
+  hoverId.value = null;
+  hoverPos.value = null;
+  scheduleDraw();
+  void nextTick(() => {
+    const row = document.getElementById(`poi-row-${p.id}`);
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
+function navigateTo(p: MapPoi): void {
+  emit('waypoint', { x: p.x, z: p.z, name: p.name });
+}
+
+watch(filter, () => {
+  if (selectedId.value && !allPois.value.some((p) => p.id === selectedId.value)) selectedId.value = null;
+  hoverId.value = null;
+  hoverPos.value = null;
+  scheduleDraw();
+});
+watch([selectedId, hoverId, zoom, center], scheduleDraw);
+watch(() => [props.player.x, props.player.z, props.player.yaw, props.waypoint?.x, props.waypoint?.z], scheduleDraw);
+
+onMounted(() => {
+  const wrap = mapEl.value;
+  if (wrap) {
+    size.w = wrap.clientWidth || 640;
+    size.h = wrap.clientHeight || 520;
+    ro = new ResizeObserver(() => {
+      if (!mapEl.value) return;
+      size.w = mapEl.value.clientWidth;
+      size.h = mapEl.value.clientHeight;
+      scheduleDraw();
+    });
+    ro.observe(wrap);
+  }
+  scheduleDraw();
+});
+onBeforeUnmount(() => {
+  if (raf) cancelAnimationFrame(raf);
+  ro?.disconnect();
+});
 </script>
 
 <template>
   <div class="panel-layer" @click.self="emit('close')">
-    <div class="panel card wide">
+    <div class="panel card map-panel">
       <div class="panel-head">
         <div>
           <h2>南昌探索地图</h2>
-          <div class="sub">约 8.8 × 7.2 公里核心区 · 点「导航」设为带路目标 · 按 Esc 关闭</div>
+          <div class="sub">8.8 × 7.2 km 核心区 · 滚轮缩放 / 拖动平移 · 点标记选点 · 导航设为带路目标</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
-      <div class="tabs">
-        <button v-for="t in tabs" :key="t.id" :class="{ active: filter === t.id }" @click="filter = t.id">{{ t.label }}</button>
-      </div>
-      <div v-if="store.manifest && store.content" class="map-view">
-        <MiniMap :manifest="store.manifest" :content="store.content" :player="player" :waypoint="waypoint" :size="640" />
-      </div>
-      <div class="poi-list">
-        <div v-for="it in items" :key="it.id" class="poi-row">
-          <span><span class="chip">{{ it.kind }}</span>&nbsp; <b>{{ it.name }}</b> · {{ it.text }}</span>
-          <span class="row" style="gap: 8px; flex: none">
-            <span class="mono muted">{{ Math.round(it.pos.x) }}, {{ Math.round(it.pos.z) }}</span>
-            <button class="btn ghost sm" @click="emit('waypoint', { x: it.pos.x, z: it.pos.z, name: it.name })">导航</button>
-          </span>
-        </div>
+
+      <div class="map-layout">
+        <section class="map-stage">
+          <div ref="mapEl" class="map-canvas-wrap">
+            <canvas
+              ref="canvasEl"
+              class="city-map-canvas"
+              aria-label="南昌探索地图"
+              @pointerdown="onPointerDown"
+              @pointermove="onPointerMove"
+              @pointerup="onPointerUp"
+              @pointercancel="onPointerUp"
+              @pointerleave="onPointerLeave"
+              @wheel.prevent="onWheel"
+            />
+            <div class="map-tools" aria-label="地图视图">
+              <button type="button" title="放大" @click="zoomBy(1.35)">＋</button>
+              <button type="button" title="缩小" @click="zoomBy(1 / 1.35)">－</button>
+              <button type="button" class="wide" @click="fitAll">全城</button>
+              <button type="button" class="wide" @click="locateMe">定位我</button>
+            </div>
+            <div v-if="hoverPoi && hoverPos" class="map-tip" :style="{ left: hoverPos.x + 'px', top: hoverPos.y + 'px' }">
+              <b>{{ hoverPoi.name }}</b>
+              <span>{{ hoverPoi.kindLabel }} · 距 {{ hoverDistance }}</span>
+            </div>
+          </div>
+          <div class="map-stage-foot">
+            <span>{{ selectedPoi ? `已选：${selectedPoi.name} · ${selectedPoi.kindLabel}` : '点击地图标记或右侧列表查看地点' }}</span>
+            <span class="mono">{{ Math.round(zoom * 100) }}%</span>
+          </div>
+        </section>
+
+        <aside class="map-side">
+          <div class="map-filters" role="tablist" aria-label="地点分类">
+            <button
+              v-for="t in filtersWithCounts"
+              :key="t.id"
+              type="button"
+              role="tab"
+              class="map-filter"
+              :class="{ active: filter === t.id }"
+              :aria-selected="filter === t.id"
+              @click="filter = t.id"
+            >
+              <i :style="{ background: t.color }" aria-hidden="true"></i>{{ t.label }}<em>{{ t.count }}</em>
+            </button>
+          </div>
+          <div class="map-list" role="listbox" aria-label="按距离排序的地点">
+            <div
+              v-for="it in pois"
+              :id="`poi-row-${it.id}`"
+              :key="it.id"
+              class="map-row"
+              :class="{ selected: it.id === selectedId }"
+              role="option"
+              tabindex="0"
+              :aria-selected="it.id === selectedId"
+              @click="selectPoi(it, true)"
+              @keydown.enter="selectPoi(it, true)"
+            >
+              <span class="map-dot" :style="{ background: POI_STYLE[it.kind].color }">{{ poiGlyph(it) }}</span>
+              <span class="map-row-main">
+                <span class="map-row-top">
+                  <b>{{ it.name }}</b>
+                  <span class="map-kind">{{ it.kindLabel }}</span>
+                  <span class="map-dist">{{ formatDistance(distanceTo(it.x, it.z, player)) }}</span>
+                </span>
+                <span class="map-desc">{{ it.desc }}</span>
+              </span>
+              <button type="button" class="btn ghost sm map-nav-btn" @click.stop="navigateTo(it)">导航</button>
+            </div>
+            <p v-if="!pois.length" class="map-empty">这个分类暂时没有地点。</p>
+          </div>
+          <div class="map-side-foot">共 {{ pois.length }} 个地点 · 按距你由近到远排序</div>
+        </aside>
       </div>
     </div>
   </div>
 </template>
+
+<style scoped>
+.panel.card.map-panel { width: min(1120px, 100%); --pad-x: 24px; }
+.map-layout {
+  display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.95fr);
+  gap: 18px; align-items: start;
+}
+.map-stage { min-width: 0; }
+.map-canvas-wrap {
+  position: relative; height: clamp(360px, 56vh, 560px); border-radius: 18px; overflow: hidden;
+  border: 1px solid var(--line); background: #f4efe3;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7), var(--shadow-sm);
+}
+.city-map-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.map-tools {
+  position: absolute; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 70px);
+}
+.map-tools button {
+  min-width: 32px; height: 32px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid rgba(22, 24, 28, .14); background: rgba(255, 253, 248, .92);
+  color: var(--ink); font: 800 14px/1 var(--sans); box-shadow: var(--shadow-xs);
+  transition: background-color 150ms ease, transform 140ms var(--ease-out);
+}
+.map-tools button.wide { font-size: 11.5px; font-weight: 700; }
+.map-tools button:hover { background: #fff; transform: translateY(-1px); }
+.map-tools button:active { transform: scale(.96); }
+.map-tip {
+  position: absolute; z-index: 3; pointer-events: none; transform: translate(-50%, calc(-100% - 14px));
+  display: flex; flex-direction: column; gap: 1px; padding: 7px 10px; border-radius: 10px;
+  background: rgba(22, 24, 28, .92); color: #fffdf8; white-space: nowrap; box-shadow: var(--shadow-md);
+}
+.map-tip b { font-size: 12px; font-weight: 800; }
+.map-tip span { font: 600 10px/1.4 var(--mono); color: rgba(255, 253, 248, .72); }
+.map-stage-foot {
+  display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 0 4px;
+  font-size: 11.5px; color: var(--muted);
+}
+.map-side {
+  display: flex; flex-direction: column; gap: 10px; height: clamp(360px, 56vh, 560px); min-height: 0;
+}
+.map-filters { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
+.map-filter {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 999px;
+  border: 1px solid var(--line-soft); background: var(--surface); color: var(--ink2);
+  font-size: 11.5px; font-weight: 700; line-height: 1.2; white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.map-filter i { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+.map-filter em { font-style: normal; font: 700 9.5px/1 var(--mono); color: var(--faint); }
+.map-filter.active { background: var(--ink); border-color: var(--ink); color: var(--lime); }
+.map-filter.active em { color: rgba(242, 193, 78, .72); }
+.map-filter.active i { box-shadow: 0 0 0 1px rgba(255, 253, 248, .55); }
+.map-list {
+  flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px;
+  padding-right: 4px; scroll-behavior: smooth;
+}
+.map-row {
+  display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border-radius: 12px;
+  border: 1px solid var(--line-soft); background: var(--surface); cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, box-shadow 160ms ease;
+}
+.map-row:hover { border-color: var(--line); background: #fff; }
+.map-row:focus-visible { outline: 2px solid var(--jade); outline-offset: 1px; }
+.map-row.selected { border-color: var(--ink); background: #fff; box-shadow: 0 0 0 1px var(--ink), var(--shadow-xs); }
+.map-dot {
+  flex: none; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; color: #fffdf8;
+  display: grid; place-items: center; font: 700 10px/1 var(--sans);
+  box-shadow: 0 0 0 2px #fffdf8, 0 1px 4px rgba(22, 24, 28, .2);
+}
+.map-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.map-row-top { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.map-row-top b { font-size: 13px; font-weight: 800; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.map-kind { flex: none; font-size: 10px; font-weight: 700; color: var(--muted); }
+.map-dist { margin-left: auto; flex: none; font: 700 10px/1 var(--mono); color: var(--coral-ink); }
+.map-desc {
+  font-size: 11.5px; line-height: 1.55; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.map-row.selected .map-desc { -webkit-line-clamp: 4; }
+.map-nav-btn { flex: none; align-self: center; min-height: 26px; padding: 3px 10px; font-size: 11px; }
+.map-empty { margin: 18px 0; text-align: center; color: var(--muted); font-size: 12.5px; }
+.map-side-foot { flex: none; font-size: 11px; color: var(--faint); padding: 0 2px; }
+@media (max-width: 860px) {
+  .panel.card.map-panel { --pad-x: 16px; }
+  .map-layout { grid-template-columns: 1fr; gap: 12px; }
+  .map-canvas-wrap { height: clamp(240px, 36vh, 320px); }
+  .map-side { height: auto; }
+  .map-list { max-height: 300px; }
+  .map-tools { left: 8px; top: 8px; gap: 4px; }
+  .map-tools button { height: 30px; min-width: 30px; padding: 0 8px; }
+  .map-row-top b { font-size: 12.5px; }
+}
+</style>
