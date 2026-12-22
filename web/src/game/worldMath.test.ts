@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStand, compassLabel, distToSegment, hash2, inCrossing, pointInPolygon, pushCircleOut, zoneAt } from './worldMath';
+import { canStand, circleOverlaps, compassLabel, distToSegment, hash2, inCrossing, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 function miniManifest(): Manifest {
@@ -60,6 +60,44 @@ describe('worldMath', () => {
     expect(pushed.x).toBeCloseTo(0, 5);
     const side = pushCircleOut(1.4, 0, 1, rotated); // 1.4 m along x: box half width is 1
     expect(side.x).toBeCloseTo(2, 5);
+  });
+
+  it('pushCircleOut resolves circle colliders and multi-collider corners', () => {
+    const circles = [{ shape: 'circle' as const, x: 0, z: 0, r: 2, h: 3 }];
+    const pushed = pushCircleOut(1, 0, 1, circles);
+    expect(pushed.x).toBeCloseTo(3, 5);
+    expect(pushed.z).toBeCloseTo(0, 5);
+    expect(circleOverlaps(1, 0, 1, circles)).toBe(true);
+    expect(circleOverlaps(pushed.x, pushed.z, 1, circles)).toBe(false);
+
+    const corner = [
+      { shape: 'box' as const, x: 300, z: 300, w: 4, d: 4, h: 5 },
+      { shape: 'box' as const, x: 303.2, z: 300, w: 4, d: 4, h: 5 },
+    ];
+    const out = pushCircleOut(302.8, 300, 0.8, corner);
+    expect(circleOverlaps(out.x, out.z, 0.8, corner)).toBe(false);
+    expect(canStand(out.x, out.z, miniManifest())).toBe(true);
+  });
+
+  it('resolveGroundMove never tunnels through thin walls and slides along them', () => {
+    const m = miniManifest();
+    const wall = [{ shape: 'box' as const, x: 300, z: 300, w: 1, d: 40, h: 4 }];
+    const hit = resolveGroundMove(280, 300, 320, 300, 0.65, m, wall);
+    expect(hit.x).toBeLessThanOrEqual(299.5 - 0.65 + 1e-6);
+    expect(circleOverlaps(hit.x, hit.z, 0.65, wall)).toBe(false);
+    expect(hit.z).toBeCloseTo(300, 5);
+
+    const slide = resolveGroundMove(280, 300, 320, 305, 0.65, m, wall);
+    expect(slide.x).toBeLessThanOrEqual(299.5 - 0.65 + 1e-6);
+    expect(slide.z).toBeGreaterThan(303);
+    expect(circleOverlaps(slide.x, slide.z, 0.65, wall)).toBe(false);
+  });
+
+  it('resolveGroundMove respects water and map bounds', () => {
+    const m = miniManifest();
+    const from = resolveGroundMove(950, 200, 1100, 200, 0.65, m, []);
+    expect(from.x).toBeLessThan(1000);
+    expect(canStand(from.x, from.z, m)).toBe(true);
   });
 
   it('zoneAt detects dignity zone membership', () => {

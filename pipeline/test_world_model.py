@@ -219,5 +219,28 @@ class TileGlbTests(unittest.TestCase):
         self.assertEqual(stats["buildings"], 0)
 
 
+class CollisionExclusionTests(unittest.TestCase):
+    def test_collision_table_covers_landmarks_and_blocks_overlapping_osm_buildings(self):
+        import build_world as bw
+        content = json.loads((ROOT / "content" / "content.json").read_text(encoding="utf-8"))
+        table = json.loads((ROOT / "content" / "landmark_colliders.json").read_text(encoding="utf-8"))
+        self.assertEqual(table.get("schema_version"), 1)
+        for lm in content["landmarks"]:
+            spec = table["landmarks"].get(lm["id"])
+            self.assertIsNotNone(spec, f"missing collision spec for {lm['id']}")
+            self.assertTrue(spec["shapes"], f"empty collision spec for {lm['id']}")
+            self.assertEqual(len(spec["approach"]), 2)
+        shapes = bw.load_landmark_shapes(content)
+        self.assertEqual(len(shapes), len(content["landmarks"]))
+        lm_id, lm_shapes = shapes[0]
+        box_shapes = [s for s in lm_shapes if s["kind"] == "box"]
+        self.assertTrue(box_shapes, lm_id)
+        first = box_shapes[0]
+        hit = bw.landmark_shape_hit((first["x"], first["z"], first["w"], first["d"], first["yaw"]), lm_shapes)
+        self.assertTrue(hit)
+        far = bw.landmark_shape_hit((first["x"] + 2000.0, first["z"] + 2000.0, 10.0, 10.0, 0.0), lm_shapes)
+        self.assertFalse(far)
+
+
 if __name__ == "__main__":
     unittest.main()

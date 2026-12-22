@@ -24,6 +24,17 @@
 - `web`：`vue-tsc --noEmit` 通过；`npm run test`（24 项 Vitest）通过；`npm run build` 通过；`node scripts/budget-check.mjs` 通过；`python3 scripts/verify-content.py` 通过（ids=141, pois=60）。
 - 视觉核对：`scripts/render_world.py` 渲染 t_5_4 / t_7_4 / t_2_2 三个瓦片与 12 个地标（改前基线 `/tmp/nc-before/`），确认真实轮廓、坡屋顶、屋顶设备、商铺底层、玻璃幕墙塔楼与地标原型辨识度。
 
+## 碰撞与防穿透修复（2026-12-22）
+
+问题：人物可以穿过地标墙体与道具（摊位、码头、站牌、停放载具等），转角或高速时也可能挤入 OSM 建筑；同时 OSM 建筑与地标/夜市局部重叠，静态模型互相穿插。
+
+修复：
+- 碰撞模型统一：`web/src/game/worldMath.ts` 的 `Collider` 支持 OBB 与圆，`pushCircleOut` 多轮求解并在重叠碰撞体夹缝中回退到最近空位；新增 `resolveGroundMove`（0.3 m 子步进、轴向滑动、落点合法性检查），人物每帧移动、跟随同乘、传送与摩天轮复位都走同一套求解。
+- 地标碰撞：新增 `content/landmark_colliders.json` 作为碰撞单一来源（12 处地标的 box/circle 实体形状 + `approach` 可达点），`web/src/game/collision.ts` 读取并生成世界坐标碰撞体；`engine.ts` 注册地标、摊位、夜市、码头、站牌、住宅、已加载瓦片建筑、行道树树干与停放载具；交互半径按 `approach` 自动放宽，带路/导航目标落到 `approach` 点（`App.vue`）。
+- 静态不穿插：`pipeline/build_world.py` 读取同一张地标碰撞表，剔除与地标实体、夜市摊位、码头重叠的 OSM 建筑（OBB-SAT / OBB-Circle 精确判定，外扩 1 m），重建世界包后建筑 9,082 → 9,068，`world_version=6780a43e5f2a`、`content_version=576f81d4f967`，`verify-world.py` 通过。
+- 载具停靠：呼叫、召回、下车统一使用 `placeVehicleNear()` 在周围 8 个方向与多圈半径中找不压建筑/道具/玩家的空位；停放载具本身是实体碰撞体，仅骑乘时取消。
+- 防回归门禁：`web/src/game/collision.test.ts`（35 项总 Web 单测中含碰撞 8 项，实际读取 `world-build/` 审计地标/夜市不与 OSM 建筑重叠、12 处 `approach` 可达且走向中心不穿透、真实瓦片建筑不可穿越、出生点不在碰撞体内）与 `pipeline/test_world_model.py` 第 18 项（碰撞表覆盖与剔除命中）；`AGENTS.md` 增补碰撞契约。`vue-tsc --noEmit`、`npm run test -- --run`、`npm run build`、`budget-check.mjs`、`verify-world.py` 均通过。
+
 ## 模块对照
 
 | 方案模块 | 实现位置 | 验证方式 | 状态 |
