@@ -81,6 +81,10 @@ func hotspotMultiplier(h *content.HotspotConfig) float64 {
 func (s *Server) handleMinigameSession(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
+	if !s.allow(ctx, "minigame_session:"+rid, 30, time.Minute) {
+		fail(c, 429, "rate_limited", "开局太频繁，请稍后再试")
+		return
+	}
 	var req struct {
 		GameID string `json:"game_id"`
 		SpotID string `json:"spot_id"`
