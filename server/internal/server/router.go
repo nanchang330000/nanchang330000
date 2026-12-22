@@ -40,7 +40,7 @@ func (s *Server) Router() *gin.Engine {
 	r.GET("/healthz", s.handleHealthz)
 	r.GET("/metrics", gin.WrapH(promhttp.Handler()))
 
-	api := r.Group("/api/v1")
+	api := r.Group("/api/v1", s.maintenanceGate)
 	{
 		api.GET("/meta", s.handleMeta)
 		api.POST("/guest", s.handleGuest)

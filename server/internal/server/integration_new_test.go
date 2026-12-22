@@ -1012,3 +1012,93 @@ func TestIntegrationChatChannels(t *testing.T) {
 		cc.expectNoChat(t, "rate limited message must not broadcast to "+name)
 	}
 }
+
+func TestIntegrationMaintenance(t *testing.T) {
+	env := newTestEnv(t)
+	admin := env.newClient(t)
+	resident := env.newClient(t)
+	r := env.register(t, resident, "maint_user_01", "维护测试", "10.5.0.1", nil)
+	mustStatus(t, "register maintenance resident", r, 201)
+	cookie := chatTestCookie(t, env, resident)
+
+	r = env.call(t, admin, "POST", "/admin/api/v1/auth/login", map[string]any{"username": "admin", "password": "Admin12345"}, nil)
+	mustStatus(t, "admin login maintenance", r, 200)
+
+	r = env.call(t, admin, "GET", "/admin/api/v1/flags", nil, nil)
+	mustStatus(t, "admin flags before maintenance", r, 200)
+	if v, ok := r.body["flags"].(map[string]any)["maintenance_mode"].(bool); !ok || v {
+		t.Fatalf("maintenance_mode initial flag = %v (present=%v), want false", r.body["flags"].(map[string]any)["maintenance_mode"], ok)
+	}
+	r = env.call(t, resident, "GET", "/api/v1/meta", nil, nil)
+	mustStatus(t, "meta before maintenance", r, 200)
+	if r.body["maintenance"] != false {
+		t.Fatalf("meta maintenance before switch = %v, want false", r.body["maintenance"])
+	}
+
+	r = env.call(t, admin, "PUT", "/admin/api/v1/flags/maintenance_mode", map[string]any{"value": true}, nil)
+	mustStatus(t, "enable maintenance", r, 200)
+
+	r = env.call(t, resident, "GET", "/api/v1/meta", nil, nil)
+	mustStatus(t, "meta during maintenance", r, 200)
+	if r.body["maintenance"] != true {
+		t.Fatalf("meta maintenance during switch = %v, want true", r.body["maintenance"])
+	}
+
+	r = env.call(t, resident, "GET", "/api/v1/leaderboards", nil, nil)
+	if r.status != 503 || r.body["code"] != "maintenance" || r.body["message"] != "城市正在维护，请稍后刷新" {
+		t.Fatalf("leaderboards during maintenance = %d %s, want 503 maintenance", r.status, r.raw)
+	}
+	if got := r.headers.Get("Retry-After"); got != "60" {
+		t.Errorf("leaderboards Retry-After = %q, want 60", got)
+	}
+	if rid, _ := r.body["request_id"].(string); rid == "" {
+		t.Errorf("maintenance response missing request_id: %s", r.raw)
+	}
+
+	r = env.call(t, resident, "POST", "/api/v1/auth/login", map[string]any{"username": "maint_user_01", "password": "Test12345"}, nil)
+	if r.status != 503 || r.body["code"] != "maintenance" {
+		t.Errorf("login during maintenance = %d %s, want 503 maintenance", r.status, r.raw)
+	}
+
+	// Client error reporting stays open so crashes during maintenance are still captured.
+	r = env.call(t, resident, "POST", "/api/v1/client-errors", map[string]any{"message": "maintenance probe"}, nil)
+	mustStatus(t, "client errors during maintenance", r, 204)
+
+	wsURL := "ws" + strings.TrimPrefix(env.base, "http") + "/ws/v1/presence"
+	dctx, dcancel := context.WithTimeout(env.ctx, 5*time.Second)
+	conn, resp, err := websocket.Dial(dctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookie}}})
+	dcancel()
+	if conn != nil {
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+	}
+	if err == nil {
+		t.Fatal("presence dial succeeded during maintenance")
+	}
+	if resp == nil {
+		t.Fatalf("presence dial maintenance response missing: %v", err)
+	}
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("presence dial during maintenance status = %d, want 503", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Retry-After"); got != "60" {
+		t.Errorf("presence dial Retry-After = %q, want 60", got)
+	}
+	_ = resp.Body.Close()
+
+	r = env.call(t, admin, "GET", "/admin/api/v1/flags", nil, nil)
+	mustStatus(t, "admin flags during maintenance", r, 200)
+	if enabled, _ := r.body["flags"].(map[string]any)["maintenance_mode"].(bool); !enabled {
+		t.Fatalf("admin flags during maintenance = %s, want maintenance_mode true", r.raw)
+	}
+
+	r = env.call(t, admin, "PUT", "/admin/api/v1/flags/maintenance_mode", map[string]any{"value": false}, nil)
+	mustStatus(t, "disable maintenance", r, 200)
+
+	r = env.call(t, resident, "GET", "/api/v1/leaderboards", nil, nil)
+	mustStatus(t, "leaderboards after maintenance", r, 200)
+	r = env.call(t, resident, "GET", "/api/v1/meta", nil, nil)
+	mustStatus(t, "meta after maintenance", r, 200)
+	if r.body["maintenance"] != false {
+		t.Fatalf("meta maintenance after switch = %v, want false", r.body["maintenance"])
+	}
+}

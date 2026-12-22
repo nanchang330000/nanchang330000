@@ -37,6 +37,7 @@ func (s *Server) handleMeta(c *gin.Context) {
 		"content_version":    s.content.ContentVersion,
 		"assets_base_url":    "/world/",
 		"flags":              s.allFlags(ctx),
+		"maintenance":        s.flagBool(ctx, "maintenance_mode"),
 		"announcements":      announcements,
 		"economy_multiplier": s.currentEconomyMultiplier(c),
 	})

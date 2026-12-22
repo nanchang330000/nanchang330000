@@ -379,12 +379,17 @@ func (h *Hub) broadcastPeers() {
 }
 
 func (s *Server) handlePresence(c *gin.Context) {
+	ctx := c.Request.Context()
+	if s.flagBool(ctx, "maintenance_mode") {
+		c.Header("Retry-After", "60")
+		fail(c, http.StatusServiceUnavailable, "maintenance", "城市正在维护，请稍后刷新")
+		return
+	}
 	rid := residentID(c)
 	if rid == "" {
 		fail(c, 401, "unauthorized", "请先登录")
 		return
 	}
-	ctx := c.Request.Context()
 	if !s.flagBool(ctx, "presence_enabled") {
 		fail(c, 403, "forbidden", "同屏可见已关闭")
 		return

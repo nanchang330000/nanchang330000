@@ -9,6 +9,7 @@ import type { ChatMessage } from '../game/presence';
 import { DEFAULT_APPEARANCE, normalizeAppearance, type AvatarAppearance } from '../game/appearance';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
+import { evaluateMeta } from '../game/update';
 
 export interface FishCatchEntry {
   count: number;
@@ -131,6 +132,10 @@ export const useSessionStore = defineStore('session', {
     chatError: null as ChatErrorState | null,
     leaderboardsAt: 0,
     booted: false,
+    maintenance: false,
+    updateAvailable: false,
+    latestMeta: null as Meta | null,
+    lastMetaCheckAt: 0,
   }),
   getters: {
     isLoggedIn(state): boolean { return !!state.profile; },
@@ -250,13 +255,40 @@ export const useSessionStore = defineStore('session', {
       };
     },
 
+    async refreshMeta(): Promise<void> {
+      try {
+        const meta = await api.meta();
+        this.lastMetaCheckAt = Date.now();
+        this.serverOffsetMs = Date.parse(meta.server_time) - Date.now();
+        this.latestMeta = meta;
+        if (!this.meta) {
+          this.maintenance = !!meta.maintenance;
+          this.updateAvailable = false;
+          return;
+        }
+        const ev = evaluateMeta(this.meta, meta);
+        this.maintenance = ev.maintenance;
+        this.updateAvailable = ev.maintenance ? false : ev.updateAvailable;
+      } catch {
+        // Ignore transient network failures; the next poll retries.
+      }
+    },
+
     async init(): Promise<void> {
       this.loadStep = 'meta';
       this.loadProgress = 4;
       try {
         const meta = await api.meta();
         this.meta = meta;
+        this.latestMeta = meta;
+        this.lastMetaCheckAt = Date.now();
         this.serverOffsetMs = Date.parse(meta.server_time) - Date.now();
+        this.maintenance = !!meta.maintenance;
+        if (this.maintenance) {
+          this.updateAvailable = false;
+          this.ready = true;
+          return;
+        }
         this.loadProgress = 14;
         this.loadStep = 'world';
         const [manifestRes, contentRes] = await Promise.all([

@@ -526,6 +526,28 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .hud-banner.jade { background: var(--jade); }
 .hud-banner.ink { background: var(--ink); color: var(--paper); }
 
+/* ---------- update available banner ---------- */
+.update-banner {
+  position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 30;
+  display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px);
+  padding: 6px 8px 6px 14px; border-radius: 999px;
+  background: rgba(22, 24, 28, .92); color: var(--paper); font-size: 12.5px; font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, .1); box-shadow: var(--shadow-md); backdrop-filter: blur(8px);
+  animation: prompt-in 180ms var(--ease-out);
+}
+.update-banner b { color: var(--lime); }
+.update-banner > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.update-banner-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--lime); box-shadow: 0 0 0 3px rgba(242, 193, 78, .25);
+}
+.update-banner button {
+  flex: none; border: none; border-radius: 999px; padding: 3px 11px;
+  background: var(--lime); color: var(--ink); font-weight: 800; font-size: 12px;
+  transition: transform 140ms var(--ease-out);
+}
+.update-banner button:active { transform: scale(0.95); }
+
 .peer-label {
   position: absolute; transform: translate(-50%, -100%); padding: 3px 9px; border-radius: var(--r-sm);
   background: rgba(22, 24, 28, .84); color: #fff; font-size: 11.5px; font-weight: 700;

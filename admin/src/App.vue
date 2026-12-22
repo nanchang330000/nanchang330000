@@ -122,6 +122,7 @@ const FLAG_META: Record<string, { title: string; desc: string; tone: string }> =
   invite_required: { title: '注册需要邀请码', desc: '内测阶段开启后，新居民注册必须填写有效邀请码。', tone: 'coral' },
   dignity_mode_enabled: { title: '庄重区模式', desc: '纪念馆与广场只做观礼、史料与讲解，不摆放载具。', tone: 'ink' },
   content_safety_api: { title: '第三方内容安全', desc: '昵称与文本内容走外部内容安全接口（预留）。', tone: 'ink' },
+  maintenance_mode: { title: '维护模式', desc: '开启后玩家 API 与联机入口返回维护提示，后台仍可使用。', tone: 'coral' },
 };
 const flagEntries = computed(() => Object.entries(flags.value).map(([key, value]) => ({
   key, value, ...(FLAG_META[key] ?? { title: key, desc: '', tone: 'ink' }),

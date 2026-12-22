@@ -299,6 +299,27 @@ func (s *Server) originGuard(c *gin.Context) {
 	fail(c, 403, "forbidden", "来源站点不被允许")
 }
 
+// maintenanceGate blocks player-facing API calls while maintenance_mode is on.
+// Meta stays reachable so clients can poll for the end of maintenance, and
+// client error reports keep flowing so crashes are still recorded.
+func (s *Server) maintenanceGate(c *gin.Context) {
+	path := c.Request.URL.Path
+	if c.Request.Method == http.MethodGet && path == "/api/v1/meta" {
+		c.Next()
+		return
+	}
+	if c.Request.Method == http.MethodPost && path == "/api/v1/client-errors" {
+		c.Next()
+		return
+	}
+	if s.flagBool(c.Request.Context(), "maintenance_mode") {
+		c.Header("Retry-After", "60")
+		fail(c, http.StatusServiceUnavailable, "maintenance", "城市正在维护，请稍后刷新")
+		return
+	}
+	c.Next()
+}
+
 // requireResident authenticates the Redis-backed session cookie.
 func (s *Server) requireResident(c *gin.Context) {
 	token, err := c.Cookie("nc_sid")
@@ -444,6 +465,7 @@ func (s *Server) allFlags(ctx context.Context) map[string]bool {
 	out := map[string]bool{
 		"presence_enabled": false, "fountain_event_enabled": false, "flag_ceremony_enabled": false,
 		"fireworks_enabled": false, "invite_required": false, "dignity_mode_enabled": false, "content_safety_api": false,
+		"maintenance_mode": false,
 	}
 	rows, err := s.db.Query(ctx, `SELECT key, value FROM feature_flags`)
 	if err != nil {

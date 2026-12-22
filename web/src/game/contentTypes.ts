@@ -141,6 +141,7 @@ export interface Meta {
   assets_base_url: string; flags: Record<string, boolean>;
   announcements: { id: string; title: string; body: string; starts_at: string; ends_at: string }[];
   economy_multiplier?: number;
+  maintenance?: boolean;
 }
 
 export interface MailItem {
