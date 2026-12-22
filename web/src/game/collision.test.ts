@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, waypointTarget,
+  LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, vehicleCollider, waypointTarget,
 } from './collision';
-import { canStand, circleOverlaps, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
+import { buildColliderIndex, canStand, circleOverlaps, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Landmark, Manifest } from './contentTypes';
 
 const PLAYER_RADIUS = 0.65;
@@ -187,6 +187,43 @@ describe('prop collision contract', () => {
   });
 });
 
+describe('vehicle collision contract', () => {
+  it('parked car, ebike and bike are solid boxes too tall to jump', () => {
+    for (const kind of ['car', 'ebike', 'bike']) {
+      const c = vehicleCollider(kind, 4500, 4500, 0.8);
+      expect(c.shape, kind).toBe('box');
+      expect(c.yaw, kind).toBe(0.8);
+      expect(c.h, kind).toBeGreaterThan(0.9);
+      expect(c.w, kind).toBeGreaterThan(c.d);
+      expect(circleOverlaps(4500, 4500, PLAYER_RADIUS, [c]), kind).toBe(true);
+      expect(circleOverlaps(4500, 4500, PLAYER_RADIUS, [c], 0.9), kind).toBe(true);
+    }
+  });
+
+  it('cannot walk through or jump over a parked car or ebike', () => {
+    const manifest = flatManifest();
+    for (const kind of ['car', 'ebike']) {
+      const box = vehicleCollider(kind, 4500, 4500, 0.8);
+      const end = walkToCenter(4500, 4500, { x: 4500, z: 4494 }, [box], manifest);
+      expect(end.penetrated, kind).toBe(false);
+      expect(end.z, kind).toBeLessThan(4500);
+      expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, [box]), kind).toBe(false);
+      const jumped = resolveGroundMove(4500, 4494, 4500, 4506, PLAYER_RADIUS, manifest, [box], 0.3, 0.9);
+      expect(circleOverlaps(jumped.x, jumped.z, PLAYER_RADIUS, [box], 0.9), kind).toBe(false);
+      expect(circleOverlaps(jumped.x, jumped.z, PLAYER_RADIUS, [box]), kind).toBe(false);
+      // walking straight at jump apex never tunnels inside the box
+      let px = 4500;
+      let pz = 4494;
+      for (let i = 0; i < 60; i++) {
+        const res = resolveGroundMove(px, pz, px, pz + 0.15, PLAYER_RADIUS, manifest, [box], 0.3, 0.9);
+        expect(circleOverlaps(res.x, res.z, PLAYER_RADIUS, [box], 0.9), `${kind} step ${i}`).toBe(false);
+        px = res.x;
+        pz = res.z;
+      }
+    }
+  });
+});
+
 describe('shipped city map collision audit', () => {
   const worldDir = path.resolve(process.cwd(), '../world-build');
   const manifestPath = path.join(worldDir, 'manifest.json');
@@ -354,6 +391,46 @@ describe('shipped city map collision audit', () => {
     const end = walkToCenter(target.x, target.z, start!, [target], manifest);
     expect(end.penetrated).toBe(false);
     expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, [target])).toBe(false);
+  });
+
+  it.skipIf(!hasWorld)('spawn and landmark approaches are clear of kerb colliders at ground level', async () => {
+    const content = readContent();
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const { buildRoadSurfaces } = await import('./streetscape');
+    const curbs = buildRoadSurfaces(manifest).curbColliders;
+    expect(curbs.length).toBeGreaterThan(100);
+    for (const c of curbs) {
+      expect(c.h).toBeCloseTo(0.12);
+      expect(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.yaw)).toBe(true);
+    }
+    const index = buildColliderIndex(curbs, 32);
+    const blockers: string[] = [];
+    const spawn = content.apartments[0].spawn;
+    if (circleOverlaps(spawn.x, spawn.z, PLAYER_RADIUS, index.query(spawn.x, spawn.z, 3))) blockers.push('spawn');
+    expect(canStand(spawn.x, spawn.z, manifest), 'spawn not standable').toBe(true);
+    for (const lm of content.landmarks) {
+      const ap = landmarkApproach(lm.id, lm.pos.x, lm.pos.z)!;
+      if (circleOverlaps(ap.x, ap.z, PLAYER_RADIUS, index.query(ap.x, ap.z, 3))) blockers.push(`${lm.id} approach on kerb`);
+      if (!canStand(ap.x, ap.z, manifest)) blockers.push(`${lm.id} approach not standable`);
+    }
+    expect(blockers).toEqual([]);
+
+    // the player can still walk from each approach toward its landmark centre at ground level with kerbs loaded
+    const problems: string[] = [];
+    for (const lm of content.landmarks) {
+      const ap = landmarkApproach(lm.id, lm.pos.x, lm.pos.z)!;
+      const localCurbs = index.query(lm.pos.x, lm.pos.z, 30);
+      const colliders: Collider[] = [
+        ...landmarkColliders(lm.id, lm.pos.x, lm.pos.z),
+        ...localCurbs,
+      ];
+      if (circleOverlaps(ap.x, ap.z, PLAYER_RADIUS, colliders)) { problems.push(`${lm.id}: approach overlaps curb`); continue; }
+      const end = walkToCenter(lm.pos.x, lm.pos.z, ap, colliders, manifest);
+      const radius = landmarkInteractRadius(lm.id, lm.level === 'L2' ? 26 : 18);
+      const d = Math.hypot(end.x - lm.pos.x, end.z - lm.pos.z);
+      if (d > radius) problems.push(`${lm.id}: stopped ${d.toFixed(1)}m from centre with kerbs, radius ${radius.toFixed(1)}`);
+    }
+    expect(problems).toEqual([]);
   });
 
   it.skipIf(!fs.existsSync(manifestPath))('keeps stalls, night markets, metro stations, foods and extra POIs off surface roads', () => {

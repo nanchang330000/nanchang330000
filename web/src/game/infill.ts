@@ -92,6 +92,54 @@ const STYLE_CONFIG: Record<
 
 interface OrientedBox { x: number; z: number; hw: number; hd: number; cos: number; sin: number; r: number }
 
+/**
+ * World-space sample points covering a rotated box footprint (Three.js
+ * rotateY yaw convention): the 4 corners, points every <= 2 m around the
+ * perimeter and a 3x3 interior grid.
+ */
+export function infillFootprintSamples(x: number, z: number, w: number, d: number, yaw: number): [number, number][] {
+  const hw = w / 2;
+  const hd = d / 2;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const out: [number, number][] = [];
+  const push = (lx: number, lz: number) => {
+    out.push([x + lx * c + lz * s, z - lx * s + lz * c]);
+  };
+  const edges: [number, number, number, number][] = [
+    [-hw, -hd, hw, -hd], [hw, -hd, hw, hd], [hw, hd, -hw, hd], [-hw, hd, -hw, -hd],
+  ];
+  for (const [x1, z1, x2, z2] of edges) {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const steps = Math.max(1, Math.ceil(len / 2.0));
+    for (let i = 0; i < steps; i++) {
+      const t = i / steps;
+      push(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t);
+    }
+  }
+  for (const fu of [-0.5, 0, 0.5]) {
+    for (const fv of [-0.5, 0, 0.5]) push(fu * hw, fv * hd);
+  }
+  return out;
+}
+
+/** True when any sampled point of the rotated footprint lies inside a rendered road corridor + margin. */
+export function infillFootprintNearRoad(
+  manifest: Manifest,
+  x: number,
+  z: number,
+  w: number,
+  d: number,
+  yaw: number,
+  margin = 0.6,
+): boolean {
+  const pts = infillFootprintSamples(x, z, w, d, yaw);
+  for (let i = 0; i < pts.length; i++) {
+    if (isNearRoad(pts[i][0], pts[i][1], manifest, margin)) return true;
+  }
+  return false;
+}
+
 function orientedBoxesOverlap(a: OrientedBox, b: OrientedBox, pad = 0): boolean {
   const dx = b.x - a.x;
   const dz = b.z - a.z;
@@ -339,13 +387,20 @@ export function generateInfillBuildings(
         if (px < 18 || pz < 18 || px > sx - 18 || pz > sz - 18) continue;
         if (nearAvoidCircle(px, pz, rad)) continue;
 
-        // Check center, 4 corners and 4 edge midpoints against polygon, roads, water, paths & parks.
+        // Dense footprint road check: perimeter every <=2 m + 3x3 interior grid.
+        const rx = Math.round(px * 10) / 10;
+        const rz = Math.round(pz * 10) / 10;
+        // Store as Three.js rotateY angle so rendering & worldMath.boxCell match exactly.
+        const ry = Math.round(-yaw * 1000) / 1000;
+        if (infillFootprintNearRoad(manifest, rx, rz, w, d, ry, 0.6)) continue;
+
+        // Check center, 4 corners and 4 edge midpoints against polygon, water, paths & parks.
         let ok = true;
         for (const su of [-1, 0, 1]) {
           for (const sv of [-1, 0, 1]) {
             const qx = px + su * hw * cos - sv * hd * sin;
             const qz = pz + su * hw * sin + sv * hd * cos;
-            if (!pointInFlatPoly(qx, qz, blk.flat) || inWater(qx, qz, manifest) || isNearRoad(qx, qz, manifest, 2.5) || inExcludedArea(qx, qz) || hitsPath(qx, qz, 1.4)) {
+            if (!pointInFlatPoly(qx, qz, blk.flat) || inWater(qx, qz, manifest) || inExcludedArea(qx, qz) || hitsPath(qx, qz, 1.4)) {
               ok = false;
               break;
             }
@@ -361,13 +416,12 @@ export function generateInfillBuildings(
         out.push({
           shape: 'box',
           kind: blk.kind,
-          x: Math.round(px * 10) / 10,
-          z: Math.round(pz * 10) / 10,
+          x: rx,
+          z: rz,
           w,
           d,
           h,
-          // Store as Three.js rotateY angle so rendering & worldMath.boxCell match exactly.
-          yaw: Math.round(-yaw * 1000) / 1000,
+          yaw: ry,
           wallColor: cfg.walls[Math.floor(h01(seq * 29 + 1) * cfg.walls.length) % cfg.walls.length],
           roofColor: cfg.roofs[Math.floor(h01(seq * 31 + 2) * cfg.roofs.length) % cfg.roofs.length],
         });

@@ -47,4 +47,39 @@ describe('instanced NPC city traffic', () => {
     expect(Math.hypot(after[0] - before[0], after[2] - before[2])).toBeGreaterThan(5);
     traffic!.dispose();
   });
+
+  it('exposes oriented car colliders at current poses, moves them with updates and ignores far queries', () => {
+    const cars = buildTrafficCars(manifest, 12);
+    for (const c of cars) expect([c.x, c.z, c.yaw].every(Number.isFinite)).toBe(true);
+
+    const traffic = buildCityTraffic(manifest, 64)!;
+    const bodies = traffic.group.children[0] as any;
+    const matrices = bodies.instanceMatrix.array as Float32Array;
+    for (const car of traffic.cars) {
+      const i = traffic.cars.indexOf(car);
+      expect(car.x).toBeCloseTo(matrices[i * 16 + 12], 2);
+      expect(car.z).toBeCloseTo(matrices[i * 16 + 14], 2);
+    }
+
+    const car = traffic.cars.reduce((a, b) => (b.route.totalLen > a.route.totalLen ? b : a));
+    const own = traffic.collidersNear(car.x, car.z, 6);
+    const box = own.find((c) => c.x === car.x && c.z === car.z)!;
+    expect(box).toBeTruthy();
+    expect(box.shape).toBe('box');
+    expect(box.w).toBeCloseTo(1.92 * car.scale);
+    expect(box.d).toBeCloseTo(4.3 * car.scale);
+    expect(box.h).toBeCloseTo(1.55 * car.scale);
+    expect(box.yaw).toBeCloseTo(car.yaw);
+    expect(traffic.collidersNear(1e6, 1e6, 6)).toEqual([]);
+
+    const before = { x: car.x, z: car.z };
+    traffic.update(3.5);
+    const i = traffic.cars.indexOf(car);
+    expect(car.x).toBeCloseTo(matrices[i * 16 + 12], 2);
+    expect(car.z).toBeCloseTo(matrices[i * 16 + 14], 2);
+    expect(Math.hypot(car.x - before.x, car.z - before.z)).toBeGreaterThan(5);
+    const moved = traffic.collidersNear(car.x, car.z, 6);
+    expect(moved.some((c) => c.x === car.x && c.z === car.z && Math.abs((c.yaw ?? 0) - car.yaw) < 1e-9)).toBe(true);
+    traffic.dispose();
+  });
 });

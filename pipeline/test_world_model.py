@@ -263,5 +263,63 @@ class CollisionExclusionTests(unittest.TestCase):
         ))
 
 
+class RoadOverlapTests(unittest.TestCase):
+    RING = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+
+    def test_point_in_ring(self):
+        self.assertTrue(wm.point_in_ring(5.0, 5.0, self.RING))
+        self.assertFalse(wm.point_in_ring(15.0, 5.0, self.RING))
+        self.assertFalse(wm.point_in_ring(-1.0, -1.0, self.RING))
+        concave = [(0, 0), (20, 0), (20, 8), (8, 8), (8, 20), (0, 20)]
+        self.assertTrue(wm.point_in_ring(4.0, 4.0, concave))
+        self.assertFalse(wm.point_in_ring(15.0, 15.0, concave))
+
+    def test_segments_intersect_crossing_touching_collinear(self):
+        self.assertTrue(wm.segments_intersect(0, 0, 10, 10, 0, 10, 10, 0))
+        self.assertFalse(wm.segments_intersect(0, 0, 10, 0, 0, 5, 10, 5))
+        # Touching at an endpoint.
+        self.assertTrue(wm.segments_intersect(0, 0, 10, 0, 10, 0, 10, 5))
+        # Collinear overlap.
+        self.assertTrue(wm.segments_intersect(0, 0, 10, 0, 5, 0, 15, 0))
+        self.assertFalse(wm.segments_intersect(0, 0, 10, 0, 11, 0, 15, 0))
+
+    def test_point_to_segment_distance(self):
+        self.assertAlmostEqual(wm.point_to_segment_distance(5.0, 3.0, 0.0, 0.0, 10.0, 0.0), 3.0)
+        self.assertAlmostEqual(wm.point_to_segment_distance(-3.0, 4.0, 0.0, 0.0, 10.0, 0.0), 5.0)
+        self.assertAlmostEqual(wm.point_to_segment_distance(2.0, 2.0, 1.0, 1.0, 1.0, 1.0), math.hypot(1, 1))
+
+    def test_footprint_hits_road_cases(self):
+        # No roads: clear.
+        self.assertFalse(wm.footprint_hits_road(self.RING, []))
+        # Road passing through the footprint: rejected.
+        self.assertTrue(wm.footprint_hits_road(self.RING, [(-5.0, 5.0, 15.0, 5.0, 2.0)]))
+        # Road centreline endpoint inside the footprint: rejected.
+        self.assertTrue(wm.footprint_hits_road(self.RING, [(5.0, 5.0, 25.0, 5.0, 0.5)]))
+        # Parallel road corridor clipping a wall (centreline outside, corridor overlaps).
+        self.assertTrue(wm.footprint_hits_road(self.RING, [(-5.0, -1.5, 15.0, -1.5, 2.0)]))
+        # Building just outside corridor: kept.
+        self.assertFalse(wm.footprint_hits_road(self.RING, [(-5.0, -3.1, 15.0, -3.1, 2.0)]))
+        self.assertFalse(wm.footprint_hits_road(self.RING, [(-5.0, 15.0, 15.0, 15.0, 3.0)]))
+        # Concave ring with a road crossing an edge only.
+        l_ring = [(0.0, 0.0), (20.0, 0.0), (20.0, 8.0), (8.0, 8.0), (8.0, 20.0), (0.0, 20.0)]
+        self.assertTrue(wm.footprint_hits_road(l_ring, [(12.0, 2.0, 12.0, 6.0, 0.5)]))
+        self.assertFalse(wm.footprint_hits_road(l_ring, [(12.0, 12.0, 18.0, 12.0, 0.5)]))
+
+    def test_ring_hits_surface_road_rejects_on_road_and_keeps_off_road(self):
+        import build_world as bw
+        segs = [(100.0, 100.0, 300.0, 100.0, 3.0)]
+        grid: dict[tuple[int, int], list[int]] = {}
+        for cx in range(int((100.0 - 3.0) // 40.0), int((300.0 + 3.0) // 40.0) + 1):
+            for cz in range(int((100.0 - 3.0) // 40.0), int((100.0 + 3.0) // 40.0) + 1):
+                grid.setdefault((cx, cz), []).append(0)
+        road_grid = (segs, grid, 40.0)
+        on_road = [(150.0, 96.0), (170.0, 96.0), (170.0, 104.0), (150.0, 104.0)]
+        off_road = [(150.0, 130.0), (170.0, 130.0), (170.0, 145.0), (150.0, 145.0)]
+        far_away = [(500.0, 500.0), (520.0, 500.0), (520.0, 515.0), (500.0, 515.0)]
+        self.assertTrue(bw.ring_hits_surface_road(on_road, road_grid))
+        self.assertFalse(bw.ring_hits_surface_road(off_road, road_grid))
+        self.assertFalse(bw.ring_hits_surface_road(far_away, road_grid))
+
+
 if __name__ == "__main__":
     unittest.main()

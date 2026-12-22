@@ -209,6 +209,7 @@ def _point_to_seg_dist(px: float, pz: float, x1: float, z1: float, x2: float, z2
 
 
 def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cell: float = 40.0):
+    """Surface road corridors as drawn in the manifest (points clamped to the world bounds)."""
     segs: list[tuple[float, float, float, float, float]] = []
     grid: dict[tuple[int, int], list[int]] = {}
     for r in roads_raw:
@@ -216,7 +217,15 @@ def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cel
             continue
         _cls, width = ROAD_STYLE.get(r.get("class", "residential"), ("local", 6.0))
         hw = width / 2.0
-        pts = [to_world(lon, lat) for lon, lat in r["pts"]]
+        pts = []
+        for lon, lat in r["pts"]:
+            x, z = to_world(lon, lat)
+            pts.append((round(min(max(x, 0.0), SPAN_X), 1), round(min(max(z, 0.0), SPAN_Z), 1)))
+        if len(pts) < 2:
+            continue
+        length = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
+        if length < 8.0:
+            continue
         for i in range(len(pts) - 1):
             x1, z1 = pts[i]
             x2, z2 = pts[i + 1]
@@ -237,6 +246,25 @@ def point_on_surface_road(px: float, pz: float, road_grid) -> bool:
         if _point_to_seg_dist(px, pz, x1, z1, x2, z2) < hw:
             return True
     return False
+
+
+def ring_hits_surface_road(ring_w: list[tuple[float, float]], road_grid, pad: float = 12.0) -> bool:
+    """True when the footprint overlaps any surface road corridor in `road_grid`."""
+    segs, grid, cell = road_grid
+    if len(ring_w) < 3:
+        return False
+    min_x = min(x for x, _ in ring_w) - pad
+    max_x = max(x for x, _ in ring_w) + pad
+    min_z = min(z for _, z in ring_w) - pad
+    max_z = max(z for _, z in ring_w) + pad
+    ids: set[int] = set()
+    for cx in range(int(math.floor(min_x / cell)), int(math.floor(max_x / cell)) + 1):
+        for cz in range(int(math.floor(min_z / cell)), int(math.floor(max_z / cell)) + 1):
+            for sid in grid.get((cx, cz), ()):
+                ids.add(sid)
+    if not ids:
+        return False
+    return wm.footprint_hits_road(ring_w, [segs[sid] for sid in sorted(ids)])
 
 
 def is_underground_or_bridge_shell(b: dict, cx: float, cz: float, ring_w: list[tuple[float, float]], road_grid) -> bool:
@@ -279,6 +307,7 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
 
     tiles: dict[str, list[dict]] = {f"t_{c}_{r}": [] for c in range(GRID_COLS) for r in range(GRID_ROWS)}
     kept = 0
+    road_rejected = 0
     model_counts = {
         "footprint_polygons": 0, "obb_fallbacks": 0, "pitched_roofs": 0, "towers": 0,
         "ground_shopfronts": 0, "rectangular": 0,
@@ -300,6 +329,16 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             continue
         if is_underground_or_bridge_shell(b, cx, cz, ring_w, road_grid):
             continue
+        # Keep the real footprint polygon. If OSM's ring is degenerate,
+        # self-intersecting or too noisy, fall back to the OBB rectangle.
+        ring = wm.footprint_ring(ring_w)
+        used_obb = not ring
+        if used_obb:
+            ring = wm.obb_ring(cx, cz, w, d, yaw)
+        foot = [(round(x, 1), round(z, 1)) for x, z in ring]
+        if ring_hits_surface_road(foot, road_grid):
+            road_rejected += 1
+            continue
         skip = False
         building_obb = (cx, cz, w, d, yaw)
         for _lm_id, shapes in landmark_shapes:
@@ -313,12 +352,6 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
                     break
         if skip:
             continue
-        # Keep the real footprint polygon. If OSM's ring is degenerate,
-        # self-intersecting or too noisy, fall back to the OBB rectangle.
-        ring = wm.footprint_ring(ring_w)
-        used_obb = not ring
-        if used_obb:
-            ring = wm.obb_ring(cx, cz, w, d, yaw)
         spec = wm.model_building(b, ring, polygon_area(ring), cx, cz, w, d, yaw)
         col = min(GRID_COLS - 1, max(0, int(cx // TILE_SIZE)))
         row = min(GRID_ROWS - 1, max(0, int(cz // TILE_SIZE)))
@@ -327,7 +360,7 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             "x": round(cx, 1), "z": round(cz, 1), "w": round(w, 1), "d": round(d, 1),
             "h": spec.h, "yaw": yaw,
             "floors": spec.floors, "style": spec.style, "roof": spec.roof,
-            "foot": [[round(x, 1), round(z, 1)] for x, z in ring],
+            "foot": [[x, z] for x, z in foot],
         }
         if spec.ground_shop:
             rec["ground"] = True
@@ -398,7 +431,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     water = {"river": {"name": "赣江", "polygons": river_polys}, "lakes": lakes}
     stats = {"buildings": kept, "road_segments": len(roads), "water_bodies": len(river_polys) + len(lakes),
              "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(buildings_doc["buildings"]),
-             "osm_roads": len(roads_doc["roads"]), "osm_fetched_at": meta.get("fetched_at")}
+             "osm_roads": len(roads_doc["roads"]), "road_overlaps_removed": road_rejected,
+             "osm_fetched_at": meta.get("fetched_at")}
     return tiles, roads, water, stats, model_counts
 
 

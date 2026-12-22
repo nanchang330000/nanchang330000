@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
-import { hash2 } from './worldMath';
+import { hash2, type BoxCollider } from './worldMath';
 
 interface PolyRoute {
   id: string;
@@ -19,6 +19,10 @@ export interface TrafficCar {
   laneOffset: number;
   color: number;
   scale: number;
+  /** Current world pose, synced with the instanced matrices on every update. */
+  x: number;
+  z: number;
+  yaw: number;
 }
 
 export interface CityTraffic {
@@ -27,6 +31,7 @@ export interface CityTraffic {
   cars: TrafficCar[];
   update(elapsed: number): void;
   setNight(active: boolean): void;
+  collidersNear(x: number, z: number, range?: number): BoxCollider[];
   dispose(): void;
 }
 
@@ -84,6 +89,21 @@ function sampleRoute(route: PolyRoute, s: number): { x: number; z: number; tx: n
   };
 }
 
+function carPose(
+  route: PolyRoute, dist0: number, speed: number, dir: 1 | -1, laneOffset: number, elapsed: number,
+): { x: number; z: number; yaw: number } {
+  const len = route.totalLen;
+  let s = (dist0 + dir * speed * elapsed) % len;
+  if (s < 0) s += len;
+  const sample = sampleRoute(route, s);
+  // right-hand traffic offset perpendicular to travel direction
+  const fx = sample.tx * dir;
+  const fz = sample.tz * dir;
+  const rx = -fz;
+  const rz = fx;
+  return { x: sample.x + rx * laneOffset, z: sample.z + rz * laneOffset, yaw: Math.atan2(fx, fz) };
+}
+
 /** Deterministic route and vehicle selection along major arterial roads and cross-river bridges. */
 export function buildTrafficCars(manifest: Manifest, maxCars = 92): TrafficCar[] {
   const routes: PolyRoute[] = [];
@@ -119,7 +139,8 @@ export function buildTrafficCars(manifest: Manifest, maxCars = 92): TrafficCar[]
       const speed = (route.isBridge ? 15 : 11) + seed2 * 6;
       const color = CAR_COLORS[Math.floor(seed * CAR_COLORS.length) % CAR_COLORS.length];
       const scale = 0.94 + seed2 * 0.14;
-      cars.push({ route, dist0, speed, dir, laneOffset, color, scale });
+      const pose = carPose(route, dist0, speed, dir, laneOffset, 0);
+      cars.push({ route, dist0, speed, dir, laneOffset, color, scale, ...pose });
     }
   }
   return cars;
@@ -223,18 +244,13 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   const update = (elapsed: number) => {
     for (let i = 0; i < n; i++) {
       const car = cars[i];
-      const len = car.route.totalLen;
-      let s = (car.dist0 + car.dir * car.speed * elapsed) % len;
-      if (s < 0) s += len;
-      const sample = sampleRoute(car.route, s);
-      // right-hand traffic offset perpendicular to travel direction
-      const fx = sample.tx * car.dir;
-      const fz = sample.tz * car.dir;
-      const rx = -fz;
-      const rz = fx;
+      const pose = carPose(car.route, car.dist0, car.speed, car.dir, car.laneOffset, elapsed);
+      car.x = pose.x;
+      car.z = pose.z;
+      car.yaw = pose.yaw;
       const yBase = car.route.isBridge ? 0.22 : 0.04;
-      pos.set(sample.x + rx * car.laneOffset, yBase, sample.z + rz * car.laneOffset);
-      quat.setFromEuler(eul.set(0, Math.atan2(fx, fz), 0));
+      pos.set(pose.x, yBase, pose.z);
+      quat.setFromEuler(eul.set(0, pose.yaw, 0));
       scl.set(car.scale, car.scale, car.scale);
       mat.compose(pos, quat, scl);
       bodies.setMatrixAt(i, mat);
@@ -257,6 +273,26 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
     tails.visible = active;
   };
 
+  /** Oriented boxes for cars within range + 2.6 m of (x, z); d runs along the car's forward (+z local) axis. */
+  const collidersNear = (x: number, z: number, range = 6): BoxCollider[] => {
+    const out: BoxCollider[] = [];
+    const reach = range + 2.6;
+    for (let i = 0; i < n; i++) {
+      const car = cars[i];
+      if (Math.hypot(car.x - x, car.z - z) > reach) continue;
+      out.push({
+        shape: 'box',
+        x: car.x,
+        z: car.z,
+        w: 1.92 * car.scale,
+        d: 4.3 * car.scale,
+        h: 1.55 * car.scale,
+        yaw: car.yaw,
+      });
+    }
+    return out;
+  };
+
   update(0);
 
   return {
@@ -265,6 +301,7 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
     cars,
     update,
     setNight,
+    collidersNear,
     dispose: () => {
       bodyGeo.dispose();
       cabinGeo.dispose();

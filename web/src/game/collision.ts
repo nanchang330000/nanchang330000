@@ -52,6 +52,18 @@ export function waypointTarget(x: number, z: number, landmarks: Pick<Landmark, '
   return { x, z };
 }
 
+const VEHICLE_BOX: Record<string, { w: number; d: number; h: number }> = {
+  car: { w: 3.7, d: 1.85, h: 1.7 },
+  ebike: { w: 1.9, d: 0.7, h: 1.3 },
+  bike: { w: 1.8, d: 0.55, h: 1.2 },
+};
+
+/** Oriented box for the player's parked vehicle; w runs along the vehicle's long (local x) axis. */
+export function vehicleCollider(kind: string, x: number, z: number, yaw: number): BoxCollider {
+  const dims = VEHICLE_BOX[kind] ?? VEHICLE_BOX.ebike;
+  return { shape: 'box', x, z, w: dims.w, d: dims.d, h: dims.h, yaw };
+}
+
 /** Static colliders for placed props: stalls, night markets, fishing platforms, docks, station signs and the apartment block. */
 export function propColliders(content: Pick<ContentPack, 'early_stalls' | 'night_markets' | 'fishing_spots' | 'riddle_spots' | 'cruises' | 'metro' | 'apartments'>): Collider[] {
   const out: Collider[] = [];

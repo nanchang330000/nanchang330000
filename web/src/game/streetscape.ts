@@ -1070,12 +1070,13 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
  * network. Every layer is merged into one mesh (or three for the surfaces) to
  * keep draw calls low.
  */
-export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; curbs: THREE.Mesh; markings: THREE.Mesh } {
+export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; curbs: THREE.Mesh; markings: THREE.Mesh; curbColliders: BoxCollider[] } {
   const swPos: number[] = [];
   const swUv: number[] = [];
   const swIdx: number[] = [];
   const kerbPos: number[] = [];
   const kerbIdx: number[] = [];
+  const curbColliders: BoxCollider[] = [];
   const mark = { pos: [] as number[], col: [] as number[], idx: [] as number[] };
 
   // Junction detection for zebra crossings, corner aprons, and kerb breaks (including narrow side streets, bridges & un-noded crossings).
@@ -1152,6 +1153,18 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
               f2.x + f2.nx * lat, 0.12, f2.z + f2.nz * lat,
             );
             kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            // one solid low box per contiguous kerb run; local x runs along the tangent
+            const mid = frameAt(frames, (s0 + s1) / 2);
+            const curbLat = side * (hw + 0.12);
+            curbColliders.push({
+              shape: 'box',
+              x: mid.x + mid.nx * curbLat,
+              z: mid.z + mid.nz * curbLat,
+              w: s1 - s0,
+              d: 0.2,
+              h: 0.12,
+              yaw: -Math.atan2(mid.tz, mid.tx),
+            });
           }
         }
       }
@@ -1281,5 +1294,5 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   sidewalk.matrixAutoUpdate = false;
   curbs.matrixAutoUpdate = false;
   markings.matrixAutoUpdate = false;
-  return { sidewalk, curbs, markings };
+  return { sidewalk, curbs, markings, curbColliders };
 }

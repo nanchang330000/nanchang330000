@@ -130,6 +130,95 @@ def _self_intersects(ring: list[tuple[float, float]]) -> bool:
     return False
 
 
+# ---------- building / road overlap geometry ----------
+
+def point_in_ring(px: float, pz: float, ring: list[tuple[float, float]]) -> bool:
+    """Ray-casting point-in-polygon test for a ring of (x, z) pairs."""
+    inside = False
+    n = len(ring)
+    j = n - 1
+    for i in range(n):
+        xi, zi = ring[i]
+        xj, zj = ring[j]
+        if ((zi > pz) != (zj > pz)) and (px < (xj - xi) * (pz - zi) / (zj - zi + 1e-12) + xi):
+            inside = not inside
+        j = i
+    return inside
+
+
+def segments_intersect(ax: float, az: float, bx: float, bz: float,
+                       cx: float, cz: float, dx: float, dz: float) -> bool:
+    """True when 2D segments AB and CD intersect, including touching and collinear overlap."""
+    eps = 1e-9
+
+    def orient(px, pz, qx, qz, rx, rz):
+        return (qx - px) * (rz - pz) - (qz - pz) * (rx - px)
+
+    def on_segment(px, pz, qx, qz, rx, rz):
+        return (min(px, qx) - eps <= rx <= max(px, qx) + eps
+                and min(pz, qz) - eps <= rz <= max(pz, qz) + eps)
+
+    o1 = orient(ax, az, bx, bz, cx, cz)
+    o2 = orient(ax, az, bx, bz, dx, dz)
+    o3 = orient(cx, cz, dx, dz, ax, az)
+    o4 = orient(cx, cz, dx, dz, bx, bz)
+    if ((o1 > eps and o2 < -eps) or (o1 < -eps and o2 > eps)) and \
+            ((o3 > eps and o4 < -eps) or (o3 < -eps and o4 > eps)):
+        return True
+    if abs(o1) <= eps and on_segment(ax, az, bx, bz, cx, cz):
+        return True
+    if abs(o2) <= eps and on_segment(ax, az, bx, bz, dx, dz):
+        return True
+    if abs(o3) <= eps and on_segment(cx, cz, dx, dz, ax, az):
+        return True
+    if abs(o4) <= eps and on_segment(cx, cz, dx, dz, bx, bz):
+        return True
+    return False
+
+
+def point_to_segment_distance(px: float, pz: float, x1: float, z1: float,
+                              x2: float, z2: float) -> float:
+    dx, dz = x2 - x1, z2 - z1
+    l2 = dx * dx + dz * dz
+    if l2 <= 1e-12:
+        return math.hypot(px - x1, pz - z1)
+    t = max(0.0, min(1.0, ((px - x1) * dx + (pz - z1) * dz) / l2))
+    return math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
+
+
+def footprint_hits_road(ring: list[tuple[float, float]],
+                        road_segments) -> bool:
+    """True when a building footprint overlaps the drawn road corridor.
+
+    `road_segments` is an iterable of (x1, z1, x2, z2, hw). Overlap means a
+    road centreline endpoint is inside the footprint, any footprint vertex is
+    within hw of a road segment, or a road centreline crosses a footprint edge.
+    No tolerance margin: any overlap counts.
+    """
+    if len(ring) < 3:
+        return False
+    min_x = min(p[0] for p in ring)
+    max_x = max(p[0] for p in ring)
+    min_z = min(p[1] for p in ring)
+    max_z = max(p[1] for p in ring)
+    n = len(ring)
+    for x1, z1, x2, z2, hw in road_segments:
+        if (max(x1, x2) + hw < min_x or min(x1, x2) - hw > max_x
+                or max(z1, z2) + hw < min_z or min(z1, z2) - hw > max_z):
+            continue
+        if point_in_ring(x1, z1, ring) or point_in_ring(x2, z2, ring):
+            return True
+        for px, pz in ring:
+            if point_to_segment_distance(px, pz, x1, z1, x2, z2) <= hw:
+                return True
+        for i in range(n):
+            ax, az = ring[i]
+            bx, bz = ring[(i + 1) % n]
+            if segments_intersect(ax, az, bx, bz, x1, z1, x2, z2):
+                return True
+    return False
+
+
 def clean_ring(raw: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Drop duplicate/collinear vertices and orient with signed area < 0.
 
