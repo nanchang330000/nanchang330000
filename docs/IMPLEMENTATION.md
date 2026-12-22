@@ -91,6 +91,12 @@
 - 同步与存档：`SaveState.appearance` 与 `inventory.accessories` 随存档保存（服务端 JSONB 透传），旧存档缺省回退默认值；`engine.ts` 的 `avatarKey` 同时比较校服、配饰与外观七字段，面板内调整后世界角色即时更新。
 - 验证：`vue-tsc --noEmit`、`npm run test -- --run`（57 项，含配饰归一化、外观默认值与头型/性别/身高构建参数测试）、`npm run build`、`budget-check.mjs` 通过；无头 Chrome 实拍默认便装、女生/娇小/圆润/齐肩发/银灰、男生/高挑/方圆/栗棕/古铜与关闭面板后的世界角色及高挑角色骑行姿态，0 页面错误。
 
+## 上次位置恢复（2026-12-22）
+
+- 存档：`SaveState.lastLocation` 记录 `{ x, z, yaw }`；`session.ts` 新增 `savedLocation`（校验有限数字）与 `rememberLocation(x,z,yaw)`（变化超过 0.5 m / 0.15 rad 才写入，游客直接写 IndexedDB，登录用户 2.5 秒静默合并写云端，不重置进行中的保存定时器），并提供 `persistLocationNow()` 在 `beforeunload` / `pagehide` 时立即落盘。
+- 引擎：`Engine` 构造接收初始位置并在 `initPlayer()` 用 `isRestorableLocation()`（有限且 `canStand`，排除水域与越界，桥面允许）校验，合法则从上次位置与朝向继续并让首屏按该位置加载 3×3 核心瓦片，否则回退 `manifest.spawn`；每约 1.2 秒在位移超过 0.6 m 或朝向变化超过 0.2 rad 时调用 `onLocation` 上报；新增 `getPlayerLocation()` 供自动化读取。
+- 验证：`worldMath.test.ts` 新增落点校验测试（共 58 项）；无头 Chrome 实测传送到 (3900, 2550) 后 2.3 秒存档记录同步，刷新页面从 (3900, 2550) 恢复，注入越界坐标 (-50,-50) 后刷新回退到 (2029, 2212.8) 出生点，0 页面错误。
+
 ## 模块对照
 
 | 方案模块 | 实现位置 | 验证方式 | 状态 |

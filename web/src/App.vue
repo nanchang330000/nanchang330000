@@ -347,6 +347,7 @@ async function startEngine(): Promise<void> {
       booted.value = true;
       store.track('boot_ready', { load_ms: loadMs, quality: 'auto', tiles_loaded: bootProgress.total });
     },
+    onLocation: (loc) => { store.rememberLocation(loc.x, loc.z, loc.yaw); },
     onWaypointReached: (label) => {
       ui.waypoint = null;
       store.toast('已到达 ' + label, 'success');
@@ -360,7 +361,7 @@ async function startEngine(): Promise<void> {
         store.toast(phase, 'info');
       }
     },
-  });
+  }, store.savedLocation);
   engine.value = eng;
   // Automation seam for scripts/ui_smoke.py and manual debugging.
   (window as unknown as { __nc?: unknown }).__nc = {
@@ -368,6 +369,7 @@ async function startEngine(): Promise<void> {
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
     setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
+    getLocation: () => eng.getPlayerLocation(),
   };
   eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
   eng.start();
@@ -385,6 +387,7 @@ onMounted(async () => {
   window.addEventListener('error', onWindowError);
   window.addEventListener('unhandledrejection', onUnhandledRejection);
   window.addEventListener('keydown', onKeyDownGlobal);
+  window.addEventListener('pagehide', handleUnload);
   window.addEventListener('pointerdown', unlockAudio, { once: true });
   window.addEventListener('resize', onViewportResize);
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
@@ -401,6 +404,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('error', onWindowError);
   window.removeEventListener('unhandledrejection', onUnhandledRejection);
   window.removeEventListener('keydown', onKeyDownGlobal);
+  window.removeEventListener('pagehide', handleUnload);
   window.removeEventListener('resize', onViewportResize);
   if (tickTimer) clearInterval(tickTimer);
   engine.value?.dispose();
@@ -408,7 +412,10 @@ onBeforeUnmount(() => {
   void flush();
 });
 
-function handleUnload(): void { void flush(); }
+function handleUnload(): void {
+  void store.persistLocationNow();
+  void flush();
+}
 function onViewportResize(): void { viewportW.value = window.innerWidth; }
 window.addEventListener('beforeunload', handleUnload);
 </script>
