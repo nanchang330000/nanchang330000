@@ -14,7 +14,7 @@
 |---|---|---|---|---|
 | 1 | 加载页改为深色洪城地图 + 居中进度环（大号百分比、阶段条、四阶段卡片、转置小贴士、断环错误态），接入真实加载阶段 `loadStep` | `web/src/components/SplashScreen.vue`、`web/src/style.css`、`web/src/App.vue`、`web/src/stores/session.ts` | Playwright 加载 14% / 64% / booting 92% / error 截图；1440×900、1440×720、2000×1000、390×844、360×640 无横向溢出；reduced-motion 直接显示目标值；booting 从 64% 续到 92% | 完成 |
 | 2 | 修复 `audio.ts` 既有类型错误与 Web Audio 空值分支 | `web/src/game/audio.ts` | `npx vue-tsc --noEmit`（web / admin）无错误 | 完成 |
-| 3 | PWA 离线壳 + 可重跑脚本 | `web/public/manifest.webmanifest`、`web/public/sw.js`、`web/public/icons/`、`web/src/main.ts`、`web/index.html`、`scripts/verify_pwa.py`、`deploy/Caddyfile`、`deploy/nginx/nanchang333000.conf` | `python3 scripts/verify_pwa.py` 58 ok / 0 FAIL；`npx vite build`；`npx vitest run` 24 项；nginx 配置 `nginx -t` 通过 | 完成 |
+| 3 | PWA 离线壳 + 可重跑脚本 | `web/public/manifest.webmanifest`、`web/public/sw.js`、`web/public/icons/`、`web/src/main.ts`、`web/index.html`、`scripts/verify_pwa.py`、`deploy/Caddyfile`、`deploy/nginx/nanchang330000.conf` | `python3 scripts/verify_pwa.py` 58 ok / 0 FAIL；`npx vite build`；`npx vitest run` 24 项；nginx 配置 `nginx -t` 通过 | 完成 |
 | 4 | 城主后台 v1：邮件、世界导演、经济倍率 | `server/migrations/0003_admin_v1.sql`、`server/internal/server/ops.go`、`admin/src/App.vue`、`admin/src/api.ts`、`web/src/components/MailPanel.vue`、`web/src/App.vue` | `TestIntegrationExtensions` 覆盖定向 / 广播邮件、附件幂等、倍率 ×2（余额 62、赛季积分 25）、世界指令 current；`npx vue-tsc` 与构建通过 | 完成 |
 | 5 | 校园联赛与赛季 | `server/migrations/0004_league.sql`、`server/internal/server/league.go`、`web/src/components/LeaderboardPanel.vue`、`admin/src/App.vue` | 集成测试：预置赛季、积分自动累计、赛季切换后新赛季为空；类型检查与构建通过 | 完成 |
 | 6 | 好友 / 私信 / 同乘 | `server/migrations/0005_social.sql`、`server/internal/server/social.go`、`web/src/components/SocialPanel.vue`、`web/src/game/{presence,engine}.ts`、`web/src/App.vue` | 集成测试：好友申请 / 接受、私信读取、同乘邀请 / 接受 / 结束；`onSocial` 事件接入 presence 与 HUD 横幅；类型检查与构建通过 | 完成 |
@@ -82,6 +82,6 @@ python3 scripts/ui_smoke.py http://127.0.0.1:5173
   - 服务器迁移 `0003_admin_v1`、`0004_league`、`0005_social`、`0006_passes`、`0007_creator` 全部 applied；
   - `smoke.sh` 6 项全过：web / admin / meta / healthz / world manifest 200，WS 路由 401；
   - 线上接口复核：passes（2 套票 / 4 商户券）、league/current（洪城冬季校园联赛）、suburban/routes（3 条）、creator/feed 均 200；
-  - 线上浏览器复核：3D canvas 与 HUD 启动正常、Service Worker scope 为 `https://oldbird.run/nanchang333000/`、无页面错误与失败请求；
+  - 线上浏览器复核：3D canvas 与 HUD 启动正常、Service Worker scope 为 `https://oldbird.run/nanchang330000/`、无页面错误与失败请求；
   - 补充 Nginx 对 `manifest.webmanifest` 的 MIME 为 `application/manifest+json`，SW 与 manifest 均 `Cache-Control: no-cache`。
 - 说明：本地常驻 `localhost:8088` 容器栈未重建（自动模式曾拒绝），但服务器已完整迁移并运行新版本；本地产物与服务器版本、内容版本一致。

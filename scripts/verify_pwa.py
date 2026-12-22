@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify the PWA offline shell for 网上南昌 (Playwright + Chromium).
 
-Builds the web client twice (default base '/' and VITE_PUBLIC_BASE=/nanchang333000/),
+Builds the web client twice (default base '/' and VITE_PUBLIC_BASE=/nanchang330000/),
 serves each dist through a small static server with the matching path prefix, and
 checks manifest markup/fields/icons, service worker registration/scope/control,
 cached app shell, offline reload + deep-link navigation fallback, and that API
@@ -35,7 +35,7 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parent.parent
 WEB = ROOT / "web"
 DIST = WEB / "dist"
-SUB_BASE = "/nanchang333000/"
+SUB_BASE = "/nanchang330000/"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")

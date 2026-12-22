@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Deploys 网上南昌 to the shared OldBird server under https://oldbird.run/nanchang333000/.
+# Deploys 网上南昌 to the shared OldBird server under https://oldbird.run/nanchang330000/.
 #
 # Architecture: host Baota Nginx serves static web/admin/world files and proxies API/WS
 # to a Docker Compose stack (postgres + redis + migrate + api); see compose.oldbird.yaml.
 #
-# Local steps: build web/admin with VITE_PUBLIC_BASE=/nanchang333000/, cross-compile the Go
+# Local steps: build web/admin with VITE_PUBLIC_BASE=/nanchang330000/, cross-compile the Go
 # API for linux/amd64, wrap it in a scratch image, upload static files + runtime assets,
 # load the API image on the server, compose up, install the host Nginx prefix route, smoke.
 #
@@ -21,9 +21,10 @@ PORT="${OLDBIRD_PORT:-2002}"
 USER_NAME="${OLDBIRD_USER:-ubuntu}"
 REMOTE_DIR="${OLDBIRD_DIR:-/opt/nanchang333000}"
 COMPOSE_FILE="compose.oldbird.yaml"
-PUBLIC_BASE="/nanchang333000/"
-PUBLIC_URL="${PUBLIC_URL:-https://oldbird.run/nanchang333000}"
-NGINX_TARGET="/www/server/panel/vhost/nginx/extension/oldbird.run/nanchang333000.conf"
+PUBLIC_BASE="/nanchang330000/"
+PUBLIC_URL="${PUBLIC_URL:-https://oldbird.run/nanchang330000}"
+NGINX_TARGET="/www/server/panel/vhost/nginx/extension/oldbird.run/nanchang330000.conf"
+NGINX_OLD_TARGET="/www/server/panel/vhost/nginx/extension/oldbird.run/nanchang333000.conf"
 TAG="${TAG:-$(git rev-parse --short HEAD 2>/dev/null || date -u +%Y%m%d%H%M%S)}"
 
 SSH_BASE=(ssh)
@@ -39,15 +40,15 @@ ssh_run() { "${SSH_BASE[@]}" "${SSH_OPTS[@]}" "$USER_NAME@$HOST" "$@"; }
 
 echo "[deploy] host=$USER_NAME@$HOST:$PORT dir=$REMOTE_DIR tag=$TAG"
 
-# 1. Build web + admin bundles for the /nanchang333000/ sub-path.
+# 1. Build web + admin bundles for the /nanchang330000/ sub-path.
 if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   echo "[deploy] building web + admin (VITE_PUBLIC_BASE=$PUBLIC_BASE)"
   (cd web && [[ -d node_modules ]] || npm ci --no-audit --no-fund)
   (cd web && VITE_PUBLIC_BASE="$PUBLIC_BASE" npm run build)
   (cd admin && [[ -d node_modules ]] || npm ci --no-audit --no-fund)
   (cd admin && VITE_PUBLIC_BASE="$PUBLIC_BASE" npm run build)
-  grep -q "/nanchang333000/assets/" web/dist/index.html || { echo "web build is missing the /nanchang333000/ base" >&2; exit 1; }
-  grep -q "/nanchang333000/admin/assets/" admin/dist/index.html || { echo "admin build is missing the /nanchang333000/admin/ base" >&2; exit 1; }
+  grep -q "/nanchang330000/assets/" web/dist/index.html || { echo "web build is missing the /nanchang330000/ base" >&2; exit 1; }
+  grep -q "/nanchang330000/admin/assets/" admin/dist/index.html || { echo "admin build is missing the /nanchang330000/admin/ base" >&2; exit 1; }
 
   # 2. Cross-compile the Go API for linux/amd64 and wrap it in a scratch image.
   echo "[deploy] building API binary (linux/amd64)"
@@ -70,14 +71,14 @@ echo "[deploy] syncing runtime assets and config"
 COPYFILE_DISABLE=1 tar --exclude='._*' --exclude='.DS_Store' -C "$ROOT" -czf - \
   content world-build \
   deploy/compose.oldbird.yaml deploy/scripts/oldbird-env-init.sh deploy/scripts/smoke.sh \
-  deploy/nginx/nanchang333000.conf \
+  deploy/nginx/nanchang330000.conf \
   | ssh_run "sudo -n install -d -o '$USER_NAME' -g '$USER_NAME' -m 0755 '$REMOTE_DIR' && tar -xzf - -C '$REMOTE_DIR'"
 
 # 4. Upload static bundles into a staging dir, then swap atomically.
 echo "[deploy] uploading web/admin bundles"
-ssh_run "rm -rf '$REMOTE_DIR/www.new' && mkdir -p '$REMOTE_DIR/www.new/nanchang333000/admin'"
-COPYFILE_DISABLE=1 tar --exclude='._*' --exclude='.DS_Store' -C web/dist -czf - . | ssh_run "tar -xzf - -C '$REMOTE_DIR/www.new/nanchang333000'"
-COPYFILE_DISABLE=1 tar --exclude='._*' --exclude='.DS_Store' -C admin/dist -czf - . | ssh_run "tar -xzf - -C '$REMOTE_DIR/www.new/nanchang333000/admin'"
+ssh_run "rm -rf '$REMOTE_DIR/www.new' && mkdir -p '$REMOTE_DIR/www.new/nanchang330000/admin'"
+COPYFILE_DISABLE=1 tar --exclude='._*' --exclude='.DS_Store' -C web/dist -czf - . | ssh_run "tar -xzf - -C '$REMOTE_DIR/www.new/nanchang330000'"
+COPYFILE_DISABLE=1 tar --exclude='._*' --exclude='.DS_Store' -C admin/dist -czf - . | ssh_run "tar -xzf - -C '$REMOTE_DIR/www.new/nanchang330000/admin'"
 ssh_run "set -e; rm -rf '$REMOTE_DIR/www.old'; [ -d '$REMOTE_DIR/www' ] && mv '$REMOTE_DIR/www' '$REMOTE_DIR/www.old' || true; \
   mv '$REMOTE_DIR/www.new' '$REMOTE_DIR/www'; rm -rf '$REMOTE_DIR/www.old'; \
   chmod -R a+rX '$REMOTE_DIR/www' '$REMOTE_DIR/world-build' '$REMOTE_DIR/content'; \
@@ -99,8 +100,9 @@ ssh_run "cd '$REMOTE_DIR/deploy' && sudo -n docker compose -f '$COMPOSE_FILE' --
 if [[ "${SKIP_NGINX:-0}" != "1" ]]; then
   echo "[deploy] installing Nginx route and reloading"
   ssh_run "set -e; sudo -n install -d -m 0755 /www/server/panel/vhost/nginx/extension/oldbird.run; \
-    if ! sudo -n cmp -s '$REMOTE_DIR/deploy/nginx/nanchang333000.conf' '$NGINX_TARGET'; then \
-      sudo -n install -m 0644 '$REMOTE_DIR/deploy/nginx/nanchang333000.conf' '$NGINX_TARGET'; \
+    if ! sudo -n cmp -s '$REMOTE_DIR/deploy/nginx/nanchang330000.conf' '$NGINX_TARGET' || [ -e '$NGINX_OLD_TARGET' ]; then \
+      sudo -n install -m 0644 '$REMOTE_DIR/deploy/nginx/nanchang330000.conf' '$NGINX_TARGET'; \
+      sudo -n rm -f '$NGINX_OLD_TARGET'; \
       sudo -n nginx -t; sudo -n nginx -s reload; echo '[deploy] nginx reloaded'; \
     else echo '[deploy] nginx config unchanged'; fi"
 fi

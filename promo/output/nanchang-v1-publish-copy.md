@@ -14,7 +14,7 @@
 浏览器即开即玩，支持离线壳与手机 2D 导览。
 
 第一版本现已开放：nanchang330000.com
-（或访问 oldbird.run/nanchang333000）
+（或访问 oldbird.run/nanchang330000）
 
 地图数据 © OpenStreetMap 贡献者 · 非精确比例 · 不卖数值，免费游玩。
 
