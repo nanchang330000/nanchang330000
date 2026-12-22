@@ -5,7 +5,7 @@ import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuild
 import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from './landmarks';
 import { buildBridge } from './bridges';
 import { buildGreenery } from './greenery';
-import { LANDMARK_MODEL_FILES, loadLandmarkModel } from './landmarkModels';
+import { LANDMARK_MODEL_FILES, bindLandmarkModelHook, loadLandmarkModel } from './landmarkModels';
 import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
@@ -242,6 +242,12 @@ export class Engine {
         if (!model || this.disposed) return;
         model.name = id;
         model.position.set(lm.pos.x, 0, lm.pos.z);
+        const hooks = bindLandmarkModelHook(id, model);
+        if (hooks.wheel) this.ferrisWheel = hooks.wheel as THREE.Group;
+        if (hooks.fountainJets) {
+          this.fountainJets = hooks.fountainJets as THREE.Group;
+          hooks.fountainJets.visible = false;
+        }
         const current = this.landmarkGroups.get(id);
         if (current) this.scene.remove(current);
         this.scene.add(model);

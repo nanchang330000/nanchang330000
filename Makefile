@@ -97,6 +97,16 @@ BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
 blender-models:
 	$(BLENDER) --background --factory-startup --python scripts/blender/build_tengwangge.py
 	$(BLENDER) --background --factory-startup --python scripts/blender/build_shengjinta.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_ncstar.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_qiushui.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_youmin.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_bayi.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_bayi_memorial.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_zhongshan.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_jx_art_museum.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_jx_museum.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_greenland.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_wanshougong.py
 	python3 scripts/verify-models.py
 
 images:
