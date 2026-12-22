@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildBridgeDeck, buildCruiseDock, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
-import { canStand, circleOverlaps, dist, hash2, inCrossing, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
+import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
@@ -14,6 +14,8 @@ import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
 import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometry, scatterTrees, type TreeSpot } from './scenery';
 import { buildRoadSurfaces, createLampGlowTexture, makeLampPoleGeometry, scatterLamps, type LampSpot } from './streetscape';
 import { buildVehicleModel } from './vehicleModels';
+import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
+import { buildApartmentSite } from './residential';
 
 export interface Interactable {
   id: string;
@@ -53,6 +55,7 @@ interface TileVisual {
   gltf?: THREE.Object3D;
   trees?: THREE.InstancedMesh;
   lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; spots: LampSpot[] };
+  shopfronts?: THREE.Mesh;
   buildings: TileBuilding[];
 }
 interface PeerVisual { group: THREE.Group; avatar: Avatar; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
@@ -92,6 +95,8 @@ export class Engine {
   private lampMat!: THREE.MeshLambertMaterial;
   private lampGlowMat!: THREE.PointsMaterial;
   private lampMap = new Map<string, LampSpot[]>();
+  private roadIndex: RoadIndex | null = null;
+  private shopfrontMat!: THREE.MeshLambertMaterial;
   private waterTex: THREE.CanvasTexture | null = null;
   private sky: THREE.Mesh | null = null;
   private elapsed = 0;
@@ -322,6 +327,8 @@ export class Engine {
     if (plaza) this.addTreeCluster(plaza.pos.x, plaza.pos.z, 54, 16, 0.95);
     const spawn = this.content.apartments[0].spawn;
     this.addTreeCluster(spawn.x + 14, spawn.z - 12, 12, 5, 0.8);
+    this.addTreeCluster(spawn.x - 13, spawn.z - 17, 5.5, 3, 0.85);
+    this.addTreeCluster(spawn.x + 15, spawn.z - 19, 5, 3, 0.8);
 
     // water
     const waterLook = createWaterLook();
@@ -390,6 +397,8 @@ export class Engine {
       transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.lampMap = scatterLamps(this.manifest, this.content);
+    this.shopfrontMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.roadIndex = buildRoadIndex(this.manifest);
 
     // bridges & tunnel deck
     for (const bridge of this.manifest.bridges) {
@@ -550,15 +559,9 @@ export class Engine {
       this.interactables.push({ id: e.id, kind: 'extra', title: e.name, action: '查看', x: e.pos.x, z: e.pos.z, radius: 9, data: { poi: e } });
     }
 
-    // apartment building
+    // apartment tower, paved forecourt and street furniture
     const apt = this.content.apartments[0];
-    const aptMesh = new THREE.Mesh(
-      this.facadeGeo,
-      new THREE.MeshLambertMaterial({ map: this.facadeMat.map, color: 0xf2e3cf }),
-    );
-    aptMesh.scale.set(22, 42, 16);
-    aptMesh.position.set(apt.spawn.x - 6, 21, apt.spawn.z + 14);
-    this.scene.add(aptMesh);
+    this.scene.add(buildApartmentSite(apt.spawn));
     this.addMarker(apt.spawn.x, apt.spawn.z, 0xf2c14e, 4);
     this.interactables.push({
       id: 'apt_1802', kind: 'apartment', title: '江景公寓 1802 室', action: '查看住所',
@@ -922,8 +925,16 @@ export class Engine {
         root.add(pole, glow);
         lamps = { pole, glow, spots: lampSpots };
       }
+      let shopfronts: THREE.Mesh | undefined;
+      if (this.roadIndex) {
+        const signGeo = buildShopfronts(doc.buildings, this.roadIndex);
+        if (signGeo) {
+          shopfronts = new THREE.Mesh(signGeo, this.shopfrontMat);
+          root.add(shopfronts);
+        }
+      }
       this.scene.add(root);
-      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, lamps, buildings: doc.buildings });
+      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, lamps, shopfronts, buildings: doc.buildings });
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
     } finally {
@@ -953,6 +964,7 @@ export class Engine {
         visual.trees?.dispose();
         visual.lamps?.pole.dispose();
         visual.lamps?.glow.geometry.dispose();
+        visual.shopfronts?.geometry.dispose();
         this.tiles.delete(key);
       }
     }
@@ -1716,16 +1728,21 @@ export class Engine {
       }
     }
 
-    // camera follow
+    // camera follow with boom collision so walls never swallow the view
     const target = new THREE.Vector3(this.pos.x, 1.7 + this.jumpY, this.pos.z);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
-    this.camera.position.set(
-      target.x - Math.sin(this.camYaw) * cp * this.camDist,
-      target.y + sp * this.camDist,
-      target.z - Math.cos(this.camYaw) * cp * this.camDist,
-    );
+    const dirX = -Math.sin(this.camYaw) * cp;
+    const dirZ = -Math.cos(this.camYaw) * cp;
+    const occluders = this.nearbyColliders(this.pos.x, this.pos.z, false)
+      .filter((c) => c.h >= 3.2 && (c.shape !== 'circle' || c.r >= 0.45));
+    const boom = clampCameraBoom(target.x, target.y, target.z, dirX, sp, dirZ, this.camDist, occluders, 0.42);
+    this.camera.position.set(target.x + dirX * boom, target.y + sp * boom, target.z + dirZ * boom);
     this.camera.lookAt(target);
+    // when the boom is squeezed against a wall, fall back to a shoulder view without the avatar blocking it
+    const showPlayer = boom >= 1.9;
+    if (this.player.visible !== showPlayer) this.player.visible = showPlayer;
+    if (this.blob && this.blob.visible !== showPlayer) this.blob.visible = showPlayer;
   }
 
   // mount the parked vehicle on E when not standing on an interactable

@@ -21,8 +21,8 @@
 验证结果（本机，2026-12-22）：
 - `python3 pipeline/build_world.py`（Draco 89/89 瓦片）：`world_version=aca5c9862240`、`content_version=576f81d4f967`；9,082 栋（轮廓保留 9,073 / OBB 回落 9，非矩形 23.3%，坡屋顶 8.9%，塔楼 16.5%，10 种立面风格、7 种屋型，真实 OSM 高度/层数 325 栋）；总三角面 1,450,370（约 160/栋，旧版约 10/栋），单瓦片最大 52,832 / 150,000；GLB 合计 6.60 MB（Draco），JSON 瓦片约 2.12 MB，每瓦片 1 张贴图（最大 6.2 KB，全量 0.36 MB）；`verify-world.py` 通过。
 - `python3 -m unittest discover -s pipeline -p 'test_*.py'`：18 项通过。
-- `web`：`vue-tsc --noEmit` 通过；`npm run test -- --run`（41 项 Vitest）通过；`npm run build` 通过；`node scripts/budget-check.mjs` 通过；`python3 scripts/verify-content.py` 通过（ids=141, pois=60）。
-- 视觉核对：`scripts/render_world.py` 渲染 t_5_4 / t_7_4 / t_2_2 三个瓦片、12 个地标、3 辆载具与 2 个公寓室内（`all vehicle:... interior:...` 共 21 张，全部非空并通过空白检测），确认真实轮廓、坡屋顶、屋顶设备、商铺底层、玻璃幕墙塔楼、地标原型辨识度、载具比例与室内构图。
+- `web`：`vue-tsc --noEmit` 通过；`npm run test -- --run`（47 项 Vitest）通过；`npm run build` 通过；`node scripts/budget-check.mjs` 通过；`python3 scripts/verify-content.py` 通过（ids=141, pois=60）。
+- 视觉核对：`scripts/render_world.py` 渲染 t_5_4 / t_7_4 / t_2_2 三个瓦片、12 个地标、3 辆载具、2 个公寓室内与公寓前场（`all vehicle:... interior:... site:...`，全部非空并通过空白检测）；并在本地 `make up` 栈用无头 Chrome 实拍出生点朝向河景与公寓入口、街面、中山路骑楼、车库展车厅与公寓室内，核对相机不再穿墙变空白。
 
 ## 碰撞与防穿透修复（2026-12-22）
 
@@ -42,6 +42,14 @@
 - 公寓：`web/src/game/interiorScene.ts` 与 `ApartmentInterior.vue` 实现第一人称可拖动环视的公寓室内（木地板、沙发、茶几茶具、电视墙、餐桌、绿植、吊灯、窗外赣江与滕王阁/双子塔/南昌之星天际线、第一人称手臂）；楼下按 E 或车库面板「进入住所」打开，Esc 或「出门」返回。
 - 视觉回归门禁：`scripts/render_world.py` 改由 `scripts/cdp_shot.mjs` 通过 Chrome DevTools 协议等待 `window.__renderDone` 并检测画布像素方差，空白或报错判 FAIL；修复了 Chrome CLI 后备路径因 `--virtual-time-budget` 抢在 Draco 异步解码前截图导致瓦片全空白却判 ok 的问题；新增 `vehicle:` / `interior:` 渲染模式。
 - 验证：`vue-tsc --noEmit`、`npm run test -- --run`（41 项，新增 `streetscape.test.ts` 4 项与 `vehicleModels.test.ts` 2 项）、`npm run build`、`budget-check.mjs`（首屏入口 JS gzip 308 KB、首屏 1.29 MB）、`python3 -m unittest discover -s pipeline -p 'test_*.py'`（18 项）、`verify-world.py` 通过；`render_world.py` 21 张全部非空。未做整局游戏内截图（本地容器栈未启动），街景与组件的最终观感待联机环境复核。
+
+## 出生点升级、临街商铺与相机防穿墙（2026-12-22）
+
+- 临街商铺：`web/src/game/shopfronts.ts` 为每瓦片 `ground` 商铺按最近道路生成合并几何体的招牌（底板 + 内嵌字样条 + 字块）、条纹雨棚、红灯笼与竖挂招，按建筑 id/坐标确定性配色；`engine.ts` 启动时建 64 m 网格道路索引，随瓦片加载并在卸载时释放。新增 `shopfronts.test.ts` 4 项（朝向、跳过低矮/无商铺/远路建筑、确定性、真实瓦片几何范围）。
+- 出生点：`web/src/game/residential.ts` 新增 42 m 高层公寓塔楼（512/1024 窗格贴图、11 层 × 4 列阳台栏杆实例化、屋顶机房/水箱/天线/航标灯、北侧入口雨棚与「江景公寓」霓虹感招牌、暖光点光源）与 38×30 m 石材铺装前场（花箱、长椅、单车架、双灯笼庭院灯、指示牌）；`apartmentSite.ts` 统一布局供渲染与 `propColliders` 碰撞共用，新增 `apartmentSite.test.ts` 验证全部设施距出生点超过 8 m。`render_world.py` 新增 `site:` 预览模式与 `--view street`。
+- 相机防穿墙：`worldMath.ts` 新增 `clampCameraBoom()`，`engine.ts` 每帧沿跟随目标到相机位置采样附近建筑/地标/高实体，遇阻自动收短镜头臂；镜头臂小于 1.9 m 时隐藏角色与影子切换肩后视角，解决街巷内相机进入建筑后满屏空白的实机问题。`worldMath.test.ts` 新增对应单测。
+- 实机问题修复：`deploy/Dockerfile.gateway` 的 web 构建阶段补拷贝 `content/landmark_colliders.json`，修复 `make up` 构建失败（`collision.ts` 引用该文件）。
+- 验证：`vue-tsc --noEmit`、`npm run test -- --run`（47 项）、`npm run build`、`budget-check.mjs`（入口 JS gzip 313 KB、首屏 1.30 MB）、pipeline 单测 18 项、`verify-world.py` 通过；本地 `make up` + 无头 Chrome 实拍出生点、街面、中山路骑楼、展车厅与公寓室内全部正常。
 
 ## 模块对照
 

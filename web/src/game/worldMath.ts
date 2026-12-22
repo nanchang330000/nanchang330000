@@ -86,20 +86,47 @@ function boxCell(x: number, z: number, c: BoxCollider, radius: number): { lx: nu
   return { lx, lz, cos, sin, d2 };
 }
 
+function circleHitsCollider(x: number, z: number, radius: number, c: Collider): boolean {
+  if (isCircleCollider(c)) {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const min = radius + c.r;
+    return dx * dx + dz * dz < min * min - 1e-7;
+  }
+  const hit = boxCell(x, z, c, radius);
+  return !!hit && hit.d2 < radius * radius - 1e-7;
+}
+
 /** True when a circle at (x,z) penetrates any collider. Touching exactly is free. */
 export function circleOverlaps(x: number, z: number, radius: number, colliders: Collider[]): boolean {
   for (const c of colliders) {
-    if (isCircleCollider(c)) {
-      const dx = x - c.x;
-      const dz = z - c.z;
-      const min = radius + c.r;
-      if (dx * dx + dz * dz < min * min - 1e-7) return true;
-    } else {
-      const hit = boxCell(x, z, c, radius);
-      if (hit && hit.d2 < radius * radius - 1e-7) return true;
-    }
+    if (circleHitsCollider(x, z, radius, c)) return true;
   }
   return false;
+}
+
+/**
+ * Shorten a third-person camera boom when it would pass through a solid.
+ * Samples from the follow target toward the desired camera position; colliders
+ * whose roof is below the boom at that height are ignored.
+ */
+export function clampCameraBoom(
+  tx: number, ty: number, tz: number,
+  dx: number, dy: number, dz: number,
+  desired: number, colliders: Collider[], clearance = 0.42,
+): number {
+  if (desired <= 0.6) return desired;
+  const step = 0.35;
+  for (let t = 0.6; t < desired; t += step) {
+    const x = tx + dx * t;
+    const y = ty + dy * t;
+    const z = tz + dz * t;
+    for (const c of colliders) {
+      if (c.h + 0.45 < y) continue;
+      if (circleHitsCollider(x, z, clearance, c)) return Math.max(0.8, t - step);
+    }
+  }
+  return desired;
 }
 
 // pushCircleOut resolves a circle against oriented boxes and circles over several passes.
