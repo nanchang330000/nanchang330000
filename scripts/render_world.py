@@ -9,6 +9,7 @@ Usage:
   python3 scripts/render_world.py --out /tmp/world-shots tile:t_5_4 tile:t_7_4
   python3 scripts/render_world.py --out /tmp/world-shots landmark:lm_tengwangge
   python3 scripts/render_world.py --out /tmp/world-shots vehicle:vh_hongcheng_car interior:apt_1802
+  python3 scripts/render_world.py --out /tmp/world-shots site:apt_1802 --view street
   python3 scripts/render_world.py --out /tmp/world-shots all
 Requires: python playwright + chromium, or Node 22+ with system Chrome/Chromium
 (the CDP helper waits for the first rendered frame and rejects blank captures).
@@ -117,6 +118,12 @@ try {
     g.updateMatrixWorld(true);
     box.setFromObject(g);
     window.__stats = { box: box.getSize(new THREE.Vector3()).toArray() };
+  } else if (mode === 'site') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const built = mod.buildApartmentSite({ x: 0, z: 0, yaw: 0 });
+    target.add(built);
+    box.setFromObject(built);
+    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray() };
   } else {
     const mod = await import('/__bundle/landmarks.mjs');
     const g = mod.buildLandmark(id);
@@ -145,6 +152,18 @@ try {
     camera.updateProjectionMatrix();
     scene.add(camera);
     im.buildFirstPersonArms(camera);
+  } else if (mode === 'site') {
+    camera.fov = 46;
+    camera.near = 0.2;
+    camera.far = 400;
+    if (q.get('view') === 'street') {
+      camera.position.set(3.2, 2.0, -7.5);
+      camera.lookAt(-3.5, 12, 12);
+    } else {
+      camera.position.set(26, 24, -26);
+      camera.lookAt(-4, 11, 8);
+    }
+    camera.updateProjectionMatrix();
   } else {
     const center = box.getCenter(new THREE.Vector3());
     const span = box.getSize(new THREE.Vector3());
@@ -219,6 +238,7 @@ def main() -> int:
     ap.add_argument("--el", default="26")
     ap.add_argument("--focus", default="")
     ap.add_argument("--radius", default="")
+    ap.add_argument("--view", default="")
     ap.add_argument("shots", nargs="*", default=["all"])
     args = ap.parse_args()
 
@@ -234,12 +254,13 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
     bundle = tmp / "landmarks.mjs"
-    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior") for s in shots):
+    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site") for s in shots):
         entry = tmp / "entry.ts"
         entry.write_text(
             f'export {{ buildLandmark }} from {json.dumps(str(WEB / "src/game/landmarks.ts"))};\n'
             f'export {{ buildVehicleModel }} from {json.dumps(str(WEB / "src/game/vehicleModels.ts"))};\n'
             f'export {{ buildApartmentInterior, buildFirstPersonArms }} from {json.dumps(str(WEB / "src/game/interiorScene.ts"))};\n'
+            f'export {{ buildApartmentSite }} from {json.dumps(str(WEB / "src/game/residential.ts"))};\n'
         )
         subprocess.run(
             [str(ESBUILD), str(entry), "--bundle", "--format=esm",
@@ -255,6 +276,8 @@ def main() -> int:
     for shot in shots:
         mode, _, ident = shot.partition(":")
         params = f"mode={mode}&id={ident}&zoom={args.zoom}&az={args.az}&el={args.el}"
+        if args.view:
+            params += f"&view={args.view}"
         if args.focus:
             fx, fz = args.focus.split(",")
             params += f"&fx={fx}&fz={fz}&radius={args.radius or '60'}"

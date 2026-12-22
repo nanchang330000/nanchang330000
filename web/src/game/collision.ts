@@ -1,6 +1,7 @@
 import rawCollisionTable from '../../../content/landmark_colliders.json';
 import type { ContentPack, Landmark } from './contentTypes';
 import type { BoxCollider, CircleCollider, Collider } from './worldMath';
+import { spawnSiteProps } from './apartmentSite';
 
 const B = (x: number, z: number, w: number, d: number, h = 3, yaw?: number): BoxCollider =>
   (yaw === undefined ? { shape: 'box', x, z, w, d, h } : { shape: 'box', x, z, w, d, h, yaw });
@@ -70,6 +71,12 @@ export function propColliders(content: Pick<ContentPack, 'early_stalls' | 'night
     out.push(C(st.pos.x, st.pos.z, 0.45, 4));
   }
   const apt = content.apartments?.[0];
-  if (apt) out.push(B(apt.spawn.x - 6, apt.spawn.z + 14, 22, 16, 42));
+  if (apt) {
+    out.push(B(apt.spawn.x - 6, apt.spawn.z + 14, 22, 16, 42));
+    for (const p of spawnSiteProps(apt.spawn)) {
+      if (p.kind === 'lamp') out.push(C(p.x, p.z, p.r, p.h));
+      else out.push(B(p.x, p.z, p.w, p.d, p.h, p.yaw));
+    }
+  }
   return out;
 }

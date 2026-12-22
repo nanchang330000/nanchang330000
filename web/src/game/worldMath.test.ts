@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStand, circleOverlaps, compassLabel, distToSegment, hash2, inCrossing, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
+import { canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 function miniManifest(): Manifest {
@@ -115,5 +115,21 @@ describe('worldMath', () => {
 
   it('compassLabel maps yaw', () => {
     expect(typeof compassLabel(0)).toBe('string');
+  });
+
+  it('clampCameraBoom pulls in before walls and ignores low roofs or open air', () => {
+    const wall = [{ shape: 'box' as const, x: -5, z: 0, w: 2, d: 12, h: 20 }];
+    const dx = -0.95;
+    const dz = 0;
+    const dy = 0.32;
+    const blocked = clampCameraBoom(0, 1.7, 0, dx, dy, dz, 9, wall);
+    expect(blocked).toBeLessThan(4.2);
+    expect(blocked).toBeGreaterThan(2.4);
+    const low = [{ shape: 'box' as const, x: -5, z: 0, w: 2, d: 12, h: 1.2 }];
+    expect(clampCameraBoom(0, 1.7, 0, dx, dy, dz, 9, low)).toBe(9);
+    expect(clampCameraBoom(0, 1.7, 0, dx, dy, dz, 9, [])).toBe(9);
+    // a thin pole to the side of the boom must not pull the camera
+    const pole = [{ shape: 'circle' as const, x: -3, z: 4, r: 0.2, h: 5 }];
+    expect(clampCameraBoom(0, 1.7, 0, dx, dy, dz, 9, pole)).toBe(9);
   });
 });
