@@ -208,12 +208,17 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   const taxiMat = new THREE.MeshBasicMaterial({ color: 0xffdf7a, toneMapped: false });
 
   const n = cars.length;
+  const taxiIndices: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (cars[i].color === 0xd8b24a || cars[i].color === 0x2b6e5e) taxiIndices.push(i);
+  }
   const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, n);
   const cabins = new THREE.InstancedMesh(cabinGeo, cabinMat, n);
   const wheels = new THREE.InstancedMesh(wheelGeo, wheelMat, n);
   const heads = new THREE.InstancedMesh(headGeo, headMat, n);
   const tails = new THREE.InstancedMesh(tailGeo, tailMat, n);
-  const taxiSigns = new THREE.InstancedMesh(taxiSignGeo, taxiMat, n);
+  const taxiSigns = new THREE.InstancedMesh(taxiSignGeo, taxiMat, Math.max(1, taxiIndices.length));
+  taxiSigns.visible = taxiIndices.length > 0;
   bodies.castShadow = true;
   bodies.receiveShadow = true;
   bodies.frustumCulled = false;
@@ -235,11 +240,12 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   group.add(bodies, cabins, wheels, heads, tails, taxiSigns);
 
   const mat = new THREE.Matrix4();
-  const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const eul = new THREE.Euler();
   const scl = new THREE.Vector3();
+  const taxiSlot = new Int16Array(n).fill(-1);
+  taxiIndices.forEach((carIdx, slot) => { taxiSlot[carIdx] = slot; });
 
   const update = (elapsed: number) => {
     for (let i = 0; i < n; i++) {
@@ -256,14 +262,15 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
       bodies.setMatrixAt(i, mat);
       cabins.setMatrixAt(i, mat);
       wheels.setMatrixAt(i, mat);
-      taxiSigns.setMatrixAt(i, car.color === 0xd8b24a || car.color === 0x2b6e5e ? mat : zeroMat);
+      const tSlot = taxiSlot[i];
+      if (tSlot >= 0) taxiSigns.setMatrixAt(tSlot, mat);
       if (heads.visible) heads.setMatrixAt(i, mat);
       if (tails.visible) tails.setMatrixAt(i, mat);
     }
     bodies.instanceMatrix.needsUpdate = true;
     cabins.instanceMatrix.needsUpdate = true;
     wheels.instanceMatrix.needsUpdate = true;
-    taxiSigns.instanceMatrix.needsUpdate = true;
+    if (taxiSigns.visible) taxiSigns.instanceMatrix.needsUpdate = true;
     if (heads.visible) heads.instanceMatrix.needsUpdate = true;
     if (tails.visible) tails.instanceMatrix.needsUpdate = true;
   };

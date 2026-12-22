@@ -25,7 +25,7 @@ const INDEX_URL = `${BASE}index.html`;
 // API, WebSocket endpoints and the admin panel must always hit the network.
 const NEVER_CACHE = /(^|\/)(api|ws|admin)(\/|$)/;
 const ASSET_DESTINATIONS = new Set(['script', 'style', 'font', 'image', 'audio', 'video', 'track', 'worker', 'manifest']);
-const ASSET_PREFIXES = /^(assets|icons|voices|draco|world)\//;
+const ASSET_PREFIXES = /^(assets|icons|voices|draco|world|models)\//;
 
 function relativePath(pathname) {
   return pathname.startsWith(BASE) ? pathname.slice(BASE.length) : null;

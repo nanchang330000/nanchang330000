@@ -100,6 +100,13 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
     else if (mesh.material) mesh.material = convert(mesh.material);
     if (mesh.geometry && !mesh.geometry.attributes.normal) mesh.geometry.computeVertexNormals();
   });
+  for (const src of cache.keys()) {
+    const s = src as unknown as Record<string, { dispose?: () => void } | undefined>;
+    for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap', 'bumpMap']) {
+      s[k]?.dispose?.();
+    }
+    src.dispose();
+  }
   return group;
 }
 
