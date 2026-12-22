@@ -2,6 +2,15 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 城市与附近 150 米文字频道（2026-12-22）
+
+- 协议：复用 presence WebSocket（`/ws/v1/presence`）。客户端发送 `{t:"chat",scope:"city"|"nearby",body}`；服务端广播 `{t:"chat",scope,message:{id,from,nickname,uniform,scope,body,at}}`（`id` 为 `newID()`，`from/nickname/uniform` 取自认证连接，`at` 为毫秒时间戳）；发送方出错时返回 `{t:"chat_error",code:"rate_limited"|"invalid_param"|"sensitive"|"not_ready",message}`。
+- 投递语义：`city` 广播到所有房间的全部在线连接并回显发送者；`nearby` 仅投递给发送者所在房间中最近上报状态位于 150 米内的连接并回显发送者，发送者尚未上报状态时返回 `not_ready`，未上报状态的接收者跳过。
+- 校验与限流（`server/internal/server/chat.go`）：去首尾空白并把任意连续空白（含换行、制表符）折叠为单个空格；空消息或超过 80 个字符返回 `invalid_param`；命中 `hasSensitive` 返回 `sensitive`（消息「消息包含敏感词」）；每条连接 1.5 秒最多 1 条、每分钟最多 10 条，超限返回 `rate_limited`（消息「发送太快了，稍等一下」）；状态帧 40 Hz 限流保持不变。
+- 临时消息：聊天不做数据库持久化，仅内存实时转发；未新增 REST 路由或 OpenAPI 变更。
+- 客户端：`presence.ts` 新增 `ChatScope`、`ChatMessage`、`parsePresenceFrame` 纯解析器（含 `chat` / `chat_error`）与 `sendChat`（未连接返回 `false`）；`engine.ts` 透传 `onChat` / `onChatError` 并提供 `Engine.sendChat`；`session.ts` 保存最多 80 条去重消息与 `chatError`；新增 `ChatPanel.vue`（全城 / 附近标签、附近 150 米提示、80 字输入上限、连接未就绪禁用、错误横幅、未登录跳转登录），HUD 停靠栏新增「频道」入口，社交面板新增「城市频道」入口；发送成功时记录 `chat_sent` 埋点（含 `scope`）。
+- 验证：Go 新增 `chat_unit_test.go`（空白折叠 / 空消息 / 超长 / 敏感词、1.5 秒与每分钟限流窗口、150 米距离判定）与集成测试 `TestIntegrationChatChannels`（4 位居民同房间：A/B 相距 30 米、C 相距 500 米、D 未上报状态，验证全城送达 A/B/C、附近仅送达 A/B、敏感词与非法参数拒收、未上报状态返回 `not_ready`、连续两条触发 `rate_limited`）；Web 新增 `presence.test.ts`（帧解析与 `sendChat` 载荷 / 未连接保护）。`go test ./...`、`go vet -tags=integration ./...`、`npm run typecheck`、`npm run test -- --run`（31 文件 142 项）、`npm run build`、`python3 scripts/verify-content.py`（ids=161 landmarks=12 pois=60 voices=24 uniforms=15）与 `node scripts/budget-check.mjs` 均通过。`TestIntegrationChatChannels` 与既有 `TestPresenceBots` 已在本地 PostgreSQL 14 加最小 RESP 替身上真实执行通过（Docker daemon 不可用，完整真实 Redis 容器下仍需复跑）。
+
 ## 首屏地标 GLB 按需加载（2026-12-22）
 
 - 问题：`engine.ts` 启动时一次性 `Promise.all` 拉取 12 个地标 GLB（约 2.11 MB），首屏估算约 3.52 MB / 36 个请求，超过 3 MB 目标，且 `budget-check.mjs` 只统计入口与 manifest。

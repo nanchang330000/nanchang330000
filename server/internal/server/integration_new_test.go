@@ -547,3 +547,314 @@ func TestIntegrationFishingV2(t *testing.T) {
 		t.Errorf("fishing_weekly me unexpected: %v", me)
 	}
 }
+
+type chatTestMessage struct {
+	ID       string  `json:"id"`
+	From     string  `json:"from"`
+	Nickname string  `json:"nickname"`
+	Uniform  *string `json:"uniform"`
+	Scope    string  `json:"scope"`
+	Body     string  `json:"body"`
+	At       int64   `json:"at"`
+}
+
+type chatTestFrame struct {
+	Scope   string
+	Message chatTestMessage
+	Raw     []byte
+}
+
+type chatTestError struct {
+	Code    string
+	Message string
+}
+
+type chatTestConn struct {
+	conn   *websocket.Conn
+	line   string
+	chats  chan chatTestFrame
+	errs   chan chatTestError
+	peers  chan []wsPeer
+	closed chan struct{}
+}
+
+func dialChatTestConn(t *testing.T, env *testEnv, cookie string) *chatTestConn {
+	t.Helper()
+	wsURL := "ws" + strings.TrimPrefix(env.base, "http") + "/ws/v1/presence"
+	ctx, cancel := context.WithTimeout(env.ctx, 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Cookie": {cookie}}})
+	if err != nil {
+		t.Fatalf("dial presence: %v", err)
+	}
+	// The first frame is always welcome; read it synchronously so room
+	// assignment is known before the reader goroutine starts.
+	rctx, rcancel := context.WithTimeout(env.ctx, 3*time.Second)
+	_, data, err := conn.Read(rctx)
+	rcancel()
+	if err != nil {
+		t.Fatalf("read welcome: %v", err)
+	}
+	var welcome struct {
+		T    string `json:"t"`
+		Line string `json:"line"`
+	}
+	if json.Unmarshal(data, &welcome) != nil || welcome.T != "welcome" {
+		t.Fatalf("expected welcome frame, got %s", string(data))
+	}
+	cc := &chatTestConn{
+		conn:   conn,
+		line:   welcome.Line,
+		chats:  make(chan chatTestFrame, 32),
+		errs:   make(chan chatTestError, 16),
+		peers:  make(chan []wsPeer, 16),
+		closed: make(chan struct{}),
+	}
+	go func() {
+		defer close(cc.closed)
+		for {
+			_, data, err := conn.Read(env.ctx)
+			if err != nil {
+				return
+			}
+			var raw struct {
+				T       string          `json:"t"`
+				Scope   string          `json:"scope"`
+				Players []wsPeer        `json:"players"`
+				Code    string          `json:"code"`
+				Message json.RawMessage `json:"message"`
+			}
+			if json.Unmarshal(data, &raw) != nil {
+				continue
+			}
+			switch raw.T {
+			case "chat":
+				var m chatTestMessage
+				if json.Unmarshal(raw.Message, &m) == nil {
+					cc.chats <- chatTestFrame{Scope: raw.Scope, Message: m, Raw: append([]byte(nil), raw.Message...)}
+				}
+			case "chat_error":
+				var text string
+				_ = json.Unmarshal(raw.Message, &text)
+				cc.errs <- chatTestError{Code: raw.Code, Message: text}
+			case "peers":
+				select {
+				case cc.peers <- raw.Players:
+				default:
+				}
+			}
+		}
+	}()
+	return cc
+}
+
+func (cc *chatTestConn) sendRaw(t *testing.T, env *testEnv, payload any) {
+	t.Helper()
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal payload: %v", err)
+	}
+	wctx, cancel := context.WithTimeout(env.ctx, 2*time.Second)
+	defer cancel()
+	if err := cc.conn.Write(wctx, websocket.MessageText, raw); err != nil {
+		t.Fatalf("write payload: %v", err)
+	}
+}
+
+func (cc *chatTestConn) waitChat(t *testing.T, what string) chatTestFrame {
+	t.Helper()
+	select {
+	case f := <-cc.chats:
+		return f
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timeout waiting for chat frame (%s)", what)
+		return chatTestFrame{}
+	}
+}
+
+func (cc *chatTestConn) waitErr(t *testing.T, what string) chatTestError {
+	t.Helper()
+	select {
+	case e := <-cc.errs:
+		return e
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timeout waiting for chat_error (%s)", what)
+		return chatTestError{}
+	}
+}
+
+func (cc *chatTestConn) expectNoChat(t *testing.T, what string) {
+	t.Helper()
+	select {
+	case f := <-cc.chats:
+		t.Fatalf("unexpected chat frame (%s): %+v", what, f)
+	case <-time.After(350 * time.Millisecond):
+	}
+}
+
+func (cc *chatTestConn) waitPeersState(t *testing.T, wantIDs ...string) {
+	t.Helper()
+	deadline := time.After(3 * time.Second)
+	for {
+		select {
+		case players := <-cc.peers:
+			if len(wantIDs) == 0 {
+				return
+			}
+			seen := make(map[string]bool, len(players))
+			for _, p := range players {
+				seen[p.ID] = true
+			}
+			ok := true
+			for _, id := range wantIDs {
+				if !seen[id] {
+					ok = false
+				}
+			}
+			if ok {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("timeout waiting for peers state with %v", wantIDs)
+			return
+		}
+	}
+}
+
+func chatTestCookie(t *testing.T, env *testEnv, c *http.Client) string {
+	t.Helper()
+	u, _ := url.Parse(env.base)
+	for _, ck := range c.Jar.Cookies(u) {
+		if ck.Name == "nc_sid" {
+			return "nc_sid=" + ck.Value
+		}
+	}
+	t.Fatal("missing nc_sid session cookie")
+	return ""
+}
+
+func TestIntegrationChatChannels(t *testing.T) {
+	env := newTestEnv(t)
+	names := []string{"聊天甲", "聊天乙", "聊天丙", "聊天丁"}
+	clients := make([]*http.Client, len(names))
+	rids := make([]string, len(names))
+	cookies := make([]string, len(names))
+	for i, nick := range names {
+		c := env.newClient(t)
+		clients[i] = c
+		r := env.register(t, c, fmt.Sprintf("chat_%d", i), nick, fmt.Sprintf("10.3.0.%d", i+1), nil)
+		mustStatus(t, "register chat resident", r, 201)
+		rids[i] = r.body["profile"].(map[string]any)["account"].(map[string]any)["id"].(string)
+		cookies[i] = chatTestCookie(t, env, c)
+	}
+	a := dialChatTestConn(t, env, cookies[0])
+	b := dialChatTestConn(t, env, cookies[1])
+	c := dialChatTestConn(t, env, cookies[2])
+	d := dialChatTestConn(t, env, cookies[3])
+	all := []*chatTestConn{a, b, c, d}
+	defer func() {
+		for _, cc := range all {
+			_ = cc.conn.Close(websocket.StatusNormalClosure, "")
+		}
+	}()
+	for _, cc := range []*chatTestConn{a, b, c, d} {
+		if cc.line != a.line {
+			t.Fatalf("expected all chat clients on the same line, got %q vs %q", cc.line, a.line)
+		}
+	}
+
+	// A and B stand 30 m apart, C stands 500 m from A, D reports no state.
+	a.sendRaw(t, env, map[string]any{"t": "state", "x": 2350.0, "y": 0, "z": 1900.0, "yaw": 0.0, "anim": "idle"})
+	b.sendRaw(t, env, map[string]any{"t": "state", "x": 2380.0, "y": 0, "z": 1900.0, "yaw": 0.0, "anim": "idle"})
+	c.sendRaw(t, env, map[string]any{"t": "state", "x": 2350.0, "y": 0, "z": 2400.0, "yaw": 0.0, "anim": "idle"})
+	a.waitPeersState(t, rids[1])
+	b.waitPeersState(t, rids[0])
+	c.waitPeersState(t)
+
+	// 1. city chat from A reaches A (echo), B and C across the channel.
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "  全城你好\n  大家好 "})
+	fa := a.waitChat(t, "city echo to A")
+	fb := b.waitChat(t, "city to B")
+	fc := c.waitChat(t, "city to C")
+	for _, f := range []chatTestFrame{fa, fb, fc} {
+		if f.Scope != "city" || f.Message.Scope != "city" {
+			t.Errorf("city frame scope = %q/%q, want city", f.Scope, f.Message.Scope)
+		}
+		if f.Message.Body != "全城你好 大家好" {
+			t.Errorf("city body = %q, want normalized body", f.Message.Body)
+		}
+		if f.Message.From != rids[0] || f.Message.Nickname != "聊天甲" {
+			t.Errorf("city sender = (%q, %q), want (%q, 聊天甲)", f.Message.From, f.Message.Nickname, rids[0])
+		}
+		if f.Message.ID == "" || f.Message.ID != fa.Message.ID || f.Message.At <= 0 {
+			t.Errorf("city message id/at unexpected: id=%q at=%d", f.Message.ID, f.Message.At)
+		}
+		if !strings.Contains(string(f.Raw), `"uniform"`) {
+			t.Errorf("chat message missing uniform field: %s", string(f.Raw))
+		}
+	}
+
+	// 2. nearby chat from A reaches A and B but not C (same room, 500 m away).
+	time.Sleep(1600 * time.Millisecond)
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "nearby", "body": "附近你好"})
+	na := a.waitChat(t, "nearby echo to A")
+	nb := b.waitChat(t, "nearby to B")
+	for _, f := range []chatTestFrame{na, nb} {
+		if f.Scope != "nearby" || f.Message.Scope != "nearby" || f.Message.Body != "附近你好" {
+			t.Errorf("nearby frame unexpected: scope=%q/%q body=%q", f.Scope, f.Message.Scope, f.Message.Body)
+		}
+	}
+	c.expectNoChat(t, "nearby to far client C")
+
+	// 3. sensitive word is rejected and reaches nobody.
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "你这个 傻逼"})
+	e := a.waitErr(t, "sensitive rejection")
+	if e.Code != "sensitive" || e.Message != "消息包含敏感词" {
+		t.Errorf("sensitive error = %+v, want sensitive/消息包含敏感词", e)
+	}
+	for name, cc := range map[string]*chatTestConn{"A": a, "B": b, "C": c} {
+		cc.expectNoChat(t, "sensitive message must not broadcast to "+name)
+	}
+
+	// 4. invalid, empty and unknown-scope bodies are rejected with invalid_param.
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "  \n\t "})
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": strings.Repeat("字", 81)})
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "world", "body": "你好"})
+	for _, what := range []string{"empty body", "overlong body", "unknown scope"} {
+		e := a.waitErr(t, what)
+		if e.Code != "invalid_param" {
+			t.Errorf("%s error code = %q, want invalid_param", what, e.Code)
+		}
+	}
+	a.expectNoChat(t, "invalid messages must not broadcast")
+
+	// 5. sender without a state frame cannot use nearby chat.
+	d.sendRaw(t, env, map[string]any{"t": "chat", "scope": "nearby", "body": "我还没定位"})
+	e = d.waitErr(t, "nearby without state")
+	if e.Code != "not_ready" {
+		t.Errorf("not_ready error code = %q, want not_ready", e.Code)
+	}
+	a.expectNoChat(t, "not_ready nearby must not broadcast")
+	b.expectNoChat(t, "not_ready nearby must not broadcast")
+	c.expectNoChat(t, "not_ready nearby must not broadcast")
+
+	// 6. two rapid messages: first accepted, second rate limited.
+	time.Sleep(1600 * time.Millisecond)
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "第一条"})
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "第二条"})
+	rapid := a.waitChat(t, "first rapid message echo")
+	if rapid.Message.Body != "第一条" {
+		t.Errorf("first rapid message body = %q, want 第一条", rapid.Message.Body)
+	}
+	e = a.waitErr(t, "second rapid message")
+	if e.Code != "rate_limited" || e.Message != "发送太快了，稍等一下" {
+		t.Errorf("rate limit error = %+v, want rate_limited/发送太快了，稍等一下", e)
+	}
+	for name, cc := range map[string]*chatTestConn{"B": b, "C": c} {
+		f := cc.waitChat(t, "first rapid message to "+name)
+		if f.Message.Body != "第一条" {
+			t.Errorf("first rapid broadcast to %s body = %q, want 第一条", name, f.Message.Body)
+		}
+		cc.expectNoChat(t, "rate limited message must not broadcast to "+name)
+	}
+}

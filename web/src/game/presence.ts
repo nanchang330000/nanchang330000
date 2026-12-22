@@ -12,6 +12,20 @@ export interface PeerState {
   anim: string;
 }
 
+export type ChatScope = 'city' | 'nearby';
+
+export interface ChatMessage {
+  id: string;
+  from: string;
+  nickname: string;
+  uniform: string | null;
+  scope: ChatScope;
+  body: string;
+  at: number;
+}
+
+export type ChatErrorCode = 'rate_limited' | 'invalid_param' | 'sensitive' | 'not_ready';
+
 export type PresenceStatus = 'connecting' | 'connected' | 'disconnected' | 'room_full' | 'banned' | 'replaced' | 'disabled';
 
 export interface PresenceCallbacks {
@@ -19,7 +33,76 @@ export interface PresenceCallbacks {
   onStatus(status: PresenceStatus): void;
   onEvent(kind: string, phase: string, durationS: number): void;
   onSocial?(kind: string, data: Record<string, unknown>): void;
+  onChat?(msg: ChatMessage): void;
+  onChatError?(code: string, message: string): void;
 }
+
+export type PresenceFrame =
+  | { t: 'welcome' }
+  | { t: 'peers'; players: PeerState[] }
+  | { t: 'event'; kind: string; phase: string; durationS: number }
+  | { t: 'social'; kind: string; data: Record<string, unknown> }
+  | { t: 'error'; code: string }
+  | { t: 'chat'; message: ChatMessage }
+  | { t: 'chat_error'; code: string; message: string };
+
+/** Parse one server frame from the presence socket. Returns null for frames the client ignores. */
+export function parsePresenceFrame(input: unknown): PresenceFrame | null {
+  let msg: Record<string, unknown>;
+  if (typeof input === 'string') {
+    try {
+      const parsed = JSON.parse(input);
+      if (!parsed || typeof parsed !== 'object') return null;
+      msg = parsed as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  } else if (input && typeof input === 'object') {
+    msg = input as Record<string, unknown>;
+  } else {
+    return null;
+  }
+
+  if (msg.t === 'welcome') return { t: 'welcome' };
+  if (msg.t === 'peers' && Array.isArray(msg.players)) return { t: 'peers', players: msg.players as PeerState[] };
+  if (msg.t === 'event' && typeof msg.kind === 'string' && msg.kind) {
+    return { t: 'event', kind: msg.kind, phase: typeof msg.phase === 'string' ? msg.phase : '', durationS: Number(msg.duration_s) || 0 };
+  }
+  if (msg.t === 'social' && typeof msg.kind === 'string' && msg.kind) {
+    return { t: 'social', kind: msg.kind, data: msg };
+  }
+  if (msg.t === 'error' && typeof msg.code === 'string') return { t: 'error', code: msg.code };
+  if (msg.t === 'chat' && msg.message && typeof msg.message === 'object') {
+    const m = msg.message as Record<string, unknown>;
+    const scope: ChatScope | null = m.scope === 'city' ? 'city' : m.scope === 'nearby' ? 'nearby' : null;
+    if (!scope || typeof m.id !== 'string' || typeof m.from !== 'string' || typeof m.nickname !== 'string' || typeof m.body !== 'string') {
+      return null;
+    }
+    return {
+      t: 'chat',
+      message: {
+        id: m.id,
+        from: m.from,
+        nickname: m.nickname,
+        uniform: typeof m.uniform === 'string' ? m.uniform : null,
+        scope,
+        body: m.body,
+        at: Number(m.at) || 0,
+      },
+    };
+  }
+  if (msg.t === 'chat_error' && typeof msg.code === 'string') {
+    return { t: 'chat_error', code: msg.code, message: typeof msg.message === 'string' ? msg.message : '' };
+  }
+  return null;
+}
+
+/** Wire payload for a chat frame; exported so tests can assert the exact shape. */
+export function chatPayload(scope: ChatScope, body: string): string {
+  return JSON.stringify({ t: 'chat', scope, body });
+}
+
+const WS_OPEN = 1;
 
 export class PresenceClient {
   private ws: WebSocket | null = null;
@@ -45,18 +128,22 @@ export class PresenceClient {
     this.ws = ws;
     ws.onopen = () => { this.connectedAt = Date.now(); };
     ws.onmessage = (ev) => {
-      let msg: { t?: string; players?: PeerState[]; code?: string; kind?: string; phase?: string; duration_s?: number } & Record<string, unknown>;
-      try { msg = JSON.parse(String(ev.data)); } catch { return; }
-      if (msg.t === 'welcome') {
+      const frame = parsePresenceFrame(String(ev.data));
+      if (!frame) return;
+      if (frame.t === 'welcome') {
         this.retry = 0;
         this.callbacks.onStatus('connected');
-      } else if (msg.t === 'peers' && Array.isArray(msg.players)) {
-        this.callbacks.onPeers(msg.players);
-      } else if (msg.t === 'event' && msg.kind) {
-        this.callbacks.onEvent(msg.kind, msg.phase || '', Number(msg.duration_s) || 0);
-      } else if (msg.t === 'social' && msg.kind) {
-        this.callbacks.onSocial?.(msg.kind, msg);
-      } else if (msg.t === 'error' && msg.code === 'room_full') {
+      } else if (frame.t === 'peers') {
+        this.callbacks.onPeers(frame.players);
+      } else if (frame.t === 'event') {
+        this.callbacks.onEvent(frame.kind, frame.phase, frame.durationS);
+      } else if (frame.t === 'social') {
+        this.callbacks.onSocial?.(frame.kind, frame.data);
+      } else if (frame.t === 'chat') {
+        this.callbacks.onChat?.(frame.message);
+      } else if (frame.t === 'chat_error') {
+        this.callbacks.onChatError?.(frame.code, frame.message);
+      } else if (frame.t === 'error' && frame.code === 'room_full') {
         this.stopped = true;
         this.callbacks.onStatus('room_full');
       }
@@ -93,8 +180,15 @@ export class PresenceClient {
     vehicle: string | null; uniform: string | null;
     appearance: Record<string, string>; accessories: string[];
   }): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (!this.ws || this.ws.readyState !== WS_OPEN) return;
     this.ws.send(JSON.stringify({ t: 'state', ...state }));
+  }
+
+  /** Send a chat frame; returns false when the socket is not open. */
+  sendChat(scope: ChatScope, body: string): boolean {
+    if (!this.ws || this.ws.readyState !== WS_OPEN) return false;
+    this.ws.send(chatPayload(scope, body));
+    return true;
   }
 
   close(): void {

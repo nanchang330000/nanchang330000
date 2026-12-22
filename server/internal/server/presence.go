@@ -116,6 +116,7 @@ type presenceClient struct {
 	closed   bool
 	lastMsg  time.Time
 	msgCount int
+	chatRate chatRateLimiter
 }
 
 // trySend enqueues a frame without blocking. Holding mu guarantees the
@@ -480,8 +481,17 @@ func (s *Server) handlePresence(c *gin.Context) {
 			Uniform     *string           `json:"uniform"`
 			Appearance  map[string]string `json:"appearance"`
 			Accessories []string          `json:"accessories"`
+			Scope       string            `json:"scope"`
+			Body        string            `json:"body"`
 		}
-		if json.Unmarshal(data, &m) != nil || m.T != "state" {
+		if json.Unmarshal(data, &m) != nil {
+			continue
+		}
+		if m.T == "chat" {
+			s.handlePresenceChat(client, m.Scope, m.Body)
+			continue
+		}
+		if m.T != "state" {
 			continue
 		}
 		now := time.Now()

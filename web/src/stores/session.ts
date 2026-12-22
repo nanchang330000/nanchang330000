@@ -5,6 +5,7 @@ import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotsp
 import { eventWindow } from '../game/events';
 import { betterFishingQuality, cstDayString, dailyFishingPool } from '../game/fishing';
 import { collectJournalSpots, journalProgress, journalReward, journalTitleFor, preferredTitle } from '../game/journal';
+import type { ChatMessage } from '../game/presence';
 import { DEFAULT_APPEARANCE, normalizeAppearance, type AvatarAppearance } from '../game/appearance';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
@@ -55,6 +56,12 @@ export interface MinigameResult {
   quest_completed?: string;
   catches?: FishingRoundCatch[];
   collection?: { caught_count: number; total: number };
+}
+
+export interface ChatErrorState {
+  code: string;
+  message: string;
+  at: number;
 }
 
 export interface Toast {
@@ -120,6 +127,8 @@ export const useSessionStore = defineStore('session', {
     league: null as LeagueData | null,
     passData: null as PassData | null,
     mails: [] as MailItem[],
+    chatMessages: [] as ChatMessage[],
+    chatError: null as ChatErrorState | null,
     leaderboardsAt: 0,
     booted: false,
   }),
@@ -202,6 +211,17 @@ export const useSessionStore = defineStore('session', {
     },
     dismissAnnouncement(id: string): void {
       this.dismissedAnnouncements.push(id);
+    },
+    pushChatMessage(msg: ChatMessage): void {
+      if (!msg.id || this.chatMessages.some((m) => m.id === msg.id)) return;
+      this.chatMessages.push(msg);
+      if (this.chatMessages.length > 80) this.chatMessages = this.chatMessages.slice(-80);
+    },
+    setChatError(code: string, message: string): void {
+      this.chatError = { code, message, at: Date.now() };
+    },
+    clearChatError(): void {
+      this.chatError = null;
     },
 
     defaultGuestState(): GuestState {

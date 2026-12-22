@@ -5,7 +5,7 @@ import { waypointTarget } from './game/collision';
 import { Engine, type MinimapState, type PromptInfo, type ScreenPeer } from './game/engine';
 import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/atmosphere';
 import type { DignityZone } from './game/contentTypes';
-import type { PresenceStatus } from './game/presence';
+import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
 import MapPanel from './components/MapPanel.vue';
 import QuestPanel from './components/QuestPanel.vue';
@@ -30,6 +30,7 @@ import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
 import MailPanel from './components/MailPanel.vue';
 import SocialPanel from './components/SocialPanel.vue';
+import ChatPanel from './components/ChatPanel.vue';
 import CreatorPanel from './components/CreatorPanel.vue';
 import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
@@ -390,6 +391,15 @@ function handleSocial(kind: string, data: Record<string, unknown>): void {
   }
 }
 
+function handleChatSend(scope: ChatScope, body: string): void {
+  const ok = engine.value?.sendChat(scope, body) ?? false;
+  if (!ok) {
+    store.toast('实时连接未就绪，请稍后再试', 'warn');
+    return;
+  }
+  store.track('chat_sent', { scope });
+}
+
 async function acceptRideInvite(): Promise<void> {
   const inv = ui.rideInvite;
   if (!inv) return;
@@ -457,6 +467,11 @@ async function startEngine(): Promise<void> {
       store.toast('已到达 ' + label, 'success');
     },
     onSocial: (kind, data) => handleSocial(kind, data),
+    onChat: (msg) => { store.pushChatMessage(msg); },
+    onChatError: (code, message) => {
+      store.setChatError(code, message);
+      store.toast(message || '消息发送失败', 'warn');
+    },
     onWorldEvent: (kind, phase, durationS) => {
       if (kind === 'fireworks') {
         engine.value?.previewFireworks(durationS || 10);
@@ -763,6 +778,10 @@ window.addEventListener('beforeunload', handleUnload);
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.8 5.5-4.8s5 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.4.1 4.3 1.6 4.7 4.1"/></svg>
             <span>社交</span><kbd>F</kbd>
           </button>
+          <button class="dock-btn" @click="openPanel('chat')" title="全城与附近 150 米频道">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 3 13.5v-8Z"/><path d="M8 7.5h8M8 11h5"/></svg>
+            <span>频道</span>
+          </button>
           <button class="dock-btn" @click="openPanel('mail')" title="信箱">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>
             <span>信箱</span><kbd>N</kbd>
@@ -819,6 +838,7 @@ window.addEventListener('beforeunload', handleUnload);
       <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MailPanel v-else-if="ui.panel === 'mail'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <SocialPanel v-else-if="ui.panel === 'social'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+      <ChatPanel v-else-if="ui.panel === 'chat'" :connected="ui.presence === 'connected'" @close="closePanel" @open-panel="(p) => openPanel(p)" @send="handleChatSend" />
       <CreatorPanel v-else-if="ui.panel === 'creator'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <CruiseOverlay v-else-if="ui.panel === 'cruise' && (ui.payload as any)?.dock" :dock="(ui.payload as any).dock" :cruise="(ui.payload as any).cruise" @close="closePanel" @arrived="onMetroArrived" />
       <EventCalendarPanel v-else-if="ui.panel === 'calendar'" @close="closePanel" @waypoint="onCalendarWaypoint" />
