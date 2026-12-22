@@ -70,6 +70,7 @@ export interface EngineCallbacks {
   onChat?(msg: ChatMessage): void;
   onChatError?(code: string, message: string): void;
   onLocation?(loc: { x: number; z: number; yaw: number }): void;
+  onTourChange?(active: boolean): void;
 }
 
 interface TileVisual {
@@ -121,6 +122,7 @@ export class Engine {
   private tiles = new Map<string, TileVisual>();
   private loadingTiles = new Set<string>();
   private staticColliders: Collider[] = [];
+  private staticColliderIndex: ColliderIndex | null = null;
 
   private player = new THREE.Group();
   private avatar: Avatar | null = null;
@@ -146,6 +148,8 @@ export class Engine {
   private waterTex: THREE.CanvasTexture | null = null;
   private waterMat: THREE.MeshPhongMaterial | null = null;
   private riverReflections: RiverReflections | null = null;
+  private pendingMarkers: { x: number; z: number; color: number; radius: number }[] = [];
+  private markerMeshes: THREE.InstancedMesh[] = [];
   private groundMat: THREE.MeshLambertMaterial | null = null;
   private roadMats: Record<string, THREE.MeshLambertMaterial> = {};
   private sky: THREE.Mesh | null = null;
@@ -178,6 +182,7 @@ export class Engine {
   private highFpsWindows = 0;
   private presenceSuspended = false;
   private gltfLoader: GLTFLoader | null = null;
+  private dracoLoader: DRACOLoader | null = null;
   private pos = { x: 0, z: 0 };
   private yaw = 0;
   private camYaw = 0;
@@ -204,6 +209,10 @@ export class Engine {
   private cityTraffic: CityTraffic | null = null;
   private activeVehicleKey = '';
   private moving = false;
+  private curSpeed = 0;
+  private lastMoveDir = { x: 0, z: 1 };
+  private baseFov = 62;
+  private camTarget = new THREE.Vector3();
 
   private interactables: Interactable[] = [];
   private nearest: Interactable | null = null;
@@ -225,7 +234,7 @@ export class Engine {
   private dignitySince = 0;
   private crossingCheckAt = 0;
   private fountain = { inRadiusSince: 0, attendedKey: '', hint: '', announced: false };
-  private flag = { dwellStart: 0, watchedKey: '' };
+  private flag = { dwellStart: 0, watchedKey: '', announced: false };
   private eventCheckAt = 0;
   private streamAt = 0;
   private minimapAt = 0;
@@ -278,19 +287,20 @@ export class Engine {
     this.setQuality(this.store.saveState?.settings.quality ?? 'auto');
     this.setTimeOfDay(normalizeTimeOfDay(this.store.saveState?.settings.timeOfDay ?? this.timeOfDay));
     this.lastT = performance.now();
-    const loop = (t: number) => {
-      if (this.disposed) return;
-      const dt = Math.min(0.05, Math.max(0.001, (t - this.lastT) / 1000));
-      this.lastT = t;
-      this.update(dt, t);
-      if (this.shouldUseBloom() && this.postFx) this.postFx.render();
-      else this.renderer.render(this.scene, this.camera);
-      this.raf = requestAnimationFrame(loop);
-    };
-    this.raf = requestAnimationFrame(loop);
+    this.raf = requestAnimationFrame(this.loop);
     this.prewarm();
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
   }
+
+  private loop = (t: number): void => {
+    if (this.disposed) return;
+    const dt = Math.min(0.05, Math.max(0.001, (t - this.lastT) / 1000));
+    this.lastT = t;
+    this.update(dt, t);
+    if (this.shouldUseBloom() && this.postFx) this.postFx.render();
+    else this.renderer.render(this.scene, this.camera);
+    this.raf = requestAnimationFrame(this.loop);
+  };
 
   /**
    * Swap in Blender-authored GLBs as the player approaches; procedural models
@@ -319,7 +329,10 @@ export class Engine {
         hooks.fountainJets.visible = false;
       }
       const current = this.landmarkGroups.get(id);
-      if (current) this.scene.remove(current);
+      if (current) {
+        this.scene.remove(current);
+        this.disposeObject(current, false);
+      }
       const mats = new Set<THREE.MeshStandardMaterial>();
       model.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
@@ -354,8 +367,32 @@ export class Engine {
       tile.trees?.forEach((m) => m.dispose());
       tile.treePits?.dispose();
       tile.props?.meshes.forEach((m) => m.dispose());
+      tile.lamps?.pole.dispose();
+      tile.lamps?.glow.geometry.dispose();
+      tile.shopfronts?.geometry.dispose();
     }
     this.tiles.clear();
+    for (const group of this.landmarkGroups.values()) {
+      this.scene.remove(group);
+      this.disposeObject(group, false);
+    }
+    this.landmarkGroups.clear();
+    this.landmarkMats.clear();
+    if (this.vehicleMesh) {
+      this.scene.remove(this.vehicleMesh);
+      this.disposeObject(this.vehicleMesh);
+      this.vehicleMesh = null;
+      this.vehicleNightRig = null;
+      this.vehicleHeadlight = null;
+    }
+    if (this.cockpitMesh) {
+      this.camera.remove(this.cockpitMesh);
+      this.disposeObject(this.cockpitMesh);
+      this.cockpitMesh = null;
+    }
+    this.dracoLoader?.dispose();
+    this.dracoLoader = null;
+    this.gltfLoader = null;
     for (const m of this.landuseTrees) {
       this.scene.remove(m);
       m.dispose();
@@ -392,6 +429,12 @@ export class Engine {
       this.riverReflections.dispose();
       this.riverReflections = null;
     }
+    for (const m of this.markerMeshes) {
+      this.scene.remove(m);
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
+    this.markerMeshes = [];
     this.postFx?.dispose();
     this.postFx = null;
     this.envTex?.dispose();
@@ -565,8 +608,6 @@ export class Engine {
     if (this.lampGlowMat) this.lampGlowMat.opacity = p.lampOpacity;
     for (const strip of this.bridgeStrips) {
       strip.visible = p.bridgeStripVisible;
-      const mat = strip.material as THREE.MeshBasicMaterial;
-      if (mat.color) mat.color.multiplyScalar(1); // keep hue; bloom controls apparent glow
     }
     for (const bm of this.bridgeMats) {
       if (this.timeOfDay === 'day') bm.mat.color.setHex(bm.day);
@@ -1026,6 +1067,7 @@ export class Engine {
       x: siteApt.spawn.x, z: siteApt.spawn.z, radius: 8, data: { apartment: homeApt },
     });
 
+    this.flushMarkers();
     // ambient river life: sailboats, wupeng boats and circling river gulls
     this.riverLife = buildRiverLife(this.manifest);
     this.scene.add(this.riverLife.group);
@@ -1038,6 +1080,7 @@ export class Engine {
 
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     this.staticColliders.push(...propColliders(this.content));
+    this.staticColliderIndex = buildColliderIndex(this.staticColliders, 32);
 
     // field journal: proximity discovery runs in update(); collect the spots once the world is built
     this.journalSpots = collectJournalSpots(this.content, this.manifest);
@@ -1172,20 +1215,48 @@ export class Engine {
   }
 
   private addMarker(x: number, z: number, color: number, radius: number): void {
-    const outer = Math.max(2.2, radius * 0.92);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(outer, outer + Math.max(0.22, outer * 0.06), 36),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.set(x, 0.09, z);
-    const disc = new THREE.Mesh(
-      new THREE.CircleGeometry(outer, 28),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.08, depthWrite: false }),
-    );
-    disc.rotation.x = -Math.PI / 2;
-    disc.position.set(x, 0.085, z);
-    this.scene.add(ring, disc);
+    this.pendingMarkers.push({ x, z, color, radius });
+  }
+
+  private flushMarkers(): void {
+    const items = this.pendingMarkers;
+    this.pendingMarkers = [];
+    if (items.length === 0) return;
+    // Batch all POI ground markers into 2 instanced meshes (ring + center disc).
+    const ringGeo = new THREE.RingGeometry(0.94, 1.0, 32);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+    const ringInst = new THREE.InstancedMesh(ringGeo, ringMat, items.length);
+
+    const discGeo = new THREE.CircleGeometry(0.94, 24);
+    discGeo.rotateX(-Math.PI / 2);
+    const discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false });
+    const discInst = new THREE.InstancedMesh(discGeo, discMat, items.length);
+
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    items.forEach((it, i) => {
+      const outer = Math.max(2.2, it.radius * 0.92);
+      const scale = outer + Math.max(0.22, outer * 0.06);
+      dummy.position.set(it.x, 0.09, it.z);
+      dummy.scale.set(scale, 1, scale);
+      dummy.updateMatrix();
+      ringInst.setMatrixAt(i, dummy.matrix);
+      dummy.position.set(it.x, 0.085, it.z);
+      dummy.updateMatrix();
+      discInst.setMatrixAt(i, dummy.matrix);
+      col.setHex(it.color);
+      ringInst.setColorAt(i, col);
+      discInst.setColorAt(i, col);
+    });
+    ringInst.instanceMatrix.needsUpdate = true;
+    discInst.instanceMatrix.needsUpdate = true;
+    if (ringInst.instanceColor) ringInst.instanceColor.needsUpdate = true;
+    if (discInst.instanceColor) discInst.instanceColor.needsUpdate = true;
+    ringInst.computeBoundingSphere();
+    discInst.computeBoundingSphere();
+    this.scene.add(ringInst, discInst);
+    this.markerMeshes.push(ringInst, discInst);
   }
 
   private initPlayer(): void {
@@ -1278,6 +1349,7 @@ export class Engine {
   private rebuildVehicleMesh(): void {
     if (this.vehicleMesh) {
       this.scene.remove(this.vehicleMesh);
+      this.disposeObject(this.vehicleMesh);
       this.vehicleMesh = null;
       this.vehicleNightRig = null;
       this.vehicleHeadlight = null;
@@ -1362,6 +1434,7 @@ export class Engine {
     this.scene.add(g);
     if (this.cockpitMesh) {
       this.camera.remove(this.cockpitMesh);
+      this.disposeObject(this.cockpitMesh);
       this.cockpitMesh = null;
     }
     const cockpit = buildFirstPersonCockpit(this.vehicleKind, v?.id);
@@ -1393,7 +1466,10 @@ export class Engine {
       case 'KeyN': this.cb.onOpenPanel('mail'); break;
       case 'KeyF': this.cb.onOpenPanel('social'); break;
       case 'KeyT': this.cb.onOpenPanel('creator'); break;
-      case 'Escape': this.cb.onOpenPanel('settings'); break;
+      case 'Escape':
+        if (this.tour.active) this.stopTour();
+        else this.cb.onOpenPanel('settings');
+        break;
       default: break;
     }
   };
@@ -1448,6 +1524,17 @@ export class Engine {
     this.camera.updateProjectionMatrix();
   };
 
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  };
+  private onContextRestored = (): void => {
+    if (this.disposed || this.raf) return;
+    this.lastT = performance.now();
+    this.raf = requestAnimationFrame(this.loop);
+  };
+
   private bindInput(): void {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -1457,6 +1544,8 @@ export class Engine {
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: true });
     this.canvas.addEventListener('click', this.onCanvasClick);
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     window.addEventListener('resize', this.onResize);
   }
@@ -1470,6 +1559,8 @@ export class Engine {
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('click', this.onCanvasClick);
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     window.removeEventListener('resize', this.onResize);
     if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
@@ -1485,19 +1576,30 @@ export class Engine {
       const draco = new DRACOLoader();
       draco.setDecoderPath(`${import.meta.env.BASE_URL}draco/`);
       loader.setDRACOLoader(draco);
+      this.dracoLoader = draco;
       this.gltfLoader = loader;
     }
     return this.gltfLoader;
   }
 
-  private disposeObject(obj: THREE.Object3D): void {
+  private disposeMaterial(mat: THREE.Material, disposeTextures: boolean): void {
+    if (disposeTextures) {
+      const rec = mat as unknown as Record<string, { dispose?: () => void } | undefined>;
+      for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap', 'bumpMap']) {
+        rec[k]?.dispose?.();
+      }
+    }
+    mat.dispose();
+  }
+
+  private disposeObject(obj: THREE.Object3D, disposeTextures = true): void {
     obj.traverse((child) => {
       const mesh = child as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.geometry?.dispose();
       const mat = mesh.material as THREE.Material | THREE.Material[];
-      if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-      else mat?.dispose();
+      if (Array.isArray(mat)) mat.forEach((m) => this.disposeMaterial(m, disposeTextures));
+      else if (mat) this.disposeMaterial(mat, disposeTextures);
     });
   }
 
@@ -2010,8 +2112,9 @@ export class Engine {
 
   /** Colliders near a point: static props/landmarks, loaded tile buildings and trees, plus the parked vehicle. */
   private nearbyColliders(x: number, z: number, includeVehicle = true): Collider[] {
-    const out: Collider[] = [];
-    for (const c of this.staticColliders) out.push(c);
+    const out: Collider[] = this.staticColliderIndex
+      ? this.staticColliderIndex.query(x, z, 2)
+      : [...this.staticColliders];
     const size = this.manifest.tile_size_m;
     const pc = Math.floor(x / size);
     const pr = Math.floor(z / size);
@@ -2165,11 +2268,14 @@ export class Engine {
     this.tour.startedAt = performance.now();
     this.tour.manualPhase = -1;
     if (this.cockpitMesh) this.cockpitMesh.visible = false;
+    this.cb.onTourChange?.(true);
   }
 
   stopTour(): void {
+    if (!this.tour.active && this.tour.manualPhase === -1) return;
     this.tour.active = false;
     this.tour.manualPhase = -1;
+    this.cb.onTourChange?.(false);
   }
 
   toggleTour(): boolean {
@@ -2404,13 +2510,14 @@ export class Engine {
         }
       } else {
         this.fountain.inRadiusSince = 0;
-        this.fountain.announced = false;
         if (win.dayMatches && win.startsInMs > 0 && win.startsInMs <= 5 * 60 * 1000) {
           hint = `秋水广场喷泉 ${formatCountdown(win.startsInMs)} 后开始`;
           if (!this.fountain.announced) {
             this.fountain.announced = true;
             this.playVoiceById('voice_event_01');
           }
+        } else {
+          this.fountain.announced = false;
         }
       }
     } else {
@@ -2458,7 +2565,10 @@ export class Engine {
       const lm = this.content.landmarks.find((l) => l.id === flagEv.landmark_id);
       const near = lm ? dist(this.pos.x, this.pos.z, lm.pos.x, lm.pos.z) <= flagEv.radius_m : false;
       if (win.active && near) {
-        if (!flagActive) this.playVoiceById('voice_event_03');
+        if (!this.flag.announced) {
+          this.flag.announced = true;
+          this.playVoiceById('voice_event_03');
+        }
         flagActive = true;
         const key = `${flagEv.id}:${win.startsAt.toISOString().slice(0, 10)}`;
         if (!this.flag.dwellStart) this.flag.dwellStart = Date.now();
@@ -2468,9 +2578,11 @@ export class Engine {
         }
       } else {
         this.flag.dwellStart = 0;
+        this.flag.announced = false;
       }
     } else {
       this.flag.dwellStart = 0;
+      this.flag.announced = false;
     }
     this.cb.onFlagWindow(flagActive);
   }
@@ -2547,7 +2659,9 @@ export class Engine {
       return;
     }
     if (this.tour.active) {
-      if (this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD') || this.keys.has('Escape')) {
+      const cancelMove = this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD')
+        || this.keys.has('ArrowUp') || this.keys.has('ArrowDown') || this.keys.has('ArrowLeft') || this.keys.has('ArrowRight');
+      if (cancelMove || this.keys.has('Escape')) {
         this.stopTour();
       } else {
         this.updateTour(now);
@@ -2660,6 +2774,8 @@ export class Engine {
 
   private handleMovement(dt: number): void {
     this.tandemRiding = false;
+    let speed = 1.8;
+    let moving = false;
     if (this.followPeerId) {
       const peer = this.peers.get(this.followPeerId);
       if (peer) {
@@ -2679,76 +2795,92 @@ export class Engine {
         this.velY = 0;
         this.moving = false;
         this.tandemRiding = true;
-        this.anim = 'idle';
-        return;
       }
     }
-    const moving = this.keys.has('KeyW') || this.keys.has('KeyS') || this.keys.has('KeyA') || this.keys.has('KeyD');
-    const fx = Math.sin(this.camYaw);
-    const fz = Math.cos(this.camYaw);
-    const rx = -Math.cos(this.camYaw);
-    const rz = Math.sin(this.camYaw);
-    let wx = 0;
-    let wz = 0;
-    if (this.keys.has('KeyW')) { wx += fx; wz += fz; }
-    if (this.keys.has('KeyS')) { wx -= fx; wz -= fz; }
-    if (this.keys.has('KeyD')) { wx += rx; wz += rz; }
-    if (this.keys.has('KeyA')) { wx -= rx; wz -= rz; }
-    const len = Math.hypot(wx, wz);
-    if (len > 0) { wx /= len; wz /= len; }
+    if (!this.tandemRiding) {
+      const up = this.keys.has('KeyW') || this.keys.has('ArrowUp');
+      const down = this.keys.has('KeyS') || this.keys.has('ArrowDown');
+      const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+      const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+      moving = up || down || left || right;
+      const fx = Math.sin(this.camYaw);
+      const fz = Math.cos(this.camYaw);
+      const rx = -Math.cos(this.camYaw);
+      const rz = Math.sin(this.camYaw);
+      let wx = 0;
+      let wz = 0;
+      if (up) { wx += fx; wz += fz; }
+      if (down) { wx -= fx; wz -= fz; }
+      if (right) { wx += rx; wz += rz; }
+      if (left) { wx -= rx; wz -= rz; }
+      const len = Math.hypot(wx, wz);
+      if (len > 0) { wx /= len; wz /= len; }
 
-    const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    let speed = this.riding ? this.currentVehicleSpeed() * (shift ? 1.2 : 1) : (shift ? 4.5 : 1.8);
-    const zone = this.dignityActiveZone();
-    if (zone) speed = Math.min(speed, zone.speed_limit_mps);
+      const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+      const maxSpeed = this.riding ? this.currentVehicleSpeed() * (shift ? 1.2 : 1) : (shift ? 4.5 : 1.8);
+      const zone = this.dignityActiveZone();
+      const targetSpeed = len > 0 ? (zone ? Math.min(maxSpeed, zone.speed_limit_mps) : maxSpeed) : 0;
+      const accelRate = this.riding ? (len > 0 ? 5.5 : 6.5) : 14;
+      this.curSpeed += (targetSpeed - this.curSpeed) * Math.min(1, accelRate * dt);
+      if (len === 0 && this.curSpeed < 0.05) this.curSpeed = 0;
+      speed = this.curSpeed;
 
-    if (len > 0) {
-      const nx = this.pos.x + wx * speed * dt;
-      const nz = this.pos.z + wz * speed * dt;
-      const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, this.jumpY);
-      this.pos.x = moved.x;
-      this.pos.z = moved.z;
-      this.yaw = Math.atan2(wx, wz);
-    } else {
-      this.settleCollision();
-    }
-
-    // jump
-    if (!this.riding && this.keys.has('Space') && this.jumpY <= 0.001) this.velY = 5.2;
-    if (this.jumpY > 0 || this.velY > 0) {
-      this.velY -= 15 * dt;
-      this.jumpY = Math.max(0, this.jumpY + this.velY * dt);
-      if (this.jumpY === 0) this.velY = 0;
-    }
-
-    // dignity zone transitions
-    const curZone = this.dignityActiveZone();
-    if ((curZone?.id ?? '') !== (this.dignityZone?.id ?? '')) {
-      if (this.dignityZone) {
-        track('dignity_zone_exit', { zone_id: this.dignityZone.id, dwell_ms: Date.now() - this.dignitySince });
+      if (len > 0) {
+        this.lastMoveDir.x = wx;
+        this.lastMoveDir.z = wz;
       }
-      this.dignityZone = curZone;
-      if (curZone) {
-        this.dignitySince = Date.now();
-        track('dignity_zone_enter', { zone_id: curZone.id });
+      if (speed > 0.01) {
+        const mx = this.lastMoveDir.x;
+        const mz = this.lastMoveDir.z;
+        const nx = this.pos.x + mx * speed * dt;
+        const nz = this.pos.z + mz * speed * dt;
+        const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, this.jumpY);
+        this.pos.x = moved.x;
+        this.pos.z = moved.z;
+        if (len > 0) {
+          const desiredYaw = Math.atan2(mx, mz);
+          let deltaYaw = desiredYaw - this.yaw;
+          while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
+          while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+          const turnRate = this.riding ? 10 : 16;
+          this.yaw += deltaYaw * Math.min(1, turnRate * dt);
+        }
+      } else {
+        this.settleCollision();
       }
-      this.cb.onDignity(curZone);
-    }
-    if (curZone && this.riding) this.dismount(true);
 
-    // apartment-left tracking for q_downstairs
-    const spawnX = this.manifest.spawn.x;
-    const spawnZ = this.manifest.spawn.z;
-    if (!this.apartmentLeft && dist(this.pos.x, this.pos.z, spawnX, spawnZ) > 10) {
-      this.apartmentLeft = true;
-    }
+      // jump
+      if (!this.riding && this.keys.has('Space') && this.jumpY <= 0.001) this.velY = 5.2;
+      if (this.jumpY > 0 || this.velY > 0) {
+        this.velY -= 15 * dt;
+        this.jumpY = Math.max(0, this.jumpY + this.velY * dt);
+        if (this.jumpY === 0) this.velY = 0;
+      }
 
-    // mount when close to a called vehicle on foot
-    if (!this.riding && this.vehicleReady && this.keys.has('KeyE')) {
-      // handled by keydown interact; this branch is intentionally unused
-    }
+      // dignity zone transitions
+      const curZone = this.dignityActiveZone();
+      if ((curZone?.id ?? '') !== (this.dignityZone?.id ?? '')) {
+        if (this.dignityZone) {
+          track('dignity_zone_exit', { zone_id: this.dignityZone.id, dwell_ms: Date.now() - this.dignitySince });
+        }
+        this.dignityZone = curZone;
+        if (curZone) {
+          this.dignitySince = Date.now();
+          track('dignity_zone_enter', { zone_id: curZone.id });
+        }
+        this.cb.onDignity(curZone);
+      }
+      if (curZone && this.riding) this.dismount(true);
 
-    this.moving = len > 0;
+      // apartment-left tracking for q_downstairs
+      const spawnX = this.manifest.spawn.x;
+      const spawnZ = this.manifest.spawn.z;
+      if (!this.apartmentLeft && dist(this.pos.x, this.pos.z, spawnX, spawnZ) > 10) {
+        this.apartmentLeft = true;
+      }
+
+      this.moving = len > 0;
+    }
     this.anim = !moving ? 'idle' : (this.riding || speed > 3.5 ? 'run' : 'walk');
 
     // player & vehicle transforms
@@ -2790,7 +2922,13 @@ export class Engine {
       if (this.blob && this.blob.visible) this.blob.visible = false;
       return;
     }
-    const target = new THREE.Vector3(this.pos.x, 1.7 + this.jumpY, this.pos.z);
+    // Subtle dynamic FOV punch when riding at speed.
+    const wantFov = this.riding && !this.tandemRiding ? this.baseFov + Math.min(8, this.curSpeed * 0.36) : this.baseFov;
+    if (Math.abs(this.camera.fov - wantFov) > 0.05) {
+      this.camera.fov += (wantFov - this.camera.fov) * Math.min(1, 5 * dt);
+      this.camera.updateProjectionMatrix();
+    }
+    const target = this.camTarget.set(this.pos.x, 1.7 + this.jumpY, this.pos.z);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
     const dirX = -Math.sin(this.camYaw) * cp;

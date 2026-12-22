@@ -67,11 +67,17 @@ function makeNoise(context: AudioContext): AudioBuffer {
   const length = Math.floor(context.sampleRate * 2.2);
   const buf = context.createBuffer(1, length, context.sampleRate);
   const data = buf.getChannelData(0);
+  // Aperiodic seeded PRNG (xorshift32) filtered into soft brown/pink-ish noise
+  // so looping wind has no periodic metallic hum.
+  let state = 0x6d2b79f5;
   let last = 0;
   for (let i = 0; i < length; i++) {
-    const white = ((i * 73 + 17) % 101) / 50 - 1;
-    last = (last + 0.02 * white) / 1.02;
-    data[i] = last * 3.2;
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    const white = ((state >>> 0) / 0x80000000) - 1;
+    last = (last + 0.025 * white) / 1.025;
+    data[i] = Math.max(-1, Math.min(1, last * 3.0));
   }
   return buf;
 }
@@ -177,7 +183,8 @@ function playPad(when: number): void {
 }
 
 function musicStep(): void {
-  if (!ctx || !running) return;
+  if (!ctx || !running || !options.music) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
   const when = ctx.currentTime + 0.03;
   if (step % 16 === 0) playPad(when);
   const freq = melodyNoteAt(step);
@@ -229,7 +236,8 @@ function playWhoosh(): void {
 }
 
 function ambientTick(): void {
-  if (!running) return;
+  if (!running || !options.ambient) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
   tick += 1;
   const cue = ambientCueAt(tick);
   if (cue === 'bird') playBird();

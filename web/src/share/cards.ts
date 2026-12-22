@@ -70,10 +70,6 @@ function pavilion(ctx: CanvasRenderingContext2D, cx: number, baseY: number, s: n
   ctx.fill();
   ctx.fillRect(-3, -236, 6, 32);
   ctx.restore();
-  ctx.save();
-  ctx.translate(cx, baseY);
-  ctx.scale(s, s);
-  ctx.restore();
 }
 
 function waveLines(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, rows: number, color: string): void {
@@ -132,9 +128,11 @@ function drawResident(ctx: CanvasRenderingContext2D, d: ShareData): void {
   ctx.font = '700 58px ui-monospace, Menlo, monospace';
   ctx.fillText(d.residentNo.replace(/^(.{6})(.{6})(.{4})$/, '$1 $2 $3'), 104, 808);
 
+  const mvpIds = new Set(d.stampDefs.filter((s) => s.unlocked_in_mvp).map((s) => s.id));
+  const mvpOwned = d.stamps.filter((id) => mvpIds.has(id)).length;
   const cells = [
     { label: '落地日期', value: d.registeredAt.slice(0, 10) },
-    { label: '护照印章', value: `${d.stamps.length} / 6` },
+    { label: '护照印章', value: `${mvpOwned} / ${mvpIds.size || 6}` },
     { label: '称号', value: d.titleName },
   ];
   cells.forEach((c, i) => {
@@ -151,7 +149,7 @@ function drawResident(ctx: CanvasRenderingContext2D, d: ShareData): void {
   waveLines(ctx, 70, 1180, 560, 5, '#0f7a6a');
   ctx.fillStyle = '#6c6a60';
   ctx.font = '500 24px "PingFang SC", sans-serif';
-  ctx.fillText('一江两岸 · 英雄城南昌', 72, 1320);
+  ctx.fillText('一江两岸 · 英雄城南昌 · nanchang330000.com', 72, 1320);
   ctx.font = '400 20px "PingFang SC", sans-serif';
   ctx.fillText(d.attribution, 72, 1376);
 }

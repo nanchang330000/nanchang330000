@@ -560,6 +560,15 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 @media (hover: hover) and (pointer: fine) {
   .peer-label:hover { transform: translate(-50%, -104%) scale(1.04); background: rgba(22, 24, 28, .95); }
 }
+.peer-menu {
+  position: absolute; transform: translate(-50%, calc(-100% - 34px)); z-index: 25;
+  padding: 10px 12px; border-radius: var(--r-md); pointer-events: auto;
+  background: rgba(255, 253, 248, .97); box-shadow: var(--shadow-lg);
+  border: 1px solid rgba(22, 24, 28, .12); min-width: 196px;
+}
+.peer-menu-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.peer-menu-head small { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.peer-menu-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .hud-prompt { position: absolute; left: 50%; bottom: 112px; transform: translateX(-50%); }
 .prompt-box {
@@ -1003,8 +1012,8 @@ button.list-item { width: 100%; text-align: left; }
   .dock-btn { padding: 8px; }
 }
 @media (max-width: 900px) {
-  .hud-topright { width: 230px; }
-  .hud-topcenter { display: none; }
+  .hud-topright { width: 220px; }
+  .hud-topcenter { top: 8px; max-width: calc(100vw - 24px); }
   .dock-btn span, .dock-cta span, .dock-btn kbd, .dock-cta kbd { display: none; }
   .brand-lockup .brand-en { display: none; }
 }
@@ -1031,12 +1040,15 @@ button.list-item { width: 100%; text-align: left; }
   .announce span { overflow: hidden; text-overflow: ellipsis; }
 }
 @media (max-width: 520px) {
-  .hud-topleft { left: 12px; top: 12px; }
-  .hud-topright { right: 12px; top: 12px; width: 188px; }
-  .hud-bottomright { right: 12px; bottom: 12px; }
+  .hud-topleft { left: 10px; top: 10px; max-width: 146px; }
+  .minimap-wrap { padding: 4px; }
+  .minimap-wrap canvas.mini-map-canvas { width: 132px !important; height: 132px !important; }
+  .hud-topright { right: 10px; top: 10px; width: 180px; }
+  .hud-bottomright { right: 10px; left: 10px; bottom: 10px; align-items: flex-end; }
+  .hud-dock { max-width: 100%; overflow-x: auto; }
   .bubble { display: none; }
-  .dock-btn { padding: 8px 7px; }
-  .hud-banner { white-space: normal; }
+  .dock-btn { padding: 8px 7px; flex: none; }
+  .hud-banner { white-space: normal; max-width: calc(100vw - 20px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

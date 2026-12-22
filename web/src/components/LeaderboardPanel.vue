@@ -70,9 +70,12 @@ function unitText(value: number): string {
   return `${value} 位居民`;
 }
 
-function isMine(e: { rank: number; uniform_id?: string | null }): boolean {
+function isMine(e: { rank: number; uniform_id?: string | null; resident_no?: string }): boolean {
   if (!store.isLoggedIn || !meRanked.value || !me.value) return false;
   if (tab.value === 'alumni') return !!e.uniform_id && e.uniform_id === me.value.uniform_id;
+  if (e.resident_no && store.profile?.resident.resident_no) {
+    return e.resident_no === store.profile.resident.resident_no;
+  }
   return e.rank === me.value.rank;
 }
 

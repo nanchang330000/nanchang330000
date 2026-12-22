@@ -26,6 +26,15 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three/build/')) return 'three';
+          if (id.includes('node_modules/vue/') || id.includes('node_modules/pinia/') || id.includes('node_modules/@vue/')) return 'vue';
+          return undefined;
+        },
+      },
+    },
   },
   test: {
     environment: 'node',

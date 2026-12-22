@@ -266,8 +266,8 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     boats.push({ group: g, route, scale: def.scale });
   }
 
-  interface BirdItem { group: THREE.Group; wings: [THREE.Mesh, THREE.Mesh]; flock: BirdFlockRoute }
-  const buildBird = (): { group: THREE.Group; wings: [THREE.Mesh, THREE.Mesh] } => {
+  interface BirdItem { group: THREE.Group; wings: [THREE.Group, THREE.Group]; flock: BirdFlockRoute }
+  const buildBird = (): { group: THREE.Group; wings: [THREE.Group, THREE.Group] } => {
     const g = new THREE.Group();
     g.add(box(0.55, 0.14, 0.2, birdWhite, 0, 0, 0));
     g.add(box(0.14, 0.07, 0.08, beak, 0.34, 0.01, 0));
@@ -285,12 +285,14 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     pivotR.add(wingR);
     g.add(pivotL, pivotR);
     g.scale.setScalar(1.55);
-    return { group: g, wings: [wingL, wingR] };
+    return { group: g, wings: [pivotL, pivotR] };
   };
   const birds: BirdItem[] = [];
+  const birdFlocks: BirdFlockRoute[] = [];
   for (const def of BIRD_FLOCK_DEFS) {
     const flock = resolveBirdFlock(manifest, def);
     if (!flock) continue;
+    birdFlocks.push(flock);
     for (let i = 0; i < flock.count; i++) {
       const b = buildBird();
       group.add(b.group);
@@ -306,7 +308,7 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
       b.group.rotation.x = p.heel;
     }
     let cursor = 0;
-    for (const route of new Set(birds.map((b) => b.flock))) {
+    for (const route of birdFlocks) {
       for (let i = 0; i < route.count; i++) {
         const b = birds[cursor++];
         if (!b) break;
