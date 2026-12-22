@@ -88,6 +88,7 @@ export const useSessionStore = defineStore('session', {
     guest: null as GuestState | null,
     ready: false,
     loadStep: 'meta' as LoadStep,
+    loadProgress: 4,
     error: '',
     toasts: [] as Toast[],
     serverOffsetMs: 0,
@@ -179,10 +180,12 @@ export const useSessionStore = defineStore('session', {
 
     async init(): Promise<void> {
       this.loadStep = 'meta';
+      this.loadProgress = 4;
       try {
         const meta = await api.meta();
         this.meta = meta;
         this.serverOffsetMs = Date.parse(meta.server_time) - Date.now();
+        this.loadProgress = 14;
         this.loadStep = 'world';
         const [manifestRes, contentRes] = await Promise.all([
           fetch(`${import.meta.env.BASE_URL}world/manifest.json`, { cache: 'no-store' }),
@@ -191,6 +194,7 @@ export const useSessionStore = defineStore('session', {
         if (!manifestRes.ok || !contentRes.ok) throw new Error('世界数据加载失败');
         this.manifest = (await manifestRes.json()) as Manifest;
         this.content = (await contentRes.json()) as ContentPack;
+        this.loadProgress = 30;
         this.loadStep = 'save';
 
         this.anonId = localStorage.getItem('nc_anon_id_v1') || '';
@@ -211,12 +215,14 @@ export const useSessionStore = defineStore('session', {
 
         const storedGuest = await idbGet<GuestState>(guestStorageKey());
         this.guest = this.mergeGuestDefaults(storedGuest);
+        this.loadProgress = 44;
 
         try {
           this.profile = await api.me();
         } catch {
           this.profile = null;
         }
+        this.loadProgress = 55;
         this.loadStep = 'ready';
         this.ready = true;
         this.track('session_start', { app_build: meta.app_build, world_version: meta.world_version });

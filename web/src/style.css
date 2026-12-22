@@ -78,7 +78,7 @@ input, select, textarea { font-family: inherit; color: var(--ink); caret-color: 
 @keyframes ls-drift { to { transform: translateX(-46px); } }
 
 .ls-scene { position: absolute; right: 0; bottom: 0; width: 100%; height: min(98vh, 864px); display: block; }
-.ls-wheel { transform-box: view-box; transform-origin: 1288px 538px; animation: ls-spin 90s linear infinite; }
+.ls-wheel { transform-box: fill-box; transform-origin: center; animation: ls-spin 90s linear infinite; }
 @keyframes ls-spin { to { transform: rotate(360deg); } }
 .ls-waves .ls-wave { animation: ls-wave 8s ease-in-out infinite alternate; }
 .ls-waves .ls-wave-b { animation-delay: -2.6s; }
@@ -91,7 +91,8 @@ input, select, textarea { font-family: inherit; color: var(--ink); caret-color: 
 .ls-birds { animation: ls-birds 13s ease-in-out infinite alternate; }
 @keyframes ls-birds { to { transform: translate(-18px, -6px); } }
 .ls-scene-labels text {
-  font-family: var(--mono); font-size: 11px; letter-spacing: .16em; fill: rgba(22, 24, 28, .46);
+  font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: .14em;
+  fill: rgba(22, 24, 28, .5); paint-order: stroke; stroke: rgba(247, 239, 221, .92); stroke-width: 3px;
 }
 .ls-shade {
   position: absolute; inset: 0; pointer-events: none;
