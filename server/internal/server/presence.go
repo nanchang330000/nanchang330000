@@ -456,27 +456,49 @@ func (h *Hub) broadcastPeers() {
 		peer peerState
 	}
 	for _, snap := range snaps {
-		all := snap.clients
-		for _, me := range all {
-			me.mu.Lock()
-			mx, mz := me.state.X, me.state.Z
-			me.mu.Unlock()
+		// Spatial hash grid sized to presenceAOI turns O(N^2) room scans into O(N) cell lookups.
+		type cellKey struct{ cx, cz int }
+		type entry struct {
+			client *presenceClient
+			state  peerState
+		}
+		all := make([]entry, len(snap.clients))
+		grid := make(map[cellKey][]int, len(snap.clients))
+		for i, cl := range snap.clients {
+			cl.mu.Lock()
+			st := cl.state
+			cl.mu.Unlock()
+			all[i] = entry{client: cl, state: st}
+			k := cellKey{int(math.Floor(st.X / presenceAOI)), int(math.Floor(st.Z / presenceAOI))}
+			grid[k] = append(grid[k], i)
+		}
+		for i := range all {
+			me := all[i].client
+			mx, mz := all[i].state.X, all[i].state.Z
+			mcx := int(math.Floor(mx / presenceAOI))
+			mcz := int(math.Floor(mz / presenceAOI))
 			list := make([]nearby, 0, 16)
 			seen := make(map[string]struct{}, 16)
-			for _, other := range all {
-				if other == me || other.rid == me.rid {
-					continue
-				}
-				other.mu.Lock()
-				peer := other.state
-				other.mu.Unlock()
-				if _, dup := seen[peer.ID]; dup {
-					continue
-				}
-				d := math.Hypot(peer.X-mx, peer.Z-mz)
-				if d <= presenceAOI {
-					seen[peer.ID] = struct{}{}
-					list = append(list, nearby{dist: d, peer: peer})
+			for dx := -1; dx <= 1; dx++ {
+				for dz := -1; dz <= 1; dz++ {
+					for _, j := range grid[cellKey{mcx + dx, mcz + dz}] {
+						if j == i {
+							continue
+						}
+						other := all[j].client
+						if other.rid == me.rid {
+							continue
+						}
+						peer := all[j].state
+						if _, dup := seen[peer.ID]; dup {
+							continue
+						}
+						d := math.Hypot(peer.X-mx, peer.Z-mz)
+						if d <= presenceAOI {
+							seen[peer.ID] = struct{}{}
+							list = append(list, nearby{dist: d, peer: peer})
+						}
+					}
 				}
 			}
 			sort.Slice(list, func(i, j int) bool { return list[i].dist < list[j].dist })
