@@ -12,6 +12,8 @@ import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
 import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometry, scatterTrees, type TreeSpot } from './scenery';
+import { buildRoadSurfaces, createLampGlowTexture, makeLampPoleGeometry, scatterLamps, type LampSpot } from './streetscape';
+import { buildVehicleModel } from './vehicleModels';
 
 export interface Interactable {
   id: string;
@@ -50,6 +52,7 @@ interface TileVisual {
   mesh?: THREE.InstancedMesh;
   gltf?: THREE.Object3D;
   trees?: THREE.InstancedMesh;
+  lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; spots: LampSpot[] };
   buildings: TileBuilding[];
 }
 interface PeerVisual { group: THREE.Group; avatar: Avatar; x: number; z: number; yaw: number; targetX: number; targetZ: number; targetYaw: number }
@@ -85,6 +88,10 @@ export class Engine {
   private treeGeo!: THREE.BufferGeometry;
   private treeMat!: THREE.MeshLambertMaterial;
   private treeMap = new Map<string, TreeSpot[]>();
+  private lampGeo!: THREE.BufferGeometry;
+  private lampMat!: THREE.MeshLambertMaterial;
+  private lampGlowMat!: THREE.PointsMaterial;
+  private lampMap = new Map<string, LampSpot[]>();
   private waterTex: THREE.CanvasTexture | null = null;
   private sky: THREE.Mesh | null = null;
   private elapsed = 0;
@@ -372,6 +379,17 @@ export class Engine {
       geo.computeVertexNormals();
       this.scene.add(new THREE.Mesh(geo, roadMats[cls] ?? roadMats.arterial));
     }
+
+    // sidewalks, lane markings and street lamps give the streets a human scale
+    const surfaces = buildRoadSurfaces(this.manifest);
+    this.scene.add(surfaces.sidewalk, surfaces.markings);
+    this.lampGeo = makeLampPoleGeometry();
+    this.lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.lampGlowMat = new THREE.PointsMaterial({
+      map: createLampGlowTexture(), color: 0xffd58a, size: 6.4, sizeAttenuation: true,
+      transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.lampMap = scatterLamps(this.manifest, this.content);
 
     // bridges & tunnel deck
     for (const bridge of this.manifest.bridges) {
@@ -672,27 +690,7 @@ export class Engine {
     const vid = this.store.activeVehicleId;
     const v = this.content.vehicles.find((x) => x.id === vid) ?? this.content.vehicles[0];
     this.vehicleKind = v?.kind ?? 'ebike';
-    const g = new THREE.Group();
-    const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(this.vehicleKind === 'car' ? 3.6 : 1.5, this.vehicleKind === 'car' ? 1.1 : 0.55, this.vehicleKind === 'car' ? 1.8 : 0.55),
-      new THREE.MeshLambertMaterial({ color: this.vehicleKind === 'car' ? 0xc8402e : 0xf2c14e }),
-    );
-    frame.position.y = this.vehicleKind === 'car' ? 1.0 : 0.78;
-    g.add(frame);
-    if (this.vehicleKind === 'car') {
-      const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 1.6), new THREE.MeshLambertMaterial({ color: 0x2c3a47 }));
-      cabin.position.set(-0.2, 1.9, 0);
-      g.add(cabin);
-    }
-    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x24262a });
-    const wheelGeo = new THREE.CylinderGeometry(this.vehicleKind === 'car' ? 0.42 : 0.34, this.vehicleKind === 'car' ? 0.42 : 0.34, 0.22, 10);
-    const offsets = this.vehicleKind === 'car' ? [[-1.2, 1.0, 0.9], [1.2, 1.0, 0.9], [-1.2, 1.0, -0.9], [1.2, 1.0, -0.9]] : [[0.62, 0.42, 0], [-0.62, 0.42, 0]];
-    for (const [wx, wy, wz] of offsets) {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
-      w.rotation.x = Math.PI / 2;
-      w.position.set(wx, wy, wz);
-      g.add(w);
-    }
+    const g = buildVehicleModel(this.vehicleKind, v?.id);
     g.visible = false;
     this.vehicleMesh = g;
     this.scene.add(g);
@@ -901,8 +899,31 @@ export class Engine {
         trees.visible = this.treesVisible;
         root.add(trees);
       }
+      let lamps: TileVisual['lamps'];
+      const lampSpots = (this.lampMap.get(key) ?? []).filter((l) => !doc.buildings.some((b) => spotHitsBuilding(l.x, l.z, 0.6, b)));
+      if (lampSpots.length > 0) {
+        const pole = new THREE.InstancedMesh(this.lampGeo, this.lampMat, lampSpots.length);
+        const glowPos = new Float32Array(lampSpots.length * 3);
+        lampSpots.forEach((l, i) => {
+          pos.set(l.x, 0, l.z);
+          q.setFromEuler(e.set(0, l.yaw, 0));
+          scale.set(l.s, l.s, l.s);
+          m.compose(pos, q, scale);
+          pole.setMatrixAt(i, m);
+          glowPos[i * 3] = l.x + Math.cos(l.yaw) * 1.16 * l.s;
+          glowPos[i * 3 + 1] = 5.98 * l.s;
+          glowPos[i * 3 + 2] = l.z - Math.sin(l.yaw) * 1.16 * l.s;
+        });
+        pole.instanceMatrix.needsUpdate = true;
+        pole.computeBoundingSphere();
+        const glowGeo = new THREE.BufferGeometry();
+        glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
+        const glow = new THREE.Points(glowGeo, this.lampGlowMat);
+        root.add(pole, glow);
+        lamps = { pole, glow, spots: lampSpots };
+      }
       this.scene.add(root);
-      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, buildings: doc.buildings });
+      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, lamps, buildings: doc.buildings });
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
     } finally {
@@ -930,6 +951,8 @@ export class Engine {
         visual.mesh?.dispose();
         if (visual.gltf) this.disposeObject(visual.gltf);
         visual.trees?.dispose();
+        visual.lamps?.pole.dispose();
+        visual.lamps?.glow.geometry.dispose();
         this.tiles.delete(key);
       }
     }
@@ -976,11 +999,7 @@ export class Engine {
     switch (it.kind) {
       case 'apartment':
         this.playVoiceById('voice_daily_01');
-        this.cb.onOpenPanel('info', {
-          subtitle: '住所',
-          title: it.title,
-          body: '这是你在南昌的家。楼下可以取共享电单车，出门向东就是赣江与秋水广场。按 C 查看居民证。',
-        });
+        this.cb.onOpenPanel('interior', { apartment: it.data.apartment });
         break;
       case 'stall':
         this.cb.onOpenPanel('minigame', { stall: it.data.stall });
@@ -1159,6 +1178,14 @@ export class Engine {
           for (const tr of trees) {
             if (Math.abs(tr.x - x) < 3 && Math.abs(tr.z - z) < 3) {
               out.push({ shape: 'circle', x: tr.x, z: tr.z, r: 0.28 * tr.s, h: 3.2 * tr.s });
+            }
+          }
+        }
+        const lamps = t.lamps?.spots;
+        if (lamps) {
+          for (const lp of lamps) {
+            if (Math.abs(lp.x - x) < 1.6 && Math.abs(lp.z - z) < 1.6) {
+              out.push({ shape: 'circle', x: lp.x, z: lp.z, r: 0.2, h: 5.6 });
             }
           }
         }
@@ -1716,14 +1743,18 @@ export class Engine {
   }
 }
 
-function treeHitsBuilding(t: TreeSpot, b: TileBuilding): boolean {
+function spotHitsBuilding(x: number, z: number, pad: number, b: TileBuilding): boolean {
   const yaw = b.yaw ?? 0;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
-  const dx = t.x - b.x;
-  const dz = t.z - b.z;
+  const dx = x - b.x;
+  const dz = z - b.z;
   if (Math.abs(dx) > Math.hypot(b.w, b.d) / 2 + 3 || Math.abs(dz) > Math.hypot(b.w, b.d) / 2 + 3) return false;
   const lx = dx * cos - dz * sin;
   const lz = dx * sin + dz * cos;
-  return Math.abs(lx) < b.w / 2 + 1.4 && Math.abs(lz) < b.d / 2 + 1.4;
+  return Math.abs(lx) < b.w / 2 + pad && Math.abs(lz) < b.d / 2 + pad;
+}
+
+function treeHitsBuilding(t: TreeSpot, b: TileBuilding): boolean {
+  return spotHitsBuilding(t.x, t.z, 1.4, b);
 }

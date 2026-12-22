@@ -12,6 +12,7 @@ import PassportPanel from './components/PassportPanel.vue';
 import ResidentCardPanel from './components/ResidentCardPanel.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
 import ShopPanel from './components/ShopPanel.vue';
+import ApartmentInterior from './components/ApartmentInterior.vue';
 import MinigamePanel from './components/MinigamePanel.vue';
 import StallPanel from './components/StallPanel.vue';
 import LeaderboardPanel from './components/LeaderboardPanel.vue';
@@ -612,7 +613,16 @@ window.addEventListener('beforeunload', handleUnload);
       <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" @guide="(id: string) => guideToQuest(id, true)" />
       <PassportPanel v-else-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ResidentCardPanel v-else-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
-      <ShopPanel v-else-if="ui.panel === 'shop'" @close="closePanel" />
+      <ShopPanel
+        v-else-if="ui.panel === 'shop'"
+        @close="closePanel"
+        @enter-apartment="(a) => openPanel('interior', { apartment: a })"
+      />
+      <ApartmentInterior
+        v-else-if="ui.panel === 'interior'"
+        :apartment="(ui.payload as any)?.apartment || store.content?.apartments?.[0] || { id: 'apt_1802', name: '江景公寓 1802 室' }"
+        @close="closePanel"
+      />
       <SettingsPanel v-else-if="ui.panel === 'settings'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
       <StallPanel v-else-if="ui.panel === 'stall'" :stall-name="infoPayload.marketName" :voice-id="infoPayload.marketVoiceId" @close="closePanel" />

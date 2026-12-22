@@ -8,14 +8,17 @@ headless Chromium WebGL2 context using three.js, and writes screenshots.
 Usage:
   python3 scripts/render_world.py --out /tmp/world-shots tile:t_5_4 tile:t_7_4
   python3 scripts/render_world.py --out /tmp/world-shots landmark:lm_tengwangge
+  python3 scripts/render_world.py --out /tmp/world-shots vehicle:vh_hongcheng_car interior:apt_1802
   python3 scripts/render_world.py --out /tmp/world-shots all
-Requires: python playwright + chromium, web/node_modules (vite/three/esbuild).
+Requires: python playwright + chromium, or Node 22+ with system Chrome/Chromium
+(the CDP helper waits for the first rendered frame and rejects blank captures).
 """
 from __future__ import annotations
 
 import argparse
 import functools
 import http.server
+import json
 import os
 import shutil
 import socketserver
@@ -99,6 +102,21 @@ try {
       }
     });
     window.__stats = { meshes, tris, box: box.getSize(new THREE.Vector3()).toArray() };
+  } else if (mode === 'interior') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const floor = parseInt(q.get('floor') || '18', 10);
+    const built = mod.buildApartmentInterior(floor);
+    target.add(built.group);
+    box.setFromObject(built.group);
+    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray() };
+  } else if (mode === 'vehicle') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const kind = q.get('kind') || (id.includes('car') ? 'car' : 'ebike');
+    const g = mod.buildVehicleModel(kind, id);
+    target.add(g);
+    g.updateMatrixWorld(true);
+    box.setFromObject(g);
+    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray() };
   } else {
     const mod = await import('/__bundle/landmarks.mjs');
     const g = mod.buildLandmark(id);
@@ -113,26 +131,42 @@ try {
     });
     window.__stats = { box: box.getSize(new THREE.Vector3()).toArray(), min: box.min.toArray(), max: box.max.toArray() };
   }
-  const center = box.getCenter(new THREE.Vector3());
-  const span = box.getSize(new THREE.Vector3());
-  if (q.get('fx')) {
-    center.set(parseFloat(q.get('fx')), 0, parseFloat(q.get('fz')));
+  if (mode === 'interior') {
+    const im = await import('/__bundle/landmarks.mjs');
+    scene.background = new THREE.Color(0x141a20);
+    scene.fog = null;
+    camera.fov = 58;
+    camera.near = 0.05;
+    camera.far = 80;
+    camera.rotation.order = 'YXZ';
+    camera.position.set(0.25, 1.52, 2.55);
+    camera.rotation.y = 0.05;
+    camera.rotation.x = -0.05;
+    camera.updateProjectionMatrix();
+    scene.add(camera);
+    im.buildFirstPersonArms(camera);
+  } else {
+    const center = box.getCenter(new THREE.Vector3());
+    const span = box.getSize(new THREE.Vector3());
+    if (q.get('fx')) {
+      center.set(parseFloat(q.get('fx')), 0, parseFloat(q.get('fz')));
+    }
+    let radius = Math.max(span.x, span.y, span.z) * 0.62;
+    if (q.get('radius')) radius = parseFloat(q.get('radius'));
+    const fov = THREE.MathUtils.degToRad(camera.fov);
+    const dist = (radius / Math.sin(fov / 2)) * (parseFloat(q.get('zoom')) || 1.0);
+    const az = THREE.MathUtils.degToRad(parseFloat(q.get('az') || '35'));
+    const el = THREE.MathUtils.degToRad(parseFloat(q.get('el') || '26'));
+    camera.position.set(
+      center.x + Math.sin(az) * Math.cos(el) * dist,
+      Math.max(4, center.y + Math.sin(el) * dist),
+      center.z + Math.cos(az) * Math.cos(el) * dist,
+    );
+    camera.lookAt(center);
+    camera.near = Math.max(1, dist / 500);
+    camera.far = dist * 12 + 4000;
+    camera.updateProjectionMatrix();
   }
-  let radius = Math.max(span.x, span.y, span.z) * 0.62;
-  if (q.get('radius')) radius = parseFloat(q.get('radius'));
-  const fov = THREE.MathUtils.degToRad(camera.fov);
-  const dist = (radius / Math.sin(fov / 2)) * (parseFloat(q.get('zoom')) || 1.0);
-  const az = THREE.MathUtils.degToRad(parseFloat(q.get('az') || '35'));
-  const el = THREE.MathUtils.degToRad(parseFloat(q.get('el') || '26'));
-  camera.position.set(
-    center.x + Math.sin(az) * Math.cos(el) * dist,
-    Math.max(4, center.y + Math.sin(el) * dist),
-    center.z + Math.cos(az) * Math.cos(el) * dist,
-  );
-  camera.lookAt(center);
-  camera.near = Math.max(1, dist / 500);
-  camera.far = dist * 12 + 4000;
-  camera.updateProjectionMatrix();
 } catch (e) {
   window.__renderError = String(e && e.stack || e);
 }
@@ -200,9 +234,15 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
     bundle = tmp / "landmarks.mjs"
-    if any(s.startswith("landmark:") for s in shots):
+    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior") for s in shots):
+        entry = tmp / "entry.ts"
+        entry.write_text(
+            f'export {{ buildLandmark }} from {json.dumps(str(WEB / "src/game/landmarks.ts"))};\n'
+            f'export {{ buildVehicleModel }} from {json.dumps(str(WEB / "src/game/vehicleModels.ts"))};\n'
+            f'export {{ buildApartmentInterior, buildFirstPersonArms }} from {json.dumps(str(WEB / "src/game/interiorScene.ts"))};\n'
+        )
         subprocess.run(
-            [str(ESBUILD), str(WEB / "src/game/landmarks.ts"), "--bundle", "--format=esm",
+            [str(ESBUILD), str(entry), "--bundle", "--format=esm",
              f"--outfile={bundle}"],
             check=True, cwd=str(WEB),
         )
@@ -223,29 +263,22 @@ def main() -> int:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        chrome = next((c for c in [
-            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-            shutil.which("google-chrome") or "", shutil.which("chromium") or "",
-        ] if c and Path(c).exists()), "")
-        if not chrome:
-            print("render_world: install python playwright or Chrome/Chromium", file=sys.stderr)
+        node = shutil.which("node") or ""
+        helper = Path(__file__).with_name("cdp_shot.mjs")
+        if not node:
+            print("render_world: install python playwright or Node 22+ for the CDP helper", file=sys.stderr)
             srv.shutdown()
             return 1
+        argv = [node, str(helper), str(out)]
         for _shot, mode, ident, params in queries:
-            name = f"{mode}-{ident}.png"
-            png = out / name
-            r = subprocess.run([
-                chrome, "--headless=new", "--disable-gpu-sandbox", "--enable-gpu", "--use-angle=metal",
-                "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader", "--hide-scrollbars",
-                "--window-size=1280,800", "--virtual-time-budget=6000", f"--screenshot={png}",
-                f"{base}/__viewer.html?{params}",
-            ], capture_output=True, text=True, timeout=90)
-            ok = png.exists() and png.stat().st_size > 1000 and r.returncode == 0
-            if not ok:
-                failed += 1
-            print(f"{'ok' if ok else 'FAIL'} {name} via Chrome headless")
+            argv += [f"{mode}-{ident}.png", f"{base}/__viewer.html?{params}"]
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=600)
+        if r.stdout:
+            print(r.stdout, end="")
+        if r.stderr:
+            print(r.stderr, file=sys.stderr, end="")
         srv.shutdown()
-        return 1 if failed else 0
+        return r.returncode
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=[
             "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader",
@@ -256,12 +289,25 @@ def main() -> int:
             page.wait_for_function("() => window.__renderDone === true", timeout=60000)
             err = page.evaluate("() => window.__renderError")
             stats = page.evaluate("() => window.__stats")
+            spread = page.evaluate("""() => {
+              const c = document.getElementById('c');
+              const s = document.createElement('canvas'); s.width = 64; s.height = 40;
+              const x = s.getContext('2d'); x.drawImage(c, 0, 0, 64, 40);
+              const d = x.getImageData(0, 0, 64, 40).data;
+              let min = 1e9, max = -1e9;
+              for (let i = 0; i < d.length; i += 4) {
+                const v = d[i] + d[i + 1] * 3 + d[i + 2] * 7 + d[i + 3] * 11;
+                if (v < min) min = v; if (v > max) max = v;
+              }
+              return max - min;
+            }""")
+            blank = spread < 24
             name = f"{mode}-{ident}.png"
             page.screenshot(path=str(out / name))
-            status = "FAIL" if err else "ok"
-            if err:
+            status = "FAIL" if (err or blank) else "ok"
+            if err or blank:
                 failed += 1
-            print(f"{status} {name} {stats} {err[:300] if err else ''}")
+            print(f"{status} {name} blank={blank} {stats} {err[:300] if err else ''}")
         browser.close()
     srv.shutdown()
     return 1 if failed else 0
