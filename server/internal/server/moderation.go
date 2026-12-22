@@ -197,6 +197,9 @@ func (s *Server) handleAdminUpdateModerationWords(c *gin.Context) {
 		return
 	}
 	s.setSensitiveWords(words)
+	if s.hub != nil {
+		s.hub.publishBus(hubBusEnvelope{Kind: "words", Words: words})
+	}
 	c.JSON(http.StatusOK, gin.H{"words": s.sensitiveWordList()})
 }
 

@@ -186,9 +186,34 @@ func (s *Server) handlePresenceChat(ctx context.Context, client *presenceClient,
 	s.hub.BroadcastChat(client, msg)
 }
 
+// deliverLocalCityChat appends a city chat message received from another node
+// to chatRecent and sends it to every connected local client without republishing.
+func (h *Hub) deliverLocalCityChat(msg chatMessage) {
+	raw, err := json.Marshal(chatFrame{T: "chat", Scope: msg.Scope, Message: msg})
+	if err != nil {
+		return
+	}
+	h.mu.Lock()
+	h.chatRecent = append(h.chatRecent, msg)
+	if len(h.chatRecent) > chatRecentMax {
+		h.chatRecent = append([]chatMessage(nil), h.chatRecent[len(h.chatRecent)-chatRecentMax:]...)
+	}
+	targets := make([]*presenceClient, 0, 64)
+	for _, room := range h.rooms {
+		for c := range room {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range targets {
+		c.trySend(raw)
+	}
+}
+
 // BroadcastChat delivers a chat frame to its recipients. City messages go to
-// every connected client in every room; nearby messages go to clients of the
-// sender's room that reported a state within 150 m, plus the sender's echo.
+// every connected client in every room (and are published to sibling nodes over
+// Redis pub/sub); nearby messages go to clients of the sender's room that
+// reported a state within 150 m, plus the sender's echo.
 func (h *Hub) BroadcastChat(sender *presenceClient, msg chatMessage) {
 	raw, err := json.Marshal(chatFrame{T: "chat", Scope: msg.Scope, Message: msg})
 	if err != nil {
@@ -217,6 +242,7 @@ func (h *Hub) BroadcastChat(sender *presenceClient, msg chatMessage) {
 		for _, c := range targets {
 			c.trySend(raw)
 		}
+		h.publishBus(hubBusEnvelope{Kind: "chat", Chat: &msg})
 		return
 	}
 	sender.mu.Lock()
