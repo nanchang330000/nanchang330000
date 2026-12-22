@@ -473,6 +473,13 @@ export function buildBridge(bridge: BridgeDef): THREE.Group {
   group.position.set((bridge.x1 + bridge.x2) / 2, meta.kind === 'tunnel' ? 0 : 0.12, (bridge.z1 + bridge.z2) / 2);
   group.rotation.y = -Math.atan2(dz, dx);
   group.userData.bridgeMeta = meta;
+  group.userData.nightMaterials = {
+    asphalt: mats.asphalt,
+    pylon: mats.pylon,
+    parapet: mats.parapet,
+    sidewalk: mats.sidewalk,
+    structure: mats.structure,
+  };
   group.userData.attribution = 'OpenStreetMap';
   return group;
 }
