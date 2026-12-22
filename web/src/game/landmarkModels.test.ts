@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { adaptLandmarkModel, bindLandmarkModelHook, LANDMARK_MODEL_FILES, loadLandmarkModel } from './landmarkModels';
+import { adaptLandmarkModel, bindLandmarkModelHook, LANDMARK_MODEL_FILES, LANDMARK_PRELOAD_RADIUS_M, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import type { ContentPack } from './contentTypes';
 
 const root = path.resolve(process.cwd(), '..');
@@ -274,5 +274,39 @@ describe('Blender hero landmark models', () => {
   it('returns null for unknown landmark ids without fetching', async () => {
     const loader = {} as Parameters<typeof loadLandmarkModel>[1];
     await expect(loadLandmarkModel('lm_unknown', loader)).resolves.toBeNull();
+  });
+
+  it('streams only nearby hero GLBs so the first screen stays under the 3 MB budget', () => {
+    const spawn = content.apartments[0].spawn;
+    const ids = nearbyLandmarkModelIds(content.landmarks, spawn.x, spawn.z);
+    expect(ids).toEqual(['lm_qiushui_square', 'lm_greenland_303']);
+    expect(LANDMARK_PRELOAD_RADIUS_M).toBe(1400);
+    const bytes = ids.reduce((sum, id) => sum + fs.readFileSync(path.join(process.cwd(), 'public', LANDMARK_MODEL_FILES[id])).length, 0);
+    expect(bytes).toBeGreaterThan(0);
+    expect(bytes).toBeLessThan(350_000);
+
+    // Teleporting to another landmark requests its own hero asset instead of everything.
+    const tengwangge = content.landmarks.find((l) => l.id === 'lm_tengwangge')!;
+    const atTengwangge = nearbyLandmarkModelIds(content.landmarks, tengwangge.pos.x, tengwangge.pos.z);
+    expect(atTengwangge[0]).toBe('lm_tengwangge');
+    expect(atTengwangge).not.toContain('lm_nc_star');
+    expect(atTengwangge).not.toContain('lm_shengjinta');
+
+    // Far edges of the city still resolve every override once the player is close to it.
+    const loaded = new Set<string>();
+    for (const lm of content.landmarks) {
+      for (const id of nearbyLandmarkModelIds(content.landmarks, lm.pos.x, lm.pos.z)) loaded.add(id);
+    }
+    expect([...loaded].sort()).toEqual(Object.keys(LANDMARK_MODEL_FILES).sort());
+  });
+
+  it('ignores landmarks without a hero override and sorts ties by id', () => {
+    const landmarks = [
+      { id: 'lm_tengwangge', pos: { x: 10, z: 0 } },
+      { id: 'lm_shengjinta', pos: { x: 0, z: 10 } },
+      { id: 'lm_plain', pos: { x: 0, z: 0 } },
+    ];
+    expect(nearbyLandmarkModelIds(landmarks, 0, 0, 20)).toEqual(['lm_shengjinta', 'lm_tengwangge']);
+    expect(nearbyLandmarkModelIds(landmarks, 0, 0, 5)).toEqual([]);
   });
 });

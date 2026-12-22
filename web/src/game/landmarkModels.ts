@@ -17,6 +17,27 @@ export const LANDMARK_MODEL_FILES: Record<string, string> = {
   lm_wanshougong: 'models/lm_wanshougong.glb',
 };
 
+/** Hero GLBs stream in as the player approaches so first load stays under budget. */
+export const LANDMARK_PRELOAD_RADIUS_M = 1400;
+
+/**
+ * Returns hero landmark ids within `radius` of (x, z), nearest first.
+ * Only landmarks with a shipped Blender override are returned.
+ */
+export function nearbyLandmarkModelIds(
+  landmarks: readonly { id: string; pos: { x: number; z: number } }[],
+  x: number,
+  z: number,
+  radius = LANDMARK_PRELOAD_RADIUS_M,
+): string[] {
+  return landmarks
+    .filter((lm) => Boolean(LANDMARK_MODEL_FILES[lm.id]))
+    .map((lm) => ({ id: lm.id, d: Math.hypot(lm.pos.x - x, lm.pos.z - z) }))
+    .filter((entry) => entry.d <= radius)
+    .sort((a, b) => (a.d !== b.d ? a.d - b.d : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((entry) => entry.id);
+}
+
 export interface LandmarkModelHooks {
   wheel?: THREE.Object3D;
   fountainJets?: THREE.Object3D;
