@@ -85,3 +85,13 @@ python3 scripts/ui_smoke.py http://127.0.0.1:5173
   - 线上浏览器复核：3D canvas 与 HUD 启动正常、Service Worker scope 为 `https://oldbird.run/nanchang330000/`、无页面错误与失败请求；
   - 补充 Nginx 对 `manifest.webmanifest` 的 MIME 为 `application/manifest+json`，SW 与 manifest 均 `Cache-Control: no-cache`。
 - 说明：本地常驻 `localhost:8088` 容器栈未重建（自动模式曾拒绝），但服务器已完整迁移并运行新版本；本地产物与服务器版本、内容版本一致。
+
+
+## 路径更正与内测邀请码（2026-12-22）
+
+- 用户更正线上公网路径：`https://oldbird.run/nanchang333000/` → `https://oldbird.run/nanchang330000/`。
+- 代码与部署：`VITE_PUBLIC_BASE=/nanchang330000/`；Nginx 配置更名为 `deploy/nginx/nanchang330000.conf` 并安装到 `extension/oldbird.run/nanchang330000.conf`，旧配置自动删除，旧前缀永久 301 到新前缀；静态目录换为 `/opt/nanchang333000/www/nanchang330000/`（远端 `/opt/nanchang333000` 与 Compose 项目名保持不变，避免动数据卷）。
+- 中转页：`launch/index.html` 的「进入游戏」按钮与说明改为 `https://oldbird.run/nanchang330000/`，已执行 `make launch-publish` 推送 GitHub Pages 并同步本地 launch 仓库到 `1cbbd4e`。
+- 内测开关：服务器 `feature_flags.invite_required=true`；创建可用邀请码（`max_uses=200`，当前已用 0，具体码见交付说明，不入库）；`AuthModal.vue` 仅在开关开启时显示邀请码输入框。
+- 线上验证（发布提交 `ecd69b6`）：`/nanchang330000/`、`/admin/`、`/sw.js`、`/manifest.webmanifest`、`/api/v1/passes`、`/api/v1/league/current`、`/api/v1/suburban/routes` 均 200；旧 `/nanchang333000/` 与 `/nanchang333000/admin/` 301 到新路径；无邀请码注册 409 `invite_invalid`；线上 meta `invite_required=true`；Playwright 访问新路径 3D canvas/HUD 正常、SW scope 正确、0 页面错误 / 0 失败请求。
+- 宣传片：片尾小字与发布文案改为 `oldbird.run/nanchang330000`，成片末尾片尾段已替换并重新验证解码与音量（42.64 秒，平均 -17.7 dB / 峰值 -1.1 dB）。
