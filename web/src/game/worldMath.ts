@@ -83,6 +83,119 @@ export function onCrossing(x: number, z: number, manifest: Manifest): boolean {
   return manifest.bridges.some((b) => inCrossing(x, z, b));
 }
 
+interface RoadSeg { x1: number; z1: number; x2: number; z2: number; hw: number }
+interface JunctionDisc { x: number; z: number; r: number }
+interface RoadClearanceIndex {
+  cell: number;
+  pad: number;
+  segs: RoadSeg[];
+  discs: JunctionDisc[];
+  segGrid: Map<string, number[]>;
+  discGrid: Map<string, number[]>;
+}
+
+const roadClearanceCache = new WeakMap<Manifest, RoadClearanceIndex>();
+
+/**
+ * Spatial index of every rendered road ribbon (arterial, local, bridge, tunnel),
+ * shared junction asphalt disc (matching buildRoadRibbons), and named crossing deck.
+ * Used to keep trees, lamps, and street furniture out of carriageways.
+ */
+function roadClearanceIndex(manifest: Manifest): RoadClearanceIndex {
+  let idx = roadClearanceCache.get(manifest);
+  if (idx) return idx;
+  const cell = 40;
+  const pad = 2.0;
+  const segs: RoadSeg[] = [];
+  const discs: JunctionDisc[] = [];
+  const segGrid = new Map<string, number[]>();
+  const discGrid = new Map<string, number[]>();
+
+  const addGrid = (map: Map<string, number[]>, id: number, minX: number, maxX: number, minZ: number, maxZ: number) => {
+    const x0 = Math.floor(minX / cell);
+    const x1 = Math.floor(maxX / cell);
+    const z0 = Math.floor(minZ / cell);
+    const z1 = Math.floor(maxZ / cell);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const key = `${cx},${cz}`;
+        let list = map.get(key);
+        if (!list) { list = []; map.set(key, list); }
+        list.push(id);
+      }
+    }
+  };
+
+  const jMap = new Map<string, { x: number; z: number; roads: Set<number>; maxHalf: number }>();
+  manifest.roads.forEach((road, ri) => {
+    if (road.crossing_id) return;
+    const hw = road.width / 2;
+    const pts = road.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      if (Math.hypot(x2 - x1, z2 - z1) < 0.5) continue;
+      const id = segs.length;
+      segs.push({ x1, z1, x2, z2, hw });
+      addGrid(segGrid, id, Math.min(x1, x2) - hw - pad, Math.max(x1, x2) + hw + pad, Math.min(z1, z2) - hw - pad, Math.max(z1, z2) + hw + pad);
+    }
+    if (road.class !== 'tunnel' && road.class !== 'bridge' && road.width >= 8) {
+      for (const [x, z] of pts) {
+        const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
+        let j = jMap.get(key);
+        if (!j) { j = { x, z, roads: new Set(), maxHalf: 0 }; jMap.set(key, j); }
+        j.roads.add(ri);
+        j.maxHalf = Math.max(j.maxHalf, hw);
+      }
+    }
+  });
+  for (const b of manifest.bridges) {
+    const hw = b.half_width;
+    const id = segs.length;
+    segs.push({ x1: b.x1, z1: b.z1, x2: b.x2, z2: b.z2, hw });
+    addGrid(segGrid, id, Math.min(b.x1, b.x2) - hw - pad, Math.max(b.x1, b.x2) + hw + pad, Math.min(b.z1, b.z2) - hw - pad, Math.max(b.z1, b.z2) + hw + pad);
+  }
+  for (const j of jMap.values()) {
+    if (j.roads.size < 2) continue;
+    const r = j.maxHalf + 1.2;
+    const id = discs.length;
+    discs.push({ x: j.x, z: j.z, r });
+    addGrid(discGrid, id, j.x - r - pad, j.x + r + pad, j.z - r - pad, j.z + r + pad);
+  }
+
+  idx = { cell, pad, segs, discs, segGrid, discGrid };
+  roadClearanceCache.set(manifest, idx);
+  return idx;
+}
+
+/** True when (x, z) falls inside any rendered road ribbon, junction disc, or bridge deck expanded by margin. */
+export function isNearRoad(x: number, z: number, manifest: Manifest, margin = 0): boolean {
+  const idx = roadClearanceIndex(manifest);
+  const reach = margin > idx.pad ? Math.ceil((margin - idx.pad) / idx.cell) : 0;
+  const cx = Math.floor(x / idx.cell);
+  const cz = Math.floor(z / idx.cell);
+  for (let dx = -reach; dx <= reach; dx++) {
+    for (let dz = -reach; dz <= reach; dz++) {
+      const key = `${cx + dx},${cz + dz}`;
+      const segIds = idx.segGrid.get(key);
+      if (segIds) {
+        for (let i = 0; i < segIds.length; i++) {
+          const s = idx.segs[segIds[i]];
+          if (distToSegment(x, z, s.x1, s.z1, s.x2, s.z2) < s.hw + margin) return true;
+        }
+      }
+      const discIds = idx.discGrid.get(key);
+      if (discIds) {
+        for (let i = 0; i < discIds.length; i++) {
+          const d = idx.discs[discIds[i]];
+          if (Math.hypot(x - d.x, z - d.z) < d.r + margin) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 export function canStand(x: number, z: number, manifest: Manifest): boolean {
   if (x < 15 || z < 15 || x > spanX(manifest) - 15 || z > spanZ(manifest) - 15) return false;
   if (inWater(x, z, manifest) && !onCrossing(x, z, manifest)) return false;

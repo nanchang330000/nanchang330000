@@ -6,7 +6,7 @@ import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, bui
 import { buildBridge } from './bridges';
 import { buildGreenery } from './greenery';
 import { LANDMARK_MODEL_FILES, bindLandmarkModelHook, loadLandmarkModel } from './landmarkModels';
-import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
+import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
@@ -15,7 +15,11 @@ import { PresenceClient, type PeerState, type PresenceStatus } from './presence'
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
-import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, createWaterLook, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type TreeSpot } from './scenery';
+import { BUILDING_TINTS, createFacadeTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type TreeSpot } from './scenery';
+import {
+  applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, normalizeTimeOfDay, snapShadowAnchor, type TimeOfDay,
+} from './atmosphere';
+import type { PostFxPipeline } from './postFx';
 import {
   buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry,
   makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps, streetPropCollider,
@@ -67,6 +71,8 @@ interface TileVisual {
   root: THREE.Group;
   mesh?: THREE.InstancedMesh;
   gltf?: THREE.Object3D;
+  facadeMats?: THREE.MeshStandardMaterial[];
+  pbrMats?: THREE.MeshStandardMaterial[];
   trees?: THREE.InstancedMesh[];
   lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; spots: LampSpot[] };
   treePits?: THREE.InstancedMesh;
@@ -131,7 +137,21 @@ export class Engine {
   private roadIndex: RoadIndex | null = null;
   private shopfrontMat!: THREE.MeshLambertMaterial;
   private waterTex: THREE.CanvasTexture | null = null;
+  private waterMat: THREE.MeshPhongMaterial | null = null;
+  private groundMat: THREE.MeshLambertMaterial | null = null;
+  private roadMats: Record<string, THREE.MeshLambertMaterial> = {};
   private sky: THREE.Mesh | null = null;
+  private hills: THREE.Mesh | null = null;
+  private hemiLight: THREE.HemisphereLight | null = null;
+  private sunLight: THREE.DirectionalLight | null = null;
+  private fillLight: THREE.DirectionalLight | null = null;
+  private bridgeStrips: THREE.Mesh[] = [];
+  private landmarkMats = new Map<string, THREE.MeshStandardMaterial[]>();
+  private envTex: THREE.Texture | null = null;
+  private postFx: PostFxPipeline | null = null;
+  private postFxLoading = false;
+  private timeOfDay: TimeOfDay = 'day';
+  private shadowAnchor: [number, number] = [Number.NaN, Number.NaN];
   private elapsed = 0;
   private waypoint: { x: number; z: number; label: string } | null = null;
   private beacon: THREE.Group | null = null;
@@ -217,10 +237,12 @@ export class Engine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = ATMOSPHERE_PRESETS.day.exposure;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.camera = new THREE.PerspectiveCamera(62, (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight), 0.3, 5200);
-    this.scene.background = new THREE.Color(0xcfe0ee);
-    this.scene.fog = new THREE.Fog(0xefdcc4, 700, 3300);
+    this.scene.background = new THREE.Color(ATMOSPHERE_PRESETS.day.background);
+    this.scene.fog = new THREE.Fog(ATMOSPHERE_PRESETS.day.fogColor, 760, 3300);
   }
 
   start(): void {
@@ -228,13 +250,15 @@ export class Engine {
     this.initPlayer();
     this.bindInput();
     this.setQuality(this.store.saveState?.settings.quality ?? 'auto');
+    this.setTimeOfDay(normalizeTimeOfDay(this.store.saveState?.settings.timeOfDay ?? this.timeOfDay));
     this.lastT = performance.now();
     const loop = (t: number) => {
       if (this.disposed) return;
       const dt = Math.min(0.05, Math.max(0.001, (t - this.lastT) / 1000));
       this.lastT = t;
       this.update(dt, t);
-      this.renderer.render(this.scene, this.camera);
+      if (this.shouldUseBloom() && this.postFx) this.postFx.render();
+      else this.renderer.render(this.scene, this.camera);
       this.raf = requestAnimationFrame(loop);
     };
     this.raf = requestAnimationFrame(loop);
@@ -260,6 +284,20 @@ export class Engine {
         }
         const current = this.landmarkGroups.get(id);
         if (current) this.scene.remove(current);
+        const mats = new Set<THREE.MeshStandardMaterial>();
+        model.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          const transparent = list.some((m) => m.transparent);
+          mesh.castShadow = !transparent;
+          mesh.receiveShadow = !transparent;
+          for (const m of list) {
+            if (m instanceof THREE.MeshStandardMaterial) mats.add(m);
+          }
+        });
+        this.landmarkMats.set(id, Array.from(mats));
+        this.applyLandmarkAtmosphere(id);
         this.scene.add(model);
         this.landmarkGroups.set(id, model);
       } catch {
@@ -293,6 +331,11 @@ export class Engine {
       this.cityWalkers.dispose();
       this.cityWalkers = null;
     }
+    this.postFx?.dispose();
+    this.postFx = null;
+    this.envTex?.dispose();
+    this.envTex = null;
+    this.scene.environment = null;
     (this.renderer as unknown as { dispose?: () => void }).dispose?.();
   }
 
@@ -331,8 +374,157 @@ export class Engine {
     const fog = this.scene.fog as THREE.Fog | null;
     if (fog) {
       fog.far = this.qualityTier === 'low' ? 2200 : this.qualityTier === 'medium' ? 3000 : 3800;
-      fog.near = fog.far * 0.22;
+      fog.near = fog.far * ATMOSPHERE_PRESETS[this.timeOfDay].fogNearRatio;
     }
+    const wantShadow = this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].shadowsEnabled;
+    if (this.renderer.shadowMap.enabled !== wantShadow) {
+      this.renderer.shadowMap.enabled = wantShadow;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (this.sunLight) {
+      this.sunLight.castShadow = wantShadow;
+    }
+    this.postFx?.resize(w, h, this.renderer.getPixelRatio());
+    if (this.shouldUseBloom()) void this.ensurePostFx();
+    this.postFx?.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
+  }
+
+  setTimeOfDay(mode: TimeOfDay): void {
+    const next = normalizeTimeOfDay(mode);
+    this.timeOfDay = next;
+    this.applyAtmosphere();
+  }
+
+  private shouldUseBloom(): boolean {
+    return this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength > 0.01;
+  }
+
+  private ensurePostFx(): void {
+    if (this.postFx || this.postFxLoading || this.disposed) return;
+    this.postFxLoading = true;
+    void import('./postFx').then(({ createPostFx }) => {
+      if (this.disposed) return;
+      this.postFx = createPostFx(this.renderer, this.scene, this.camera);
+      this.postFx.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
+    }).catch(() => {
+      // fall back to direct rendering if postprocessing fails to load
+    }).finally(() => {
+      this.postFxLoading = false;
+    });
+  }
+
+  private bakeEnvironment(): void {
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(20, 16, 12),
+        new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
+      );
+      applySkyColors(dome, ATMOSPHERE_PRESETS.day);
+      envScene.add(dome);
+      const rt = pmrem.fromScene(envScene, 0.04);
+      this.envTex = rt.texture;
+      this.scene.environment = this.envTex;
+      dome.geometry.dispose();
+      (dome.material as THREE.Material).dispose();
+      pmrem.dispose();
+    } catch {
+      // older software WebGL contexts can skip PMREM gracefully
+    }
+  }
+
+  private applyLandmarkAtmosphere(id?: string): void {
+    const p = ATMOSPHERE_PRESETS[this.timeOfDay];
+    const applyMats = (mats: THREE.MeshStandardMaterial[]) => {
+      for (const m of mats) {
+        if (m.userData.hasEmissive) {
+          const base = typeof m.userData.baseEmissiveIntensity === 'number' ? m.userData.baseEmissiveIntensity : 1;
+          m.emissiveIntensity = base * p.landmarkEmissive;
+        }
+        m.envMapIntensity = 1;
+      }
+    };
+    if (id) {
+      const mats = this.landmarkMats.get(id);
+      if (mats) applyMats(mats);
+      return;
+    }
+    for (const mats of this.landmarkMats.values()) applyMats(mats);
+  }
+
+  private applyAtmosphere(): void {
+    const p = ATMOSPHERE_PRESETS[this.timeOfDay];
+    this.renderer.toneMappingExposure = p.exposure;
+    this.scene.background = new THREE.Color(p.background);
+    this.scene.environmentIntensity = p.envIntensity;
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog) {
+      fog.color.setHex(p.fogColor);
+      fog.near = fog.far * p.fogNearRatio;
+    }
+    if (this.sky) applySkyColors(this.sky, p);
+    if (this.hills) (this.hills.material as THREE.MeshBasicMaterial).color.setHex(p.hillsColor);
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(p.hemiSky);
+      this.hemiLight.groundColor.setHex(p.hemiGround);
+      this.hemiLight.intensity = p.hemiIntensity;
+    }
+    if (this.sunLight) {
+      this.sunLight.color.setHex(p.sunColor);
+      this.sunLight.intensity = p.sunIntensity;
+      this.sunLight.castShadow = this.qualityTier !== 'low' && p.shadowsEnabled;
+    }
+    if (this.fillLight) {
+      this.fillLight.color.setHex(p.fillColor);
+      this.fillLight.intensity = p.fillIntensity;
+    }
+    const wantShadow = this.qualityTier !== 'low' && p.shadowsEnabled;
+    this.renderer.shadowMap.enabled = wantShadow;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowAnchor = [Number.NaN, Number.NaN];
+    this.updateShadowAnchor(this.pos.x, this.pos.z);
+
+    if (this.groundMat) this.groundMat.color.setHex(p.groundTint);
+    for (const cls of Object.keys(this.roadMats)) {
+      this.roadMats[cls].color.setHex(cls === 'tunnel' ? 0x262b35 : p.roadTint);
+    }
+    if (this.waterMat) {
+      this.waterMat.color.setHex(p.waterColor);
+      this.waterMat.specular.setHex(p.waterSpecular);
+    }
+    if (this.lampGlowMat) this.lampGlowMat.opacity = p.lampOpacity;
+    for (const strip of this.bridgeStrips) {
+      strip.visible = p.bridgeStripVisible;
+      const mat = strip.material as THREE.MeshBasicMaterial;
+      if (mat.color) mat.color.multiplyScalar(1); // keep hue; bloom controls apparent glow
+    }
+    for (const tile of this.tiles.values()) {
+      tile.pbrMats?.forEach((m) => {
+        m.envMapIntensity = 0.45;
+      });
+      tile.facadeMats?.forEach((m) => {
+        m.emissiveIntensity = p.buildingEmissive;
+      });
+    }
+    this.applyLandmarkAtmosphere();
+    if (this.shouldUseBloom()) {
+      this.ensurePostFx();
+      this.postFx?.setBloom(p.bloomStrength);
+    } else {
+      this.postFx?.setBloom(0);
+    }
+  }
+
+  private updateShadowAnchor(x: number, z: number): void {
+    if (!this.sunLight || !this.sunLight.castShadow) return;
+    const [ax, az] = snapShadowAnchor(x, z, 2);
+    if (ax === this.shadowAnchor[0] && az === this.shadowAnchor[1]) return;
+    this.shadowAnchor = [ax, az];
+    const [ox, oy, oz] = ATMOSPHERE_PRESETS[this.timeOfDay].sunOffset;
+    this.sunLight.position.set(ax + ox, oy, az + oz);
+    this.sunLight.target.position.set(ax, 0, az);
+    this.sunLight.target.updateMatrixWorld();
   }
 
   private adaptQuality(dt: number): void {
@@ -381,27 +573,47 @@ export class Engine {
     const sx = spanX(this.manifest);
     const sz = spanZ(this.manifest);
 
-    // sky dome and warm late-afternoon light
+    // sky dome, horizon hills and zoned ground plane
     this.sky = createSky();
     this.scene.add(this.sky);
+    this.hills = buildHorizonHills(sx / 2, sz / 2);
+    this.scene.add(this.hills);
 
-    const groundTex = createGroundTexture();
-    groundTex.repeat.set(sx / 640, sz / 640);
+    const groundTex = createZoneGroundTexture(this.manifest);
+    this.groundMat = new THREE.MeshLambertMaterial({ map: groundTex, color: ATMOSPHERE_PRESETS.day.groundTint });
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(sx, sz),
-      new THREE.MeshLambertMaterial({ map: groundTex, color: 0xffffff }),
+      this.groundMat,
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(sx / 2, -0.03, sz / 2);
+    ground.receiveShadow = true;
     this.scene.add(ground);
 
-    this.scene.add(new THREE.HemisphereLight(0xe4f1ff, 0xb9a78f, 1.25));
-    const sun = new THREE.DirectionalLight(0xffe2b8, 2.0);
-    sun.position.set(6400, 2800, 500);
+    this.bakeEnvironment();
+    const dayP = ATMOSPHERE_PRESETS.day;
+    this.hemiLight = new THREE.HemisphereLight(dayP.hemiSky, dayP.hemiGround, dayP.hemiIntensity);
+    this.scene.add(this.hemiLight);
+    const sun = new THREE.DirectionalLight(dayP.sunColor, dayP.sunIntensity);
+    sun.position.set(2029 + dayP.sunOffset[0], dayP.sunOffset[1], 2229 + dayP.sunOffset[2]);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 20;
+    sun.shadow.camera.far = 650;
+    const sExt = 78;
+    sun.shadow.camera.left = -sExt;
+    sun.shadow.camera.right = sExt;
+    sun.shadow.camera.top = sExt;
+    sun.shadow.camera.bottom = -sExt;
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.04;
     this.scene.add(sun);
-    const fill = new THREE.DirectionalLight(0xbfd8f5, 0.45);
+    this.scene.add(sun.target);
+    this.sunLight = sun;
+    const fill = new THREE.DirectionalLight(dayP.fillColor, dayP.fillIntensity);
     fill.position.set(-1800, 1400, 4200);
     this.scene.add(fill);
+    this.fillLight = fill;
 
     // shared materials for buildings and street trees
     this.facadeGeo = makeFacadeGeometry();
@@ -424,6 +636,7 @@ export class Engine {
     const waterLook = createWaterLook();
     this.waterTex = waterLook.texture;
     const waterMat = waterLook.material;
+    this.waterMat = waterMat;
     const addWater = (polygon: number[][] | number[][][]) => {
       const pts = polygon as number[][];
       const shape = new THREE.Shape();
@@ -439,20 +652,27 @@ export class Engine {
 
     // roads: one merged textured ribbon per class, with UVs for the asphalt map
     const asphalt = createAsphaltTexture();
-    const roadMats: Record<string, THREE.MeshLambertMaterial> = {
-      arterial: new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt }),
-      local: new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt }),
-      bridge: new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt }),
-      tunnel: new THREE.MeshLambertMaterial({ color: 0x5b554e, map: asphalt }),
+    this.roadMats = {
+      arterial: new THREE.MeshLambertMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt }),
+      local: new THREE.MeshLambertMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt }),
+      bridge: new THREE.MeshLambertMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt }),
+      tunnel: new THREE.MeshLambertMaterial({ color: 0x262b35, map: asphalt }),
     };
     const roadGeos = buildRoadRibbons(this.manifest);
     for (const cls of Object.keys(roadGeos) as ('arterial' | 'local' | 'bridge' | 'tunnel')[]) {
       const geo = roadGeos[cls];
-      if (geo) this.scene.add(new THREE.Mesh(geo, roadMats[cls] ?? roadMats.arterial));
+      if (geo) {
+        const roadMesh = new THREE.Mesh(geo, this.roadMats[cls] ?? this.roadMats.arterial);
+        roadMesh.receiveShadow = true;
+        this.scene.add(roadMesh);
+      }
     }
 
     // sidewalks, lane markings and street lamps give the streets a human scale
     const surfaces = buildRoadSurfaces(this.manifest);
+    surfaces.sidewalk.receiveShadow = true;
+    surfaces.curbs.receiveShadow = true;
+    surfaces.curbs.castShadow = true;
     this.scene.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
     this.lampGeo = makeLampPoleGeometry();
     this.lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -465,11 +685,28 @@ export class Engine {
     this.roadIndex = buildRoadIndex(this.manifest);
 
     // park lawns, kerbs, shrubs and flower beds
-    this.scene.add(buildGreenery());
+    const greenery = buildGreenery();
+    greenery.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.receiveShadow = true;
+      m.castShadow = true;
+    });
+    this.scene.add(greenery);
 
     // bridges & tunnel portals
+    this.bridgeStrips = [];
     for (const bridge of this.manifest.bridges) {
-      this.scene.add(buildBridge(bridge));
+      const group = buildBridge(bridge);
+      const strip = group.userData.nightStrip as THREE.Mesh | undefined;
+      if (strip) this.bridgeStrips.push(strip);
+      group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || mesh === strip) return;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+      });
+      this.scene.add(group);
     }
 
     // landmarks
@@ -726,6 +963,7 @@ export class Engine {
       const x = cx + Math.cos(a) * r;
       const z = cz + Math.sin(a) * r;
       if (!canStand(x, z, this.manifest)) continue;
+      if (isNearRoad(x, z, this.manifest, Math.max(1.0, 0.8 * scale))) continue;
       const col = Math.min(cols - 1, Math.max(0, Math.floor(x / size)));
       const row = Math.min(rows - 1, Math.max(0, Math.floor(z / size)));
       const key = `t_${col}_${row}`;
@@ -773,6 +1011,7 @@ export class Engine {
     this.player.position.set(this.pos.x, 0, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.scene.add(this.player);
+    this.updateShadowAnchor(this.pos.x, this.pos.z);
 
     const blob = createBlobShadow();
     blob.position.set(this.pos.x, 0.058, this.pos.z);
@@ -805,6 +1044,10 @@ export class Engine {
       uniform?.pattern,
       { accessories, appearance },
     );
+    this.avatar.group.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) m.castShadow = true;
+    });
     this.player.add(this.avatar.group);
     this.rebuildVehicleMesh();
   }
@@ -825,6 +1068,10 @@ export class Engine {
     this.vehicleKind = v?.kind ?? 'ebike';
     const g = buildVehicleModel(this.vehicleKind, v?.id);
     g.visible = false;
+    g.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+    });
     this.vehicleMesh = g;
     this.scene.add(g);
   }
@@ -902,6 +1149,7 @@ export class Engine {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
+    this.postFx?.resize(w, h, this.renderer.getPixelRatio());
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
@@ -979,12 +1227,36 @@ export class Engine {
       root.name = key;
       let mesh: THREE.InstancedMesh | undefined;
       let gltfObj: THREE.Object3D | undefined;
+      let facadeMats: THREE.MeshStandardMaterial[] | undefined;
+      let pbrMats: THREE.MeshStandardMaterial[] | undefined;
       let renderedByGltf = false;
       if (glbRes && glbRes.ok) {
         try {
           const buffer = await glbRes.arrayBuffer();
           const gltf = await this.getGltfLoader().parseAsync(buffer, '');
           gltfObj = gltf.scene;
+          const p = ATMOSPHERE_PRESETS[this.timeOfDay];
+          const foundEm = new Set<THREE.MeshStandardMaterial>();
+          const foundPbr = new Set<THREE.MeshStandardMaterial>();
+          gltfObj.traverse((obj) => {
+            const mObj = obj as THREE.Mesh;
+            if (!mObj.isMesh) return;
+            mObj.castShadow = true;
+            mObj.receiveShadow = true;
+            const list = Array.isArray(mObj.material) ? mObj.material : [mObj.material];
+            for (const m of list) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.envMapIntensity = 0.45;
+                foundPbr.add(m);
+                if (m.emissiveMap) {
+                  m.emissiveIntensity = p.buildingEmissive;
+                  foundEm.add(m);
+                }
+              }
+            }
+          });
+          if (foundEm.size) facadeMats = Array.from(foundEm);
+          if (foundPbr.size) pbrMats = Array.from(foundPbr);
           root.add(gltfObj);
           renderedByGltf = true;
         } catch {
@@ -1041,6 +1313,8 @@ export class Engine {
           });
           mesh.instanceMatrix.needsUpdate = true;
           mesh.computeBoundingSphere();
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
           mesh.visible = this.treesVisible;
           root.add(mesh);
           trees!.push(mesh);
@@ -1079,6 +1353,7 @@ export class Engine {
         });
         pole.instanceMatrix.needsUpdate = true;
         pole.computeBoundingSphere();
+        pole.castShadow = true;
         const glowGeo = new THREE.BufferGeometry();
         glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
         const glow = new THREE.Points(glowGeo, this.lampGlowMat);
@@ -1104,6 +1379,8 @@ export class Engine {
           });
           mesh.instanceMatrix.needsUpdate = true;
           mesh.computeBoundingSphere();
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
           root.add(mesh);
           meshes.push(mesh);
         });
@@ -1118,7 +1395,7 @@ export class Engine {
         }
       }
       this.scene.add(root);
-      this.tiles.set(key, { root, mesh, gltf: gltfObj, trees, treePits, lamps, props: propsVisual, shopfronts, buildings: doc.buildings });
+      this.tiles.set(key, { root, mesh, gltf: gltfObj, facadeMats, pbrMats, trees, treePits, lamps, props: propsVisual, shopfronts, buildings: doc.buildings });
       this.noteBootTile(key);
     } catch {
       // tile fetch failure leaves the tile empty; the next stream tick retries
@@ -1868,6 +2145,7 @@ export class Engine {
     }
 
     this.handleMovement(dt);
+    this.updateShadowAnchor(this.pos.x, this.pos.z);
     this.updateStreaming(now);
     this.updatePresence(now);
     this.updatePeerVisuals(dt);

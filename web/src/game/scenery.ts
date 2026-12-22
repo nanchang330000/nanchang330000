@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
-import { inWater, spanX, spanZ } from './worldMath';
+import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import { LAWN_TREES } from './greenery';
 
 // Warm palette shared with the HUD stylesheet: paper, ink, lime, jade, coral.
@@ -50,30 +50,135 @@ export function createSky(): THREE.Mesh {
   return mesh;
 }
 
-/** Soft mottled ground texture so the huge ground plane is not a flat slab. */
+/** Soft urban ground texture (cool stone + subtle green tint) so empty lots never look like desert sand. */
 export function createGroundTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#ded6c5';
+  ctx.fillStyle = '#c4cbc0';
   ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 240; i++) {
     const x = h01(i * 3 + 1) * 512;
     const y = h01(i * 3 + 2) * 512;
-    const r = 14 + h01(i * 3 + 3) * 46;
-    const light = h01(i * 7 + 5) > 0.5;
-    ctx.fillStyle = light ? 'rgba(240,233,219,0.20)' : 'rgba(190,178,158,0.16)';
+    const r = 16 + h01(i * 3 + 3) * 52;
+    const pick = h01(i * 7 + 5);
+    ctx.fillStyle = pick > 0.62 ? 'rgba(130,156,120,0.16)' : pick > 0.3 ? 'rgba(216,220,214,0.18)' : 'rgba(156,162,158,0.14)';
     ctx.beginPath();
     ctx.ellipse(x, y, r, r * (0.5 + h01(i * 5) * 0.6), h01(i * 11) * Math.PI, 0, Math.PI * 2);
     ctx.fill();
   }
-  for (let i = 0; i < 2600; i++) {
-    ctx.fillStyle = h01(i * 13 + 7) > 0.5 ? 'rgba(255,252,244,0.16)' : 'rgba(150,140,122,0.12)';
-    ctx.fillRect(h01(i * 17) * 512, h01(i * 19) * 512, 1.4, 1.4);
+  for (let i = 0; i < 2200; i++) {
+    ctx.fillStyle = h01(i * 13 + 7) > 0.5 ? 'rgba(244,248,242,0.14)' : 'rgba(104,116,104,0.11)';
+    ctx.fillRect(h01(i * 17) * 512, h01(i * 19) * 512, 1.5, 1.5);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * World-spanning ground base map derived from real water/river geometry.
+ * Keeps crisp pale-stone urban fabric in the city core, subtle green riverfront
+ * strips hugging the banks, and fine surface grain so plazas never read flat.
+ */
+export function createZoneGroundTexture(manifest: Manifest): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 1024;
+  const sx = spanX(manifest);
+  const sz = spanZ(manifest);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  // neutral pale cool-stone urban base
+  ctx.fillStyle = '#cdd1cc';
+  ctx.fillRect(0, 0, w, h);
+
+  const toU = (x: number) => (x / sx) * w;
+  const toV = (z: number) => (z / sz) * h;
+
+  // gentle organic ground patches so wide open lots have texture
+  for (let i = 0; i < 420; i++) {
+    const x = h01(i * 3 + 1) * w;
+    const y = h01(i * 3 + 2) * h;
+    const r = 10 + h01(i * 3 + 3) * 34;
+    const pick = h01(i * 7 + 5);
+    ctx.fillStyle = pick > 0.65 ? 'rgba(154,174,146,0.16)' : pick > 0.32 ? 'rgba(226,228,222,0.22)' : 'rgba(170,174,170,0.14)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.55 + h01(i * 5) * 0.6), h01(i * 11) * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // warm grey urban core fabric (Honggutan west bank + old town east bank)
+  const coreGrad = (cx: number, cz: number, rx: number, rz: number, color: string) => {
+    ctx.save();
+    ctx.translate(toU(cx), toV(cz));
+    ctx.scale((rx / sx) * w, (rz / sz) * h);
+    const g = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+    g.addColorStop(0, color);
+    g.addColorStop(0.75, color.replace(/[\d.]+\)$/, '0.62)'));
+    g.addColorStop(1, 'rgba(205,209,204,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  coreGrad(1900, 2400, 2100, 2300, 'rgba(214,216,212,0.88)');
+  coreGrad(5200, 3200, 2450, 2200, 'rgba(212,213,208,0.86)');
+
+  // subtle paving grid in the urban core for human scale
+  ctx.strokeStyle = 'rgba(128,136,132,0.12)';
+  ctx.lineWidth = 1;
+  for (let gx = 0; gx < w; gx += 16) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, h);
+    ctx.stroke();
+  }
+  for (let gz = 0; gz < h; gz += 16) {
+    ctx.beginPath();
+    ctx.moveTo(0, gz);
+    ctx.lineTo(w, gz);
+    ctx.stroke();
+  }
+
+  // slim green riverfront park belt along Ganjiang River and lakes (~70-110 m, never covering streets)
+  const drawPoly = (poly: number[][], strokeStyle: string, lineWidth: number, fillStyle?: string) => {
+    if (!poly.length) return;
+    ctx.beginPath();
+    poly.forEach(([x, z], i) => {
+      if (i === 0) ctx.moveTo(toU(x), toV(z));
+      else ctx.lineTo(toU(x), toV(z));
+    });
+    ctx.closePath();
+    if (fillStyle) {
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+    }
+    ctx.strokeStyle = strokeStyle;
+    ctx.lineWidth = lineWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  };
+  for (const poly of manifest.water.river.polygons) {
+    drawPoly(poly, 'rgba(124,158,112,0.62)', 12, '#7d9e72');
+    drawPoly(poly, 'rgba(156,180,140,0.45)', 6);
+  }
+  for (const lake of manifest.water.lakes) {
+    drawPoly(lake.polygon, 'rgba(124,158,112,0.52)', 7, '#85a67a');
+  }
+
+  // fine concrete grain
+  for (let i = 0; i < 4200; i++) {
+    ctx.fillStyle = h01(i * 19 + 3) > 0.5 ? 'rgba(255,255,250,0.10)' : 'rgba(68,78,70,0.08)';
+    ctx.fillRect(h01(i * 23) * w, h01(i * 29) * h, 1.5, 1.5);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
@@ -406,7 +511,8 @@ export interface TreeSpot { x: number; z: number; s: number; r: number; v?: numb
 
 /**
  * Scatter street trees along OSM roads, bucketed by 800 m tile, skipping
- * water. Deterministic so reloads keep the same avenue trees.
+ * water, carriageways, junction discs, crossing decks, and nearby trees.
+ * Deterministic so reloads keep the same avenue trees.
  */
 export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
   const out = new Map<string, TreeSpot[]>();
@@ -416,6 +522,31 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
   const maxX = spanX(manifest);
   const maxZ = spanZ(manifest);
   const spacing = 46;
+  const treeCell = 4;
+  const placed = new Map<string, [number, number][]>();
+  const tooClose = (x: number, z: number, minD: number): boolean => {
+    const cx = Math.floor(x / treeCell);
+    const cz = Math.floor(z / treeCell);
+    const minD2 = minD * minD;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = placed.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const ex = list[i][0] - x;
+          const ez = list[i][1] - z;
+          if (ex * ex + ez * ez < minD2) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const recordPlaced = (x: number, z: number): void => {
+    const key = `${Math.floor(x / treeCell)},${Math.floor(z / treeCell)}`;
+    let list = placed.get(key);
+    if (!list) { list = []; placed.set(key, list); }
+    list.push([x, z]);
+  };
   let seq = 0;
   for (const road of manifest.roads) {
     if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') continue;
@@ -441,19 +572,26 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
         side = -side;
         if (cx < 6 || cz < 6 || cx > maxX - 6 || cz > maxZ - 6) continue;
         if (h01(seq * 11) > 0.78) continue; // gaps in the street planting
-        if (inWater(cx, cz, manifest)) continue;
-        const col = Math.min(cols - 1, Math.max(0, Math.floor(cx / tile)));
-        const row = Math.min(rows - 1, Math.max(0, Math.floor(cz / tile)));
+        const tx = Math.round(cx * 10) / 10;
+        const tz = Math.round(cz * 10) / 10;
+        const s = 0.75 + h01(seq * 13) * 0.55;
+        if (inWater(tx, tz, manifest)) continue;
+        // Keep trunk and raised tree pit (half-diagonal ~1.22*s) clear of every carriageway & junction.
+        if (isNearRoad(tx, tz, manifest, Math.max(1.2, 1.0 * s))) continue;
+        if (tooClose(tx, tz, 3.0)) continue;
+        const col = Math.min(cols - 1, Math.max(0, Math.floor(tx / tile)));
+        const row = Math.min(rows - 1, Math.max(0, Math.floor(tz / tile)));
         const key = `t_${col}_${row}`;
         let list = out.get(key);
         if (!list) { list = []; out.set(key, list); }
         if (list.length >= 110) continue;
         list.push({
-          x: Math.round(cx * 10) / 10, z: Math.round(cz * 10) / 10,
-          s: 0.75 + h01(seq * 13) * 0.55, r: h01(seq * 17) * Math.PI * 2,
+          x: tx, z: tz,
+          s, r: h01(seq * 17) * Math.PI * 2,
           v: Math.floor(h01(seq * 19) * 3) % 3,
           pit: true,
         });
+        recordPlaced(tx, tz);
       }
       acc = (acc + len) % spacing;
     }
@@ -461,14 +599,16 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
   for (const spot of LAWN_TREES) {
     if (spot.x < 6 || spot.z < 6 || spot.x > maxX - 6 || spot.z > maxZ - 6) continue;
     if (inWater(spot.x, spot.z, manifest)) continue;
+    if (isNearRoad(spot.x, spot.z, manifest, 0.5)) continue;
     const col = Math.min(cols - 1, Math.max(0, Math.floor(spot.x / tile)));
     const row = Math.min(rows - 1, Math.max(0, Math.floor(spot.z / tile)));
     const key = `t_${col}_${row}`;
     const list = out.get(key) ?? [];
     if (list.length >= 130) continue;
-    if (list.some((t) => Math.hypot(t.x - spot.x, t.z - spot.z) < 2.4)) continue;
+    if (tooClose(spot.x, spot.z, 2.4)) continue;
     list.push({ x: spot.x, z: spot.z, s: spot.s, r: spot.r, v: spot.v });
     out.set(key, list);
+    recordPlaced(spot.x, spot.z);
   }
   return out;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ContentPack, Manifest } from './contentTypes';
-import { type BoxCollider, canStand, inWater, spanX, spanZ } from './worldMath';
+import { type BoxCollider, canStand, inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import { scatterTrees } from './scenery';
 import { WALKER_LOOPS } from './cityLife';
 
@@ -112,6 +112,7 @@ export function scatterLamps(manifest: Manifest, content?: LampContent): Map<str
         if (x < 10 || z < 10 || x > maxX - 10 || z > maxZ - 10) continue;
         if (h01(seq * 13) > 0.86) continue;
         if (!canStand(x, z, manifest) || inWater(x, z, manifest)) continue;
+        if (isNearRoad(x, z, manifest, 0.6)) continue;
         if (blocked(x, z)) continue;
         const col = Math.min(cols - 1, Math.max(0, Math.floor(x / tile)));
         const row = Math.min(rows - 1, Math.max(0, Math.floor(z / tile)));
@@ -239,6 +240,7 @@ export function scatterStreetProps(manifest: Manifest, content?: LampContent): M
         const kind: StreetPropKind | null = pick < 0.34 ? 'bench' : pick < 0.68 ? 'planter' : pick < 0.86 ? 'bin' : null;
         if (!kind) continue;
         if (!canStand(x, z, manifest) || inWater(x, z, manifest)) continue;
+        if (isNearRoad(x, z, manifest, 0.7)) continue;
         if (blocked(x, z) || nearClear(x, z)) continue;
         // bench seat faces the carriageway; planters and bins align with the road
         const toRoadX = uz * curSide;

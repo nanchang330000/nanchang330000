@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowR
 import { useSessionStore } from './stores/session';
 import { waypointTarget } from './game/collision';
 import { Engine, type MinimapState, type PromptInfo, type ScreenPeer } from './game/engine';
+import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/atmosphere';
 import type { DignityZone } from './game/contentTypes';
 import type { PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
@@ -279,6 +280,9 @@ watch(() => ui.panel, (p) => {
 watch(() => store.saveState?.settings.quality, (q) => {
   if (q && engine.value) engine.value.setQuality(String(q));
 });
+watch(() => store.saveState?.settings.timeOfDay, (tod) => {
+  if (engine.value) engine.value.setTimeOfDay(normalizeTimeOfDay(tod));
+});
 watch(() => [store.saveState?.settings.music, store.saveState?.settings.ambient, booted.value] as const, () => {
   syncSoundscape();
 });
@@ -307,9 +311,16 @@ async function submitReport(): Promise<void> {
 }
 
 function onKeyDownGlobal(e: KeyboardEvent): void {
-  if (e.code !== 'Escape' || !ui.panel) return;
   const target = e.target as HTMLElement | null;
   if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  if (e.code === 'KeyO' && !ui.panel && engine.value) {
+    const next = nextTimeOfDay(normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
+    store.updateSave((s) => { s.settings = { ...s.settings, timeOfDay: next }; });
+    engine.value.setTimeOfDay(next);
+    store.toast(`时段已切换：${TIME_OF_DAY_LABELS[next]}`, 'info');
+    return;
+  }
+  if (e.code !== 'Escape' || !ui.panel) return;
   // minigame and metro handle their own Esc; panels close here
   if (ui.panel === 'minigame' || ui.panel === 'fishing' || ui.panel === 'riddle' || ui.panel === 'metro') return;
   closePanel();
@@ -429,11 +440,13 @@ async function startEngine(): Promise<void> {
     openPanel,
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
     setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
+    setTimeOfDay: (tod: 'day' | 'dusk' | 'night') => eng.setTimeOfDay(tod),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
     getSoundscape: () => soundscapeStatus(),
   };
   eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
+  eng.setTimeOfDay(normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
   eng.start();
   if (ui.panel) eng.setPanelOpen(true);
 }
