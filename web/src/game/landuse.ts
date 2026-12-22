@@ -257,6 +257,7 @@ export function scatterLanduseTrees(
   doc: LanduseDoc,
   existing: Iterable<TreeSpot> = [],
   maxTrees = 5200,
+  extraBlockers: { x: number; z: number; w: number; d: number; yaw?: number }[] = [],
 ): TreeSpot[] {
   const out: TreeSpot[] = [];
   const sx = spanX(manifest);
@@ -310,6 +311,19 @@ export function scatterLanduseTrees(
           if (!list) { list = []; bGrid.set(k, list); }
           list.push(box);
         }
+      }
+    }
+  }
+  for (const eb of extraBlockers) {
+    const yaw = eb.yaw ?? 0;
+    const box: PadBox = { x: eb.x, z: eb.z, hw: eb.w / 2 + 1.8, hd: eb.d / 2 + 1.8, cos: Math.cos(yaw), sin: Math.sin(yaw) };
+    const r = Math.hypot(box.hw, box.hd);
+    for (let cx = Math.floor((box.x - r) / bCell); cx <= Math.floor((box.x + r) / bCell); cx++) {
+      for (let cz = Math.floor((box.z - r) / bCell); cz <= Math.floor((box.z + r) / bCell); cz++) {
+        const k = `${cx},${cz}`;
+        let list = bGrid.get(k);
+        if (!list) { list = []; bGrid.set(k, list); }
+        list.push(box);
       }
     }
   }

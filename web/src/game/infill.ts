@@ -1,0 +1,439 @@
+import * as THREE from 'three';
+import type { ContentPack, Manifest } from './contentTypes';
+import type { LanduseDoc } from './landuse';
+import { landmarkApproach, landmarkColliders } from './collision';
+import { LAWNS } from './greenery';
+import { WALKER_LOOPS } from './cityLife';
+import { type BoxCollider, distToSegment, inWater, isNearRoad, spanX, spanZ } from './worldMath';
+
+export interface InfillBuilding extends BoxCollider {
+  shape: 'box';
+  kind: 'residential' | 'commercial' | 'campus' | 'industrial';
+  wallColor: number;
+  roofColor: number;
+}
+
+type InfillContent = Pick<
+  ContentPack,
+  'landmarks' | 'early_stalls' | 'night_markets' | 'cruises' | 'metro' | 'foods' | 'streets' | 'extra_pois' | 'apartments'
+>;
+
+function h01(seed: number): number {
+  let t = (seed * 374761393 + 668265263) | 0;
+  t = (t ^ (t >>> 13)) * 1274126177 | 0;
+  t = t ^ (t >>> 16);
+  return ((t >>> 0) % 100000) / 100000;
+}
+
+function pointInFlatPoly(x: number, z: number, flat: number[]): boolean {
+  let inside = false;
+  const n = flat.length / 2;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const xi = flat[i * 2], zi = flat[i * 2 + 1];
+    const xj = flat[j * 2], zj = flat[j * 2 + 1];
+    if (((zi > z) !== (zj > z)) && x < ((xj - xi) * (z - zi)) / (zj - zi + 1e-12) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function flatArea(flat: number[]): number {
+  let s = 0;
+  const n = flat.length / 2;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    s += flat[i * 2] * flat[j * 2 + 1] - flat[j * 2] * flat[i * 2 + 1];
+  }
+  return Math.abs(s) * 0.5;
+}
+
+/** Dominant edge angle so courtyard infill aligns neatly with the surrounding street block. */
+function dominantEdgeYaw(flat: number[]): number {
+  const n = flat.length / 2;
+  let bestLen = 0;
+  let yaw = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const dx = flat[j * 2] - flat[i * 2];
+    const dz = flat[j * 2 + 1] - flat[i * 2 + 1];
+    const len = Math.hypot(dx, dz);
+    if (len > bestLen) {
+      bestLen = len;
+      yaw = Math.atan2(dz, dx);
+    }
+  }
+  return yaw;
+}
+
+const STYLE_CONFIG: Record<
+  InfillBuilding['kind'],
+  { wMin: number; wMax: number; dMin: number; dMax: number; hMin: number; hMax: number; walls: number[]; roofs: number[] }
+> = {
+  residential: {
+    wMin: 16, wMax: 26, dMin: 9, dMax: 11.5, hMin: 9.5, hMax: 18,
+    walls: [0xf1e7d5, 0xe8dac2, 0xe5d3c3, 0xdccbb5, 0xf3ecdf],
+    roofs: [0x6e7075, 0x8a6d5e, 0x7c766d, 0x62666c],
+  },
+  commercial: {
+    wMin: 15, wMax: 22, dMin: 10, dMax: 13, hMin: 6.5, hMax: 12,
+    walls: [0xe6e4de, 0xd9dde0, 0xece5d8, 0xd2d8d6],
+    roofs: [0x5d6268, 0x727478, 0x68645e],
+  },
+  campus: {
+    wMin: 22, wMax: 32, dMin: 9.5, dMax: 12, hMin: 9, hMax: 15,
+    walls: [0xe8dcc8, 0xdfd0be, 0xd8d2c6, 0xeadfd2],
+    roofs: [0x6d6864, 0x7f5e52, 0x5f6870],
+  },
+  industrial: {
+    wMin: 24, wMax: 36, dMin: 13, dMax: 18, hMin: 6, hMax: 10,
+    walls: [0xd6dbdf, 0xcad1d6, 0xd8dad6],
+    roofs: [0x6a7885, 0x757d84, 0x5e6973],
+  },
+};
+
+interface OrientedBox { x: number; z: number; hw: number; hd: number; cos: number; sin: number; r: number }
+
+function orientedBoxesOverlap(a: OrientedBox, b: OrientedBox, pad = 0): boolean {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const maxR = a.r + b.r + pad;
+  if (dx * dx + dz * dz > maxR * maxR) return false;
+  // SAT on the 4 axes of a and b.
+  const axes: [number, number][] = [
+    [a.cos, a.sin], [-a.sin, a.cos],
+    [b.cos, b.sin], [-b.sin, b.cos],
+  ];
+  for (const [ax, az] of axes) {
+    const dist = Math.abs(dx * ax + dz * az);
+    const ra = a.hw * Math.abs(a.cos * ax + a.sin * az) + a.hd * Math.abs(-a.sin * ax + a.cos * az);
+    const rb = b.hw * Math.abs(b.cos * ax + b.sin * az) + b.hd * Math.abs(-b.sin * ax + b.cos * az);
+    if (dist >= ra + rb + pad) return false;
+  }
+  return true;
+}
+
+/**
+ * Deterministically fill sparse residential, commercial, campus and industrial
+ * OSM landuse polygons with low-rise perimeter/courtyard context buildings.
+ * Real OSM buildings always take priority; infill clears roads, water, paths,
+ * parks, pitches, parking lots, landmarks, POIs, lawns and walker loops.
+ */
+export function generateInfillBuildings(
+  manifest: Manifest,
+  doc: LanduseDoc,
+  content?: InfillContent,
+  maxBuildings = 1400,
+): InfillBuilding[] {
+  const sx = spanX(manifest);
+  const sz = spanZ(manifest);
+  const bCell = 48;
+  const bGrid = new Map<string, OrientedBox[]>();
+  const addBox = (box: OrientedBox) => {
+    for (let cx = Math.floor((box.x - box.r) / bCell); cx <= Math.floor((box.x + box.r) / bCell); cx++) {
+      for (let cz = Math.floor((box.z - box.r) / bCell); cz <= Math.floor((box.z + box.r) / bCell); cz++) {
+        const k = `${cx},${cz}`;
+        let list = bGrid.get(k);
+        if (!list) { list = []; bGrid.set(k, list); }
+        list.push(box);
+      }
+    }
+  };
+  const hitsAnyBox = (box: OrientedBox, pad: number): boolean => {
+    const r = box.r + pad;
+    for (let cx = Math.floor((box.x - r) / bCell); cx <= Math.floor((box.x + r) / bCell); cx++) {
+      for (let cz = Math.floor((box.z - r) / bCell); cz <= Math.floor((box.z + r) / bCell); cz++) {
+        const list = bGrid.get(`${cx},${cz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          if (orientedBoxesOverlap(box, list[i], pad)) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  // Seed existing real OSM building pads (stored with Three.js rotateY yaw convention).
+  const pads = doc.pads;
+  if (pads && pads.length >= 5) {
+    for (let i = 0; i < pads.length; i += 5) {
+      const yaw = pads[i + 4] / 100;
+      const hw = pads[i + 2] / 2;
+      const hd = pads[i + 3] / 2;
+      // Three.js rotateY(yaw) maps local +X to (cos, -sin), matching worldMath.boxCell.
+      addBox({ x: pads[i], z: pads[i + 1], hw, hd, cos: Math.cos(yaw), sin: -Math.sin(yaw), r: Math.hypot(hw, hd) });
+    }
+  }
+
+  // Keep infill clear of landmarks, POIs, approaches, lawns, walker loops and spawn.
+  const avoidCircles: { x: number; z: number; r: number }[] = [];
+  for (const lawn of LAWNS) avoidCircles.push({ x: lawn.x, z: lawn.z, r: Math.max(lawn.rx, lawn.rz) + 5 });
+  for (const loop of WALKER_LOOPS) avoidCircles.push({ x: loop.cx, z: loop.cz, r: loop.r + 6 });
+  if (content) {
+    for (const lm of content.landmarks ?? []) {
+      avoidCircles.push({ x: lm.pos.x, z: lm.pos.z, r: Math.max(18, (lm.radius_m || 24) * 0.95) });
+      const ap = landmarkApproach(lm.id, lm.pos.x, lm.pos.z);
+      if (ap) avoidCircles.push({ x: ap.x, z: ap.z, r: 10 });
+      for (const sh of landmarkColliders(lm.id, lm.pos.x, lm.pos.z)) {
+        if (sh.shape === 'circle') {
+          avoidCircles.push({ x: sh.x, z: sh.z, r: sh.r + 4 });
+        } else {
+          const yaw = sh.yaw ?? 0;
+          const hw = sh.w / 2;
+          const hd = sh.d / 2;
+          addBox({ x: sh.x, z: sh.z, hw, hd, cos: Math.cos(yaw), sin: -Math.sin(yaw), r: Math.hypot(hw, hd) });
+        }
+      }
+    }
+    for (const st of content.early_stalls ?? []) avoidCircles.push({ x: st.pos.x, z: st.pos.z, r: 12 });
+    for (const nm of content.night_markets ?? []) avoidCircles.push({ x: nm.pos.x + 1.6, z: nm.pos.z, r: 16 });
+    for (const cr of content.cruises ?? []) for (const dk of cr.docks) avoidCircles.push({ x: dk.pos.x, z: dk.pos.z, r: 14 });
+    for (const ms of content.metro?.stations ?? []) avoidCircles.push({ x: ms.pos.x, z: ms.pos.z, r: 12 });
+    for (const f of content.foods ?? []) avoidCircles.push({ x: f.pos.x, z: f.pos.z, r: 10 });
+    for (const s of content.streets ?? []) avoidCircles.push({ x: s.pos.x, z: s.pos.z, r: 12 });
+    for (const e of content.extra_pois ?? []) avoidCircles.push({ x: e.pos.x, z: e.pos.z, r: 10 });
+    const apt = content.apartments?.[0];
+    if (apt) avoidCircles.push({ x: apt.spawn.x, z: apt.spawn.z, r: 30 });
+  }
+  const nearAvoidCircle = (x: number, z: number, r: number): boolean => {
+    for (let i = 0; i < avoidCircles.length; i++) {
+      const a = avoidCircles[i];
+      const dx = x - a.x;
+      const dz = z - a.z;
+      const lim = a.r + r;
+      if (dx * dx + dz * dz < lim * lim) return true;
+    }
+    return false;
+  };
+
+  // Spatial index of excluded polygons (parks, woods, pitches, parking lots, beaches).
+  const exclAreas: { flat: number[]; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  for (const [kindCode, flat] of doc.areas) {
+    const kind = doc.kinds[kindCode];
+    if (kind !== 'park' && kind !== 'wood' && kind !== 'pitch' && kind !== 'parking' && kind !== 'beach') continue;
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < flat.length; i += 2) {
+      if (flat[i] < minX) minX = flat[i];
+      if (flat[i] > maxX) maxX = flat[i];
+      if (flat[i + 1] < minZ) minZ = flat[i + 1];
+      if (flat[i + 1] > maxZ) maxZ = flat[i + 1];
+    }
+    exclAreas.push({ flat, minX, maxX, minZ, maxZ });
+  }
+  const inExcludedArea = (x: number, z: number): boolean => {
+    for (let i = 0; i < exclAreas.length; i++) {
+      const a = exclAreas[i];
+      if (x < a.minX || x > a.maxX || z < a.minZ || z > a.maxZ) continue;
+      if (pointInFlatPoly(x, z, a.flat)) return true;
+    }
+    return false;
+  };
+
+  // Coarse grid for internal service/footway paths so infill does not block mapped alleys.
+  type PSeg = { x1: number; z1: number; x2: number; z2: number; half: number };
+  const pCell = 36;
+  const pGrid = new Map<string, PSeg[]>();
+  for (const [clsCode, flat] of doc.paths) {
+    const cls = doc.path_classes[clsCode];
+    const half = cls === 'service' || cls === 'living_street' || cls === 'pedestrian' ? 2.4 : 1.4;
+    for (let i = 0; i < flat.length - 2; i += 2) {
+      const x1 = flat[i], z1 = flat[i + 1], x2 = flat[i + 2], z2 = flat[i + 3];
+      if (Math.hypot(x2 - x1, z2 - z1) < 1) continue;
+      const seg: PSeg = { x1, z1, x2, z2, half };
+      for (let cx = Math.floor((Math.min(x1, x2) - half) / pCell); cx <= Math.floor((Math.max(x1, x2) + half) / pCell); cx++) {
+        for (let cz = Math.floor((Math.min(z1, z2) - half) / pCell); cz <= Math.floor((Math.max(z1, z2) + half) / pCell); cz++) {
+          const k = `${cx},${cz}`;
+          let list = pGrid.get(k);
+          if (!list) { list = []; pGrid.set(k, list); }
+          list.push(seg);
+        }
+      }
+    }
+  }
+  const hitsPath = (x: number, z: number, pad: number): boolean => {
+    const list = pGrid.get(`${Math.floor(x / pCell)},${Math.floor(z / pCell)}`);
+    if (!list) return false;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (distToSegment(x, z, s.x1, s.z1, s.x2, s.z2) < s.half + pad) return true;
+    }
+    return false;
+  };
+
+  // Identify sparse buildable blocks (<16% existing OSM building coverage) ordered largest first.
+  const candidates: { kind: InfillBuilding['kind']; flat: number[]; area: number; minX: number; maxX: number; minZ: number; maxZ: number }[] = [];
+  for (const [kindCode, flat] of doc.areas) {
+    const kind = doc.kinds[kindCode] as InfillBuilding['kind'];
+    if (!(kind in STYLE_CONFIG)) continue;
+    const area = flatArea(flat);
+    if (area < 1800) continue;
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < flat.length; i += 2) {
+      if (flat[i] < minX) minX = flat[i];
+      if (flat[i] > maxX) maxX = flat[i];
+      if (flat[i + 1] < minZ) minZ = flat[i + 1];
+      if (flat[i + 1] > maxZ) maxZ = flat[i + 1];
+    }
+    // Estimate real OSM building area inside this polygon.
+    let realArea = 0;
+    const checked = new Set<OrientedBox>();
+    for (let cx = Math.floor(minX / bCell); cx <= Math.floor(maxX / bCell); cx++) {
+      for (let cz = Math.floor(minZ / bCell); cz <= Math.floor(maxZ / bCell); cz++) {
+        const list = bGrid.get(`${cx},${cz}`);
+        if (!list) continue;
+        for (const b of list) {
+          if (checked.has(b)) continue;
+          checked.add(b);
+          if (b.x >= minX && b.x <= maxX && b.z >= minZ && b.z <= maxZ && pointInFlatPoly(b.x, b.z, flat)) {
+            realArea += b.hw * b.hd * 4;
+          }
+        }
+      }
+    }
+    if (realArea / area < 0.16) {
+      candidates.push({ kind, flat, area, minX, maxX, minZ, maxZ });
+    }
+  }
+  candidates.sort((a, b) => b.area - a.area);
+
+  const out: InfillBuilding[] = [];
+  let seq = 0;
+  for (const blk of candidates) {
+    if (out.length >= maxBuildings) break;
+    const cfg = STYLE_CONFIG[blk.kind];
+    const yaw = dominantEdgeYaw(blk.flat);
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    // Work in the block's rotated local frame so rows align cleanly to its longest edge.
+    const cx0 = (blk.minX + blk.maxX) / 2;
+    const cz0 = (blk.minZ + blk.maxZ) / 2;
+    let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+    for (let i = 0; i < blk.flat.length; i += 2) {
+      const dx = blk.flat[i] - cx0;
+      const dz = blk.flat[i + 1] - cz0;
+      const u = dx * cos + dz * sin;
+      const v = -dx * sin + dz * cos;
+      if (u < uMin) uMin = u;
+      if (u > uMax) uMax = u;
+      if (v < vMin) vMin = v;
+      if (v > vMax) vMax = v;
+    }
+    const stepU = (cfg.wMin + cfg.wMax) / 2 + 8.5;
+    const stepV = (cfg.dMin + cfg.dMax) / 2 + 12.5;
+    const blockCap = Math.min(24, Math.max(2, Math.floor(blk.area / 1500)));
+    let added = 0;
+    for (let v = vMin + cfg.dMax * 0.7; v <= vMax - cfg.dMax * 0.7 && added < blockCap; v += stepV) {
+      for (let u = uMin + cfg.wMax * 0.6; u <= uMax - cfg.wMax * 0.6 && added < blockCap; u += stepU) {
+        if (out.length >= maxBuildings) break;
+        seq++;
+        // Small organic skip (18%) keeps courtyards and pocket greens breathing naturally.
+        if (h01(seq * 23 + 3) < 0.18) continue;
+        const w = Math.round((cfg.wMin + h01(seq * 7 + 1) * (cfg.wMax - cfg.wMin)) * 10) / 10;
+        const d = Math.round((cfg.dMin + h01(seq * 11 + 5) * (cfg.dMax - cfg.dMin)) * 10) / 10;
+        const h = Math.round((cfg.hMin + h01(seq * 13 + 7) * (cfg.hMax - cfg.hMin)) * 10) / 10;
+        const du = (h01(seq * 17 + 2) - 0.5) * 2.2;
+        const dv = (h01(seq * 19 + 4) - 0.5) * 2.0;
+        const px = cx0 + (u + du) * cos - (v + dv) * sin;
+        const pz = cz0 + (u + du) * sin + (v + dv) * cos;
+        const hw = w / 2;
+        const hd = d / 2;
+        const rad = Math.hypot(hw, hd);
+        if (px < 18 || pz < 18 || px > sx - 18 || pz > sz - 18) continue;
+        if (nearAvoidCircle(px, pz, rad)) continue;
+
+        // Check center, 4 corners and 4 edge midpoints against polygon, roads, water, paths & parks.
+        let ok = true;
+        for (const su of [-1, 0, 1]) {
+          for (const sv of [-1, 0, 1]) {
+            const qx = px + su * hw * cos - sv * hd * sin;
+            const qz = pz + su * hw * sin + sv * hd * cos;
+            if (!pointInFlatPoly(qx, qz, blk.flat) || inWater(qx, qz, manifest) || isNearRoad(qx, qz, manifest, 2.5) || inExcludedArea(qx, qz) || hitsPath(qx, qz, 1.4)) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) break;
+        }
+        if (!ok) continue;
+
+        const ob: OrientedBox = { x: px, z: pz, hw, hd, cos, sin, r: rad };
+        if (hitsAnyBox(ob, 3.6)) continue;
+        addBox(ob);
+        added++;
+        out.push({
+          shape: 'box',
+          kind: blk.kind,
+          x: Math.round(px * 10) / 10,
+          z: Math.round(pz * 10) / 10,
+          w,
+          d,
+          h,
+          // Store as Three.js rotateY angle so rendering & worldMath.boxCell match exactly.
+          yaw: Math.round(-yaw * 1000) / 1000,
+          wallColor: cfg.walls[Math.floor(h01(seq * 29 + 1) * cfg.walls.length) % cfg.walls.length],
+          roofColor: cfg.roofs[Math.floor(h01(seq * 31 + 2) * cfg.roofs.length) % cfg.roofs.length],
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** Build 2 instanced draw calls (windowed walls + stepped parapet roof caps) for all infill buildings. */
+export function buildInfillMeshes(
+  buildings: InfillBuilding[],
+  facadeGeo: THREE.BufferGeometry,
+  facadeMat: THREE.MeshLambertMaterial,
+): { group: THREE.Group; dispose(): void } {
+  const group = new THREE.Group();
+  group.name = 'procedural_infill';
+  const count = buildings.length;
+  if (count === 0) return { group, dispose: () => {} };
+
+  const wallMesh = new THREE.InstancedMesh(facadeGeo, facadeMat, count);
+  const roofGeo = new THREE.BoxGeometry(1, 1, 1);
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const roofMesh = new THREE.InstancedMesh(roofGeo, roofMat, count);
+
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const eul = new THREE.Euler();
+  const scl = new THREE.Vector3();
+  const mat = new THREE.Matrix4();
+  const col = new THREE.Color();
+
+  for (let i = 0; i < count; i++) {
+    const b = buildings[i];
+    quat.setFromEuler(eul.set(0, b.yaw ?? 0, 0));
+    pos.set(b.x, b.h / 2, b.z);
+    scl.set(b.w, b.h, b.d);
+    mat.compose(pos, quat, scl);
+    wallMesh.setMatrixAt(i, mat);
+    wallMesh.setColorAt(i, col.setHex(b.wallColor));
+
+    // Thin stepped parapet roof cap so overhead views read with distinct rooflines.
+    pos.set(b.x, b.h + 0.25, b.z);
+    scl.set(b.w + 0.45, 0.5, b.d + 0.45);
+    mat.compose(pos, quat, scl);
+    roofMesh.setMatrixAt(i, mat);
+    roofMesh.setColorAt(i, col.setHex(b.roofColor));
+  }
+  wallMesh.instanceMatrix.needsUpdate = true;
+  if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
+  wallMesh.computeBoundingSphere();
+  wallMesh.receiveShadow = true;
+
+  roofMesh.instanceMatrix.needsUpdate = true;
+  if (roofMesh.instanceColor) roofMesh.instanceColor.needsUpdate = true;
+  roofMesh.computeBoundingSphere();
+  roofMesh.receiveShadow = true;
+
+  group.add(wallMesh, roofMesh);
+  return {
+    group,
+    dispose: () => {
+      wallMesh.dispose();
+      roofMesh.dispose();
+      roofGeo.dispose();
+      roofMat.dispose();
+    },
+  };
+}

@@ -34,6 +34,7 @@ import { buildRiverLife, type RiverLife } from './riverLife';
 import { buildCityWalkers, type CityWalkers } from './cityLife';
 import { buildCityTraffic, type CityTraffic } from './traffic';
 import { paintLanduseTexture, scatterLanduseTrees, type LanduseDoc } from './landuse';
+import { buildInfillMeshes, generateInfillBuildings, type InfillBuilding } from './infill';
 
 export interface Interactable {
   id: string;
@@ -165,6 +166,8 @@ export class Engine {
   private qualityTier: 'low' | 'medium' | 'high' = 'medium';
   private treesVisible = true;
   private landuseTrees: THREE.InstancedMesh[] = [];
+  private infillVisual: { group: THREE.Group; dispose(): void } | null = null;
+  private infillGrid = new Map<string, InfillBuilding[]>();
   private fpsAcc = 0;
   private fpsFrames = 0;
   private lowFpsWindows = 0;
@@ -343,6 +346,12 @@ export class Engine {
       m.dispose();
     }
     this.landuseTrees = [];
+    if (this.infillVisual) {
+      this.scene.remove(this.infillVisual.group);
+      this.infillVisual.dispose();
+      this.infillVisual = null;
+    }
+    this.infillGrid.clear();
     if (this.riverLife) {
       this.scene.remove(this.riverLife.group);
       this.riverLife.dispose();
@@ -1070,10 +1079,25 @@ export class Engine {
         this.groundMat.needsUpdate = true;
         oldMap?.dispose();
       }
+      // Fill sparse residential/commercial/campus/industrial blocks with low-rise courtyard context buildings.
+      const infill = generateInfillBuildings(this.manifest, doc, this.content);
+      if (infill.length > 0 && !this.disposed && this.facadeGeo && this.facadeMat) {
+        const visual = buildInfillMeshes(infill, this.facadeGeo, this.facadeMat);
+        this.scene.add(visual.group);
+        this.infillVisual = visual;
+        const cell = 120;
+        for (const b of infill) {
+          const k = `${Math.floor(b.x / cell)},${Math.floor(b.z / cell)}`;
+          let list = this.infillGrid.get(k);
+          if (!list) { list = []; this.infillGrid.set(k, list); }
+          list.push(b);
+        }
+        this.settleCollision();
+      }
       // Populate real OSM mapped trees plus deterministic park/woodland groves in 3 instanced draw calls.
       if (this.treeGeos.length > 0) {
         const existing = [...this.treeMap.values()].flat();
-        const spots = scatterLanduseTrees(this.manifest, doc, existing);
+        const spots = scatterLanduseTrees(this.manifest, doc, existing, 5200, infill);
         if (spots.length > 0 && !this.disposed) {
           const variantCount = this.treeGeos.length;
           const groups: TreeSpot[][] = Array.from({ length: variantCount }, () => []);
@@ -2004,6 +2028,21 @@ export class Engine {
             if (Math.abs(sp.x - x) < sp.w / 2 + 3 && Math.abs(sp.z - z) < sp.d / 2 + 3) {
               out.push(streetPropCollider(sp));
             }
+          }
+        }
+      }
+    }
+    if (this.infillGrid.size > 0) {
+      const cell = 120;
+      const cx = Math.floor(x / cell);
+      const cz = Math.floor(z / cell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = this.infillGrid.get(`${cx + dx},${cz + dz}`);
+          if (!list) continue;
+          for (const b of list) {
+            const reach = Math.hypot(b.w, b.d) / 2 + 4;
+            if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(b);
           }
         }
       }
