@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import {
   LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, waypointTarget,
 } from './collision';
-import { canStand, circleOverlaps, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
+import { canStand, circleOverlaps, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Landmark, Manifest } from './contentTypes';
 
 const PLAYER_RADIUS = 0.65;
@@ -354,5 +354,27 @@ describe('shipped city map collision audit', () => {
     const end = walkToCenter(target.x, target.z, start!, [target], manifest);
     expect(end.penetrated).toBe(false);
     expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, [target])).toBe(false);
+  });
+
+  it.skipIf(!fs.existsSync(manifestPath))('keeps stalls, night markets, metro stations, foods and extra POIs off surface roads', () => {
+    const content = readContent();
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const onRoad: string[] = [];
+    const checkBox = (label: string, cx: number, cz: number, hw: number, hd: number, margin: number) => {
+      for (const sx of [-1, 0, 1]) {
+        for (const sz of [-1, 0, 1]) {
+          if (isNearRoad(cx + sx * hw, cz + sz * hd, manifest, margin)) {
+            onRoad.push(label);
+            return;
+          }
+        }
+      }
+    };
+    for (const st of content.early_stalls) checkBox(st.id, st.pos.x, st.pos.z + 0.5, 2.4, 1.9, 0.3);
+    for (const nm of content.night_markets) checkBox(nm.id, nm.pos.x + 1.6, nm.pos.z, 4.2, 2.1, 0.3);
+    for (const ms of content.metro.stations) checkBox(ms.id, ms.pos.x, ms.pos.z, 0.45, 0.45, 0.4);
+    for (const f of content.foods) checkBox(f.id, f.pos.x, f.pos.z, 0.4, 0.4, 0.4);
+    for (const e of content.extra_pois) checkBox(e.id, e.pos.x, e.pos.z, 0.4, 0.4, 0.4);
+    expect(onRoad).toEqual([]);
   });
 });

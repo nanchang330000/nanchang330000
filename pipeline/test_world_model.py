@@ -244,6 +244,24 @@ class CollisionExclusionTests(unittest.TestCase):
         far = bw.landmark_shape_hit((first["x"] + 2000.0, first["z"] + 2000.0, 10.0, 10.0, 0.0), lm_shapes)
         self.assertFalse(far)
 
+    def test_underground_station_and_bridge_shell_filter(self):
+        import build_world as bw
+        segs = [(0.0, 100.0, 400.0, 100.0, 7.0)]
+        grid = {(cx, cz): [0] for cx in range(0, 11) for cz in (2, 3)}
+        road_grid = (segs, grid, 40.0)
+        # Footbridge building shell is always skipped.
+        self.assertTrue(bw.is_underground_or_bridge_shell(
+            {"type": "bridge"}, 200.0, 300.0, [(195.0, 295.0), (205.0, 305.0)], road_grid,
+        ))
+        # Underground metro box crossing a surface arterial is skipped.
+        self.assertTrue(bw.is_underground_or_bridge_shell(
+            {"type": "train_station", "name": "绿茵路"}, 200.0, 102.0, [(150.0, 90.0), (250.0, 110.0)], road_grid,
+        ))
+        # Real off-road railway station building is kept.
+        self.assertFalse(bw.is_underground_or_bridge_shell(
+            {"type": "train_station", "name": "南昌站"}, 200.0, 300.0, [(160.0, 260.0), (240.0, 340.0)], road_grid,
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
