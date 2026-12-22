@@ -96,6 +96,7 @@ verify-models:
 BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
 blender-models:
 	$(BLENDER) --background --factory-startup --python scripts/blender/build_tengwangge.py
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_shengjinta.py
 	python3 scripts/verify-models.py
 
 images:

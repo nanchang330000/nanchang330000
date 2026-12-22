@@ -67,6 +67,16 @@ describe('Blender hero landmark models', () => {
         expect(minY).toBeGreaterThanOrEqual(-0.5);
         expect(minY).toBeLessThanOrEqual(0.5);
       }
+      if (id === 'lm_shengjinta') {
+        expect(maxX - minX).toBeGreaterThan(48);
+        expect(maxX - minX).toBeLessThan(58);
+        expect(maxY - minY).toBeGreaterThan(48);
+        expect(maxY - minY).toBeLessThan(55);
+        expect(maxZ - minZ).toBeGreaterThan(46);
+        expect(maxZ - minZ).toBeLessThan(56);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
     }
   });
 

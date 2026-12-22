@@ -4,6 +4,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 /** Blender-authored hero assets under web/public; unknown landmarks keep their procedural builder. */
 export const LANDMARK_MODEL_FILES: Record<string, string> = {
   lm_tengwangge: 'models/lm_tengwangge.glb',
+  lm_shengjinta: 'models/lm_shengjinta.glb',
 };
 
 /**

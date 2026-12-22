@@ -29,6 +29,12 @@ ENVELOPES = {
         "depth": (55.0, 72.0),
         "min_y": (-0.5, 0.5),
     },
+    "lm_shengjinta.glb": {
+        "width": (48.0, 58.0),
+        "height": (48.0, 55.0),
+        "depth": (46.0, 56.0),
+        "min_y": (-0.5, 0.5),
+    },
 }
 
 
@@ -124,9 +130,10 @@ def main() -> int:
     files = sorted(MODELS.glob("*.glb"))
     if not files:
         fail("no .glb hero assets found")
-    required = MODELS / "lm_tengwangge.glb"
-    if not required.exists():
-        fail("lm_tengwangge.glb is missing")
+    required = [MODELS / "lm_tengwangge.glb", MODELS / "lm_shengjinta.glb"]
+    for path in required:
+        if not path.exists():
+            fail(f"{path.name} is missing")
     summaries = [check_model(p) for p in files]
     for line in summaries:
         print(f"ok   {line}")
