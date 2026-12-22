@@ -137,6 +137,11 @@ export const useSessionStore = defineStore('session', {
     appearance(): Required<AvatarAppearance> {
       return normalizeAppearance(this.saveState?.appearance);
     },
+    savedLocation(): { x: number; z: number; yaw: number } | null {
+      const p = this.saveState?.lastLocation;
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.yaw)) return null;
+      return { x: p.x, z: p.z, yaw: p.yaw };
+    },
     currentAnnouncement(state): { id: string; title: string; body: string } | null {
       const a = state.meta?.announcements?.find((x) => !state.dismissedAnnouncements.includes(x.id));
       return a ?? null;
@@ -288,7 +293,7 @@ export const useSessionStore = defineStore('session', {
     async syncSave(): Promise<void> {
       if (!this.profile) { await this.persistGuest(); return; }
       if (this.saveTimer) clearTimeout(this.saveTimer);
-      this.saveTimer = setTimeout(() => { void this.flushSave(); }, 1500);
+      this.saveTimer = setTimeout(() => { this.saveTimer = 0; void this.flushSave(); }, 1500);
     },
 
     async flushSave(): Promise<void> {
@@ -318,6 +323,30 @@ export const useSessionStore = defineStore('session', {
       if (this.profile) this.profile.save.state = next;
       else if (this.guest) this.guest.save = next;
       void this.syncSave();
+    },
+
+    /** Persist the player's latest ground position without cloning the whole save on every tick. */
+    rememberLocation(x: number, z: number, yaw: number): void {
+      if (!Number.isFinite(x) || !Number.isFinite(z) || !Number.isFinite(yaw)) return;
+      const loc = { x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100, yaw: Math.round(yaw * 1000) / 1000 };
+      const cur = this.saveState;
+      if (!cur) return;
+      const prev = cur.lastLocation;
+      if (prev && Math.abs(prev.x - loc.x) < 0.5 && Math.abs(prev.z - loc.z) < 0.5 && Math.abs(prev.yaw - loc.yaw) < 0.15) return;
+      if (this.profile) {
+        this.profile.save.state.lastLocation = loc;
+        if (!this.saveTimer) {
+          this.saveTimer = setTimeout(() => { this.saveTimer = 0; void this.flushSave(); }, 2500);
+        }
+      } else if (this.guest) {
+        this.guest.save.lastLocation = loc;
+        void this.persistGuest();
+      }
+    },
+
+    async persistLocationNow(): Promise<void> {
+      if (this.profile) await this.flushSave();
+      else await this.persistGuest();
     },
 
     localCompleteQuest(id: string): { reward: number } | null {

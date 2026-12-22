@@ -103,6 +103,7 @@ export interface SaveState {
   home: { apartment_id: string };
   inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; active_vehicle: string; active_uniform: string | null; accessories?: string[] };
   appearance?: AvatarAppearance;
+  lastLocation?: { x: number; z: number; yaw: number };
   settings: { quality?: string; music?: boolean; ambient?: boolean; voice?: boolean } & Record<string, unknown>;
 }
 

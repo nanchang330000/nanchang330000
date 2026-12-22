@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
 import { buildBridgeDeck, buildCruiseDock, buildLandmark, buildNightMarket, buildStall, buildStationSign } from './landmarks';
-import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
+import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
@@ -49,6 +49,7 @@ export interface EngineCallbacks {
   onWaypointReached(label: string): void;
   onWorldEvent?(kind: string, phase: string, durationS: number): void;
   onSocial?(kind: string, data: Record<string, unknown>): void;
+  onLocation?(loc: { x: number; z: number; yaw: number }): void;
 }
 
 interface TileVisual {
@@ -164,6 +165,8 @@ export class Engine {
   private peerVisuals = new Map<string, PeerVisual>();
   private presenceSeq = 0;
   private followPeerId: string | null = null;
+  private reportedLocation: { x: number; z: number; yaw: number } | null = null;
+  private locationReportAt = 0;
 
 
   constructor(
@@ -171,6 +174,7 @@ export class Engine {
     manifest: Manifest,
     content: ContentPack,
     private cb: EngineCallbacks,
+    private initialLocation?: { x: number; z: number; yaw: number } | null,
   ) {
     this.manifest = manifest;
     this.content = content;
@@ -655,10 +659,21 @@ export class Engine {
 
   private initPlayer(): void {
     const spawn = this.manifest.spawn;
-    this.pos.x = spawn.x;
-    this.pos.z = spawn.z;
-    this.yaw = spawn.yaw;
-    this.camYaw = spawn.yaw;
+    const saved = this.initialLocation;
+    const resume = saved && isRestorableLocation(saved.x, saved.z, this.manifest)
+      ? {
+          x: saved.x,
+          z: saved.z,
+          yaw: Number.isFinite(saved.yaw) ? saved.yaw : spawn.yaw,
+        }
+      : null;
+    const start = resume ?? { x: spawn.x, z: spawn.z, yaw: spawn.yaw };
+    this.pos.x = start.x;
+    this.pos.z = start.z;
+    this.yaw = start.yaw;
+    this.camYaw = start.yaw;
+    this.reportedLocation = { x: start.x, z: start.z, yaw: start.yaw };
+    if (resume && dist(start.x, start.z, spawn.x, spawn.z) > 10) this.apartmentLeft = true;
 
     this.player.position.set(this.pos.x, 0, this.pos.z);
     this.player.rotation.y = this.yaw;
@@ -672,6 +687,10 @@ export class Engine {
 
     this.vehiclePos.x = this.pos.x + 2;
     this.vehiclePos.z = this.pos.z + 1;
+  }
+
+  getPlayerLocation(): { x: number; z: number; yaw: number } {
+    return { x: this.pos.x, z: this.pos.z, yaw: this.yaw };
   }
 
   private applyUniformColor(): void {
@@ -1603,6 +1622,14 @@ export class Engine {
     this.updatePresence(now);
     this.updatePeerVisuals(dt);
     this.updateEvents(now);
+    if (now - this.locationReportAt > 1200) {
+      this.locationReportAt = now;
+      const prev = this.reportedLocation;
+      if (!prev || dist(this.pos.x, this.pos.z, prev.x, prev.z) > 0.6 || Math.abs(this.yaw - prev.yaw) > 0.2) {
+        this.reportedLocation = { x: this.pos.x, z: this.pos.z, yaw: this.yaw };
+        this.cb.onLocation?.(this.reportedLocation);
+      }
+    }
 
     if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.06;
     if (this.fireworksGroup?.visible) {

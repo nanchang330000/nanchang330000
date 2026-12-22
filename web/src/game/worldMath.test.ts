@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, inWater, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
+import { canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, inWater, isRestorableLocation, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 function miniManifest(): Manifest {
@@ -114,6 +114,15 @@ describe('worldMath', () => {
     expect(inWater(999, 500, m)).toBe(false);
     expect(inWater(320, 320, m)).toBe(false);
     expect(inWater(500, 500, m)).toBe(false);
+  });
+
+  it('isRestorableLocation accepts land points and rejects water, bounds and NaN', () => {
+    const m = miniManifest();
+    expect(isRestorableLocation(100, 100, m)).toBe(true);
+    expect(isRestorableLocation(1200, 300, m)).toBe(false); // river away from the bridge
+    expect(isRestorableLocation(1200, 500, m)).toBe(true); // bridge crossing
+    expect(isRestorableLocation(5, 5, m)).toBe(false); // outside 15 m margin
+    expect(isRestorableLocation(Number.NaN, 100, m)).toBe(false);
   });
 
   it('hash2 is deterministic and in range', () => {

@@ -89,6 +89,11 @@ export function canStand(x: number, z: number, manifest: Manifest): boolean {
   return true;
 }
 
+/** A previously saved player position can be restored only if it is finite and on standable ground. */
+export function isRestorableLocation(x: number, z: number, manifest: Manifest): boolean {
+  return Number.isFinite(x) && Number.isFinite(z) && canStand(x, z, manifest);
+}
+
 export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number }
 export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number }
 export type Collider = BoxCollider | CircleCollider;
