@@ -8,7 +8,20 @@ const props = defineProps<{ spotName?: string }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 const store = useSessionStore();
 const cfg = computed(() => store.content!.minigames.mg_riddle);
-const riddles = computed(() => (cfg.value.riddles ?? []).slice(0, cfg.value.riddle_count ?? 5));
+const roundSeed = ref(Math.floor(Math.random() * 1_000_000));
+const riddles = computed(() => {
+  const pool = [...(cfg.value.riddles ?? [])];
+  let seed = roundSeed.value || 1;
+  const next = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0x100000000;
+  };
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, cfg.value.riddle_count ?? 5);
+});
 const total = computed(() => riddles.value.length);
 const best = computed(() => store.bestScoreOf('mg_riddle'));
 
@@ -47,6 +60,7 @@ let startedAt = 0;
 let advanceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function resetRound(): void {
+  roundSeed.value = (roundSeed.value + 7919 + Math.floor(Math.random() * 997)) >>> 0;
   S.elapsedMs = 0;
   S.current = 0;
   S.answers = riddles.value.map(() => null);

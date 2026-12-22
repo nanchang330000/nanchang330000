@@ -134,8 +134,8 @@ for gid, mg in content.get("minigames", {}).items():
             opts = rd.get("options") or []
             if not rd.get("prompt") or len(opts) < 2 or not (0 <= rd.get("answer_index", -1) < len(opts)):
                 errors.append(f"minigame {gid}: invalid riddle {rid}")
-        if mg.get("riddle_count") and mg["riddle_count"] != len(riddles):
-            errors.append(f"minigame {gid}: riddle_count mismatch")
+        if mg.get("riddle_count") and (mg["riddle_count"] < 1 or mg["riddle_count"] > len(riddles)):
+            errors.append(f"minigame {gid}: riddle_count out of range")
     hs = mg.get("hotspot")
     if hs:
         if not clock_re.match(str(hs.get("start", ""))) or not clock_re.match(str(hs.get("end", ""))):
