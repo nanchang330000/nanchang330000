@@ -14,6 +14,8 @@ else
 fi
 echo "== verify_openapi"
 python3 scripts/verify_openapi.py
+echo "== verify Blender models"
+python3 scripts/verify-models.py
 echo "== gofmt"
 bad="$(gofmt -l server)"
 if [[ -n "$bad" ]]; then echo "gofmt needed: $bad"; exit 1; fi

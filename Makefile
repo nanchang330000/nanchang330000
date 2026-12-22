@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 TEST_COMPOSE := docker compose -f deploy/compose.test.yaml
 TOOLS := $(COMPOSE) --profile tools run --rm -T tools
 
-.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content verify-pwa budget-check world images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
+.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content verify-models verify-world budget-check world blender-models images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
 
 help:
 	@echo "网上南昌 · 常用命令"
@@ -23,6 +23,8 @@ help:
 	@echo "  make verify-pwa       宿主机验证 PWA 离线壳（默认 base 与子路径构建，Playwright）"
 	@echo "  make world            容器内重建世界包 world-build/ 并校验模型质量门禁"
 	@echo "  make verify-world     宿主机校验 world-build/ 建筑建模质量（轮廓/屋型/细节/预算）"
+	@echo "  make verify-models    校验 web/public/models 下 Blender 主角地标 GLB（Draco/预算/包络）"
+	@echo "  make blender-models   用本机 Blender 无头重建 Blender 主角地标 GLB"
 	@echo "  make images           构建 api / gateway 镜像 (dev 标签)"
 	@echo "  make deploy ENV=beta TAG=<sha>  服务器部署并自动回滚"
 	@echo "  make launch-publish   把 launch/ 中转页推到 GitHub Pages（nanchang330000.com）"
@@ -87,6 +89,14 @@ world:
 
 verify-world:
 	python3 scripts/verify-world.py
+
+verify-models:
+	python3 scripts/verify-models.py
+
+BLENDER ?= /Applications/Blender.app/Contents/MacOS/Blender
+blender-models:
+	$(BLENDER) --background --factory-startup --python scripts/blender/build_tengwangge.py
+	python3 scripts/verify-models.py
 
 images:
 	$(COMPOSE) build api gateway
