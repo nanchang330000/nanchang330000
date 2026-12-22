@@ -203,7 +203,7 @@ func TestPasswordHash(t *testing.T) {
 func TestSanitizeSaveState(t *testing.T) {
 	s := testServer(t)
 	cur := s.defaultSaveState()
-	if len(cur.Inventory.Uniforms) != 15 || cur.Inventory.ActiveVehicle != "vh_ebike_shared" {
+	if len(cur.Inventory.Uniforms) != 29 || cur.Inventory.ActiveVehicle != "vh_ebike_shared" {
 		t.Fatalf("unexpected default state: %+v", cur.Inventory)
 	}
 	incoming := cur
@@ -353,7 +353,7 @@ func TestContentPackIntegrity(t *testing.T) {
 	if len(p.UnlockedMVPStampIDs()) != 6 {
 		t.Errorf("want 6 mvp stamps, got %d", len(p.UnlockedMVPStampIDs()))
 	}
-	if len(p.Landmarks) != 12 || len(p.Metro.Stations) != 7 || len(p.Foods) != 10 || len(p.Streets) != 8 || len(p.Voices) != 24 || len(p.Uniforms) != 15 {
+	if len(p.Landmarks) != 12 || len(p.Metro.Stations) != 7 || len(p.Foods) != 10 || len(p.Streets) != 8 || len(p.Voices) != 24 || len(p.Uniforms) != 29 {
 		t.Errorf("content counts drift: landmarks=%d stations=%d foods=%d streets=%d voices=%d uniforms=%d",
 			len(p.Landmarks), len(p.Metro.Stations), len(p.Foods), len(p.Streets), len(p.Voices), len(p.Uniforms))
 	}
@@ -368,6 +368,9 @@ func TestContentPackIntegrity(t *testing.T) {
 	}
 	if _, ok := p.Uniform("uniform_jxau"); !ok {
 		t.Error("missing expanded uniform uniform_jxau")
+	}
+	if _, ok := p.Uniform("uniform_ncnu"); !ok {
+		t.Error("missing expanded uniform uniform_ncnu")
 	}
 	if ev, ok := p.Event("ev_fireworks_sat"); !ok || ev.Kind != "fireworks" || ev.Start != "20:30" || len(ev.Days) != 1 || ev.Days[0] != "sat" {
 		t.Errorf("fireworks event unexpected: %+v", ev)

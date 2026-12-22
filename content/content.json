@@ -808,6 +808,146 @@
    ],
    "pattern": "wing",
    "is_default_owned": true
+  },
+  {
+   "id": "uniform_ncnu",
+   "school_name": "南昌师范学院",
+   "palette": [
+    "#305a9a",
+    "#eef4ff"
+   ],
+   "pattern": "chevron",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_ncjtu",
+   "school_name": "南昌交通学院",
+   "palette": [
+    "#c7511f",
+    "#fff4ea"
+   ],
+   "pattern": "band",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_ncit",
+   "school_name": "南昌工学院",
+   "palette": [
+    "#1f6f8b",
+    "#effbff"
+   ],
+   "pattern": "grid",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_nczyd",
+   "school_name": "南昌职业大学",
+   "palette": [
+    "#7a2e5b",
+    "#fdf0f8"
+   ],
+   "pattern": "wave",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxuas",
+   "school_name": "江西应用科技学院",
+   "palette": [
+    "#0e7c66",
+    "#effcf7"
+   ],
+   "pattern": "leaf",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxcf",
+   "school_name": "江西外语外贸职业学院",
+   "palette": [
+    "#b8324a",
+    "#fff0f2"
+   ],
+   "pattern": "stripe",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxmodern",
+   "school_name": "江西现代职业技术学院",
+   "palette": [
+    "#2f5597",
+    "#edf2fb"
+   ],
+   "pattern": "dots",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxls",
+   "school_name": "江西旅游商贸职业学院",
+   "palette": [
+    "#c98a1c",
+    "#fff8e6"
+   ],
+   "pattern": "wave",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxjt",
+   "school_name": "江西交通职业技术学院",
+   "palette": [
+    "#245b7a",
+    "#eef7fc"
+   ],
+   "pattern": "band",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxgm",
+   "school_name": "江西工业贸易职业技术学院",
+   "palette": [
+    "#5b3a8c",
+    "#f5f0ff"
+   ],
+   "pattern": "grid",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxjd",
+   "school_name": "江西机电职业技术学院",
+   "palette": [
+    "#9a4a1e",
+    "#fff3e8"
+   ],
+   "pattern": "chevron",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxjs",
+   "school_name": "江西建设职业技术学院",
+   "palette": [
+    "#3d6b4f",
+    "#f1faf3"
+   ],
+   "pattern": "leaf",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxws",
+   "school_name": "江西卫生职业学院",
+   "palette": [
+    "#2a7f9e",
+    "#edfaff"
+   ],
+   "pattern": "stripe",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxcm",
+   "school_name": "江西传媒职业学院",
+   "palette": [
+    "#a0385b",
+    "#fff0f5"
+   ],
+   "pattern": "wing",
+   "is_default_owned": true
   }
  ],
  "voices": [

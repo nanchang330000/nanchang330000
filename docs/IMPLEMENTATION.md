@@ -2,6 +2,12 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 高校校服扩到 29 套（2026-12-22）
+
+- 内容：`content/content.json` 的 `uniforms` 从 15 套扩到 29 套，新增南昌师范学院、南昌交通学院、南昌工学院、南昌职业大学、江西应用科技学院、江西外语外贸职业学院、江西现代职业技术学院、江西旅游商贸职业学院、江西交通职业技术学院、江西工业贸易职业技术学院、江西机电职业技术学院、江西建设职业技术学院、江西卫生职业学院、江西传媒职业学院；每套仍为 `{id, school_name, palette[2], pattern, is_default_owned}`，配色复用现有 8 种校服纹样，全部默认拥有，居民证试穿、校友人气榜与母校打卡逻辑无需改动。
+- 门禁：`scripts/verify-content.py` 新增校服字段校验（`school_name` 非空、`palette` 2–4 个 6 位十六进制色、`pattern` 属于 8 种已知纹样、`is_default_owned` 为布尔）；`server/internal/server/unit_test.go` 的内容计数与默认存档断言同步改为 29 套并检查新增 `uniform_ncnu`；`README.md` 校服数量与建筑数量（9,040）同步修正。
+- 验证：`python3 scripts/verify-content.py` 通过（ids=175 landmarks=12 stamps=10 pois=60 voices=24 uniforms=29）；pipeline 单测 19 项、Go 单测、Web 31 文件 153 项与 `npm run typecheck` 通过；`python3 pipeline/build_world.py` 重建通过（Draco 89/89，`world_version=8fb0ed5dfe8b`、`content_version=5d626cec9eb5`，buildings=9,040、pois=60），`python3 scripts/verify-world.py` 通过。同步用本机 Vite + Go API + PostgreSQL + RESP 替身跑 Playwright 浏览器冒烟：登录注册、城市场景、频道发送与回显、夜钓 3 钓位 / 5 种今日鱼情 / 12 种图鉴、排行榜总榜与本周切换、车库拥有进度与新载具 / 软装、居民证新增校服、维护模式页面与恢复全部通过，无页面错误；唯一 503 是切换维护瞬间未落库的 `/api/v1/save`，符合闸门预期。
+
 ## 维护模式与新版本提示（2026-12-22）
 
 - 开关与迁移：`server/migrations/0011_maintenance.sql` 以 `ON CONFLICT (key) DO NOTHING` 种入 `feature_flags.maintenance_mode = false`；`Server.allFlags` 默认映射同步补 `maintenance_mode: false`，后台既有「特性开关」页可直接读取并切换（`admin/src/App.vue` 的 `FLAG_META` 增加「维护模式 / 开启后玩家 API 与联机入口返回维护提示，后台仍可使用」）。`GET /api/v1/meta` 保留原字段并新增 `maintenance: s.flagBool(ctx, "maintenance_mode")`。

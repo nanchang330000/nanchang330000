@@ -75,6 +75,18 @@ for s in content["streets"]:
             errors.append(f"street {s['id']}: unknown food {fid}")
 voice_ids = {v["id"] for v in content["voices"]}
 food_ids = {f["id"] for f in content["foods"]}
+uniform_patterns = {"stripe", "chevron", "wave", "grid", "dots", "leaf", "wing", "band"}
+hex_re = re.compile(r"^#[0-9a-fA-F]{6}$")
+for u in content["uniforms"]:
+    if not u.get("school_name"):
+        errors.append(f"uniform {u.get('id')}: missing school_name")
+    pal = u.get("palette") or []
+    if not (2 <= len(pal) <= 4) or any(not hex_re.match(str(c)) for c in pal):
+        errors.append(f"uniform {u.get('id')}: palette needs 2-4 hex colors")
+    if u.get("pattern") not in uniform_patterns:
+        errors.append(f"uniform {u.get('id')}: unknown pattern {u.get('pattern')}")
+    if not isinstance(u.get("is_default_owned"), bool):
+        errors.append(f"uniform {u.get('id')}: is_default_owned must be bool")
 for m in content["night_markets"]:
     if m.get("street_id") not in street_ids:
         errors.append(f"night market {m['id']}: unknown street {m.get('street_id')}")
