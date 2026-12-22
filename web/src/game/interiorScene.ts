@@ -733,6 +733,12 @@ function riverInkTexture(): THREE.CanvasTexture {
   });
 }
 
+/** Decor item ids that appendDecor knows how to place in both interiors. */
+export const SUPPORTED_DECOR_IDS = [
+  'decor_gramophone', 'decor_porcelain', 'decor_ink',
+  'decor_teaset', 'decor_aquarium', 'decor_clock', 'decor_bonsai',
+] as const;
+
 function appendDecor(
   group: THREE.Group,
   geometries: THREE.BufferGeometry[],
@@ -743,10 +749,10 @@ function appendDecor(
   variant: 'classic' | 'suite',
 ): void {
   if (!owned.length) return;
-  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rz = 0): THREE.Mesh => {
+  const box = (w: number, h: number, d: number, color: number, x: number, y: number, z: number, rz = 0, material?: THREE.Material): THREE.Mesh => {
     const geo = new THREE.BoxGeometry(w, h, d);
     geometries.push(geo);
-    const mesh = new THREE.Mesh(geo, matFn(color));
+    const mesh = new THREE.Mesh(geo, material ?? matFn(color));
     mesh.position.set(x, y, z);
     mesh.rotation.z = rz;
     group.add(mesh);
@@ -832,6 +838,82 @@ function appendDecor(
     group.add(art);
     box(0.07, 0.06, 0.9, 0xb08a4a, ax + 0.01, 2.48, az);
     box(0.07, 0.06, 0.9, 0xb08a4a, ax + 0.01, 1.36, az);
+  }
+
+  if (owned.includes('decor_teaset')) {
+    // 青瓷茶具：1802 摆餐桌上，2802 摆云石茶几空位，避开已有的果盘与酒杯。
+    const tx = variant === 'classic' ? 2.72 : -1.38;
+    const ty = variant === 'classic' ? 0.775 : 0.5;
+    const tz = variant === 'classic' ? -2.45 : -0.62;
+    const celadon = 0xbfd8c8;
+    box(0.42, 0.018, 0.28, 0x5b4a3a, tx, ty + 0.009, tz);
+    cyl(0.07, 0.085, 0.11, celadon, tx - 0.06, ty + 0.075, tz, 16);
+    sphere(0.05, celadon, tx - 0.06, ty + 0.135, tz, 1, 0.5, 1);
+    sphere(0.016, celadon, tx - 0.06, ty + 0.162, tz);
+    cyl(0.014, 0.02, 0.09, celadon, tx + 0.02, ty + 0.09, tz, 8, 0, -0.95);
+    cyl(0.012, 0.012, 0.09, celadon, tx - 0.14, ty + 0.09, tz, 8, 0, 0.55);
+    for (const [dx, dz] of [[0.1, -0.07], [0.13, 0.05], [0.06, 0.08]] as [number, number][]) {
+      cyl(0.026, 0.02, 0.05, celadon, tx + dx, ty + 0.03, tz + dz, 12);
+    }
+  }
+
+  if (owned.includes('decor_aquarium')) {
+    // 赣江鱼缸：客厅前右侧角落的木柜鱼缸，两套室内同位置。
+    const ax = 2.65;
+    const az = 2.55;
+    box(0.66, 0.58, 0.42, 0x3d2a1d, ax, 0.29, az);
+    box(0.72, 0.04, 0.48, 0x2b1d14, ax, 0.6, az);
+    cyl(0.05, 0.05, 0.06, 0xc7a25a, ax - 0.16, 0.7, az + 0.18, 10);
+    const glassMat = matFn(0x9fd3e3, { transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide });
+    box(0.68, 0.46, 0.44, 0x9fd3e3, ax, 0.86, az, 0, glassMat);
+    const waterMat = matFn(0x2f7f96, { transparent: true, opacity: 0.55, depthWrite: false });
+    box(0.62, 0.3, 0.38, 0x2f7f96, ax, 0.79, az, 0, waterMat);
+    box(0.62, 0.05, 0.38, 0xcdbf9a, ax, 0.665, az);
+    box(0.56, 0.03, 0.34, 0xfff0c8, ax, 1.11, az);
+    for (const [dx, dz, color] of [[-0.14, 0.05, 0xe6903c], [0.06, -0.07, 0xf2c14e], [0.16, 0.06, 0xe8543e]] as [number, number, number][]) {
+      sphere(0.036, color, ax + dx, 0.82, az + dz, 1.4, 0.7, 0.85);
+    }
+    for (const dx of [-0.22, -0.17, 0.2]) {
+      cyl(0.012, 0.018, 0.18, 0x3f8a5c, ax + dx, 0.77, az - 0.05, 6);
+    }
+  }
+
+  if (owned.includes('decor_clock')) {
+    // 洪城座钟：挂在前墙（z = +3.4）上方，两套室内同一位置。
+    const cx = 0.55;
+    const cy = 2.12;
+    const cz = 3.35;
+    box(0.46, 0.62, 0.09, 0x4a2f1e, cx, cy, cz);
+    box(0.5, 0.06, 0.12, 0x3a2416, cx, cy + 0.34, cz);
+    cyl(0.225, 0.225, 0.015, 0xc7a25a, cx, cy + 0.02, cz - 0.045, 24, Math.PI / 2);
+    cyl(0.2, 0.2, 0.02, 0xf1e6d0, cx, cy + 0.02, cz - 0.058, 24, Math.PI / 2);
+    box(0.02, 0.14, 0.012, 0x2b2620, cx, cy + 0.085, cz - 0.072);
+    box(0.11, 0.018, 0.012, 0x2b2620, cx + 0.04, cy + 0.02, cz - 0.072);
+    box(0.2, 0.14, 0.02, 0x1f2226, cx, cy - 0.22, cz - 0.055);
+    sphere(0.035, 0xc7a25a, cx, cy - 0.22, cz - 0.07, 1, 1, 0.5);
+    cyl(0.012, 0.012, 0.16, 0xc7a25a, cx, cy - 0.15, cz - 0.07, 6);
+  }
+
+  if (owned.includes('decor_bonsai')) {
+    // 香樟盆景：客厅前左侧角落木几上的盆景，两套室内同位置。
+    const bx = -3.15;
+    const bz = 2.55;
+    box(0.42, 0.36, 0.42, 0x5a4030, bx, 0.18, bz);
+    box(0.46, 0.04, 0.46, 0x3d2a1d, bx, 0.38, bz);
+    cyl(0.2, 0.15, 0.2, 0x8a4f35, bx, 0.5, bz, 16);
+    cyl(0.17, 0.17, 0.02, 0x3a2a1d, bx, 0.6, bz, 14);
+    cyl(0.035, 0.05, 0.42, 0x5a4130, bx, 0.81, bz, 8, 0, 0.15);
+    cyl(0.02, 0.028, 0.28, 0x5a4130, bx - 0.08, 1.02, bz, 6, 0, 0.75);
+    cyl(0.018, 0.026, 0.26, 0x5a4130, bx + 0.09, 1.04, bz, 6, 0, -0.65);
+    for (const [dx, dy, dz, r, color] of [
+      [-0.16, 1.15, 0, 0.18, 0x3f7258],
+      [0.16, 1.16, 0.03, 0.17, 0x4f8864],
+      [0.0, 1.3, -0.04, 0.2, 0x5a9669],
+      [-0.07, 1.22, 0.12, 0.14, 0x467a5c],
+      [0.08, 1.24, -0.12, 0.14, 0x4f8864],
+    ] as [number, number, number, number, number][]) {
+      sphere(r, color, bx + dx, dy, bz + dz, 1.15, 0.82, 1.05);
+    }
   }
 }
 

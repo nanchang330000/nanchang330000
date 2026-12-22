@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"online-nanchang/server/internal/content"
 )
 
 func TestIntegrationNewContent(t *testing.T) {
@@ -161,6 +163,12 @@ func TestIntegrationGuestMergeNewFields(t *testing.T) {
 			"accessories":   []string{"hat", "glasses", "jetpack", "pack"},
 			"last_location": map[string]any{"x": 3900.0, "z": 2550.0, "yaw": 1.2},
 			"discoveries":   []string{"lm_tengwangge", "nope"},
+			"fish_catches": map[string]any{
+				"fish_carp":   map[string]any{"count": 3, "best_quality": "good"},
+				"fish_golden": map[string]any{"count": 1500, "best_quality": "perfect"},
+				"fish_nope":   map[string]any{"count": 2, "best_quality": "ok"},
+				"fish_bream":  map[string]any{"count": 2, "best_quality": "nope"},
+			},
 		},
 	}, map[string]string{"X-Forwarded-For": "10.1.0.3"})
 	mustStatus(t, "register merged guest", r, 201)
@@ -204,6 +212,29 @@ func TestIntegrationGuestMergeNewFields(t *testing.T) {
 	}
 	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 60 {
 		t.Errorf("guest discovery merge changed balance: %v", bal)
+	}
+	// guest fish catches merge with clamped counts and validated quality
+	r = env.call(t, a, "GET", "/api/v1/fishing/collection", nil, nil)
+	mustStatus(t, "collection after merge", r, 200)
+	if r.body["total"].(float64) != 12 || r.body["caught_count"].(float64) != 2 {
+		t.Errorf("merged collection unexpected: %s", r.raw)
+	}
+	merged := map[string]map[string]any{}
+	for _, item := range r.body["species"].([]any) {
+		sp := item.(map[string]any)
+		merged[sp["fish_id"].(string)] = sp
+	}
+	if _, ok := merged["fish_nope"]; ok {
+		t.Errorf("unknown fish merged: %v", merged)
+	}
+	if _, ok := merged["fish_bream"]; ok {
+		t.Errorf("invalid quality fish merged: %v", merged)
+	}
+	if sp, ok := merged["fish_carp"]; !ok || sp["count"].(float64) != 3 || sp["best_quality"] != "good" {
+		t.Errorf("merged carp unexpected: %v", merged["fish_carp"])
+	}
+	if sp, ok := merged["fish_golden"]; !ok || sp["count"].(float64) != 999 || sp["best_quality"] != "perfect" {
+		t.Errorf("merged golden unexpected: %v", merged["fish_golden"])
 	}
 }
 
@@ -375,4 +406,144 @@ func toStrings(list []any) []string {
 		}
 	}
 	return out
+}
+
+func TestIntegrationFishingV2(t *testing.T) {
+	env := newTestEnv(t)
+	a := env.newClient(t)
+	r := env.register(t, a, "fishing_v2_01", "夜钓图鉴", "10.2.0.1", nil)
+	mustStatus(t, "register fishing v2", r, 201)
+
+	// start with spot/slot persists context and returns the deterministic daily pool
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{
+		"game_id": "mg_fishing", "spot_id": "fish_tengwangge", "slot_id": "fish_tengwangge_west",
+	}, nil)
+	mustStatus(t, "fishing session with slot", r, 200)
+	day := time.Now().In(cst).Format("2006-01-02")
+	if r.body["day"] != day || r.body["spot_id"] != "fish_tengwangge" || r.body["slot_id"] != "fish_tengwangge_west" {
+		t.Fatalf("fishing session context unexpected: %s", r.raw)
+	}
+	daily := toStrings(r.body["daily_fish"].([]any))
+	_, slot, ok := env.pack.FishingSpotSlot("fish_tengwangge", "fish_tengwangge_west")
+	if !ok {
+		t.Fatal("missing fixture fishing slot")
+	}
+	wantDaily := content.DailyFishingFish(slot.Fish, day, "fish_tengwangge", "fish_tengwangge_west")
+	if strings.Join(daily, ",") != strings.Join(wantDaily, ",") || len(daily) != 5 {
+		t.Fatalf("daily_fish = %v, want %v", daily, wantDaily)
+	}
+
+	// half a pair or an unknown pair is rejected
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_fishing", "spot_id": "fish_tengwangge"}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("spot without slot should be 400 invalid_param, got %d %s", r.status, r.raw)
+	}
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{
+		"game_id": "mg_fishing", "spot_id": "fish_tengwangge", "slot_id": "fish_qiushui_bank",
+	}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("unknown spot/slot pair should be 400 invalid_param, got %d %s", r.status, r.raw)
+	}
+
+	// submit catches: same fish twice aggregates count and keeps best quality
+	f1, f2 := daily[0], daily[1]
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{
+		"game_id": "mg_fishing", "spot_id": "fish_tengwangge", "slot_id": "fish_tengwangge_west",
+	}, nil)
+	mustStatus(t, "fishing session second", r, 200)
+	sid := r.body["session_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sid+"/submit", map[string]any{
+		"score": 100,
+		"steps": []map[string]any{
+			{"fish": f1, "quality": "good"},
+			{"fish": f1, "quality": "perfect"},
+			{"fish": f2, "quality": "ok"},
+			{"fish": f2, "quality": "miss"},
+		},
+	}, nil)
+	mustStatus(t, "fishing submit catches", r, 200)
+	catches := r.body["catches"].([]any)
+	if len(catches) != 2 {
+		t.Fatalf("catches = %v, want 2 entries", catches)
+	}
+	byFish := map[string]map[string]any{}
+	for _, item := range catches {
+		c := item.(map[string]any)
+		byFish[c["fish_id"].(string)] = c
+	}
+	if c := byFish[f1]; c == nil || c["count"].(float64) != 2 || c["best_quality"] != "perfect" || c["is_new"] != true {
+		t.Errorf("first catch unexpected: %v", byFish[f1])
+	}
+	if c := byFish[f2]; c == nil || c["count"].(float64) != 1 || c["best_quality"] != "ok" || c["is_new"] != true {
+		t.Errorf("second catch unexpected: %v", byFish[f2])
+	}
+	col := r.body["collection"].(map[string]any)
+	if col["caught_count"].(float64) != 2 || col["total"].(float64) != 12 {
+		t.Errorf("collection after submit unexpected: %v", col)
+	}
+
+	// an unknown fish and a fish outside the daily list are rejected without committing
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{
+		"game_id": "mg_fishing", "spot_id": "fish_tengwangge", "slot_id": "fish_tengwangge_west",
+	}, nil)
+	mustStatus(t, "fishing session third", r, 200)
+	sid = r.body["session_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sid+"/submit", map[string]any{
+		"score": 50, "steps": []map[string]any{{"fish": "fish_nope", "quality": "ok"}},
+	}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("unknown fish should be 400 invalid_param, got %d %s", r.status, r.raw)
+	}
+	outside := ""
+	for _, f := range env.pack.Minigames["mg_fishing"].Fish {
+		found := false
+		for _, id := range daily {
+			if id == f.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			outside = f.ID
+			break
+		}
+	}
+	if outside == "" {
+		t.Fatal("no fish outside the daily pool")
+	}
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sid+"/submit", map[string]any{
+		"score": 50, "steps": []map[string]any{{"fish": outside, "quality": "ok"}},
+	}, nil)
+	if r.status != 400 || r.body["code"] != "invalid_param" {
+		t.Errorf("fish outside daily pool should be 400 invalid_param, got %d %s", r.status, r.raw)
+	}
+	// the session is still issued after the rejected submits, so an empty submit succeeds
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sid+"/submit", map[string]any{"score": 0, "steps": []any{}}, nil)
+	mustStatus(t, "fishing empty submit", r, 200)
+	if len(r.body["catches"].([]any)) != 0 {
+		t.Errorf("empty submit catches = %v, want empty", r.body["catches"])
+	}
+
+	// collection endpoint reports species counts
+	r = env.call(t, a, "GET", "/api/v1/fishing/collection", nil, nil)
+	mustStatus(t, "fishing collection", r, 200)
+	if r.body["total"].(float64) != 12 || r.body["caught_count"].(float64) != 2 {
+		t.Errorf("collection endpoint unexpected: %s", r.raw)
+	}
+	species := r.body["species"].([]any)
+	if len(species) != 2 {
+		t.Errorf("collection species = %v, want 2", species)
+	}
+
+	// leaderboards include the weekly fishing board
+	r = env.call(t, a, "GET", "/api/v1/leaderboards", nil, nil)
+	mustStatus(t, "leaderboards weekly", r, 200)
+	weekly, ok := r.body["fishing_weekly"].(map[string]any)
+	if !ok || weekly["title"] != "赣江夜钓周榜" || weekly["unit"] != "最佳成绩" {
+		t.Fatalf("fishing_weekly missing or malformed: %s", r.raw)
+	}
+	me := weekly["me"].(map[string]any)
+	if me["rank"].(float64) < 1 || me["value"].(float64) != 100 {
+		t.Errorf("fishing_weekly me unexpected: %v", me)
+	}
 }

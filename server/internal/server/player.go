@@ -23,6 +23,10 @@ type guestProgress struct {
 	Accessories  []string          `json:"accessories,omitempty"`
 	LastLocation *SaveLocation     `json:"last_location,omitempty"`
 	Discoveries  []string          `json:"discoveries,omitempty"`
+	FishCatches  map[string]struct {
+		Count       int    `json:"count"`
+		BestQuality string `json:"best_quality"`
+	} `json:"fish_catches,omitempty"`
 }
 
 type registerReq struct {
@@ -245,6 +249,26 @@ func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string
 		}
 		_, _ = tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, $2, $3)
 			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gid, score)
+	}
+	for fishID, fc := range gp.FishCatches {
+		if _, ok := s.content.FishingFish(fishID); !ok || !validFishingQuality(fc.BestQuality) {
+			continue
+		}
+		count := fc.Count
+		if count < 1 {
+			continue
+		}
+		if count > 999 {
+			count = 999
+		}
+		_, _ = tx.Exec(ctx, `INSERT INTO fishing_catches (resident_id, fish_id, catch_count, best_quality, first_at, last_at)
+			VALUES ($1, $2, $3, $4, now(), now())
+			ON CONFLICT (resident_id, fish_id) DO UPDATE SET
+				catch_count = GREATEST(fishing_catches.catch_count, EXCLUDED.catch_count),
+				best_quality = CASE WHEN (CASE EXCLUDED.best_quality WHEN 'perfect' THEN 3 WHEN 'good' THEN 2 ELSE 1 END) >
+				                         (CASE fishing_catches.best_quality WHEN 'perfect' THEN 3 WHEN 'good' THEN 2 ELSE 1 END)
+				                    THEN EXCLUDED.best_quality ELSE fishing_catches.best_quality END,
+				last_at = now()`, rid, fishID, count, fc.BestQuality)
 	}
 	// Guest look and last location are non-economic preferences; carry them into the new save.
 	var stateRaw []byte

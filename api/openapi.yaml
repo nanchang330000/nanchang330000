@@ -108,6 +108,15 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
+  /api/v1/fishing/collection:
+    get:
+      summary: resident night-fishing compendium collection
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: conflict}
   /api/v1/leaderboards:
     get:
       summary: public leaderboards (bridges, breakfast, night-fishing and riddle best score, alumni)

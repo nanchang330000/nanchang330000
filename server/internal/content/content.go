@@ -3,6 +3,7 @@ package content
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"os"
 	"regexp"
 	"sort"
@@ -217,9 +218,27 @@ type Minigame struct {
 	Ingredients         []string       `json:"ingredients"`
 	CustomerWindowMs    int            `json:"customer_window_ms"`
 	Foods               []string       `json:"foods"`
+	Attempts            int            `json:"attempts"`
+	BiteWindowMs        int            `json:"bite_window_ms"`
+	SlotMs              int            `json:"slot_ms"`
+	Fish                []FishDef      `json:"fish"`
 	RewardBands         [][2]int       `json:"reward_bands"`
 	DailyRewardedRounds int            `json:"daily_rewarded_rounds"`
 	Hotspot             *HotspotConfig `json:"hotspot,omitempty"`
+}
+
+type FishDef struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Rarity string `json:"rarity"`
+	Hint   string `json:"hint,omitempty"`
+}
+
+type FishingSlot struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Intro string   `json:"intro"`
+	Fish  []string `json:"fish"`
 }
 
 // HotspotConfig marks a daily CST time window in which minigame rewards are
@@ -317,11 +336,12 @@ type ExtraPOI struct {
 }
 
 type FishingSpot struct {
-	ID    string  `json:"id"`
-	Name  string  `json:"name"`
-	Pos   Pos     `json:"pos"`
-	Yaw   float64 `json:"yaw"`
-	Intro string  `json:"intro"`
+	ID    string        `json:"id"`
+	Name  string        `json:"name"`
+	Pos   Pos           `json:"pos"`
+	Yaw   float64       `json:"yaw"`
+	Intro string        `json:"intro"`
+	Slots []FishingSlot `json:"slots,omitempty"`
 }
 
 type RiddleSpot struct {
@@ -574,6 +594,16 @@ func (p *Pack) Validate() error {
 				return fmt.Errorf("content: minigame %s references unknown food %s", id, f)
 			}
 		}
+		fishSeen := map[string]bool{}
+		for _, f := range g.Fish {
+			if f.ID == "" || f.Name == "" || f.Rarity == "" {
+				return fmt.Errorf("content: minigame %s has fish with empty id/name/rarity", id)
+			}
+			if fishSeen[f.ID] {
+				return fmt.Errorf("content: minigame %s has duplicate fish id %s", id, f.ID)
+			}
+			fishSeen[f.ID] = true
+		}
 		if g.Hotspot != nil {
 			if _, ok := ParseClockMinutes(g.Hotspot.Start); !ok {
 				return fmt.Errorf("content: minigame %s hotspot start invalid", id)
@@ -623,8 +653,36 @@ func (p *Pack) Validate() error {
 	for _, t := range p.Titles {
 		groups = append(groups, []string{t.ID})
 	}
+	fishingFishIDs := map[string]bool{}
+	for _, f := range p.Minigames["mg_fishing"].Fish {
+		fishingFishIDs[f.ID] = true
+	}
 	for _, x := range p.FishingSpots {
 		groups = append(groups, []string{x.ID})
+		for _, sl := range x.Slots {
+			if sl.ID == "" {
+				return fmt.Errorf("content: fishing spot %s has slot with empty id", x.ID)
+			}
+			if err := add(sl.ID); err != nil {
+				return fmt.Errorf("content: fishing slot %s: %w", sl.ID, err)
+			}
+			if sl.Name == "" || sl.Intro == "" {
+				return fmt.Errorf("content: fishing slot %s missing name or intro", sl.ID)
+			}
+			if len(sl.Fish) < 5 {
+				return fmt.Errorf("content: fishing slot %s needs at least 5 fish", sl.ID)
+			}
+			seen := map[string]bool{}
+			for _, fid := range sl.Fish {
+				if seen[fid] {
+					return fmt.Errorf("content: fishing slot %s has duplicate fish %s", sl.ID, fid)
+				}
+				seen[fid] = true
+				if !fishingFishIDs[fid] {
+					return fmt.Errorf("content: fishing slot %s references unknown fish %s", sl.ID, fid)
+				}
+			}
+		}
 	}
 	for _, x := range p.RiddleSpots {
 		groups = append(groups, []string{x.ID})
@@ -930,4 +988,72 @@ func (p *Pack) JournalTitleFor(count int) string {
 		}
 	}
 	return picked
+}
+
+// FishingSpotSlot resolves a fishing spot and one of its slots by id.
+func (p *Pack) FishingSpotSlot(spotID, slotID string) (FishingSpot, FishingSlot, bool) {
+	for _, sp := range p.FishingSpots {
+		if sp.ID != spotID {
+			continue
+		}
+		for _, sl := range sp.Slots {
+			if sl.ID == slotID {
+				return sp, sl, true
+			}
+		}
+		return FishingSpot{}, FishingSlot{}, false
+	}
+	return FishingSpot{}, FishingSlot{}, false
+}
+
+// FishingFish returns a fish definition from the mg_fishing compendium.
+func (p *Pack) FishingFish(id string) (FishDef, bool) {
+	g, ok := p.Minigames["mg_fishing"]
+	if !ok {
+		return FishDef{}, false
+	}
+	for _, f := range g.Fish {
+		if f.ID == id {
+			return f, true
+		}
+	}
+	return FishDef{}, false
+}
+
+func fnv1a32(s string) uint32 {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(s))
+	return h.Sum32()
+}
+
+// DailyFishingFish selects the deterministic daily pool for a spot slot:
+// min(5, len(pool)) fish ordered by fnv1a32(day|spot|slot|fish) ascending,
+// tie-broken by fish id. The input slice is never mutated.
+func DailyFishingFish(pool []string, day, spotID, slotID string) []string {
+	if len(pool) == 0 {
+		return []string{}
+	}
+	type keyed struct {
+		hash uint32
+		id   string
+	}
+	items := make([]keyed, 0, len(pool))
+	for _, id := range pool {
+		items = append(items, keyed{hash: fnv1a32(day + "|" + spotID + "|" + slotID + "|" + id), id: id})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].hash != items[j].hash {
+			return items[i].hash < items[j].hash
+		}
+		return items[i].id < items[j].id
+	})
+	k := 5
+	if len(items) < k {
+		k = len(items)
+	}
+	out := make([]string, k)
+	for i := 0; i < k; i++ {
+		out[i] = items[i].id
+	}
+	return out
 }

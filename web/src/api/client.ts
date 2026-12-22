@@ -39,6 +39,18 @@ export interface GuestProgress {
   accessories?: string[];
   discoveries?: string[];
   last_location?: { x: number; z: number; yaw: number };
+  fish_catches?: Record<string, { count: number; best_quality: string }>;
+}
+
+export interface FishingCatchResult {
+  fish_id: string; quality: string; count: number; best_quality: string; is_new: boolean;
+}
+export interface FishingCollectionCount {
+  caught_count: number; total: number;
+}
+export interface FishingCollection {
+  total: number; caught_count: number;
+  species: { fish_id: string; count: number; best_quality: string; first_at: string; last_at: string }[];
 }
 
 export const api = {
@@ -50,8 +62,18 @@ export const api = {
   me: () => request<Profile>('/me'),
   save: (base_revision: number, state: SaveState) => post<{ revision: number; state: SaveState }>('/save', { base_revision, state }),
   completeQuest: (questId: string) => post<{ quest_id: string; completed: boolean; reward: number; wallet: { balance: number } }>(`/quests/${questId}/complete`, undefined, { 'Idempotency-Key': crypto.randomUUID() }),
-  minigameStart: (gameId: string) => post<{ session_id: string; game_id?: string; seed: number; expires_at: string; rules_version: string; hotspot_active?: boolean; hotspot_multiplier?: number }>('/minigame/sessions', { game_id: gameId }),
-  minigameSubmit: (sessionId: string, score: number, steps: unknown[]) => post<{ accepted: boolean; game_id?: string; score: number; grade: string; reward: number; base_reward?: number; hotspot_applied?: boolean; hotspot_multiplier?: number; best_score: number; rewarded_rounds_today: number; wallet: { balance: number }; quest_completed?: string }>(`/minigame/sessions/${sessionId}/submit`, { score, steps }, { 'Idempotency-Key': crypto.randomUUID() }),
+  minigameStart: (gameId: string, opts?: { spot_id?: string; slot_id?: string }) => post<{
+    session_id: string; game_id?: string; seed: number; expires_at: string; rules_version: string;
+    hotspot_active?: boolean; hotspot_multiplier?: number;
+    day?: string; spot_id?: string; slot_id?: string; daily_fish?: string[];
+  }>('/minigame/sessions', { game_id: gameId, ...(opts ?? {}) }),
+  minigameSubmit: (sessionId: string, score: number, steps: unknown[]) => post<{
+    accepted: boolean; game_id?: string; score: number; grade: string; reward: number;
+    base_reward?: number; hotspot_applied?: boolean; hotspot_multiplier?: number;
+    best_score: number; rewarded_rounds_today: number; wallet: { balance: number }; quest_completed?: string;
+    catches?: FishingCatchResult[]; collection?: FishingCollectionCount;
+  }>(`/minigame/sessions/${sessionId}/submit`, { score, steps }, { 'Idempotency-Key': crypto.randomUUID() }),
+  fishingCollection: () => request<FishingCollection>('/fishing/collection'),
   leaderboards: () => request<LeaderboardData>('/leaderboards'),
   league: () => request<LeagueData>('/league/current'),
   grantStamp: (stampId: string, source: string) => post<{ granted: boolean; stamp_id: string; reward: number; wallet: { balance: number }; title_id: string; quest_completed?: string }>(`/stamps/${stampId}`, { source }, { 'Idempotency-Key': crypto.randomUUID() }),

@@ -1,12 +1,26 @@
 import { defineStore } from 'pinia';
-import { api, ApiError, type GuestProgress } from '../api/client';
+import { api, ApiError, type FishingCollection, type GuestProgress } from '../api/client';
 import type { ContentPack, LeaderboardData, LeagueData, MailItem, Manifest, Meta, PassData, Profile, SaveState } from '../game/contentTypes';
 import { applyHotspot, isHotspotActive, type HotspotConfig } from '../game/hotspot';
 import { eventWindow } from '../game/events';
+import { betterFishingQuality, cstDayString, dailyFishingPool } from '../game/fishing';
 import { collectJournalSpots, journalProgress, journalReward, journalTitleFor, preferredTitle } from '../game/journal';
 import { DEFAULT_APPEARANCE, normalizeAppearance, type AvatarAppearance } from '../game/appearance';
 import { idbGet, idbSet, LOCAL_SAVE_KEY } from './localSave';
 import { initAnalytics, track as trackEvent } from '../analytics/track';
+
+export interface FishCatchEntry {
+  count: number;
+  best_quality: string;
+}
+
+export interface FishingRoundCatch {
+  fish_id: string;
+  quality: string;
+  count: number;
+  best_quality: string;
+  is_new: boolean;
+}
 
 export interface GuestState {
   balance: number;
@@ -25,6 +39,7 @@ export interface GuestState {
   alumniCheckins: string[];
   poemAttempts: number;
   discoveries: string[];
+  fishCatches: Record<string, FishCatchEntry>;
 }
 
 export interface MinigameResult {
@@ -38,6 +53,8 @@ export interface MinigameResult {
   best_score: number;
   rewarded_rounds_today: number;
   quest_completed?: string;
+  catches?: FishingRoundCatch[];
+  collection?: { caught_count: number; total: number };
 }
 
 export interface Toast {
@@ -99,6 +116,7 @@ export const useSessionStore = defineStore('session', {
     saveTimer: 0 as unknown as ReturnType<typeof setTimeout> | 0,
     lastSaveError: '',
     leaderboards: null as LeaderboardData | null,
+    fishingCollection: null as FishingCollection | null,
     league: null as LeagueData | null,
     passData: null as PassData | null,
     mails: [] as MailItem[],
@@ -124,6 +142,22 @@ export const useSessionStore = defineStore('session', {
       };
     },
     bestScore(): number { return this.bestScoreOf('mg_breakfast'); },
+    fishingCaught(state): Record<string, FishCatchEntry> {
+      if (state.profile) {
+        const out: Record<string, FishCatchEntry> = {};
+        for (const sp of state.fishingCollection?.species ?? []) {
+          out[sp.fish_id] = { count: sp.count, best_quality: sp.best_quality };
+        }
+        return out;
+      }
+      return state.guest?.fishCatches ?? {};
+    },
+    fishingCaughtCount(): number {
+      return Object.keys(this.fishingCaught).length;
+    },
+    fishingTotal(state): number {
+      return state.content?.minigames.mg_fishing?.fish?.length ?? state.fishingCollection?.total ?? 0;
+    },
     titleName(): string {
       const t = this.content?.titles.find((x) => x.id === this.titleId);
       return t?.name ?? '新居民';
@@ -192,6 +226,7 @@ export const useSessionStore = defineStore('session', {
         balance: 0, quests: [], stamps: [], bestScore: 0, gameBest: {}, gameRounds: {},
         titleId: 'title_new_resident',
         save, revision: 0, minigameDay: '', minigameRounds: 0, fountainDate: '', eventDates: {}, alumniCheckins: [], poemAttempts: 0, discoveries: [],
+        fishCatches: {},
       };
     },
 
@@ -259,6 +294,7 @@ export const useSessionStore = defineStore('session', {
         eventDates: { ...def.eventDates, ...(stored.eventDates ?? {}) },
         alumniCheckins: stored.alumniCheckins ?? [],
         discoveries: stored.discoveries ?? [],
+        fishCatches: { ...def.fishCatches, ...(stored.fishCatches ?? {}) },
         save: { ...def.save, ...stored.save, inventory: { ...def.save.inventory, ...stored.save?.inventory } },
       };
       if (stored.bestScore > 0 && !merged.gameBest.mg_breakfast) merged.gameBest.mg_breakfast = stored.bestScore;
@@ -456,20 +492,96 @@ export const useSessionStore = defineStore('session', {
       return { discovered: true, reward, unlockedTitle };
     },
 
-    async startMinigame(gameId = 'mg_breakfast'): Promise<{ sessionId: string | null; seed: number; hotspotActive: boolean; hotspotMultiplier: number }> {
+    async startMinigame(gameId = 'mg_breakfast', opts?: { spotId?: string; slotId?: string }): Promise<{
+      sessionId: string | null; seed: number; hotspotActive: boolean; hotspotMultiplier: number;
+      dailyFish?: string[]; day?: string; spotId?: string; slotId?: string;
+    }> {
       const cfg = this.content?.minigames[gameId];
       if (this.profile) {
-        const res = await api.minigameStart(gameId);
+        const res = await api.minigameStart(gameId, opts ? { spot_id: opts.spotId, slot_id: opts.slotId } : undefined);
         return {
           sessionId: res.session_id, seed: res.seed,
           hotspotActive: !!res.hotspot_active, hotspotMultiplier: res.hotspot_multiplier ?? 1,
+          dailyFish: res.daily_fish, day: res.day, spotId: res.spot_id, slotId: res.slot_id,
         };
+      }
+      const day = cstDayString(this.serverNow());
+      let dailyFish: string[] | undefined;
+      let spotId: string | undefined;
+      let slotId: string | undefined;
+      if (gameId === 'mg_fishing' && opts?.spotId && opts.slotId) {
+        const spot = this.content?.fishing_spots?.find((sp) => sp.id === opts.spotId);
+        const slot = spot?.slots?.find((sl) => sl.id === opts.slotId);
+        if (spot && slot) {
+          spotId = spot.id;
+          slotId = slot.id;
+          dailyFish = dailyFishingPool(slot.fish, day, spot.id, slot.id);
+        }
       }
       return {
         sessionId: null, seed: Math.floor(Math.random() * 2 ** 31),
         hotspotActive: isHotspotActive(cfg?.hotspot, this.serverNow()),
         hotspotMultiplier: cfg?.hotspot?.multiplier ?? 1,
+        dailyFish, day, spotId, slotId,
       };
+    },
+
+    guestFishingCatches(steps: unknown[]): { catches: FishingRoundCatch[]; collection: { caught_count: number; total: number } } | null {
+      const content = this.content;
+      const guest = this.guest;
+      if (!content || !guest) return null;
+      const compendium = content.minigames.mg_fishing?.fish ?? [];
+      const known = new Set(compendium.map((f) => f.id));
+      const round = new Map<string, { count: number; best: string }>();
+      for (const raw of steps) {
+        if (!raw || typeof raw !== 'object') continue;
+        const step = raw as { fish?: string; quality?: string };
+        if (step.quality === 'miss') continue;
+        if (!step.fish || !known.has(step.fish)) continue;
+        if (step.quality !== 'perfect' && step.quality !== 'good' && step.quality !== 'ok') continue;
+        const cur = round.get(step.fish);
+        if (cur) {
+          cur.count += 1;
+          cur.best = betterFishingQuality(cur.best, step.quality);
+        } else {
+          round.set(step.fish, { count: 1, best: step.quality });
+        }
+      }
+      if (!guest.fishCatches) guest.fishCatches = {};
+      const catches: FishingRoundCatch[] = [...round.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([fish_id, r]) => {
+          const prev = guest.fishCatches[fish_id];
+          const count = (prev?.count ?? 0) + r.count;
+          const best = prev ? betterFishingQuality(prev.best_quality, r.best) : r.best;
+          guest.fishCatches[fish_id] = { count, best_quality: best };
+          return { fish_id, quality: r.best, count, best_quality: best, is_new: !prev };
+        });
+      return { catches, collection: { caught_count: Object.keys(guest.fishCatches).length, total: compendium.length } };
+    },
+
+    applyProfileFishingCatches(catches: FishingRoundCatch[], collection?: { caught_count: number; total: number }): void {
+      const total = collection?.total ?? this.content?.minigames.mg_fishing?.fish?.length ?? 0;
+      if (!this.fishingCollection) this.fishingCollection = { total, caught_count: 0, species: [] };
+      if (collection) this.fishingCollection.caught_count = collection.caught_count;
+      const nowIso = new Date().toISOString();
+      for (const c of catches) {
+        const existing = this.fishingCollection.species.find((s) => s.fish_id === c.fish_id);
+        if (existing) {
+          existing.count = c.count;
+          existing.best_quality = c.best_quality;
+          existing.last_at = nowIso;
+        } else {
+          this.fishingCollection.species.push({ fish_id: c.fish_id, count: c.count, best_quality: c.best_quality, first_at: nowIso, last_at: nowIso });
+        }
+      }
+      this.fishingCollection.species.sort((a, b) => (a.fish_id < b.fish_id ? -1 : a.fish_id > b.fish_id ? 1 : 0));
+      if (!collection) this.fishingCollection.caught_count = this.fishingCollection.species.length;
+    },
+
+    async loadFishingCollection(): Promise<void> {
+      if (!this.profile) return;
+      this.fishingCollection = await api.fishingCollection();
     },
 
     async finishMinigame(gameId: string, sessionId: string | null, score: number, steps: unknown[]): Promise<MinigameResult> {
@@ -478,11 +590,13 @@ export const useSessionStore = defineStore('session', {
         this.applyWallet(res.wallet.balance);
         if (res.quest_completed) this.applyQuest(res.quest_completed);
         this.profile.best_scores[gameId] = res.best_score;
+        if (gameId === 'mg_fishing' && res.catches) this.applyProfileFishingCatches(res.catches, res.collection);
         return {
           game_id: res.game_id ?? gameId, score: res.score, grade: res.grade, reward: res.reward,
           base_reward: res.base_reward ?? res.reward, hotspot_applied: !!res.hotspot_applied,
           hotspot_multiplier: res.hotspot_multiplier ?? 1, best_score: res.best_score,
           rewarded_rounds_today: res.rewarded_rounds_today, quest_completed: res.quest_completed,
+          catches: res.catches, collection: res.collection,
         };
       }
       const content = this.content!;
@@ -516,6 +630,8 @@ export const useSessionStore = defineStore('session', {
         const q = this.localCompleteQuest('q_riddle');
         if (q) { reward += q.reward; questCompleted = 'q_riddle'; }
       }
+      let fishing: { catches: FishingRoundCatch[]; collection: { caught_count: number; total: number } } | null = null;
+      if (gameId === 'mg_fishing') fishing = this.guestFishingCatches(steps);
       this.track('minigame_end', {
         game_id: gameId, score, grade, reward: hs.reward, base_reward: base,
         hotspot_applied: hs.applied, round_index_today: roundIndex,
@@ -525,6 +641,7 @@ export const useSessionStore = defineStore('session', {
         game_id: gameId, score, grade, reward, base_reward: base, hotspot_applied: hs.applied,
         hotspot_multiplier: content.minigames[gameId]?.hotspot?.multiplier ?? 1,
         best_score: best, rewarded_rounds_today: roundIndex, quest_completed: questCompleted,
+        catches: fishing?.catches, collection: fishing?.collection,
       };
     },
 
@@ -761,6 +878,7 @@ export const useSessionStore = defineStore('session', {
         accessories: [...(guest.save.inventory.accessories ?? ['pack'])],
         discoveries: [...(guest.discoveries ?? [])],
         last_location: guest.save.lastLocation,
+        fish_catches: { ...(guest.fishCatches ?? {}) },
       };
     },
 
@@ -772,18 +890,21 @@ export const useSessionStore = defineStore('session', {
         guest_progress: this.guestProgressForMerge(),
       });
       this.profile = res.profile;
+      this.fishingCollection = null;
       this.toast('注册成功，居民证已发放', 'success');
     },
 
     async login(username: string, password: string): Promise<void> {
       const res = await api.login(username, password);
       this.profile = res.profile;
+      this.fishingCollection = null;
       this.toast('欢迎回来，' + res.profile.resident.nickname, 'success');
     },
 
     async logout(): Promise<void> {
       try { await api.logout(); } catch { /* ignore */ }
       this.profile = null;
+      this.fishingCollection = null;
       this.guest = this.defaultGuestState();
       await this.persistGuest();
       this.toast('已退出登录，当前为游客模式', 'info');

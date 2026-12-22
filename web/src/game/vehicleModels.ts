@@ -15,6 +15,10 @@ const PALETTES: Record<string, VehiclePalette> = {
   vh_ganjiang_bike: { body: 0x2b7a96, accent: 0x1b2a33, trim: 0xf1e4cd, seat: 0x5a3d2b, glass: 0x384654 },
   vh_banfen_delivery: { body: 0xff9b28, accent: 0x23272e, trim: 0xfff3d4, seat: 0x262930, glass: 0x384654 },
   vh_hongcheng_gt: { body: 0xf4f4f0, accent: 0x1b1e24, trim: 0x1b1e24, seat: 0x242830, glass: 0x263442 },
+  vh_ganjiang_cruiser: { body: 0x2e6fd8, accent: 0xeaf2ff, trim: 0xdfe8f5, seat: 0x232a33, glass: 0x30455c },
+  vh_hongcheng_xl: { body: 0x2f5d50, accent: 0xd6c49a, trim: 0xf0e7d2, seat: 0x2a2f2d, glass: 0x2f4250 },
+  vh_hongdu_rs: { body: 0x7a2f6e, accent: 0xf2d57a, trim: 0xf5eddc, seat: 0x241f28, glass: 0x2c3a4a },
+  vh_yuzhang_gt: { body: 0x1c2733, accent: 0xd4a94e, trim: 0xe6ddc8, seat: 0x1b1d22, glass: 0x243647 },
 };
 
 export function vehiclePalette(vehicleId?: string, kind = 'ebike'): VehiclePalette {
@@ -126,6 +130,23 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
       }
       for (const pz of [-0.58, 0.58]) box(0.08, 0.22, 0.08, 0x1b1e24, -1.62, 1.28, pz);
       box(0.32, 0.06, 1.54, 0x1b1e24, -1.65, 1.40, 0, 0.12);
+    }
+    if (vehicleId === 'vh_hongcheng_xl') {
+      // Long-wheelbase sedan: chrome roof rails and a rear privacy screen.
+      for (const pz of [-0.72, 0.72]) box(1.9, 0.04, 0.06, p.accent, -0.2, 1.62, pz);
+      box(0.06, 0.3, 1.3, p.glass, -0.94, 1.35, 0, 0.12);
+    }
+    if (vehicleId === 'vh_hongdu_rs') {
+      // Sport coupe: twin hood stripes and a low rear wing.
+      for (const pz of [-0.22, 0.22]) box(0.86, 0.03, 0.14, p.accent, 1.26, 1.185, pz, -0.05);
+      for (const pz of [-0.58, 0.58]) box(0.08, 0.18, 0.08, p.accent, -1.62, 1.22, pz);
+      box(0.3, 0.05, 1.5, p.accent, -1.64, 1.34, 0, 0.1);
+    }
+    if (vehicleId === 'vh_yuzhang_gt') {
+      // Flagship GT: gold rocker stripes, rear diffuser and gold mirror caps.
+      for (const pz of [-0.845, 0.845]) box(3.0, 0.045, 0.022, p.accent, 0.02, 0.74, pz);
+      box(0.16, 0.18, 1.64, p.seat, -1.79, 0.5, 0);
+      for (const pz of [-0.94, 0.94]) box(0.1, 0.08, 0.12, p.accent, 0.6, 1.2, pz);
     }
     return group;
   }
@@ -244,6 +265,12 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
     }
     box(0.02, 0.08, 0.44, 0xfff4d6, -1.07, 0.96, 0);
     box(0.06, 0.04, 0.20, 0x262930, -0.78, 1.31, 0);
+  }
+  if (vehicleId === 'vh_ganjiang_cruiser') {
+    // Long-range cruiser: tall windscreen, side panniers and a chrome crash bar.
+    box(0.04, 0.42, 0.34, p.glass, 0.62, 1.16, 0, -0.22);
+    for (const pz of [-0.24, 0.24]) box(0.5, 0.34, 0.16, p.accent, -0.62, 0.72, pz);
+    box(0.06, 0.05, 0.62, p.trim, 0.56, 0.84, 0);
   }
   return group;
 }

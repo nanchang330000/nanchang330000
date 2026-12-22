@@ -8,6 +8,20 @@ const store = useSessionStore();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'enter-apartment', apartment: Apartment): void }>();
 const busy = ref('');
 const decorItems = computed(() => (store.content?.shop ?? []).filter((s) => s.kind === 'decor'));
+const ownership = computed(() => {
+  const c = store.content;
+  const inv = store.saveState?.inventory;
+  const vehicles = c?.vehicles ?? [];
+  const apartments = c?.apartments ?? [];
+  const ownedVehicles = inv ? vehicles.filter((v) => inv.vehicles.includes(v.id)).length : 0;
+  const ownedApartments = inv ? apartments.filter((a) => inv.apartments.includes(a.id)).length : 0;
+  const ownedDecor = inv ? decorItems.value.filter((d) => (inv.decor ?? []).includes(d.item_id)).length : 0;
+  return {
+    vehicles: ownedVehicles, vehicleTotal: vehicles.length,
+    apartments: ownedApartments, apartmentTotal: apartments.length,
+    decor: ownedDecor, decorTotal: decorItems.value.length,
+  };
+});
 function vehicleDesc(kind?: string): string {
   if (kind === 'car') return '原创小型车，街机手感';
   if (kind === 'bike') return '人力公路车，轻快省道，发力踩踏';
@@ -64,7 +78,7 @@ function enterApartment(apartment: Apartment): void {
       <div class="panel-head">
         <div>
           <h2>车库与公寓</h2>
-          <div class="sub">洪城币 {{ store.balance }} · 不卖数值，只换载具、住所与软装</div>
+          <div class="sub">洪城币 {{ store.balance }} · 不卖数值，只换载具、住所与软装 · 已拥有载具 {{ ownership.vehicles }}/{{ ownership.vehicleTotal }} · 公寓 {{ ownership.apartments }}/{{ ownership.apartmentTotal }} · 软装 {{ ownership.decor }}/{{ ownership.decorTotal }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

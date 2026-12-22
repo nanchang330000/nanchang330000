@@ -83,6 +83,8 @@ func (s *Server) handleMinigameSession(c *gin.Context) {
 	rid := residentID(c)
 	var req struct {
 		GameID string `json:"game_id"`
+		SpotID string `json:"spot_id"`
+		SlotID string `json:"slot_id"`
 	}
 	if !bindJSON(c, &req) {
 		return
@@ -92,18 +94,40 @@ func (s *Server) handleMinigameSession(c *gin.Context) {
 		fail(c, 400, "invalid_param", "玩法不存在")
 		return
 	}
+	now := time.Now()
+	var sessionCtx *fishingSessionContext
+	if req.GameID == "mg_fishing" && (req.SpotID != "" || req.SlotID != "") {
+		if req.SpotID == "" || req.SlotID == "" {
+			fail(c, 400, "invalid_param", "钓点与钓位需成对选择")
+			return
+		}
+		_, slot, ok := s.content.FishingSpotSlot(req.SpotID, req.SlotID)
+		if !ok {
+			fail(c, 400, "invalid_param", "钓位不存在")
+			return
+		}
+		day := now.In(cst).Format("2006-01-02")
+		sessionCtx = &fishingSessionContext{
+			SpotID: req.SpotID, SlotID: req.SlotID, Day: day,
+			DailyFish: content.DailyFishingFish(slot.Fish, day, req.SpotID, req.SlotID),
+		}
+	}
+	var ctxRaw any
+	if sessionCtx != nil {
+		raw, _ := json.Marshal(sessionCtx)
+		ctxRaw = raw
+	}
 	var b [8]byte
 	_, _ = rand.Read(b[:])
 	seed := int64(binary.BigEndian.Uint64(b[:]) & 0x7fffffffffffffff)
-	now := time.Now()
 	exp := now.Add(90 * time.Second)
 	id := newID()
-	if _, err := s.db.Exec(ctx, `INSERT INTO minigame_sessions (id, resident_id, game_id, seed, status, started_at, expires_at)
-		VALUES ($1, $2, $3, $4, 'issued', $5, $6)`, id, rid, req.GameID, seed, now, exp); err != nil {
+	if _, err := s.db.Exec(ctx, `INSERT INTO minigame_sessions (id, resident_id, game_id, seed, status, started_at, expires_at, context)
+		VALUES ($1, $2, $3, $4, 'issued', $5, $6, $7)`, id, rid, req.GameID, seed, now, exp, ctxRaw); err != nil {
 		failErr(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
+	out := gin.H{
 		"session_id":         id,
 		"game_id":            req.GameID,
 		"seed":               seed,
@@ -112,7 +136,23 @@ func (s *Server) handleMinigameSession(c *gin.Context) {
 		"duration_s":         game.DurationS,
 		"hotspot_active":     hotspotActive(game.Hotspot, now),
 		"hotspot_multiplier": hotspotMultiplier(game.Hotspot),
-	})
+	}
+	if req.GameID == "mg_fishing" {
+		day := now.In(cst).Format("2006-01-02")
+		spotID, slotID := "", ""
+		daily := []string{}
+		if sessionCtx != nil {
+			day = sessionCtx.Day
+			spotID = sessionCtx.SpotID
+			slotID = sessionCtx.SlotID
+			daily = sessionCtx.DailyFish
+		}
+		out["day"] = day
+		out["spot_id"] = spotID
+		out["slot_id"] = slotID
+		out["daily_fish"] = daily
+	}
+	c.JSON(http.StatusOK, out)
 }
 
 type minigameSubmitReq struct {
@@ -142,8 +182,9 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 
 	var gameID, status string
 	var expiresAt time.Time
-	err = tx.QueryRow(ctx, `SELECT game_id, status, expires_at FROM minigame_sessions
-		WHERE id = $1 AND resident_id = $2 FOR UPDATE`, sessionID, rid).Scan(&gameID, &status, &expiresAt)
+	var ctxRaw []byte
+	err = tx.QueryRow(ctx, `SELECT game_id, status, expires_at, context FROM minigame_sessions
+		WHERE id = $1 AND resident_id = $2 FOR UPDATE`, sessionID, rid).Scan(&gameID, &status, &expiresAt, &ctxRaw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(c, 404, "not_found", "对局不存在")
 		return
@@ -173,6 +214,18 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 	if err != nil {
 		failErr(c, err)
 		return
+	}
+	var roundCatches []fishingRoundCatch
+	if gameID == "mg_fishing" {
+		var fishCtx fishingSessionContext
+		if len(ctxRaw) > 0 {
+			_ = json.Unmarshal(ctxRaw, &fishCtx)
+		}
+		roundCatches, err = parseFishingSteps(req.Steps, game, fishCtx)
+		if err != nil {
+			fail(c, 400, "invalid_param", err.Error())
+			return
+		}
 	}
 	dayStart := dayStartCST(now)
 	var roundsToday int
@@ -215,11 +268,24 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 			totalReward += qReward
 		}
 	}
+	var catchesOut []fishingCatchResult
+	var collectionOut gin.H
 	if gameID == "mg_fishing" {
 		if done, qReward, err := s.completeQuestTx(ctx, tx, rid, "q_fishing"); err == nil && done {
 			questCompleted = "q_fishing"
 			totalReward += qReward
 		}
+		catchesOut, err = s.recordFishingCatchesTx(ctx, tx, rid, roundCatches, now)
+		if err != nil {
+			failErr(c, err)
+			return
+		}
+		caughtCount, err := s.fishingCaughtCountTx(ctx, tx, rid)
+		if err != nil {
+			failErr(c, err)
+			return
+		}
+		collectionOut = gin.H{"caught_count": caughtCount, "total": len(game.Fish)}
 	}
 	if gameID == "mg_riddle" {
 		if done, qReward, err := s.completeQuestTx(ctx, tx, rid, "q_riddle"); err == nil && done {
@@ -249,6 +315,13 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 	}
 	if questCompleted != "" {
 		out["quest_completed"] = questCompleted
+	}
+	if gameID == "mg_fishing" {
+		if catchesOut == nil {
+			catchesOut = []fishingCatchResult{}
+		}
+		out["catches"] = catchesOut
+		out["collection"] = collectionOut
 	}
 	c.JSON(http.StatusOK, out)
 }

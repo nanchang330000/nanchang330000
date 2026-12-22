@@ -74,4 +74,41 @@ describe('vehicle models', () => {
     expect(countMeshes(fpBike)).toBeGreaterThanOrEqual(5);
     expect(countMeshes(fpCar)).toBeGreaterThanOrEqual(6);
   });
+
+  it('gives the four ladder vehicles distinct palettes and builds their models', () => {
+    const countMeshes = (g: THREE.Object3D) => {
+      let c = 0;
+      g.traverse((o) => { if ((o as THREE.Mesh).isMesh) c++; });
+      return c;
+    };
+    const ladder: [string, string][] = [
+      ['vh_ganjiang_cruiser', 'ebike'],
+      ['vh_hongcheng_xl', 'car'],
+      ['vh_hongdu_rs', 'car'],
+      ['vh_yuzhang_gt', 'car'],
+    ];
+    const bodies = ladder.map(([id, kind]) => vehiclePalette(id, kind).body);
+    expect(new Set(bodies).size).toBe(4);
+    const baseBodies = ['vh_ebike_shared', 'vh_ebike_personal', 'vh_hongcheng_car', 'vh_ganjiang_bike', 'vh_banfen_delivery', 'vh_hongcheng_gt']
+      .map((id) => vehiclePalette(id, id.includes('ebike') || id === 'vh_ganjiang_bike' || id === 'vh_banfen_delivery' ? (id === 'vh_ganjiang_bike' ? 'bike' : 'ebike') : 'car').body);
+    expect(new Set([...bodies, ...baseBodies]).size).toBe(10);
+
+    const cruiser = buildVehicleModel('ebike', 'vh_ganjiang_cruiser');
+    expect(countMeshes(cruiser)).toBeGreaterThan(countMeshes(buildVehicleModel('ebike', 'vh_ebike_shared')));
+    const cruiserSize = new THREE.Box3().setFromObject(cruiser).getSize(new THREE.Vector3());
+    expect(cruiserSize.x).toBeGreaterThan(1.6);
+    expect(cruiserSize.x).toBeLessThan(2.4);
+    expect(cruiserSize.z).toBeLessThan(0.9);
+    for (const id of ['vh_hongcheng_xl', 'vh_hongdu_rs', 'vh_yuzhang_gt']) {
+      const car = buildVehicleModel('car', id);
+      expect(countMeshes(car)).toBeGreaterThan(countMeshes(buildVehicleModel('car', 'vh_hongcheng_car')));
+      const size = new THREE.Box3().setFromObject(car).getSize(new THREE.Vector3());
+      expect(size.x, id).toBeGreaterThan(3.3);
+      expect(size.x, id).toBeLessThan(4.2);
+      expect(size.z, id).toBeGreaterThan(1.6);
+      expect(size.z, id).toBeLessThan(2.1);
+      expect(size.y, id).toBeGreaterThan(1.4);
+      expect(size.y, id).toBeLessThan(2.1);
+    }
+  });
 });
