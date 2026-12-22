@@ -204,3 +204,204 @@ export function buildHorizonHills(cx: number, cz: number, innerR = 3950, outerR 
 export function snapShadowAnchor(x: number, z: number, step = 2): [number, number] {
   return [Math.round(x / step) * step, Math.round(z / step) * step];
 }
+
+export interface SkyDecor {
+  group: THREE.Group;
+  clouds: THREE.Mesh;
+  stars: THREE.Points;
+  moon: THREE.Sprite;
+  applyTimeOfDay(tod: TimeOfDay): void;
+  update(elapsed: number, cameraPos: THREE.Vector3): void;
+  dispose(): void;
+}
+
+function detRand(seed: number): number {
+  let t = (Math.imul(seed, 374761393) + 668265263) | 0;
+  t = Math.imul(t ^ (t >>> 13), 1274126177) | 0;
+  t = t ^ (t >>> 16);
+  return ((t >>> 0) % 100000) / 100000;
+}
+
+function createCloudTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 1024;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, w, h);
+  for (let i = 0; i < 42; i++) {
+    const cx = detRand(i * 7 + 1) * w;
+    const cy = 48 + detRand(i * 7 + 2) * 145;
+    const rx = 44 + detRand(i * 7 + 3) * 86;
+    const ry = 10 + detRand(i * 7 + 4) * 20;
+    const alpha = 0.24 + detRand(i * 7 + 5) * 0.28;
+    for (const off of [-w, 0, w]) {
+      const grad = ctx.createRadialGradient(cx + off, cy, 4, cx + off, cy, rx);
+      grad.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(2)})`);
+      grad.addColorStop(0.55, `rgba(255,255,255,${(alpha * 0.45).toFixed(2)})`);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.save();
+      ctx.translate(cx + off, cy);
+      ctx.scale(1, ry / rx);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createMoonTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const s = 128;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const glow = ctx.createRadialGradient(64, 64, 16, 64, 64, 62);
+  glow.addColorStop(0, 'rgba(255,246,214,0.58)');
+  glow.addColorStop(0.45, 'rgba(200,224,255,0.20)');
+  glow.addColorStop(1, 'rgba(200,224,255,0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, s, s);
+  // Carve the crescent on a separate scratch canvas so the glow stays intact behind it.
+  const moonC = document.createElement('canvas');
+  moonC.width = s;
+  moonC.height = s;
+  const mctx = moonC.getContext('2d');
+  if (mctx) {
+    mctx.fillStyle = '#fff6dc';
+    mctx.beginPath();
+    mctx.arc(64, 64, 24, 0, Math.PI * 2);
+    mctx.fill();
+    mctx.globalCompositeOperation = 'destination-out';
+    mctx.beginPath();
+    mctx.arc(76, 56, 20, 0, Math.PI * 2);
+    mctx.fill();
+    ctx.drawImage(moonC, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Lightweight cloud band, deterministic starfield, and crescent moon synced to time of day. */
+export function buildSkyDecor(): SkyDecor {
+  const group = new THREE.Group();
+  group.name = 'sky_decor';
+
+  const cloudTex = createCloudTexture();
+  const cloudGeo = new THREE.CylinderGeometry(4200, 4200, 1450, 48, 1, true);
+  cloudGeo.translate(0, 920, 0);
+  const cloudMat = new THREE.MeshBasicMaterial({
+    map: cloudTex ?? undefined,
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.52,
+    side: THREE.BackSide,
+    fog: false,
+    depthWrite: false,
+  });
+  const clouds = new THREE.Mesh(cloudGeo, cloudMat);
+  clouds.renderOrder = -9;
+  clouds.frustumCulled = false;
+
+  const starCount = 260;
+  const starPos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    const theta = detRand(i * 11 + 3) * Math.PI * 2;
+    const phi = 0.16 + detRand(i * 11 + 5) * 1.18;
+    const r = 4350;
+    starPos[i * 3] = r * Math.cos(phi) * Math.cos(theta);
+    starPos[i * 3 + 1] = r * Math.sin(phi);
+    starPos[i * 3 + 2] = r * Math.cos(phi) * Math.sin(theta);
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  const starMat = new THREE.PointsMaterial({
+    color: 0xeaf2ff,
+    size: 16,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.85,
+    fog: false,
+    depthWrite: false,
+  });
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.renderOrder = -8;
+  stars.frustumCulled = false;
+
+  const moonTex = createMoonTexture();
+  const moonMat = new THREE.SpriteMaterial({
+    map: moonTex ?? undefined,
+    color: 0xfff6dc,
+    transparent: true,
+    opacity: 0.95,
+    fog: false,
+    depthWrite: false,
+  });
+  const moon = new THREE.Sprite(moonMat);
+  moon.position.set(-1850, 1650, -3400);
+  moon.scale.set(420, 420, 1);
+  moon.renderOrder = -7;
+
+  group.add(clouds, stars, moon);
+
+  const applyTimeOfDay = (tod: TimeOfDay) => {
+    if (tod === 'day') {
+      clouds.visible = true;
+      cloudMat.color.setHex(0xffffff);
+      cloudMat.opacity = 0.56;
+      stars.visible = false;
+      moon.visible = false;
+    } else if (tod === 'dusk') {
+      clouds.visible = true;
+      cloudMat.color.setHex(0xffc99f);
+      cloudMat.opacity = 0.44;
+      stars.visible = true;
+      starMat.opacity = 0.28;
+      moon.visible = true;
+      moonMat.opacity = 0.45;
+    } else {
+      clouds.visible = true;
+      cloudMat.color.setHex(0x283e63);
+      cloudMat.opacity = 0.14;
+      stars.visible = true;
+      starMat.opacity = 0.88;
+      moon.visible = true;
+      moonMat.opacity = 0.96;
+    }
+  };
+  applyTimeOfDay('day');
+
+  return {
+    group,
+    clouds,
+    stars,
+    moon,
+    applyTimeOfDay,
+    update: (elapsed, cameraPos) => {
+      group.position.copy(cameraPos);
+      clouds.rotation.y = elapsed * 0.0028;
+    },
+    dispose: () => {
+      cloudGeo.dispose();
+      cloudMat.dispose();
+      cloudTex?.dispose();
+      starGeo.dispose();
+      starMat.dispose();
+      moonMat.dispose();
+      moonTex?.dispose();
+    },
+  };
+}

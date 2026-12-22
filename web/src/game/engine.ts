@@ -15,9 +15,9 @@ import { PresenceClient, type PeerState, type PresenceStatus } from './presence'
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
-import { BUILDING_TINTS, createFacadeTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type TreeSpot } from './scenery';
+import { BUILDING_TINTS, buildRiverReflections, createFacadeTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot } from './scenery';
 import {
-  applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, normalizeTimeOfDay, snapShadowAnchor, type TimeOfDay,
+  applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
 } from './atmosphere';
 import type { PostFxPipeline } from './postFx';
 import {
@@ -139,9 +139,11 @@ export class Engine {
   private shopfrontMat!: THREE.MeshLambertMaterial;
   private waterTex: THREE.CanvasTexture | null = null;
   private waterMat: THREE.MeshPhongMaterial | null = null;
+  private riverReflections: RiverReflections | null = null;
   private groundMat: THREE.MeshLambertMaterial | null = null;
   private roadMats: Record<string, THREE.MeshLambertMaterial> = {};
   private sky: THREE.Mesh | null = null;
+  private skyDecor: SkyDecor | null = null;
   private hills: THREE.Mesh | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
   private sunLight: THREE.DirectionalLight | null = null;
@@ -343,6 +345,16 @@ export class Engine {
       this.cityTraffic.dispose();
       this.cityTraffic = null;
     }
+    if (this.skyDecor) {
+      this.scene.remove(this.skyDecor.group);
+      this.skyDecor.dispose();
+      this.skyDecor = null;
+    }
+    if (this.riverReflections) {
+      this.scene.remove(this.riverReflections.group);
+      this.riverReflections.dispose();
+      this.riverReflections = null;
+    }
     this.postFx?.dispose();
     this.postFx = null;
     this.envTex?.dispose();
@@ -481,6 +493,8 @@ export class Engine {
       fog.near = fog.far * p.fogNearRatio;
     }
     if (this.sky) applySkyColors(this.sky, p);
+    this.skyDecor?.applyTimeOfDay(this.timeOfDay);
+    this.riverReflections?.applyTimeOfDay(this.timeOfDay);
     if (this.hills) (this.hills.material as THREE.MeshBasicMaterial).color.setHex(p.hillsColor);
     if (this.hemiLight) {
       this.hemiLight.color.setHex(p.hemiSky);
@@ -602,9 +616,11 @@ export class Engine {
     const sx = spanX(this.manifest);
     const sz = spanZ(this.manifest);
 
-    // sky dome, horizon hills and zoned ground plane
+    // sky dome, clouds/stars/moon, horizon hills and zoned ground plane
     this.sky = createSky();
     this.scene.add(this.sky);
+    this.skyDecor = buildSkyDecor();
+    this.scene.add(this.skyDecor.group);
     this.hills = buildHorizonHills(sx / 2, sz / 2);
     this.scene.add(this.hills);
 
@@ -679,6 +695,8 @@ export class Engine {
     };
     for (const poly of this.manifest.water.river.polygons) addWater(poly);
     for (const lake of this.manifest.water.lakes) addWater(lake.polygon);
+    this.riverReflections = buildRiverReflections(this.manifest);
+    this.scene.add(this.riverReflections.group);
 
     // roads: one merged textured ribbon per class, with UVs for the asphalt map
     const asphalt = createAsphaltTexture();
@@ -1945,12 +1963,29 @@ export class Engine {
     this.store.toast('登上南昌之星，看一江两岸灯光', 'info');
   }
 
-  teleportTo(x: number, z: number): void {
+  teleportTo(x: number, z: number, yaw?: number): void {
     this.pos.x = x;
     this.pos.z = z;
     this.jumpY = 0;
     this.velY = 0;
     this.settleCollision();
+    if (typeof yaw === 'number' && Number.isFinite(yaw)) {
+      this.camYaw = yaw;
+      this.yaw = yaw;
+      return;
+    }
+    // Auto-orient camera toward the nearest landmark front when landing nearby.
+    let bestD = 90;
+    let bestLm: Landmark | null = null;
+    for (const lm of this.content.landmarks) {
+      const d = Math.hypot(lm.pos.x - this.pos.x, lm.pos.z - this.pos.z);
+      if (d > 4 && d < bestD) { bestD = d; bestLm = lm; }
+    }
+    if (bestLm) {
+      const faceYaw = Math.atan2(bestLm.pos.x - this.pos.x, bestLm.pos.z - this.pos.z);
+      this.camYaw = faceYaw;
+      this.yaw = faceYaw;
+    }
   }
 
   setView(yaw: number, pitch?: number, dist?: number): void {
@@ -2284,6 +2319,8 @@ export class Engine {
       this.waterTex.offset.y += dt * 0.0025;
     }
     if (this.sky) this.sky.position.copy(this.camera.position);
+    this.skyDecor?.update(this.elapsed, this.camera.position);
+    this.riverReflections?.update(this.elapsed);
     if (this.beacon && this.beacon.visible) {
       const halo = this.beacon.children[1];
       const pulse = 1 + 0.16 * Math.sin(now / 240);

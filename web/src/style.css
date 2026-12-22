@@ -555,6 +555,25 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 }
 
 .hud-bottomright { position: absolute; right: 18px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.hud-quickbar { display: flex; gap: 6px; margin-top: 2px; }
+.quick-pill {
+  display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px;
+  border-radius: 999px; border: 1px solid rgba(22, 24, 28, .16);
+  background: rgba(255, 253, 248, .92); color: var(--ink); font-size: 12px; font-weight: 700;
+  box-shadow: 0 4px 12px rgba(22, 24, 28, .14); backdrop-filter: blur(8px); cursor: pointer;
+  transition: transform 140ms var(--ease-out), background-color 150ms ease, border-color 150ms ease;
+}
+.quick-pill svg { width: 14px; height: 14px; flex: none; }
+.quick-pill kbd {
+  font: 700 10px/1 var(--mono); padding: 2px 4px; border-radius: 5px;
+  background: rgba(22, 24, 28, .08); color: var(--muted);
+}
+.quick-pill.active { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.quick-pill.active kbd { background: rgba(255, 255, 255, .14); color: var(--lime); }
+@media (hover: hover) and (pointer: fine) {
+  .quick-pill:hover { transform: translateY(-1px); background: #fffdf8; }
+  .quick-pill.active:hover { background: #262a31; }
+}
 .bubble {
   display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
   background: rgba(22, 24, 28, .82); color: var(--paper); font-size: 12px; backdrop-filter: blur(8px);

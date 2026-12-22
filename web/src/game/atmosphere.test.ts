@@ -4,6 +4,7 @@ import {
   applySkyColors,
   ATMOSPHERE_PRESETS,
   buildHorizonHills,
+  buildSkyDecor,
   nextTimeOfDay,
   normalizeTimeOfDay,
   snapShadowAnchor,
@@ -54,5 +55,22 @@ describe('atmosphere presets and helpers', () => {
     }
     expect(maxY).toBeGreaterThan(100);
     expect(snapShadowAnchor(103.4, 207.9, 2)).toEqual([104, 208]);
+  });
+
+  it('toggles sky clouds, stars and moon across day, dusk and night', () => {
+    const decor = buildSkyDecor();
+    decor.applyTimeOfDay('day');
+    expect(decor.clouds.visible).toBe(true);
+    expect(decor.stars.visible).toBe(false);
+    expect(decor.moon.visible).toBe(false);
+
+    decor.applyTimeOfDay('night');
+    expect(decor.stars.visible).toBe(true);
+    expect(decor.moon.visible).toBe(true);
+    const cam = new THREE.Vector3(120, 10, 340);
+    decor.update(2.5, cam);
+    expect(decor.group.position.x).toBe(120);
+    expect(decor.clouds.rotation.y).toBeGreaterThan(0);
+    decor.dispose();
   });
 });
