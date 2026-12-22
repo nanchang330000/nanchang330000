@@ -14,13 +14,13 @@ export const LAWNS: LawnSpec[] = [
   { id: 'lawn_tengwangge', x: 4101, z: 2349, rx: 16, rz: 9 },
   { id: 'lawn_qiushui', x: 2154, z: 2195, rx: 13, rz: 8 },
   { id: 'lawn_bayi_square', x: 6290, z: 3162, rx: 16, rz: 6 },
-  { id: 'lawn_bayi_memorial', x: 4862, z: 3118, rx: 16, rz: 9 },
+  { id: 'lawn_bayi_memorial', x: 4895, z: 3155, rx: 14, rz: 9 },
   { id: 'lawn_nc_star', x: 1023, z: 5140, rx: 12, rz: 7 },
   { id: 'lawn_wanshougong', x: 4582, z: 3222, rx: 16, rz: 9 },
   { id: 'lawn_shengjinta', x: 5848, z: 4590, rx: 15, rz: 7 },
   { id: 'lawn_greenland_303', x: 1473, z: 1754, rx: 16, rz: 9 },
-  { id: 'lawn_jx_museum', x: 3923, z: 2874, rx: 16, rz: 9 },
-  { id: 'lawn_jx_art_museum', x: 6139, z: 3216, rx: 16, rz: 9 },
+  { id: 'lawn_jx_museum', x: 3925, z: 2880, rx: 16, rz: 9 },
+  { id: 'lawn_jx_art_museum', x: 6140, z: 3230, rx: 16, rz: 9 },
   { id: 'lawn_youmin_temple', x: 5606, z: 2267, rx: 16, rz: 9 },
   { id: 'lawn_zhongshan_arcade', x: 5185, z: 3061, rx: 16, rz: 9 },
 ];
@@ -137,28 +137,35 @@ export function buildLawnSurface(spec: LawnSpec, seed: number): THREE.BufferGeom
   return geo;
 }
 
-/** Flat stone kerb hugging the wobbled lawn outline. */
+/** Raised stone kerb hugging the wobbled lawn outline: top face and both walls. */
 function buildCurbGeometry(spec: LawnSpec, seed: number): THREE.BufferGeometry {
   const n = 44;
   const pos: number[] = [];
   const idx: number[] = [];
+  const topY = 0.14;
+  const baseY = 0.03;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const wob = ellipseWobble(a, seed);
-    const inner = wob * 0.985;
-    const outer = wob * 1.045;
-    pos.push(
-      spec.x + Math.cos(a) * spec.rx * outer, 0.045, spec.z + Math.sin(a) * spec.rz * outer,
-      spec.x + Math.cos(a) * spec.rx * inner, 0.045, spec.z + Math.sin(a) * spec.rz * inner,
-    );
+    const inner = wob * 0.982;
+    const outer = wob * 1.052;
+    const xi = spec.x + Math.cos(a) * spec.rx * inner;
+    const zi = spec.z + Math.sin(a) * spec.rz * inner;
+    const xo = spec.x + Math.cos(a) * spec.rx * outer;
+    const zo = spec.z + Math.sin(a) * spec.rz * outer;
+    // 0 outer-base, 1 outer-top, 2 inner-top, 3 inner-base
+    pos.push(xo, baseY, zo, xo, topY, zo, xi, topY, zi, xi, baseY, zi);
   }
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
-    const oi = i * 2;
-    const ii = i * 2 + 1;
-    const oj = j * 2;
-    const ij = j * 2 + 1;
-    idx.push(oi, ii, oj, ii, ij, oj);
+    const a = i * 4;
+    const b = j * 4;
+    // top face
+    idx.push(a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    // outer wall
+    idx.push(a, b, a + 1, a + 1, b, b + 1);
+    // inner wall
+    idx.push(a + 3, a + 2, b + 3, a + 2, b + 2, b + 3);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -220,6 +227,8 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
   const leafGeo = new THREE.IcosahedronGeometry(0.18, 0);
   const bloomGeo = new THREE.IcosahedronGeometry(0.13, 0);
   const tuftGeo = new THREE.ConeGeometry(0.105, 0.54, 4);
+  const stoneGeo = new THREE.BoxGeometry(0.34, 0.085, 0.17);
+  const moundGeo = new THREE.IcosahedronGeometry(0.26, 0);
   for (let li = 0; li < lawns.length; li++) {
     const lawn = lawns[li];
     const seed = seedBase + li + 1;
@@ -242,10 +251,22 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
         x + 0.2 * s, 0.63 * s, z - 0.15 * s, 1.18 * s, 0.82 * s, 1.06 * s, a,
       );
     }
-    // flower beds: four clusters of blooms over low leaves
+    // flower beds: four stone-edged clusters of blooms over low leaves
     for (let c = 0; c < 4; c++) {
       const baseA = 0.95 + c * 1.5 + h01(seed * 131 + c) * 0.3;
       const rr = 0.73 + h01(seed * 137 + c) * 0.09;
+      // low stone edging around each bed
+      for (let e = 0; e < 4; e++) {
+        const ea = baseA + (e - 1.5) * 0.085;
+        for (const edge of [-0.105, 0.09]) {
+          const er = rr + edge + (h01(seed * 211 + c * 13 + e) - 0.5) * 0.02;
+          addPart(
+            batch, stoneGeo.clone(), LEAF_HIGHLIGHTS[0].clone().lerp(new THREE.Color(0xc5b9a3), 0.82),
+            lawn.x + Math.cos(ea) * lawn.rx * er, 0.11,
+            lawn.z + Math.sin(ea) * lawn.rz * er, 1, 1, 1, -ea + Math.PI / 2,
+          );
+        }
+      }
       for (let j = 0; j < 14; j++) {
         const da = (h01(seed * 149 + c * 17 + j) - 0.5) * 0.26;
         const dr = rr + (h01(seed * 157 + c * 19 + j) - 0.5) * 0.1;
@@ -267,6 +288,24 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
         }
       }
     }
+    // low flowering mounds scattered through the middle of the lawn
+    for (let m = 0; m < 6; m++) {
+      const a = (m / 6) * Math.PI * 2 + 0.58 + h01(seed * 223 + m) * 0.2;
+      if (Math.abs(Math.atan2(Math.sin(a - 0.405), Math.cos(a - 0.405))) < 0.32) continue;
+      const rr = 0.44 + h01(seed * 227 + m) * 0.1;
+      const x = lawn.x + Math.cos(a) * lawn.rx * rr;
+      const z = lawn.z + Math.sin(a) * lawn.rz * rr;
+      const s = 0.85 + h01(seed * 229 + m) * 0.35;
+      addPart(batch, moundGeo.clone(), LEAF_TONES[(m + li + 2) % LEAF_TONES.length], x, 0.16 * s, z, 1.35 * s, 0.72 * s, 1.2 * s, a);
+      for (let b = 0; b < 5; b++) {
+        const ba = a + (b - 2) * 0.55;
+        addPart(
+          batch, bloomGeo.clone(), BLOOM_TONES[(m + b + li) % BLOOM_TONES.length],
+          x + Math.cos(ba) * 0.28 * s, 0.32 + (b % 2) * 0.08, z + Math.sin(ba) * 0.24 * s,
+          1.15, 1.15, 1.15,
+        );
+      }
+    }
     // ornamental grass tufts along the outer band
     for (let t = 0; t < 18; t++) {
       const a = (t / 18) * Math.PI * 2 + 0.12 + h01(seed * 191 + t) * 0.15;
@@ -286,6 +325,8 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
   leafGeo.dispose();
   bloomGeo.dispose();
   tuftGeo.dispose();
+  stoneGeo.dispose();
+  moundGeo.dispose();
   return finalizeBatch(batch);
 }
 
@@ -305,7 +346,7 @@ export function buildLawnShowcase(): THREE.Group {
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }),
   );
-  const curb = new THREE.Mesh(buildCurbGeometry(spec, 1), new THREE.MeshLambertMaterial({ color: 0xd1c8b5 }));
+  const curb = new THREE.Mesh(buildCurbGeometry(spec, 1), new THREE.MeshLambertMaterial({ color: 0xd1c8b5, side: THREE.DoubleSide }));
   const plants = new THREE.Mesh(buildLawnPlantsFor([spec], 0), new THREE.MeshLambertMaterial({ vertexColors: true }));
   group.add(grass, curb, plants);
   return group;
@@ -333,7 +374,7 @@ export function buildGreenery(): THREE.Group {
   const curbGeo = mergeGeometries(curbParts, false) ?? curbParts[0];
   if (curbGeo) {
     if (curbParts.length > 1) curbParts.forEach((g) => g.dispose());
-    const curbs = new THREE.Mesh(curbGeo, new THREE.MeshLambertMaterial({ color: 0xd1c8b5 }));
+    const curbs = new THREE.Mesh(curbGeo, new THREE.MeshLambertMaterial({ color: 0xd1c8b5, side: THREE.DoubleSide }));
     curbs.name = 'lawn_kerbs';
     group.add(curbs);
   }

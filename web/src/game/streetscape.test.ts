@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { buildRoadSurfaces, scatterLamps } from './streetscape';
+import {
+  buildRoadRibbons, buildRoadSurfaces, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry,
+  scatterLamps, scatterStreetProps, streetPropCollider,
+} from './streetscape';
+import { scatterTrees } from './scenery';
 import { inWater, spanX, spanZ } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
@@ -89,16 +93,157 @@ describe('ship world streetscape', () => {
     }
   });
 
-  it.skipIf(!hasWorld)('builds sidewalk and lane-marking geometry for the real road network', () => {
+  it.skipIf(!hasWorld)('builds textured sidewalk, raised kerb and lane-marking geometry for the real road network', () => {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
     const surfaces = buildRoadSurfaces(manifest);
     const sw = surfaces.sidewalk.geometry.attributes.position;
     const mk = surfaces.markings.geometry.attributes.position;
-    expect(sw.count).toBeGreaterThan(20000);
-    expect(mk.count).toBeGreaterThan(4000);
-    for (let i = 0; i < sw.count * 3; i++) expect(Number.isFinite(sw.array[i])).toBe(true);
-    for (let i = 0; i < mk.count * 3; i++) expect(Number.isFinite(mk.array[i])).toBe(true);
+    const kb = surfaces.curbs.geometry.attributes.position;
+    expect(sw.count).toBeGreaterThan(40000);
+    expect(mk.count).toBeGreaterThan(20000);
+    expect(kb.count).toBeGreaterThan(40000);
+    expect(surfaces.sidewalk.geometry.attributes.uv).toBeTruthy();
+    expect(surfaces.markings.geometry.attributes.color.count).toBe(mk.count);
+    const allFinite = (arr: ArrayLike<number>, n: number): boolean => {
+      for (let i = 0; i < n; i++) if (!Number.isFinite(arr[i])) return false;
+      return true;
+    };
+    expect(allFinite(sw.array, sw.count * 3)).toBe(true);
+    expect(allFinite(mk.array, mk.count * 3)).toBe(true);
+    expect(allFinite(kb.array, kb.count * 3)).toBe(true);
+    // raised kerbs stay above the carriageway, markings float just above it
+    surfaces.curbs.geometry.computeBoundingBox();
+    surfaces.markings.geometry.computeBoundingBox();
+    expect(surfaces.curbs.geometry.boundingBox!.max.y).toBeGreaterThan(0.1);
+    expect(surfaces.markings.geometry.boundingBox!.min.y).toBeGreaterThan(0.05);
     expect(surfaces.sidewalk.matrixAutoUpdate).toBe(false);
+    expect(surfaces.curbs.matrixAutoUpdate).toBe(false);
     expect(surfaces.markings.matrixAutoUpdate).toBe(false);
+  });
+
+  it.skipIf(!hasWorld)('lays every road ribbon with upward normals and world-scaled UVs', () => {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const ribbons = buildRoadRibbons(manifest);
+    expect(Object.keys(ribbons).sort()).toEqual(['arterial', 'bridge', 'local', 'tunnel']);
+    let totalTris = 0;
+    for (const [cls, geo] of Object.entries(ribbons)) {
+      expect(geo.attributes.uv, cls).toBeTruthy();
+      const nor = geo.attributes.normal;
+      let minY = 1;
+      for (let i = 1; i < nor.count * 3; i += 3) minY = Math.min(minY, nor.array[i]);
+      expect(minY, `${cls} faces upward`).toBeGreaterThan(0.9);
+      totalTris += (geo.index ? geo.index.count : nor.count) / 3;
+    }
+    expect(totalTris).toBeGreaterThan(20000);
+  });
+});
+
+describe('road junctions', () => {
+  it('clears lane paint and kerbs out of the junction box while keeping crossings and stop lines', () => {
+    const manifest = flatManifest();
+    manifest.roads = [
+      { class: 'arterial', width: 16, points: [[-80, 0], [0, 0], [80, 0]] },
+      { class: 'arterial', width: 14, points: [[0, -80], [0, 0], [0, 80]] },
+    ];
+    const surfaces = buildRoadSurfaces(manifest);
+    const minRadius = (arr: ArrayLike<number>, n: number): number => {
+      let min = Infinity;
+      for (let i = 0; i < n; i += 3) min = Math.min(min, Math.hypot(arr[i], arr[i + 2]));
+      return min;
+    };
+    const mk = surfaces.markings.geometry.attributes.position;
+    const kb = surfaces.curbs.geometry.attributes.position;
+    const sw = surfaces.sidewalk.geometry.attributes.position;
+    expect(mk.count).toBeGreaterThan(200);
+    expect(kb.count).toBeGreaterThan(50);
+    // nearest crossing/stop paint sits outside the junction box; kerbs stop before the corner
+    expect(minRadius(mk.array, mk.count * 3)).toBeGreaterThan(7.8);
+    expect(minRadius(kb.array, kb.count * 3)).toBeGreaterThan(8.5);
+    // the paved apron still covers the corner quadrants outside the carriageway
+    const near = (arr: ArrayLike<number>, n: number, r: number): boolean => {
+      for (let i = 0; i < n; i += 3) if (Math.hypot(arr[i], arr[i + 2]) < r) return true;
+      return false;
+    };
+    expect(near(sw.array, sw.count * 3, 13)).toBe(true);
+  });
+});
+
+describe('street furniture', () => {
+  const content = readContent();
+  const worldDir = path.resolve(process.cwd(), '../world-build');
+  const manifestPath = path.join(worldDir, 'manifest.json');
+  const hasWorld = fs.existsSync(manifestPath);
+
+  it('scatters deterministic benches, planters and bins along flat-manifest roads only', () => {
+    const manifest = flatManifest();
+    const a = scatterStreetProps(manifest);
+    const b = scatterStreetProps(manifest);
+    expect(a).toEqual(b);
+    const spots = [...a.values()].flat();
+    expect(spots.length).toBeGreaterThan(2);
+    for (const p of spots) {
+      expect(['bench', 'planter', 'bin']).toContain(p.kind);
+      expect(Math.abs(p.z - 1200), 'sits on the arterial, not tunnel/local').toBeGreaterThan(8);
+      expect(Math.abs(p.z - 1200)).toBeLessThan(13);
+      expect(Number.isFinite(p.yaw) && p.w > 0 && p.d > 0 && p.h > 0).toBe(true);
+      const c = streetPropCollider(p);
+      expect(c.shape).toBe('box');
+      expect(c.w).toBe(p.w);
+      expect(c.yaw).toBe(p.yaw);
+    }
+  });
+
+  it.skipIf(!hasWorld)('spreads street furniture over the city clear of water, lamps, trees and the spawn', () => {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const map = scatterStreetProps(manifest, content);
+    const spots = [...map.values()].flat();
+    expect(spots.length).toBeGreaterThan(300);
+    const kinds = new Set(spots.map((p) => p.kind));
+    expect(kinds).toEqual(new Set(['bench', 'planter', 'bin']));
+    const maxX = spanX(manifest);
+    const maxZ = spanZ(manifest);
+    for (const [, list] of map) expect(list.length).toBeLessThanOrEqual(26);
+    const spawn = content.apartments[0].spawn;
+    for (const p of spots) {
+      expect(p.x).toBeGreaterThan(0);
+      expect(p.z).toBeGreaterThan(0);
+      expect(p.x).toBeLessThan(maxX);
+      expect(p.z).toBeLessThan(maxZ);
+      expect(inWater(p.x, p.z, manifest), `prop in water ${p.x},${p.z}`).toBe(false);
+      expect(Math.hypot(p.x - spawn.x, p.z - spawn.z), 'prop on spawn').toBeGreaterThan(12);
+    }
+    // no prop lands within collision range of a street tree or lamp
+    const trees = [...scatterTrees(manifest).values()].flat();
+    const lamps = [...scatterLamps(manifest, content).values()].flat();
+    for (const p of spots.slice(0, 400)) {
+      expect(trees.some((t) => Math.hypot(t.x - p.x, t.z - p.z) < 1.2), `prop ${p.x},${p.z} on tree`).toBe(false);
+      expect(lamps.some((l) => Math.hypot(l.x - p.x, l.z - p.z) < 1.2), `prop ${p.x},${p.z} on lamp`).toBe(false);
+    }
+  });
+
+  it('builds deterministic vertex-coloured geometry within the instancing triangle budget', () => {
+    const lampA = makeLampPoleGeometry();
+    const lampB = makeLampPoleGeometry();
+    expect(lampA.attributes.position.count).toBe(lampB.attributes.position.count);
+    expect(lampA.attributes.color).toBeTruthy();
+    const tris = (g: { index: { count: number } | null; attributes: { position?: { count: number } } }): number =>
+      (g.index ? g.index.count : (g.attributes.position?.count ?? 0)) / 3;
+    expect(tris(lampA)).toBeGreaterThan(150);
+    expect(tris(lampA)).toBeLessThan(420);
+    const a = makeStreetPropGeometries();
+    const b = makeStreetPropGeometries();
+    expect(Object.keys(a).sort()).toEqual(['bench', 'bin', 'planter']);
+    for (const kind of ['bench', 'bin', 'planter'] as const) {
+      expect(a[kind].attributes.color, kind).toBeTruthy();
+      expect(a[kind].attributes.position.count, kind).toBe(b[kind].attributes.position.count);
+      expect(tris(a[kind]), kind).toBeGreaterThan(60);
+    }
+    expect(tris(a.bench)).toBeLessThan(500);
+    expect(tris(a.planter)).toBeLessThan(1500);
+    expect(tris(a.bin)).toBeLessThan(200);
+    const pit = makeTreePitGeometry();
+    expect(pit.attributes.color).toBeTruthy();
+    expect(tris(pit)).toBeGreaterThan(80);
+    expect(tris(pit)).toBeLessThan(240);
   });
 });

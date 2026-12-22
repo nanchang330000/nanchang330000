@@ -1,8 +1,28 @@
 import * as THREE from 'three';
 import type { ContentPack, Manifest } from './contentTypes';
-import { canStand, inWater, spanX, spanZ } from './worldMath';
+import { type BoxCollider, canStand, inWater, spanX, spanZ } from './worldMath';
+import { scatterTrees } from './scenery';
+import { WALKER_LOOPS } from './cityLife';
 
 export interface LampSpot { x: number; z: number; yaw: number; s: number }
+
+export type StreetPropKind = 'bench' | 'planter' | 'bin';
+
+export interface StreetPropSpot {
+  kind: StreetPropKind;
+  x: number;
+  z: number;
+  yaw: number;
+  w: number;
+  d: number;
+  h: number;
+}
+
+const PROP_SIZE: Record<StreetPropKind, { w: number; d: number; h: number }> = {
+  bench: { w: 2.1, d: 0.72, h: 0.98 },
+  planter: { w: 2.4, d: 1.0, h: 0.86 },
+  bin: { w: 0.6, d: 0.52, h: 1.0 },
+};
 
 /** Deterministic 0..1 hash for street furniture placement. */
 function h01(seed: number): number {
@@ -107,29 +127,183 @@ export function scatterLamps(manifest: Manifest, content?: LampContent): Map<str
   return out;
 }
 
-/** Unit street lamp pole + arm + head housing, arm extending along local +x. */
-export function makeLampPoleGeometry(): THREE.BufferGeometry {
-  const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
-  const box = (w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0): void => {
-    const g = new THREE.BoxGeometry(w, h, d);
-    g.translate(x, y, z);
-    parts.push({ geo: g, color });
+function cellKey(x: number, z: number, cell: number): string {
+  return `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
+}
+
+/** Box collider matching a placed street bench, planter or litter bin. */
+export function streetPropCollider(p: StreetPropSpot): BoxCollider {
+  return { shape: 'box', x: p.x, z: p.z, w: p.w, d: p.d, h: p.h, yaw: p.yaw };
+}
+
+/**
+ * Deterministic street furniture along sidewalks: benches facing the carriageway,
+ * stone flower planters and litter bins. Bucketed per tile and kept clear of
+ * lamps, trees, buildings (filtered again per tile in the engine), water and
+ * walker loops.
+ */
+export function scatterStreetProps(manifest: Manifest, content?: LampContent): Map<string, StreetPropSpot[]> {
+  const out = new Map<string, StreetPropSpot[]>();
+  const zones = content ? avoidZones(content) : [];
+  for (const loop of WALKER_LOOPS) zones.push({ x: loop.cx, z: loop.cz, r: loop.r + 2.4 });
+  const tile = manifest.tile_size_m;
+  const cols = manifest.grid.cols;
+  const rows = manifest.grid.rows;
+  const maxX = spanX(manifest);
+  const maxZ = spanZ(manifest);
+  const blocked = (x: number, z: number): boolean => {
+    for (const z0 of zones) {
+      const dx = x - z0.x;
+      const dz = z - z0.z;
+      if (dx * dx + dz * dz < z0.r * z0.r) return true;
+    }
+    return false;
   };
-  box(0.32, 0.42, 0.32, 0x3a3f45, 0, 0.21, 0);
-  box(0.15, 5.4, 0.15, 0x33383f, 0, 3.1, 0);
-  box(0.1, 0.12, 0.1, 0xd7b25a, 0, 5.86, 0);
-  box(1.28, 0.09, 0.09, 0x33383f, 0.6, 6.04, 0);
-  box(0.52, 0.13, 0.28, 0x2c3036, 1.16, 5.97, 0);
-  const total = parts.reduce((n, p) => n + p.geo.attributes.position.count, 0);
+
+  // keep benches / beds / bins off tree trunks and lamp posts
+  const keepClear = new Set<string>();
+  const addClear = (x: number, z: number): void => {
+    keepClear.add(cellKey(x, z, 4));
+  };
+  for (const list of scatterTrees(manifest).values()) for (const t of list) addClear(t.x, t.z);
+  for (const list of scatterLamps(manifest, content).values()) for (const l of list) addClear(l.x, l.z);
+  const nearClear = (x: number, z: number): boolean => {
+    const cx = Math.floor(x / 4);
+    const cz = Math.floor(z / 4);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        if (keepClear.has(`${cx + dx},${cz + dz}`)) return true;
+      }
+    }
+    return false;
+  };
+
+  const occupied = new Set<string>();
+  const tryPlace = (x: number, z: number, kind: StreetPropKind, yaw: number): boolean => {
+    const size = PROP_SIZE[kind];
+    const cx = Math.floor(x / 3);
+    const cz = Math.floor(z / 3);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        if (occupied.has(`${dx + cx},${dz + cz}`)) return false;
+      }
+    }
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(x / tile)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor(z / tile)));
+    const key = `t_${col}_${row}`;
+    const list = out.get(key) ?? [];
+    if (list.length >= 26) return false;
+    occupied.add(`${cx},${cz}`);
+    list.push({
+      kind, x: Math.round(x * 10) / 10, z: Math.round(z * 10) / 10, yaw,
+      w: size.w, d: size.d, h: size.h,
+    });
+    out.set(key, list);
+    return true;
+  };
+
+  let seq = 0;
+  for (const road of manifest.roads) {
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') continue;
+    const local = road.class === 'local';
+    if (local && road.width < 8) continue;
+    if (road.width < 8) continue;
+    const spacing = local ? 175 : 74;
+    const pts = road.points;
+    seq++;
+    let toNext = spacing * (0.25 + 0.5 * h01(seq * 43));
+    let side = h01(seq * 47) > 0.5 ? 1 : -1;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const dx = x2 - x1;
+      const dz = z2 - z1;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.5) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      let t = 0;
+      while (t + toNext <= len) {
+        t += toNext;
+        seq++;
+        const off = road.width / 2 + 1.05 + h01(seq * 7) * 0.15;
+        const nx = -uz * side;
+        const nz = ux * side;
+        const x = x1 + ux * t + nx * off;
+        const z = z1 + uz * t + nz * off;
+        const curSide = side;
+        side = -side;
+        toNext = spacing * (0.82 + 0.36 * h01(seq * 17));
+        if (x < 12 || z < 12 || x > maxX - 12 || z > maxZ - 12) continue;
+        const pick = h01(seq * 23);
+        const kind: StreetPropKind | null = pick < 0.34 ? 'bench' : pick < 0.68 ? 'planter' : pick < 0.86 ? 'bin' : null;
+        if (!kind) continue;
+        if (!canStand(x, z, manifest) || inWater(x, z, manifest)) continue;
+        if (blocked(x, z) || nearClear(x, z)) continue;
+        // bench seat faces the carriageway; planters and bins align with the road
+        const toRoadX = uz * curSide;
+        const toRoadZ = -ux * curSide;
+        const yaw = kind === 'bench' ? Math.atan2(toRoadX, toRoadZ) : Math.atan2(-uz, ux);
+        tryPlace(x, z, kind, yaw);
+      }
+      toNext -= (len - t);
+    }
+  }
+  return out;
+}
+
+type ColoredPart = { geo: THREE.BufferGeometry; color: number };
+
+function boxPart(parts: ColoredPart[], w: number, h: number, d: number, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0): void {
+  const g = new THREE.BoxGeometry(w, h, d);
+  if (rx) g.rotateX(rx);
+  if (ry) g.rotateY(ry);
+  if (rz) g.rotateZ(rz);
+  g.translate(x, y, z);
+  parts.push({ geo: g, color });
+}
+
+function cylPart(parts: ColoredPart[], rt: number, rb: number, h: number, seg: number, color: number, x = 0, y = 0, z = 0, rx = 0, rz = 0, open = false): void {
+  const g = new THREE.CylinderGeometry(rt, rb, h, seg, 1, open);
+  if (rx) g.rotateX(rx);
+  if (rz) g.rotateZ(rz);
+  g.translate(x, y, z);
+  parts.push({ geo: g, color });
+}
+
+function icoPart(parts: ColoredPart[], r: number, detail: number, color: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, ry = 0): void {
+  const g = new THREE.IcosahedronGeometry(r, detail);
+  g.scale(sx, sy, sz);
+  if (ry) g.rotateY(ry);
+  g.translate(x, y, z);
+  parts.push({ geo: g, color });
+}
+
+function conePart(parts: ColoredPart[], r: number, h: number, seg: number, color: number, x: number, y: number, z: number, rx = 0, rz = 0): void {
+  const g = new THREE.ConeGeometry(r, h, seg);
+  if (rx) g.rotateX(rx);
+  if (rz) g.rotateZ(rz);
+  g.translate(x, y, z);
+  parts.push({ geo: g, color });
+}
+
+function tubePart(parts: ColoredPart[], curve: THREE.Curve<THREE.Vector3>, segments: number, radius: number, color: number): void {
+  parts.push({ geo: new THREE.TubeGeometry(curve, segments, radius, 6, false), color });
+}
+
+function mergeColoredParts(parts: ColoredPart[]): THREE.BufferGeometry {
+  let total = 0;
+  for (const part of parts) total += part.geo.attributes.position.count;
   const pos = new Float32Array(total * 3);
   const nor = new Float32Array(total * 3);
   const col = new Float32Array(total * 3);
   const idx: number[] = [];
   let offset = 0;
+  const c = new THREE.Color();
   for (const part of parts) {
     const p = part.geo.attributes.position;
     const n = part.geo.attributes.normal;
-    const c = new THREE.Color(part.color);
+    c.setHex(part.color);
     for (let i = 0; i < p.count; i++) {
       pos[(offset + i) * 3] = p.getX(i);
       pos[(offset + i) * 3 + 1] = p.getY(i);
@@ -159,6 +333,179 @@ export function makeLampPoleGeometry(): THREE.BufferGeometry {
   return out;
 }
 
+/**
+ * Street lamp: octagonal pedestal and sleeve, tapered pole, swept gooseneck
+ * arm, lamp housing with a warm lens, gold finial and crimson civic banners.
+ * Arm and lens extend along local +x. Kept near 330 triangles for instancing.
+ */
+export function makeLampPoleGeometry(): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const steel = 0x343b43;
+  const steelLight = 0x444c55;
+  const dark = 0x272c32;
+  const gold = 0xd2b05c;
+  cylPart(parts, 0.27, 0.36, 0.32, 8, steel, 0, 0.16, 0);
+  cylPart(parts, 0.19, 0.24, 0.12, 6, steelLight, 0, 0.38, 0, 0, 0, true);
+  cylPart(parts, 0.12, 0.17, 0.86, 6, steel, 0, 0.87, 0, 0, 0, true);
+  cylPart(parts, 0.115, 0.12, 0.09, 6, dark, 0, 1.34, 0, 0, 0, true);
+  cylPart(parts, 0.07, 0.115, 4.45, 6, steelLight, 0, 3.62, 0, 0, 0, true);
+  cylPart(parts, 0.105, 0.105, 0.08, 6, dark, 0, 5.72, 0);
+  const armCurve = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(0, 5.7, 0),
+    new THREE.Vector3(0.24, 6.24, 0),
+    new THREE.Vector3(1.0, 6.08, 0),
+  );
+  parts.push({ geo: new THREE.TubeGeometry(armCurve, 10, 0.05, 4, false), color: steel });
+  cylPart(parts, 0.026, 0.032, 0.8, 4, steel, 0.31, 5.98, 0, 0, Math.PI * 0.36, true);
+  // lamp housing with layered cap and a bright warm lens
+  boxPart(parts, 0.66, 0.14, 0.32, dark, 1.2, 6.04, 0);
+  boxPart(parts, 0.54, 0.06, 0.24, steelLight, 1.2, 6.13, 0);
+  boxPart(parts, 0.5, 0.05, 0.21, 0xfff0c4, 1.2, 5.955, 0);
+  // gold finial
+  cylPart(parts, 0.005, 0.075, 0.32, 5, gold, 0, 5.95, 0);
+  // civic banners hanging over the sidewalk, facing along the road
+  for (const y of [4.72, 3.24]) boxPart(parts, 0.58, 0.045, 0.05, dark, 0.44, y, 0);
+  boxPart(parts, 0.54, 1.42, 0.035, 0xb0332a, 0.42, 3.98, 0.22);
+  boxPart(parts, 0.54, 0.09, 0.045, gold, 0.42, 4.62, 0.22);
+  boxPart(parts, 0.54, 0.09, 0.045, gold, 0.42, 3.34, 0.22);
+  return mergeColoredParts(parts);
+}
+
+/** Raised tree pit: stone surround, recessed soil and parallel bronze grate bars. */
+export function makeTreePitGeometry(): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const stone = 0xc7bda9;
+  const stoneDark = 0xb2a792;
+  const soil = 0x5a4736;
+  const bronze = 0x4c463d;
+  const outer = 1.72;
+  const inner = 0.98;
+  const bar = (outer - inner) / 2;
+  const mid = (outer + inner) / 4;
+  for (const s of [-1, 1]) {
+    boxPart(parts, outer, 0.11, bar, stone, 0, 0.055, s * mid);
+    boxPart(parts, bar, 0.11, inner, stoneDark, s * mid, 0.055, 0);
+    // corner posts catch light and outline the pit
+    for (const t of [-1, 1]) boxPart(parts, 0.2, 0.13, 0.2, 0xc2b7a2, s * (mid + 0.02), 0.065, t * (mid + 0.02));
+  }
+  boxPart(parts, inner - 0.04, 0.045, inner - 0.04, soil, 0, 0.03, 0);
+  for (let i = -2; i <= 2; i++) {
+    boxPart(parts, inner - 0.12, 0.03, 0.055, bronze, 0, 0.076, i * 0.18);
+  }
+  boxPart(parts, 0.08, 0.032, inner - 0.1, bronze, 0, 0.08, 0);
+  return mergeColoredParts(parts);
+}
+
+function buildBenchGeometry(): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const wood = [0x9d6b43, 0x90603a, 0xa5754b, 0x8b5b37];
+  const iron = 0x353b42;
+  const ironLight = 0x4a515a;
+  // seat slats
+  for (let i = 0; i < 5; i++) {
+    const z = -0.26 + i * 0.125;
+    boxPart(parts, 1.98, 0.055, 0.105, wood[i % wood.length], 0, 0.47, z);
+  }
+  // backrest slats, gently reclined
+  for (let i = 0; i < 4; i++) {
+    const y = 0.62 + i * 0.14;
+    const z = -0.34 - i * 0.035;
+    boxPart(parts, 1.98, 0.11, 0.045, wood[(i + 1) % wood.length], 0, y, z, -0.12);
+  }
+  for (const x of [-0.86, 0, 0.86]) {
+    // front leg and side seat rail
+    boxPart(parts, 0.075, 0.45, 0.075, iron, x, 0.225, 0.24);
+    boxPart(parts, 0.075, 0.82, 0.075, iron, x, 0.41, -0.32);
+    boxPart(parts, 0.075, 0.07, 0.64, ironLight, x, 0.42, -0.04);
+    boxPart(parts, 0.075, 0.06, 0.58, iron, x, 0.03, -0.03);
+    boxPart(parts, 0.15, 0.045, 0.12, ironLight, x, 0.025, 0.25);
+  }
+  // armrests on the outer frames
+  for (const x of [-0.86, 0.86]) {
+    boxPart(parts, 0.085, 0.06, 0.66, ironLight, x, 0.72, -0.05);
+    boxPart(parts, 0.07, 0.25, 0.07, iron, x, 0.595, 0.24);
+    boxPart(parts, 0.085, 0.08, 0.45, iron, x, 0.52, -0.1);
+  }
+  return mergeColoredParts(parts);
+}
+
+function buildPlanterGeometry(): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const stone = 0xc4b8a2;
+  const stoneLight = 0xd3c8b3;
+  const stoneDark = 0xa99d87;
+  const soil = 0x5a4635;
+  const leaves = [0x4f8558, 0x5f9866, 0x43744d, 0x6ba471];
+  const leafLight = [0x7cb080, 0x88ba8a];
+  const blooms = [0xe04f3c, 0xf2c65a, 0xf5eee0, 0xe8869d, 0xf09346];
+  boxPart(parts, 2.5, 0.1, 1.04, stoneDark, 0, 0.05, 0);
+  boxPart(parts, 2.34, 0.34, 0.88, stone, 0, 0.27, 0);
+  boxPart(parts, 2.44, 0.09, 0.98, stoneLight, 0, 0.485, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      boxPart(parts, 0.16, 0.64, 0.16, stoneLight, sx * 1.13, 0.32, sz * 0.42);
+      boxPart(parts, 0.21, 0.07, 0.21, stone, sx * 1.13, 0.665, sz * 0.42);
+    }
+    // recessed arch motif on the long sides
+    boxPart(parts, 0.08, 0.26, 0.54, stoneDark, sx * 1.18, 0.29, 0);
+  }
+  boxPart(parts, 2.14, 0.07, 0.68, soil, 0, 0.535, 0);
+  // low shrubs, flowers and grasses in a deterministic rhythm
+  for (let i = 0; i < 6; i++) {
+    const x = -0.95 + i * 0.38;
+    const alt = i % 2 === 0 ? 1 : -1;
+    const tone = leaves[(i + 1) % leaves.length];
+    icoPart(parts, 0.34, i % 2 === 0 ? 1 : 0, tone, x, 0.7 + (i % 2) * 0.04, alt * 0.08, 1.08, 0.82, 0.96, i * 0.6);
+    icoPart(parts, 0.2, 0, leafLight[i % leafLight.length], x + 0.14, 0.88 + (i % 2) * 0.05, -alt * 0.14, 1.1, 0.84, 1.0, i);
+    const bloomCount = 2 + (i % 2);
+    for (let b = 0; b < bloomCount; b++) {
+      const bx = x + (b - (bloomCount - 1) / 2) * 0.15;
+      const bz = alt * 0.1 + (b % 2 ? 0.12 : -0.1);
+      const by = 1.0 + ((b + i) % 3) * 0.07;
+      conePart(parts, 0.035, 0.34, 4, 0x4b7e52, bx, by - 0.11, bz);
+      icoPart(parts, 0.105, 0, blooms[(i + b) % blooms.length], bx, by + 0.06, bz, 1.16, 0.86, 1.16);
+      if (b % 2 === 0) icoPart(parts, 0.065, 0, blooms[(i + b + 2) % blooms.length], bx + 0.11, by + 0.02, bz + 0.06, 1, 0.8, 1);
+    }
+    // trailing greenery over the cap stones
+    if (i % 2 === 0) icoPart(parts, 0.16, 0, leaves[(i + 2) % leaves.length], x + 0.08, 0.56, alt * 0.42, 1.25, 0.72, 0.9, i);
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = -1.0 + i * 0.4;
+    conePart(parts, 0.07, 0.36, 4, leafLight[i % leafLight.length], x, 0.68, (i % 2 ? 0.28 : -0.28));
+  }
+  return mergeColoredParts(parts);
+}
+
+function buildBinGeometry(): THREE.BufferGeometry {
+  const parts: ColoredPart[] = [];
+  const dark = 0x333b40;
+  const body = 0x46605c;
+  const panel = 0x2f3f3d;
+  const gold = 0xd7b25a;
+  boxPart(parts, 0.64, 0.08, 0.56, 0x8e887c, 0, 0.04, 0);
+  boxPart(parts, 0.54, 0.74, 0.46, body, 0, 0.45, 0);
+  boxPart(parts, 0.4, 0.48, 0.02, panel, 0, 0.45, 0.238);
+  boxPart(parts, 0.46, 0.05, 0.49, gold, 0, 0.8, 0);
+  boxPart(parts, 0.62, 0.1, 0.54, dark, 0, 0.89, 0);
+  boxPart(parts, 0.66, 0.045, 0.58, 0x454e55, 0, 0.955, 0);
+  // top slot and two small collection doors
+  boxPart(parts, 0.38, 0.09, 0.05, 0x1d2225, 0, 0.66, 0.245);
+  for (const sx of [-1, 1]) {
+    boxPart(parts, 0.14, 0.14, 0.025, 0x536b66, sx * 0.1, 0.46, 0.25);
+    boxPart(parts, 0.05, 0.025, 0.035, gold, sx * 0.1, 0.56, 0.255);
+  }
+  return mergeColoredParts(parts);
+}
+
+/** Shared vertex-coloured geometries for street benches, flower planters and bins. */
+export function makeStreetPropGeometries(): Record<StreetPropKind, THREE.BufferGeometry> {
+  return {
+    bench: buildBenchGeometry(),
+    planter: buildPlanterGeometry(),
+    bin: buildBinGeometry(),
+  };
+}
+
 export function createLampGlowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 64;
@@ -175,115 +522,610 @@ export function createLampGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function pushRibbon(
-  pos: number[], idx: number[], points: [number, number][], halfWidth: number, y: number,
-): void {
-  const base = pos.length / 3;
-  points.forEach(([x, z], i) => {
+/** Neutral, lightly mottled asphalt texture tinted by each road class material. */
+export function createAsphaltTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#e2dfd8';
+  ctx.fillRect(0, 0, size, size);
+  // fine low-contrast wear mottling with wrapped copies so the tile repeats cleanly
+  for (let i = 0; i < 46; i++) {
+    const x = h01(i * 9 + 1) * size;
+    const y = h01(i * 9 + 2) * size;
+    const r = 8 + h01(i * 9 + 3) * 20;
+    const ry = r * (0.45 + h01(i * 9 + 5) * 0.5);
+    const rot = h01(i * 9 + 6) * 3.14;
+    ctx.fillStyle = h01(i * 9 + 4) > 0.5 ? 'rgba(120,116,108,0.055)' : 'rgba(250,247,240,0.07)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.ellipse(x + ox, y + oy, r, ry, rot, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  // faint tar seams and hairline cracks
+  ctx.strokeStyle = 'rgba(78,74,68,0.11)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 7; i++) {
+    let x = h01(i * 19 + 1) * size;
+    let y = h01(i * 19 + 2) * size;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let k = 0; k < 4; k++) {
+      x += (h01(i * 19 + k * 3 + 3) - 0.5) * 26;
+      y += 8 + h01(i * 19 + k * 3 + 5) * 16;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  // aggregate speckle
+  for (let i = 0; i < 5200; i++) {
+    const x = h01(i * 7 + 11) * size;
+    const y = h01(i * 7 + 13) * size;
+    const s = 0.8 + h01(i * 7 + 15) * 1.1;
+    ctx.fillStyle = h01(i * 7 + 17) > 0.5
+      ? `rgba(255,253,246,${0.08 + h01(i * 7 + 19) * 0.12})`
+      : `rgba(86,82,76,${0.06 + h01(i * 7 + 21) * 0.11})`;
+    ctx.fillRect(x, y, s, s);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/** Running-bond concrete paver texture with seams, tonal variation and light stains. */
+export function createSidewalkTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const cell = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#d9cfbd';
+  ctx.fillRect(0, 0, size, size);
+  for (let row = 0; row < 4; row++) {
+    const offset = row % 2 ? cell / 2 : 0;
+    for (let col = -1; col < 5; col++) {
+      const x = col * cell + offset;
+      const y = row * cell;
+      const shade = h01(row * 29 + col * 17 + 5);
+      ctx.fillStyle = shade > 0.66 ? '#ddd4c3' : shade > 0.33 ? '#d5cab7' : '#cfc3ae';
+      ctx.fillRect(x + 1.5, y + 1.5, cell - 3, cell - 3);
+      ctx.strokeStyle = 'rgba(112,103,90,0.42)';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(x + 0.8, y + 0.8, cell - 1.6, cell - 1.6);
+      ctx.fillStyle = 'rgba(255,252,244,0.22)';
+      ctx.fillRect(x + 3, y + 3, cell - 6, 2);
+      ctx.fillStyle = 'rgba(95,88,77,0.12)';
+      ctx.fillRect(x + 3, y + cell - 5, cell - 6, 2);
+    }
+  }
+  for (let i = 0; i < 28; i++) {
+    const x = h01(i * 11 + 31) * size;
+    const y = h01(i * 11 + 33) * size;
+    const r = 8 + h01(i * 11 + 35) * 22;
+    ctx.fillStyle = h01(i * 11 + 37) > 0.5 ? 'rgba(120,112,98,0.07)' : 'rgba(250,246,236,0.09)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = h01(i * 5 + 41) > 0.5 ? 'rgba(255,252,244,0.16)' : 'rgba(105,98,86,0.12)';
+    ctx.fillRect(h01(i * 5 + 43) * size, h01(i * 5 + 45) * size, 1.3, 1.3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+interface RoadFrame { x: number; z: number; tx: number; tz: number; nx: number; nz: number; s: number }
+
+function roadFrames(points: [number, number][]): RoadFrame[] {
+  const out: RoadFrame[] = [];
+  let s = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x, z] = points[i];
+    if (i > 0) s += Math.hypot(x - points[i - 1][0], z - points[i - 1][1]);
     const prev = points[Math.max(0, i - 1)];
     const next = points[Math.min(points.length - 1, i + 1)];
     const dx = next[0] - prev[0];
     const dz = next[1] - prev[1];
     const len = Math.hypot(dx, dz) || 1;
-    const px = (-dz / len) * halfWidth;
-    const pz = (dx / len) * halfWidth;
-    pos.push(x + px, y, z + pz, x - px, y, z - pz);
-    if (i < points.length - 1) {
-      const a = base + i * 2;
-      idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-    }
-  });
-}
-
-function pushQuad(pos: number[], idx: number[], cx: number, cz: number, ux: number, uz: number, len: number, width: number, y: number): void {
-  const hx = ux * len / 2;
-  const hz = uz * len / 2;
-  const px = -uz * width / 2;
-  const pz = ux * width / 2;
-  const a = pos.length / 3;
-  pos.push(
-    cx - hx + px, y, cz - hz + pz,
-    cx - hx - px, y, cz - hz - pz,
-    cx + hx + px, y, cz + hz + pz,
-    cx + hx - px, y, cz + hz - pz,
-  );
-  idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    const tx = dx / len;
+    const tz = dz / len;
+    out.push({ x, z, tx, tz, nx: -tz, nz: tx, s });
+  }
+  return out;
 }
 
 /**
- * Sidewalk aprons under every road plus dashed centre lines and edge lines on
- * arterials. Both are merged into one mesh each to keep draw calls low.
+ * Append a quad between two road frames spanning lateral offsets [latLow, latHigh]
+ * (positive lateral is the left-hand normal). Winding faces up (+y).
  */
-export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; markings: THREE.Mesh } {
-  const swPos: number[] = [];
-  const swIdx: number[] = [];
-  const mkPos: number[] = [];
-  const mkIdx: number[] = [];
-  for (const road of manifest.roads) {
-    if (road.crossing_id || road.class === 'tunnel') continue;
-    const isBridge = road.class === 'bridge';
-    if (!isBridge) pushRibbon(swPos, swIdx, road.points, road.width / 2 + 2.6, 0.018);
-    if (isBridge || road.class === 'local') continue;
-    if (road.width < 6) continue;
-    const pts = road.points;
-    // edge lines on wider arterials
-    if (road.width >= 16) {
-      for (const side of [-1, 1]) {
-        const edge: [number, number][] = [];
-        for (let i = 0; i < pts.length; i++) {
-          const prev = pts[Math.max(0, i - 1)];
-          const next = pts[Math.min(pts.length - 1, i + 1)];
-          const dx = next[0] - prev[0];
-          const dz = next[1] - prev[1];
-          const len = Math.hypot(dx, dz) || 1;
-          const off = (road.width / 2 - 1.6) * side;
-          edge.push([pts[i][0] + (-dz / len) * off, pts[i][1] + (dx / len) * off]);
-        }
-        pushRibbon(mkPos, mkIdx, edge, 0.09, 0.074);
+function pushFramedQuad(
+  pos: number[], idx: number[],
+  f1: RoadFrame, f2: RoadFrame, latLow: number, latHigh: number, y: number,
+  uv?: number[], uvScale = 10,
+): void {
+  const dx = f2.x - f1.x;
+  const dz = f2.z - f1.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.05) return;
+  const ux = dx / len;
+  const uz = dz / len;
+  // miter frames keep neighbouring strips joined on gentle bends; sharp hairpins fall back to the segment frame
+  const keepFrames = f1.tx * ux + f1.tz * uz > 0.15
+    && f2.tx * ux + f2.tz * uz > 0.15
+    && Math.hypot(f1.nx, f1.nz) > 0.5
+    && Math.hypot(f2.nx, f2.nz) > 0.5;
+  const n1x = keepFrames ? f1.nx : -uz;
+  const n1z = keepFrames ? f1.nz : ux;
+  const n2x = keepFrames ? f2.nx : -uz;
+  const n2z = keepFrames ? f2.nz : ux;
+  const a = pos.length / 3;
+  pos.push(
+    f1.x + n1x * latHigh, y, f1.z + n1z * latHigh,
+    f1.x + n1x * latLow, y, f1.z + n1z * latLow,
+    f2.x + n2x * latHigh, y, f2.z + n2z * latHigh,
+    f2.x + n2x * latLow, y, f2.z + n2z * latLow,
+  );
+  if (uv) {
+    uv.push(
+      latHigh / uvScale, f1.s / uvScale,
+      latLow / uvScale, f1.s / uvScale,
+      latHigh / uvScale, f2.s / uvScale,
+      latLow / uvScale, f2.s / uvScale,
+    );
+  }
+  pushUpTri(pos, idx, a, a + 2, a + 1);
+  pushUpTri(pos, idx, a + 1, a + 2, a + 3);
+}
+
+/** Emit a triangle wound so its normal faces +y. */
+function pushUpTri(pos: number[], idx: number[], a: number, b: number, c: number): void {
+  const ux = pos[b * 3] - pos[a * 3];
+  const uz = pos[b * 3 + 2] - pos[a * 3 + 2];
+  const vx = pos[c * 3] - pos[a * 3];
+  const vz = pos[c * 3 + 2] - pos[a * 3 + 2];
+  const y = uz * vx - ux * vz;
+  if (y < 0) idx.push(a, c, b);
+  else idx.push(a, b, c);
+}
+
+function pushColoredQuad(
+  buf: { pos: number[]; col: number[]; idx: number[] },
+  x: number, z: number, ux: number, uz: number,
+  len: number, width: number, latCenter: number, y: number, color: [number, number, number],
+): void {
+  const nx = -uz;
+  const nz = ux;
+  const cx = x + nx * latCenter;
+  const cz = z + nz * latCenter;
+  const a = buf.pos.length / 3;
+  const hl = len / 2;
+  const hw = width / 2;
+  buf.pos.push(
+    cx - ux * hl + nx * hw, y, cz - uz * hl + nz * hw,
+    cx - ux * hl - nx * hw, y, cz - uz * hl - nz * hw,
+    cx + ux * hl + nx * hw, y, cz + uz * hl + nz * hw,
+    cx + ux * hl - nx * hw, y, cz + uz * hl - nz * hw,
+  );
+  for (let i = 0; i < 4; i++) buf.col.push(color[0], color[1], color[2]);
+  buf.idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+}
+
+const MARK_WHITE: [number, number, number] = [0.94, 0.91, 0.84];
+const MARK_YELLOW: [number, number, number] = [0.96, 0.78, 0.28];
+const MARK_DIM: [number, number, number] = [0.86, 0.83, 0.77];
+
+/** Dashed line at a fixed lateral offset along a road polyline. */
+function pushDashed(
+  buf: { pos: number[]; col: number[]; idx: number[] },
+  frames: RoadFrame[], lateral: number, width: number,
+  dash: number, gap: number, y: number, color: [number, number, number], phase = 0,
+  skipRanges: [number, number][] = [],
+): void {
+  let drawing = true;
+  let left = phase;
+  let elapsed = 0;
+  const total = frames[frames.length - 1].s;
+  while (elapsed < total) {
+    const step = Math.min((drawing ? dash : gap) - left, total - elapsed);
+    if (step <= 1e-4) { drawing = !drawing; left = 0; continue; }
+    if (drawing) {
+      for (const [a, b] of subtractRanges(elapsed, elapsed + step, skipRanges)) {
+        if (b - a > 0.05) sampleMarkSegment(buf, frames, a, b, lateral, width, y, color);
       }
     }
-    // dashed centre line
-    let dashLeft = 0;
-    let drawing = true;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [x1, z1] = pts[i];
-      const [x2, z2] = pts[i + 1];
-      const dx = x2 - x1;
-      const dz = z2 - z1;
-      const len = Math.hypot(dx, dz);
-      if (len < 0.2) continue;
-      const ux = dx / len;
-      const uz = dz / len;
-      let t = 0;
-      while (t < len) {
-        const segLen = drawing ? 4.5 : 6.5;
-        const step = Math.min(segLen - dashLeft, len - t);
-        if (drawing) {
-          const cx = x1 + ux * (t + step / 2);
-          const cz = z1 + uz * (t + step / 2);
-          pushQuad(mkPos, mkIdx, cx, cz, ux, uz, step, 0.22, 0.076);
-        }
-        t += step;
-        dashLeft += step;
-        if (dashLeft >= segLen - 1e-6) {
-          dashLeft = 0;
-          drawing = !drawing;
-        }
-      }
+    elapsed += step;
+    left += step;
+    if (left >= (drawing ? dash : gap) - 1e-4) { left = 0; drawing = !drawing; }
+  }
+}
+
+function sampleAt(frames: RoadFrame[], s: number): { x: number; z: number; tx: number; tz: number } {
+  for (let i = 0; i < frames.length - 1; i++) {
+    const a = frames[i];
+    const b = frames[i + 1];
+    if (s <= b.s || i === frames.length - 2) {
+      const seg = Math.max(1e-6, b.s - a.s);
+      const t = Math.max(0, Math.min(1, (s - a.s) / seg));
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, tx: a.tx, tz: a.tz };
     }
   }
+  const f = frames[0];
+  return { x: f.x, z: f.z, tx: f.tx, tz: f.tz };
+}
+
+/** Subtract excluded intervals from [s0, s1], returning remaining pieces in order. */
+function subtractRanges(s0: number, s1: number, ranges: [number, number][]): [number, number][] {
+  let out: [number, number][] = [[s0, s1]];
+  for (const [a, b] of ranges) {
+    const next: [number, number][] = [];
+    for (const [x, y] of out) {
+      if (b <= x || a >= y) { next.push([x, y]); continue; }
+      if (a > x) next.push([x, a]);
+      if (b < y) next.push([b, y]);
+    }
+    out = next;
+    if (!out.length) break;
+  }
+  return out;
+}
+
+function frameAt(frames: RoadFrame[], s: number): RoadFrame {
+  const p = sampleAt(frames, s);
+  return { x: p.x, z: p.z, tx: p.tx, tz: p.tz, nx: -p.tz, nz: p.tx, s };
+}
+
+function sampleMarkSegment(
+  buf: { pos: number[]; col: number[]; idx: number[] },
+  frames: RoadFrame[], s0: number, s1: number, lateral: number, width: number, y: number, color: [number, number, number],
+): void {
+  // split at interior polyline vertices so curved roads keep a smooth line
+  let start = s0;
+  while (start < s1 - 1e-4) {
+    let end = s1;
+    for (let i = 1; i < frames.length - 1; i++) {
+      if (frames[i].s > start + 1e-4 && frames[i].s < end) { end = frames[i].s; break; }
+    }
+    const p0 = sampleAt(frames, start);
+    const p1 = sampleAt(frames, end);
+    const ux = p1.x - p0.x;
+    const uz = p1.z - p0.z;
+    const len = Math.hypot(ux, uz);
+    if (len > 1e-4) {
+      pushColoredQuad(buf, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, ux / len, uz / len, len, width, lateral, y, color);
+    }
+    start = end;
+  }
+}
+
+/** Solid continuous marking at a lateral offset along a polyline. */
+function pushSolidLine(
+  buf: { pos: number[]; col: number[]; idx: number[] },
+  frames: RoadFrame[], lateral: number, width: number, y: number, color: [number, number, number],
+  skipRanges: [number, number][] = [],
+): void {
+  for (let i = 0; i < frames.length - 1; i++) {
+    const a = frames[i];
+    const b = frames[i + 1];
+    for (const [s0, s1] of subtractRanges(a.s, b.s, skipRanges)) {
+      if (s1 - s0 < 0.05) continue;
+      const p0 = sampleAt(frames, s0);
+      const p1 = sampleAt(frames, s1);
+      const dx = p1.x - p0.x;
+      const dz = p1.z - p0.z;
+      const len = Math.hypot(dx, dz);
+      if (len < 0.05) continue;
+      pushColoredQuad(buf, (p0.x + p1.x) / 2, (p0.z + p1.z) / 2, dx / len, dz / len, len, width, lateral, y, color);
+    }
+  }
+}
+
+interface Junction { x: number; z: number; roads: Set<number>; maxHalf: number }
+
+/** Shared road vertices (within a 2 m bucket) where two or more non-bridge roads meet. */
+function collectJunctions(manifest: Manifest): Map<string, Junction> {
+  const out = new Map<string, Junction>();
+  manifest.roads.forEach((road, ri) => {
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge' || road.width < 8) return;
+    for (const [x, z] of road.points) {
+      const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
+      let j = out.get(key);
+      if (!j) { j = { x, z, roads: new Set(), maxHalf: 0 }; out.set(key, j); }
+      j.roads.add(ri);
+      j.maxHalf = Math.max(j.maxHalf, road.width / 2);
+    }
+  });
+  return out;
+}
+
+/**
+ * Straight road ribbons per class, each merged into one geometry with UVs for
+ * the asphalt texture. Winding faces up so the road is visible from above.
+ */
+export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' | 'local' | 'bridge' | 'tunnel', THREE.BufferGeometry>> {
+  const pos: Record<string, number[]> = {};
+  const idx: Record<string, number[]> = {};
+  const uv: Record<string, number[]> = {};
+  for (const road of manifest.roads) {
+    if (road.crossing_id) continue;
+    const cls = road.class === 'bridge' || road.class === 'tunnel' || road.class === 'local' ? road.class : 'arterial';
+    if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
+    const frames = roadFrames(road.points);
+    const hw = road.width / 2;
+    for (let i = 0; i < frames.length - 1; i++) {
+      pushFramedQuad(pos[cls], idx[cls], frames[i], frames[i + 1], -hw, hw, 0.045, uv[cls], 10);
+    }
+  }
+  // asphalt discs under shared junctions close off any small gaps between meeting ribbons
+  for (const j of collectJunctions(manifest).values()) {
+    if (j.roads.size < 2) continue;
+    let cls: 'arterial' | 'local' = 'local';
+    for (const ri of j.roads) {
+      if (manifest.roads[ri].class !== 'local') { cls = 'arterial'; break; }
+    }
+    if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
+    const radius = j.maxHalf + 1.2;
+    const seg = 12;
+    for (let s = 0; s < seg; s++) {
+      const a0 = (s / seg) * Math.PI * 2;
+      const a1 = ((s + 1) / seg) * Math.PI * 2;
+      const base = pos[cls].length / 3;
+      const p0x = j.x + Math.cos(a0) * radius;
+      const p0z = j.z + Math.sin(a0) * radius;
+      const p1x = j.x + Math.cos(a1) * radius;
+      const p1z = j.z + Math.sin(a1) * radius;
+      pos[cls].push(j.x, 0.044, j.z, p0x, 0.044, p0z, p1x, 0.044, p1z);
+      uv[cls].push(j.x / 10, j.z / 10, p0x / 10, p0z / 10, p1x / 10, p1z / 10);
+      pushUpTri(pos[cls], idx[cls], base, base + 1, base + 2);
+    }
+  }
+
+  const out: Partial<Record<'arterial' | 'local' | 'bridge' | 'tunnel', THREE.BufferGeometry>> = {};
+  for (const cls of Object.keys(pos) as ('arterial' | 'local' | 'bridge' | 'tunnel')[]) {
+    if (idx[cls].length === 0) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos[cls], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv[cls], 2));
+    geo.setIndex(idx[cls]);
+    geo.computeVertexNormals();
+    out[cls] = geo;
+  }
+  return out;
+}
+
+/**
+ * Sidewalk aprons, raised kerbs and rich lane markings for the whole road
+ * network. Every layer is merged into one mesh (or three for the surfaces) to
+ * keep draw calls low.
+ */
+export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; curbs: THREE.Mesh; markings: THREE.Mesh } {
+  const swPos: number[] = [];
+  const swUv: number[] = [];
+  const swIdx: number[] = [];
+  const kerbPos: number[] = [];
+  const kerbIdx: number[] = [];
+  const mark = { pos: [] as number[], col: [] as number[], idx: [] as number[] };
+
+  // Junction detection for zebra crossings and corner aprons.
+  const junctionMap = collectJunctions(manifest);
+  const junctionKey = (x: number, z: number): string => `${Math.round(x / 2)},${Math.round(z / 2)}`;
+
+  manifest.roads.forEach((road, ri) => {
+    if (road.crossing_id || road.class === 'tunnel') return;
+    const isBridge = road.class === 'bridge';
+    const frames = roadFrames(road.points);
+    const hw = road.width / 2;
+    const junctionS: number[] = [];
+    const markSeen = new Set<string>();
+    for (let i = 0; i < frames.length; i++) {
+      const f = frames[i];
+      const key = junctionKey(f.x, f.z);
+      const jn = junctionMap.get(key);
+      if (!jn || jn.roads.size < 2 || markSeen.has(key)) continue;
+      markSeen.add(key);
+      junctionS.push(f.s);
+    }
+    const kerbSkip: [number, number][] = junctionS.map((js) => [js - hw - 2.4, js + hw + 2.4]);
+    const skipRanges: [number, number][] = junctionS.map((js) => [js - hw - 6.2, js + hw + 6.2]);
+    const skipped = (s: number): boolean => skipRanges.some(([a, b]) => s > a && s < b);
+    if (!isBridge) {
+      // sidewalk strips outside the carriageway on both sides
+      for (const side of [-1, 1]) {
+        const inner = hw + 0.02;
+        const outer = hw + 2.6;
+        const latLow = side > 0 ? inner : -outer;
+        const latHigh = side > 0 ? outer : -inner;
+        for (let i = 0; i < frames.length - 1; i++) {
+          pushFramedQuad(swPos, swIdx, frames[i], frames[i + 1], latLow, latHigh, 0.022, swUv, 3);
+        }
+      }
+      // raised kerb strip plus its vertical face toward the road
+      for (const side of [-1, 1]) {
+        const kIn = hw + 0.02;
+        const kOut = hw + 0.22;
+        const latLow = side > 0 ? kIn : -kOut;
+        const latHigh = side > 0 ? kOut : -kIn;
+        for (let i = 0; i < frames.length - 1; i++) {
+          for (const [s0, s1] of subtractRanges(frames[i].s, frames[i + 1].s, kerbSkip)) {
+            if (s1 - s0 < 0.05) continue;
+            const f1 = frameAt(frames, s0);
+            const f2 = frameAt(frames, s1);
+            // top face
+            pushFramedQuad(kerbPos, kerbIdx, f1, f2, latLow, latHigh, 0.12);
+            // road-facing vertical face
+            const a = kerbPos.length / 3;
+            const lat = side * kIn;
+            kerbPos.push(
+              f1.x + f1.nx * lat, 0.02, f1.z + f1.nz * lat,
+              f1.x + f1.nx * lat, 0.12, f1.z + f1.nz * lat,
+              f2.x + f2.nx * lat, 0.02, f2.z + f2.nz * lat,
+              f2.x + f2.nx * lat, 0.12, f2.z + f2.nz * lat,
+            );
+            kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+          }
+        }
+      }
+    }
+    if (isBridge || road.class === 'local') return;
+    if (road.width < 6) return;
+    const y = 0.074;
+    const y2 = 0.076;
+    const y3 = 0.078;
+    // edge lines on wider arterials
+    if (road.width >= 14) {
+      for (const side of [-1, 1]) pushSolidLine(mark, frames, side * (hw - 1.35), 0.1, y, MARK_WHITE, skipRanges);
+    }
+    if (road.width >= 16) {
+      // double solid yellow centre line
+      for (const side of [-1, 1]) pushSolidLine(mark, frames, side * 0.16, 0.1, y2, MARK_YELLOW, skipRanges);
+    } else {
+      pushDashed(mark, frames, 0, 0.18, 4.4, 6.4, y2, MARK_YELLOW, 0, skipRanges);
+    }
+    if (road.width >= 14) {
+      // lane dividers either side of the centre line
+      const lane = road.width >= 18 ? road.width * 0.27 : road.width * 0.25;
+      for (const side of [-1, 1]) pushDashed(mark, frames, side * lane, 0.12, 2.6, 5.4, y2, MARK_WHITE, 1.5, skipRanges);
+    }
+    // directional arrows on the wider arterials, alternating lanes
+    const totalLen = frames[frames.length - 1]?.s ?? 0;
+    if (road.width >= 10 && totalLen > 70) {
+      const step = 88;
+      let s = 44 + h01(ri * 41 + 7) * 26;
+      while (s < totalLen - 10) {
+        if (skipped(s + 1.5)) { s += step; continue; }
+        const p = sampleAt(frames, s);
+        const laneOff = road.width >= 14 ? road.width * 0.25 : road.width * 0.22;
+        for (const side of [-1, 1]) {
+          // lane on each side travels with the road; the arrow sits on that lane
+          const dir = side;
+          const ux = p.tx * dir;
+          const uz = p.tz * dir;
+          pushColoredQuad(mark, p.x, p.z, ux, uz, 2.0, 0.16, side * laneOff, y3, MARK_DIM);
+          pushArrowHead(mark, p.x + ux * 1.55, p.z + uz * 1.55, ux, uz, side * laneOff, y3, MARK_DIM);
+        }
+        s += step;
+      }
+    }
+    // zebra crossings and stop lines at shared junctions
+    if (road.width >= 10) {
+      const seen = new Set<string>();
+      for (let i = 0; i < frames.length; i++) {
+        const f = frames[i];
+        const key = junctionKey(f.x, f.z);
+        const jn = junctionMap.get(key);
+        if (!jn || jn.roads.size < 2 || seen.has(key)) continue;
+        seen.add(key);
+        for (const j of [i - 1, i + 1]) {
+          if (j < 0 || j >= frames.length) continue;
+          const nb = frames[j];
+          const dx = nb.x - f.x;
+          const dz = nb.z - f.z;
+          const segLen = Math.hypot(dx, dz);
+          if (segLen < hw + 12) continue;
+          const ux = dx / segLen;
+          const uz = dz / segLen;
+          const crossDist = hw + 2.6;
+          const cx = f.x + ux * crossDist;
+          const cz = f.z + uz * crossDist;
+          const span = hw - 1.2;
+          const stepBar = 1.02;
+          const bars = Math.max(3, Math.floor((span * 2) / stepBar));
+          const barPitch = (span * 2) / bars;
+          for (let b = 0; b < bars; b++) {
+            const lat = -span + barPitch * (b + 0.5);
+            pushColoredQuad(mark, cx, cz, ux, uz, 3.2, 0.46, lat, y3, MARK_WHITE);
+          }
+          // stop line beyond the crossing
+          const stopDist = crossDist + 2.15;
+          pushColoredQuad(
+            mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.36, road.width - 2.4, 0, y3, MARK_WHITE,
+          );
+        }
+      }
+    }
+  });
+
+  // paved junction aprons: sit below the carriageway so roads cover the crossing lanes
+  // while the four corner quadrants between sidewalks read as continuous paving
+  for (const j of junctionMap.values()) {
+    if (j.roads.size < 2) continue;
+    const radius = j.maxHalf + 4.0;
+    const seg = 14;
+    const y = 0.021;
+    for (let s = 0; s < seg; s++) {
+      const a0 = (s / seg) * Math.PI * 2;
+      const a1 = ((s + 1) / seg) * Math.PI * 2;
+      const base = swPos.length / 3;
+      swPos.push(
+        j.x, y, j.z,
+        j.x + Math.cos(a0) * radius, y, j.z + Math.sin(a0) * radius,
+        j.x + Math.cos(a1) * radius, y, j.z + Math.sin(a1) * radius,
+      );
+      swUv.push(j.x / 3, j.z / 3,
+        (j.x + Math.cos(a0) * radius) / 3, (j.z + Math.sin(a0) * radius) / 3,
+        (j.x + Math.cos(a1) * radius) / 3, (j.z + Math.sin(a1) * radius) / 3);
+      pushUpTri(swPos, swIdx, base, base + 1, base + 2);
+    }
+  }
+
   const swGeo = new THREE.BufferGeometry();
   swGeo.setAttribute('position', new THREE.Float32BufferAttribute(swPos, 3));
+  swGeo.setAttribute('uv', new THREE.Float32BufferAttribute(swUv, 2));
   swGeo.setIndex(swIdx);
   swGeo.computeVertexNormals();
-  const sidewalk = new THREE.Mesh(swGeo, new THREE.MeshLambertMaterial({ color: 0xd2c9b8 }));
+  const hasCanvas = typeof document !== 'undefined';
+  const sidewalk = new THREE.Mesh(swGeo, new THREE.MeshLambertMaterial({
+    color: hasCanvas ? 0xffffff : 0xd2c9b8,
+    map: hasCanvas ? createSidewalkTexture() : null,
+  }));
+  const kerbGeo = new THREE.BufferGeometry();
+  kerbGeo.setAttribute('position', new THREE.Float32BufferAttribute(kerbPos, 3));
+  kerbGeo.setIndex(kerbIdx);
+  kerbGeo.computeVertexNormals();
+  const curbs = new THREE.Mesh(kerbGeo, new THREE.MeshLambertMaterial({
+    color: 0xc6bca8, side: THREE.DoubleSide,
+  }));
   const mkGeo = new THREE.BufferGeometry();
-  mkGeo.setAttribute('position', new THREE.Float32BufferAttribute(mkPos, 3));
-  mkGeo.setIndex(mkIdx);
+  mkGeo.setAttribute('position', new THREE.Float32BufferAttribute(mark.pos, 3));
+  mkGeo.setAttribute('color', new THREE.Float32BufferAttribute(mark.col, 3));
+  mkGeo.setIndex(mark.idx);
   const markings = new THREE.Mesh(mkGeo, new THREE.MeshBasicMaterial({
-    color: 0xe9d9a6, transparent: true, opacity: 0.72, depthWrite: false,
+    vertexColors: true, transparent: true, opacity: 0.84, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   }));
   sidewalk.matrixAutoUpdate = false;
+  curbs.matrixAutoUpdate = false;
   markings.matrixAutoUpdate = false;
-  return { sidewalk, markings };
+  return { sidewalk, curbs, markings };
+}
+
+function pushArrowHead(
+  buf: { pos: number[]; col: number[]; idx: number[] },
+  x: number, z: number, ux: number, uz: number, latCenter: number, y: number, color: [number, number, number],
+): void {
+  const nx = -uz;
+  const nz = ux;
+  const cx = x + nx * latCenter;
+  const cz = z + nz * latCenter;
+  const a = buf.pos.length / 3;
+  const hl = 0.75;
+  const half = 0.42;
+  buf.pos.push(
+    cx + ux * hl, y, cz + uz * hl,
+    cx - ux * hl + nx * half, y, cz - uz * hl + nz * half,
+    cx - ux * hl - nx * half, y, cz - uz * hl - nz * half,
+  );
+  for (let i = 0; i < 3; i++) buf.col.push(color[0], color[1], color[2]);
+  pushUpTri(buf.pos, buf.idx, a, a + 1, a + 2);
 }

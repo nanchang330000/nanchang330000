@@ -9,6 +9,7 @@ Usage:
   python3 scripts/render_world.py --out /tmp/world-shots tile:t_5_4 tile:t_7_4
   python3 scripts/render_world.py --out /tmp/world-shots landmark:lm_tengwangge
   python3 scripts/render_world.py --out /tmp/world-shots bridge:br_bayidaqiao greenery:lawns
+  python3 scripts/render_world.py --out /tmp/world-shots --focus 0,6 --radius 26 --el 24 --az 28 street:close
   python3 scripts/render_world.py --out /tmp/world-shots vehicle:vh_hongcheng_car interior:apt_1802 interior:apt_2802
   python3 scripts/render_world.py --out /tmp/world-shots site:apt_1802 --view street
   python3 scripts/render_world.py --out /tmp/world-shots all
@@ -170,6 +171,71 @@ try {
       lawns: 1, treeVariants: treeGeos.length,
       box: box.getSize(new THREE.Vector3()).toArray(),
     };
+  } else if (mode === 'street') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    // a small synthetic intersection to preview the engine's road, kerb and furniture layers
+    const demo = {
+      schema_version: 1, world_version: 't', content_version: 't', generated_at: '', source: 'preview',
+      tile_size_m: 800, grid: { cols: 1, rows: 1 }, world_span_m: 1000,
+      world_span_x_m: 1000, world_span_z_m: 1000, budgets: {}, stats: {}, tiles: [],
+      roads: [
+        { class: 'arterial', width: 18, points: [[-70, 0], [0, 0], [70, 0]] },
+        { class: 'arterial', width: 14, points: [[0, -70], [0, 0]] },
+        { class: 'arterial', width: 10, points: [[0, 0], [0, 70]] },
+        { class: 'local', width: 8, points: [[-70, 32], [70, 32]] },
+      ],
+      water: { river: { name: 'x', polygons: [] }, lakes: [] }, bridges: [], landmarks: [], spawn: {}, allowed_ids: [], attribution: {},
+    };
+    const asphalt = mod.createAsphaltTexture();
+    const matColors = { arterial: 0x918a7e, local: 0x918a7e, bridge: 0x918a7e, tunnel: 0x5b554e };
+    for (const [cls, geo] of Object.entries(mod.buildRoadRibbons(demo))) {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: matColors[cls], map: asphalt }));
+      target.add(mesh);
+    }
+    const surfaces = mod.buildRoadSurfaces(demo);
+    target.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
+    const streetMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const lampGeo = mod.makeLampPoleGeometry();
+    const lamps = [[-28, 11, Math.PI / 2], [4, 11, Math.PI / 2], [34, 11, Math.PI / 2], [-12, -11, -Math.PI / 2], [20, -11, -Math.PI / 2]];
+    lamps.forEach(([x, z, yaw]) => {
+      const mesh = new THREE.Mesh(lampGeo, streetMat);
+      mesh.position.set(x, 0.024, z);
+      mesh.rotation.y = yaw;
+      target.add(mesh);
+    });
+    const propGeos = mod.makeStreetPropGeometries();
+    const props = [
+      ['bench', -20, 10.4, Math.PI], ['planter', -7, 10.4, 0], ['bin', 0, 10.4, Math.PI],
+      ['bench', 12, 10.4, Math.PI], ['planter', 26, 10.4, 0], ['bin', -34, 10.4, Math.PI],
+      ['bench', 8, -10.4, 0], ['planter', -8, -10.4, 0],
+    ];
+    props.forEach(([kind, x, z, yaw]) => {
+      const mesh = new THREE.Mesh(propGeos[kind], streetMat);
+      mesh.position.set(x, 0.024, z);
+      mesh.rotation.y = yaw;
+      target.add(mesh);
+    });
+    const pitGeo = mod.makeTreePitGeometry();
+    const treeGeos = mod.makeTreeGeometries();
+    const treeSpots = [[-42, 11.4, 1.0, 0.4, 0], [-14, 11.4, 0.95, 2.1, 1], [18, 11.4, 1.04, 4.0, 2], [-24, -11.4, 1.0, 1.2, 0], [28, -11.4, 0.92, 3.2, 1]];
+    treeSpots.forEach(([x, z, s, r, v]) => {
+      const tree = new THREE.Mesh(treeGeos[v % treeGeos.length], treeMat);
+      tree.position.set(x, 0.024, z);
+      tree.scale.set(s, s, s);
+      tree.rotation.y = r;
+      const pit = new THREE.Mesh(pitGeo, streetMat);
+      pit.position.set(x, 0.024, z);
+      pit.scale.set(s, s, s);
+      target.add(tree, pit);
+    });
+    box.setFromObject(target);
+    window.__stats = {
+      roadClasses: Object.keys(mod.buildRoadRibbons(demo)).length,
+      sidewalkVerts: surfaces.sidewalk.geometry.attributes.position.count,
+      markingVerts: surfaces.markings.geometry.attributes.position.count,
+      box: box.getSize(new THREE.Vector3()).toArray(),
+    };
   } else {
     const mod = await import('/__bundle/landmarks.mjs');
     let g = null;
@@ -186,6 +252,8 @@ try {
           const buffer = await res.arrayBuffer();
           const gltf = await loader.parseAsync(buffer, '');
           g = mod.adaptLandmarkModel(gltf.scene);
+          const hooks = mod.bindLandmarkModelHook ? mod.bindLandmarkModelHook(id, g) : {};
+          if (hooks.fountainJets) hooks.fountainJets.visible = q.get('jets') === '1';
           source = 'glb';
         }
       } catch (e) {
@@ -198,16 +266,12 @@ try {
     }
     target.add(g);
     g.updateMatrixWorld(true);
-    if (source === 'glb') {
-      box.setFromObject(g);
-    } else {
-      g.traverse((o) => {
-        if (!o.isMesh) return;
-        for (let p = o; p; p = p.parent) { if (!p.visible) return; }
-        o.geometry.computeBoundingBox();
-        box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
-      });
-    }
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      for (let p = o; p; p = p.parent) { if (!p.visible) return; }
+      o.geometry.computeBoundingBox();
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    });
     let statsTris = 0, statsMeshes = 0;
     g.traverse((o) => {
       if (!o.isMesh) return;
@@ -320,6 +384,7 @@ def main() -> int:
     ap.add_argument("--focus", default="")
     ap.add_argument("--radius", default="")
     ap.add_argument("--view", default="")
+    ap.add_argument("--jets", action="store_true", help="show animated fountainJets in landmark GLB previews")
     ap.add_argument("shots", nargs="*", default=["all"])
     args = ap.parse_args()
 
@@ -337,11 +402,12 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
     bundle = tmp / "landmarks.mjs"
-    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "greenery") for s in shots):
+    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "greenery", "street") for s in shots):
         entry = tmp / "entry.ts"
         entry.write_text(
+            f'export {{ buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry }} from {json.dumps(str(WEB / "src/game/streetscape.ts"))};\n'
             f'export {{ buildLandmark }} from {json.dumps(str(WEB / "src/game/landmarks.ts"))};\n'
-            f'export {{ LANDMARK_MODEL_FILES, adaptLandmarkModel }} from {json.dumps(str(WEB / "src/game/landmarkModels.ts"))};\n'
+            f'export {{ LANDMARK_MODEL_FILES, adaptLandmarkModel, bindLandmarkModelHook }} from {json.dumps(str(WEB / "src/game/landmarkModels.ts"))};\n'
             f'export {{ buildBridge }} from {json.dumps(str(WEB / "src/game/bridges.ts"))};\n'
             f'export {{ buildGreenery, buildLawnShowcase }} from {json.dumps(str(WEB / "src/game/greenery.ts"))};\n'
             f'export {{ makeTreeGeometries }} from {json.dumps(str(WEB / "src/game/scenery.ts"))};\n'
@@ -365,6 +431,8 @@ def main() -> int:
         params = f"mode={mode}&id={ident}&zoom={args.zoom}&az={args.az}&el={args.el}"
         if args.view:
             params += f"&view={args.view}"
+        if args.jets:
+            params += "&jets=1"
         if args.focus:
             fx, fz = args.focus.split(",")
             params += f"&fx={fx}&fz={fz}&radius={args.radius or '60'}"
