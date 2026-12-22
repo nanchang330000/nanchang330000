@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
       <div class="panel-head">
         <div>
           <h2>街坊社交</h2>
-          <div class="sub">好友 · 私信 · 同乘 · 按 F 打开</div>
+          <div class="sub">好友 · 私信 · 同乘 · 频道 · 按 F 打开</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -219,6 +219,14 @@ onBeforeUnmount(() => {
           <input v-model="addNo" class="social-input" placeholder="输入 15 位居民号添加好友" maxlength="15" @keyup.enter="addFriend" />
           <button class="btn sm" type="button" :disabled="adding || !addNo.trim()" @click="addFriend">{{ adding ? '查找中…' : '加好友' }}</button>
           <button class="btn ghost sm" type="button" :disabled="loading" @click="refreshOverview()">刷新</button>
+        </div>
+
+        <div class="channel-entry">
+          <div class="channel-who">
+            <b>城市频道</b>
+            <span class="hint">全城广播 · 附近 150 米实时聊天</span>
+          </div>
+          <button class="btn gold sm" type="button" @click="emit('open-panel', 'chat')">进入频道</button>
         </div>
 
         <template v-if="incoming.length">
@@ -284,6 +292,14 @@ onBeforeUnmount(() => {
 .social-h { margin: 14px 0 6px; font-size: 12.5px; letter-spacing: .05em; color: var(--ink2); }
 .social-list { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; padding-right: 2px; }
 .social-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; box-shadow: none; }
+.channel-entry {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 4px 0 12px; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--card-soft);
+}
+.channel-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.channel-who b { font-size: 14px; }
+.channel-who .hint { font-size: 11.5px; }
 .social-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .social-who b { font-size: 14px; display: flex; align-items: center; gap: 7px; }
 .social-who .mono { font-size: 11px; color: var(--muted); }

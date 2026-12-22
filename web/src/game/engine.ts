@@ -11,7 +11,7 @@ import { landmarkColliders, landmarkInteractRadius, propColliders } from './coll
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
-import { PresenceClient, type PeerState, type PresenceStatus } from './presence';
+import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
@@ -67,6 +67,8 @@ export interface EngineCallbacks {
   onWaypointReached(label: string): void;
   onWorldEvent?(kind: string, phase: string, durationS: number): void;
   onSocial?(kind: string, data: Record<string, unknown>): void;
+  onChat?(msg: ChatMessage): void;
+  onChatError?(code: string, message: string): void;
   onLocation?(loc: { x: number; z: number; yaw: number }): void;
 }
 
@@ -2212,6 +2214,11 @@ export class Engine {
 
   // ---------- presence ----------
 
+  /** Send a chat message over the presence socket; false when not connected. */
+  sendChat(scope: ChatScope, body: string): boolean {
+    return this.presence?.sendChat(scope, body) ?? false;
+  }
+
   private updatePresence(now: number): void {
     if (now - this.presenceCheckAt > 2000) {
       this.presenceCheckAt = now;
@@ -2234,6 +2241,8 @@ export class Engine {
           },
           onEvent: (kind, phase, durationS) => { this.cb.onWorldEvent?.(kind, phase, durationS); },
           onSocial: (kind, data) => { this.cb.onSocial?.(kind, data); },
+          onChat: (msg) => { this.cb.onChat?.(msg); },
+          onChatError: (code, message) => { this.cb.onChatError?.(code, message); },
         });
         this.presence.connect();
       } else if (!want && this.presence) {
