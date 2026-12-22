@@ -205,3 +205,13 @@ export interface CreatorSubmissionView {
   payload: Record<string, unknown>; status?: string; review_note?: string; created_at: string;
   author?: { nickname: string; resident_no: string };
 }
+
+export interface DailyCommission {
+  id: string; title: string; desc: string; progress: number; target: number;
+  reward: number; completed: boolean; claimed: boolean;
+}
+export interface DailyData {
+  day: string;
+  checkin: { checked_in: boolean; streak: number; next_reward: number; total_days: number };
+  commissions: DailyCommission[];
+}

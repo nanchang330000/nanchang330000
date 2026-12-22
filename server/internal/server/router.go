@@ -53,6 +53,9 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/save", s.requireResident, s.handleSave)
 
 		api.POST("/quests/:quest_id/complete", s.requireResident, s.handleQuestComplete)
+		api.GET("/daily", s.requireResident, s.handleDailyStatus)
+		api.POST("/daily/checkin", s.requireResident, s.handleDailyCheckin)
+		api.POST("/daily/commissions/:id/claim", s.requireResident, s.handleDailyCommissionClaim)
 
 		api.POST("/minigame/sessions", s.requireResident, s.handleMinigameSession)
 		api.POST("/minigame/sessions/:id/submit", s.requireResident, s.handleMinigameSubmit)
