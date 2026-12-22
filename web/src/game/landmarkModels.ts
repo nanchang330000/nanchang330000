@@ -5,7 +5,41 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 export const LANDMARK_MODEL_FILES: Record<string, string> = {
   lm_tengwangge: 'models/lm_tengwangge.glb',
   lm_shengjinta: 'models/lm_shengjinta.glb',
+  lm_nc_star: 'models/lm_nc_star.glb',
+  lm_qiushui_square: 'models/lm_qiushui_square.glb',
+  lm_youmin_temple: 'models/lm_youmin_temple.glb',
+  lm_bayi_square: 'models/lm_bayi_square.glb',
+  lm_bayi_memorial: 'models/lm_bayi_memorial.glb',
+  lm_zhongshan_arcade: 'models/lm_zhongshan_arcade.glb',
+  lm_jx_art_museum: 'models/lm_jx_art_museum.glb',
+  lm_jx_museum: 'models/lm_jx_museum.glb',
+  lm_greenland_303: 'models/lm_greenland_303.glb',
+  lm_wanshougong: 'models/lm_wanshougong.glb',
 };
+
+export interface LandmarkModelHooks {
+  wheel?: THREE.Object3D;
+  fountainJets?: THREE.Object3D;
+}
+
+/** Rebinds named animation nodes from Blender GLBs to the engine's landmark hooks. */
+export function bindLandmarkModelHook(id: string, group: THREE.Object3D): LandmarkModelHooks {
+  if (id === 'lm_nc_star') {
+    const wheel = group.getObjectByName('wheel');
+    if (wheel) {
+      group.userData.wheel = wheel;
+      return { wheel };
+    }
+  }
+  if (id === 'lm_qiushui_square') {
+    const jets = group.getObjectByName('fountainJets');
+    if (jets) {
+      group.userData.fountainJets = jets;
+      return { fountainJets: jets };
+    }
+  }
+  return {};
+}
 
 /**
  * Convert imported glTF PBR materials to the Lambert palette used by the city scene.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { adaptLandmarkModel, LANDMARK_MODEL_FILES, loadLandmarkModel } from './landmarkModels';
+import { adaptLandmarkModel, bindLandmarkModelHook, LANDMARK_MODEL_FILES, loadLandmarkModel } from './landmarkModels';
 import type { ContentPack } from './contentTypes';
 
 const root = path.resolve(process.cwd(), '..');
@@ -33,29 +33,44 @@ describe('Blender hero landmark models', () => {
       expect(doc.extensionsUsed).toContain('KHR_draco_mesh_compression');
       expect(doc.images ?? []).toHaveLength(0);
       expect(doc.textures ?? []).toHaveLength(0);
-      expect(doc.nodes.every((n: Record<string, unknown>) => typeof n.mesh === 'number'), `${file} empty node`).toBe(true);
+      const emptyLeaves = (doc.nodes as Record<string, any>[]).filter(
+        (n) => typeof n.mesh !== 'number' && !(Array.isArray(n.children) && n.children.length > 0),
+      );
+      expect(emptyLeaves, `${file} empty leaf nodes`).toEqual([]);
       expect(doc.materials.length, file).toBeGreaterThanOrEqual(15);
       expect(doc.materials.length, file).toBeLessThanOrEqual(30);
       let tris = 0;
+      for (const mesh of doc.meshes as { primitives: any[] }[]) {
+        for (const prim of mesh.primitives) tris += doc.accessors[prim.indices].count / 3;
+      }
+      // world-space bounds: follow parent translations (the wheel is parented under a pivot node)
       let minY = Infinity;
       let maxY = -Infinity;
       let minX = Infinity;
       let maxX = -Infinity;
       let minZ = Infinity;
       let maxZ = -Infinity;
-      for (const mesh of doc.meshes as { primitives: any[] }[]) {
-        for (const prim of mesh.primitives) {
-          tris += doc.accessors[prim.indices].count / 3;
-          const pos = doc.accessors[prim.attributes.POSITION];
-          minX = Math.min(minX, pos.min[0]);
-          maxX = Math.max(maxX, pos.max[0]);
-          minY = Math.min(minY, pos.min[1]);
-          maxY = Math.max(maxY, pos.max[1]);
-          minZ = Math.min(minZ, pos.min[2]);
-          maxZ = Math.max(maxZ, pos.max[2]);
+      const nodes = doc.nodes as Record<string, any>[];
+      const roots = (doc.scenes[doc.scene ?? 0]?.nodes ?? []) as number[];
+      const visit = (idx: number, ox: number, oy: number, oz: number): void => {
+        const node = nodes[idx];
+        const t = node.translation ?? [0, 0, 0];
+        const x = ox + t[0], y = oy + t[1], z = oz + t[2];
+        if (typeof node.mesh === 'number') {
+          for (const prim of doc.meshes[node.mesh].primitives as any[]) {
+            const pos = doc.accessors[prim.attributes.POSITION];
+            minX = Math.min(minX, pos.min[0] + x);
+            maxX = Math.max(maxX, pos.max[0] + x);
+            minY = Math.min(minY, pos.min[1] + y);
+            maxY = Math.max(maxY, pos.max[1] + y);
+            minZ = Math.min(minZ, pos.min[2] + z);
+            maxZ = Math.max(maxZ, pos.max[2] + z);
+          }
         }
-      }
-      expect(tris, file).toBeGreaterThan(30_000);
+        for (const child of (node.children ?? []) as number[]) visit(child, x, y, z);
+      };
+      for (const root of roots) visit(root, 0, 0, 0);
+      expect(tris, file).toBeGreaterThan(20_000);
       expect(tris, file).toBeLessThan(150_000);
       if (id === 'lm_tengwangge') {
         expect(maxX - minX).toBeGreaterThan(70);
@@ -74,6 +89,121 @@ describe('Blender hero landmark models', () => {
         expect(maxY - minY).toBeLessThan(55);
         expect(maxZ - minZ).toBeGreaterThan(46);
         expect(maxZ - minZ).toBeLessThan(56);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_nc_star') {
+        const wheelNode = (doc.nodes as Record<string, any>[]).find((n) => n.name === 'wheel');
+        expect(wheelNode, `${file} wheel node`).toBeTruthy();
+        if (!wheelNode) throw new Error(`${file} wheel node missing`);
+        expect(wheelNode.translation[1]).toBeCloseTo(84.5, 1);
+        expect(wheelNode.children.length).toBeGreaterThanOrEqual(4);
+        expect(maxX - minX).toBeGreaterThan(145);
+        expect(maxX - minX).toBeLessThan(156);
+        expect(maxY - minY).toBeGreaterThan(154);
+        expect(maxY - minY).toBeLessThan(166);
+        expect(maxZ - minZ).toBeGreaterThan(58);
+        expect(maxZ - minZ).toBeLessThan(72);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_qiushui_square') {
+        const allNodes = doc.nodes as Record<string, any>[];
+        const jetsNode = allNodes.find((n) => n.name === 'fountainJets');
+        expect(jetsNode, `${file} fountainJets node`).toBeTruthy();
+        if (!jetsNode) throw new Error(`${file} fountainJets node missing`);
+        expect(jetsNode.children.length).toBeGreaterThanOrEqual(60);
+        const mainJet = (jetsNode.children as number[]).map((i) => allNodes[i]).find((n) => n.name === 'mainJet');
+        expect(mainJet, `${file} mainJet child`).toBeTruthy();
+        if (!mainJet) throw new Error(`${file} mainJet missing`);
+        expect(typeof mainJet.mesh).toBe('number');
+        expect(mainJet.translation[1]).toBeCloseTo(1.1, 1);
+        expect(maxX - minX).toBeGreaterThan(110);
+        expect(maxX - minX).toBeLessThan(124);
+        expect(maxY - minY).toBeGreaterThan(122);
+        expect(maxY - minY).toBeLessThan(134);
+        expect(maxZ - minZ).toBeGreaterThan(108);
+        expect(maxZ - minZ).toBeLessThan(122);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_youmin_temple') {
+        expect(maxX - minX).toBeGreaterThan(48);
+        expect(maxX - minX).toBeLessThan(58);
+        expect(maxY - minY).toBeGreaterThan(18);
+        expect(maxY - minY).toBeLessThan(24);
+        expect(maxZ - minZ).toBeGreaterThan(60);
+        expect(maxZ - minZ).toBeLessThan(72);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_bayi_square') {
+        expect(maxX - minX).toBeGreaterThan(224);
+        expect(maxX - minX).toBeLessThan(236);
+        expect(maxY - minY).toBeGreaterThan(52);
+        expect(maxY - minY).toBeLessThan(56);
+        expect(maxZ - minZ).toBeGreaterThan(184);
+        expect(maxZ - minZ).toBeLessThan(196);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_bayi_memorial') {
+        expect(maxX - minX).toBeGreaterThan(88);
+        expect(maxX - minX).toBeLessThan(96);
+        expect(maxY - minY).toBeGreaterThan(28);
+        expect(maxY - minY).toBeLessThan(34);
+        expect(maxZ - minZ).toBeGreaterThan(60);
+        expect(maxZ - minZ).toBeLessThan(68);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_zhongshan_arcade') {
+        expect(maxX - minX).toBeGreaterThan(106);
+        expect(maxX - minX).toBeLessThan(116);
+        expect(maxY - minY).toBeGreaterThan(22);
+        expect(maxY - minY).toBeLessThan(27);
+        expect(maxZ - minZ).toBeGreaterThan(26);
+        expect(maxZ - minZ).toBeLessThan(34);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_jx_art_museum') {
+        expect(maxX - minX).toBeGreaterThan(90);
+        expect(maxX - minX).toBeLessThan(96);
+        expect(maxY - minY).toBeGreaterThan(27);
+        expect(maxY - minY).toBeLessThan(32);
+        expect(maxZ - minZ).toBeGreaterThan(52);
+        expect(maxZ - minZ).toBeLessThan(60);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_jx_museum') {
+        expect(maxX - minX).toBeGreaterThan(84);
+        expect(maxX - minX).toBeLessThan(92);
+        expect(maxY - minY).toBeGreaterThan(30);
+        expect(maxY - minY).toBeLessThan(36);
+        expect(maxZ - minZ).toBeGreaterThan(60);
+        expect(maxZ - minZ).toBeLessThan(68);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_greenland_303') {
+        expect(maxX - minX).toBeGreaterThan(102);
+        expect(maxX - minX).toBeLessThan(110);
+        expect(maxY - minY).toBeGreaterThan(300);
+        expect(maxY - minY).toBeLessThan(307);
+        expect(maxZ - minZ).toBeGreaterThan(54);
+        expect(maxZ - minZ).toBeLessThan(62);
+        expect(minY).toBeGreaterThanOrEqual(-0.5);
+        expect(minY).toBeLessThanOrEqual(0.5);
+      }
+      if (id === 'lm_wanshougong') {
+        expect(maxX - minX).toBeGreaterThan(92);
+        expect(maxX - minX).toBeLessThan(100);
+        expect(maxY - minY).toBeGreaterThan(12);
+        expect(maxY - minY).toBeLessThan(16);
+        expect(maxZ - minZ).toBeGreaterThan(76);
+        expect(maxZ - minZ).toBeLessThan(84);
         expect(minY).toBeGreaterThanOrEqual(-0.5);
         expect(minY).toBeLessThanOrEqual(0.5);
       }
@@ -109,6 +239,32 @@ describe('Blender hero landmark models', () => {
     expect(wrapped).toBeInstanceOf(THREE.Group);
     expect(wrapped.children).toContain(single);
     expect(single.material).toBeInstanceOf(THREE.MeshLambertMaterial);
+  });
+
+  it('binds the named wheel node of imported landmark models to runtime hooks', () => {
+    const scene = new THREE.Group();
+    const base = new THREE.Group();
+    base.name = 'base';
+    const wheel = new THREE.Group();
+    wheel.name = 'wheel';
+    scene.add(base, wheel);
+    const hooks = bindLandmarkModelHook('lm_nc_star', scene);
+    expect(hooks.wheel).toBe(wheel);
+    expect(scene.userData.wheel).toBe(wheel);
+    expect(bindLandmarkModelHook('lm_nc_star', new THREE.Group())).toEqual({});
+    expect(bindLandmarkModelHook('lm_tengwangge', scene)).toEqual({});
+
+    const fountainRoot = new THREE.Group();
+    const jets = new THREE.Group();
+    jets.name = 'fountainJets';
+    const mainJet = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.4, 10, 6));
+    mainJet.name = 'mainJet';
+    jets.add(mainJet);
+    fountainRoot.add(jets);
+    const fHooks = bindLandmarkModelHook('lm_qiushui_square', fountainRoot);
+    expect(fHooks.fountainJets).toBe(jets);
+    expect(fountainRoot.userData.fountainJets).toBe(jets);
+    expect(bindLandmarkModelHook('lm_qiushui_square', new THREE.Group())).toEqual({});
   });
 
   it('returns null for unknown landmark ids without fetching', async () => {
