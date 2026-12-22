@@ -5,7 +5,11 @@ import type { CreatorSubmissionView, SuburbanRouteView } from '../game/contentTy
 import { useSessionStore } from '../stores/session';
 
 const store = useSessionStore();
-const emit = defineEmits<{ (e: 'close'): void; (e: 'open-panel', panel: string): void }>();
+const emit = defineEmits<{
+  (e: 'close'): void;
+  (e: 'open-panel', panel: string): void;
+  (e: 'waypoint', target: { x: number; z: number; name: string }): void;
+}>();
 
 type TabId = 'routes' | 'feed' | 'submit';
 const tab = ref<TabId>('routes');
@@ -98,6 +102,37 @@ function payloadText(p: Record<string, unknown>): string {
   if (typeof p.intro === 'string') return p.intro;
   if (Array.isArray(p.palette)) return '配色：' + p.palette.join(' ');
   return JSON.stringify(p);
+}
+
+function resolveRouteTarget(sub: CreatorSubmissionView): { x: number; z: number; name: string } | null {
+  if (sub.kind !== 'route' || !Array.isArray(sub.payload.stops) || !store.content) return null;
+  const stops = sub.payload.stops.map((s) => String(s).trim()).filter(Boolean);
+  const c = store.content;
+  const candidates: { name: string; x: number; z: number }[] = [
+    ...c.landmarks.map((l) => ({ name: l.name, x: l.pos.x, z: l.pos.z })),
+    ...c.streets.map((s) => ({ name: s.name, x: s.pos.x, z: s.pos.z })),
+    ...c.foods.map((f) => ({ name: f.name, x: f.pos.x, z: f.pos.z })),
+    ...c.metro.stations.map((s) => ({ name: s.name, x: s.pos.x, z: s.pos.z })),
+    ...c.night_markets.map((m) => ({ name: m.name, x: m.pos.x, z: m.pos.z })),
+    ...(c.fishing_spots ?? []).map((f) => ({ name: f.name, x: f.pos.x, z: f.pos.z })),
+    ...(c.riddle_spots ?? []).map((r) => ({ name: r.name, x: r.pos.x, z: r.pos.z })),
+  ];
+  for (const raw of stops) {
+    const hit = candidates.find((p) => p.name.includes(raw) || raw.includes(p.name));
+    if (hit) return { x: hit.x, z: hit.z, name: `${sub.title} · ${hit.name}` };
+  }
+  return null;
+}
+
+function navigateRoute(sub: CreatorSubmissionView): void {
+  const target = resolveRouteTarget(sub);
+  if (!target) {
+    store.toast('未匹配到城内已知地标站点', 'info');
+    return;
+  }
+  emit('waypoint', target);
+  emit('close');
+  store.toast(`已开启带路：${target.name}`, 'success');
 }
 
 function buildPayload(): Record<string, unknown> | null {
@@ -211,7 +246,10 @@ onMounted(() => {
               <span class="chip">{{ KIND_LABEL[s.kind] || s.kind }}</span>
             </div>
             <p class="cc-intro">{{ payloadText(s.payload) }}</p>
-            <div class="cc-meta">作者 {{ s.author?.nickname }} · {{ s.author?.resident_no }}</div>
+            <div class="row between" style="align-items: center; gap: 8px; flex-wrap: wrap">
+              <div class="cc-meta">作者 {{ s.author?.nickname }}</div>
+              <button v-if="resolveRouteTarget(s)" class="btn jade sm" @click="navigateRoute(s)">设为带路</button>
+            </div>
           </article>
         </div>
       </template>

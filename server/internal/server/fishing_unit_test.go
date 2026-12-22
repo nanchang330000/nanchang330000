@@ -77,39 +77,34 @@ func TestParseFishingStepsValidation(t *testing.T) {
 		t.Errorf("empty steps = %v, %v; want empty nil error", catches, err)
 	}
 	// Miss entries are skipped, including their fish field.
+	poolCtx := fishingSessionContext{DailyFish: []string{"fish_carp", "fish_crucian"}}
 	catches, err := parseFishingSteps(raw(
 		map[string]any{"fish": "", "quality": "miss"},
 		map[string]any{"fish": "fish_carp", "quality": "good"},
 		map[string]any{"fish": "fish_carp", "quality": "perfect"},
-	), game, fishingSessionContext{})
+	), game, poolCtx)
 	if err != nil {
 		t.Fatalf("valid steps rejected: %v", err)
 	}
 	if len(catches) != 1 || catches[0].Fish != "fish_carp" || catches[0].Count != 2 || catches[0].BestQuality != "perfect" {
 		t.Errorf("aggregated catches = %+v", catches)
 	}
-	// Unknown or missing fish and bad quality are rejected.
+	// Unknown or missing fish, bad quality, and out-of-pool fish are rejected.
 	unknownFish := []struct {
 		name  string
 		steps []json.RawMessage
+		ctx   fishingSessionContext
 	}{
-		{"unknown fish", raw(map[string]any{"fish": "fish_nope", "quality": "ok"})},
-		{"missing fish", raw(map[string]any{"fish": "", "quality": "ok"})},
-		{"bad quality", raw(map[string]any{"fish": "fish_carp", "quality": "great"})},
-		{"daily restriction", raw(map[string]any{"fish": "fish_golden", "quality": "ok"})},
+		{"unknown fish", raw(map[string]any{"fish": "fish_nope", "quality": "ok"}), poolCtx},
+		{"missing fish", raw(map[string]any{"fish": "", "quality": "ok"}), poolCtx},
+		{"bad quality", raw(map[string]any{"fish": "fish_carp", "quality": "great"}), poolCtx},
+		{"daily restriction", raw(map[string]any{"fish": "fish_golden", "quality": "ok"}), poolCtx},
+		{"missing daily context", raw(map[string]any{"fish": "fish_longbarbel", "quality": "ok"}), fishingSessionContext{}},
 	}
 	for _, tc := range unknownFish {
-		ctx := fishingSessionContext{}
-		if tc.name == "daily restriction" {
-			ctx = fishingSessionContext{DailyFish: []string{"fish_carp", "fish_crucian"}}
-		}
-		if _, err := parseFishingSteps(tc.steps, game, ctx); err == nil {
+		if _, err := parseFishingSteps(tc.steps, game, tc.ctx); err == nil {
 			t.Errorf("%s: expected rejection", tc.name)
 		}
-	}
-	// Old sessions without context allow any compendium fish.
-	if _, err := parseFishingSteps(raw(map[string]any{"fish": "fish_longbarbel", "quality": "ok"}), game, fishingSessionContext{}); err != nil {
-		t.Errorf("old session rejected compendium fish: %v", err)
 	}
 }
 

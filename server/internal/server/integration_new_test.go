@@ -1011,6 +1011,31 @@ func TestIntegrationChatChannels(t *testing.T) {
 		}
 		cc.expectNoChat(t, "rate limited message must not broadcast to "+name)
 	}
+
+	// 7. admin chat_enabled=false disables city/nearby channels and DMs across lines.
+	admin := env.newClient(t)
+	r := env.call(t, admin, "POST", "/admin/api/v1/auth/login", map[string]any{"username": "admin", "password": "Admin12345"}, nil)
+	mustStatus(t, "admin login chat toggle", r, 200)
+	r = env.call(t, admin, "PUT", "/admin/api/v1/flags/chat_enabled", map[string]any{"value": false}, nil)
+	mustStatus(t, "disable chat", r, 200)
+	time.Sleep(1600 * time.Millisecond)
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "关聊天测试"})
+	e = a.waitErr(t, "chat disabled city")
+	if e.Code != "chat_disabled" {
+		t.Errorf("chat disabled error = %+v, want chat_disabled", e)
+	}
+	b.expectNoChat(t, "disabled chat must not broadcast")
+	r = env.call(t, clients[0], "POST", "/api/v1/social/messages", map[string]any{"to_id": rids[1], "body": "私信测试"}, nil)
+	if r.status != 403 || r.body["code"] != "chat_disabled" {
+		t.Errorf("dm while chat disabled = %d %s, want 403 chat_disabled", r.status, r.raw)
+	}
+	r = env.call(t, admin, "PUT", "/admin/api/v1/flags/chat_enabled", map[string]any{"value": true}, nil)
+	mustStatus(t, "re-enable chat", r, 200)
+	a.sendRaw(t, env, map[string]any{"t": "chat", "scope": "city", "body": "恢复聊天"})
+	restored := a.waitChat(t, "chat restored echo")
+	if restored.Message.Body != "恢复聊天" {
+		t.Errorf("restored message body = %q, want 恢复聊天", restored.Message.Body)
+	}
 }
 
 func TestIntegrationMaintenance(t *testing.T) {

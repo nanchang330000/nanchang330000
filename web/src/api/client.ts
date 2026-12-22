@@ -96,6 +96,7 @@ export const api = {
   claimCoupon: (id: string) => post<{ coupon_id: string; claimed: boolean; reward: number; wallet: { balance: number } }>(`/passes/coupons/${id}/claim`),
   socialOverview: () => request<SocialOverview>('/social/overview'),
   sendFriendRequest: (resident_no: string) => post<{ status: string; request_id: string }>('/social/friends/requests', { resident_no }),
+  sendFriendRequestById: (resident_id: string) => post<{ status: string; request_id: string }>('/social/friends/requests', { resident_id }),
   respondFriendRequest: (id: string, accept: boolean) => post<{ request_id: string; status: string }>(`/social/friends/requests/${id}/respond`, { accept }),
   deleteFriend: (id: string) => request<void>(`/social/friends/${id}`, { method: 'DELETE' }),
   socialMessages: (withId: string) => request<{ messages: SocialMessage[]; friend: { id: string; nickname: string; resident_no: string; school_name: string; online: boolean } }>(`/social/messages?with=${encodeURIComponent(withId)}`),

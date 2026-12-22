@@ -461,11 +461,23 @@ func (s *Server) flagBool(ctx context.Context, key string) bool {
 	return b
 }
 
+func (s *Server) chatEnabled(ctx context.Context) bool {
+	var raw []byte
+	if err := s.db.QueryRow(ctx, `SELECT value FROM feature_flags WHERE key = 'chat_enabled'`).Scan(&raw); err != nil {
+		return true
+	}
+	var b bool
+	if json.Unmarshal(raw, &b) != nil {
+		return true
+	}
+	return b
+}
+
 func (s *Server) allFlags(ctx context.Context) map[string]bool {
 	out := map[string]bool{
 		"presence_enabled": false, "fountain_event_enabled": false, "flag_ceremony_enabled": false,
 		"fireworks_enabled": false, "invite_required": false, "dignity_mode_enabled": false, "content_safety_api": false,
-		"maintenance_mode": false,
+		"maintenance_mode": false, "chat_enabled": true,
 	}
 	rows, err := s.db.Query(ctx, `SELECT key, value FROM feature_flags`)
 	if err != nil {
@@ -643,11 +655,14 @@ func (s *Server) grantStampTx(ctx context.Context, tx pgx.Tx, rid, stampID, sour
 		return res, err
 	}
 	if count >= len(mvp) {
-		tag, err := tx.Exec(ctx, `UPDATE residents SET title_id = 'title_new_nanchang' WHERE account_id = $1 AND title_id <> 'title_new_nanchang'`, rid)
-		if err != nil {
+		var curTitle string
+		if err := tx.QueryRow(ctx, `SELECT title_id FROM residents WHERE account_id = $1`, rid).Scan(&curTitle); err != nil {
 			return res, err
 		}
-		if tag.RowsAffected() > 0 {
+		if titleRank("title_new_nanchang") > titleRank(curTitle) {
+			if _, err := tx.Exec(ctx, `UPDATE residents SET title_id = 'title_new_nanchang' WHERE account_id = $1`, rid); err != nil {
+				return res, err
+			}
 			s.track(ctx, tx, "title_changed", "", &rid, map[string]any{"title_id": "title_new_nanchang"})
 		}
 	}

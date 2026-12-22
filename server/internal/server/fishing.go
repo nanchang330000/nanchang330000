@@ -96,7 +96,7 @@ func parseFishingSteps(raw []json.RawMessage, game content.Minigame, fctx fishin
 		if !compendium[step.Fish] {
 			return nil, errors.New("未知鱼种")
 		}
-		if len(daily) > 0 && !daily[step.Fish] {
+		if len(daily) == 0 || !daily[step.Fish] {
 			return nil, errors.New("鱼种不在今日鱼情内")
 		}
 		if cur, ok := byFish[step.Fish]; ok {

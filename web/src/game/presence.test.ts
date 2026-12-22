@@ -40,6 +40,9 @@ describe('parsePresenceFrame', () => {
     expect(parsePresenceFrame({ t: 'chat_error', code: 'sensitive' })).toEqual({
       t: 'chat_error', code: 'sensitive', message: '',
     });
+    expect(parsePresenceFrame({ t: 'chat_error', code: 'chat_disabled', message: '聊天功能已暂时关闭' })).toEqual({
+      t: 'chat_error', code: 'chat_disabled', message: '聊天功能已暂时关闭',
+    });
   });
 
   it('parses welcome, peers, event, social and error frames', () => {

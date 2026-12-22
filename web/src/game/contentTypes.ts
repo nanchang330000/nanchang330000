@@ -198,7 +198,7 @@ export interface PassData { passes: TourismPassView[]; coupons: PassCouponView[]
 
 export interface SuburbanRouteView {
   id: string; name: string; destination: string; intro: string; eta: string; reward: number; visited: boolean;
-  question: { prompt: string; options: string[]; answer_index: number };
+  question: { prompt: string; options: string[] };
 }
 export interface CreatorSubmissionView {
   id: string; kind: 'route' | 'shop' | 'uniform' | string; title: string;

@@ -148,7 +148,7 @@ export const useSessionStore = defineStore('session', {
     nickname(state): string { return state.profile ? state.profile.resident.nickname : '南昌游客'; },
     residentNo(state): string { return state.profile ? state.profile.resident.resident_no : '注册后领取'; },
     saveState(state): SaveState | null { return state.profile ? state.profile.save.state : state.guest?.save ?? null; },
-    flags(state): Record<string, boolean> { return state.meta?.flags ?? {}; },
+    flags(state): Record<string, boolean> { return state.latestMeta?.flags ?? state.meta?.flags ?? {}; },
     bestScoreOf(state) {
       return (gameId: string): number => {
         if (state.profile) return state.profile.best_scores[gameId] ?? 0;
