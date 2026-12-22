@@ -95,3 +95,12 @@ python3 scripts/ui_smoke.py http://127.0.0.1:5173
 - 内测开关：服务器 `feature_flags.invite_required=true`；创建可用邀请码（`max_uses=200`，当前已用 0，具体码见交付说明，不入库）；`AuthModal.vue` 仅在开关开启时显示邀请码输入框。
 - 线上验证（发布提交 `ecd69b6`）：`/nanchang330000/`、`/admin/`、`/sw.js`、`/manifest.webmanifest`、`/api/v1/passes`、`/api/v1/league/current`、`/api/v1/suburban/routes` 均 200；旧 `/nanchang333000/` 与 `/nanchang333000/admin/` 301 到新路径；无邀请码注册 409 `invite_invalid`；线上 meta `invite_required=true`；Playwright 访问新路径 3D canvas/HUD 正常、SW scope 正确、0 页面错误 / 0 失败请求。
 - 宣传片：片尾小字与发布文案改为 `oldbird.run/nanchang330000`，成片末尾片尾段已替换并重新验证解码与音量（42.64 秒，平均 -17.7 dB / 峰值 -1.1 dB）。
+
+
+## 后台控制台视觉改版（2026-12-22）
+
+- 重做 `admin/src/App.vue` 与新增 `admin/src/style.css`：夜墨侧栏分组导航（运营总览 / 社区治理 / 城市运营 / 增长与配置 / 系统）、纸色工作区、宋体标题、等宽数据、搜索/筛选胶囊、统一卡片和表格样式。
+- 新增运营总览仪表盘：待办举报、有效注册、首进加载 P50、分享率、最近举报、快捷运营、城市开关与系统脉搏。
+- 玩家详情改为右侧抽屉（档案概览、处置记录与新增处置、存档回滚、最近流水）；举报处理改为品牌化弹窗；全部页签卡片化。
+- 注册登录页改为夜墨赣江 + 纸色登录卡的双栏布局；移动端导航改为横向滚动并修正输入框宽度。
+- 验证：`npx vue-tsc --noEmit`、`npx vite build` 通过；Playwright mock 覆盖登录 + 12 个页签 + 举报弹窗 + 玩家抽屉 + 390px 移动端，13 项页签校验全部通过、0 页面错误、无横向溢出。
