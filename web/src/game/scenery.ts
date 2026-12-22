@@ -296,6 +296,119 @@ export function createWaterLook(): WaterLook {
   return { material, texture: tex };
 }
 
+export interface RiverReflections {
+  group: THREE.Group;
+  applyTimeOfDay(tod: 'day' | 'dusk' | 'night'): void;
+  update(elapsed: number): void;
+  dispose(): void;
+}
+
+function createReflectionBandTexture(colorHex: string): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 64;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, w, h);
+  // Broken horizontal ripple shimmer bands simulating bridge and skyline reflections on Ganjiang River.
+  for (let y = 0; y < h; y += 3) {
+    const t = y / h;
+    const edgeFade = Math.sin(t * Math.PI);
+    const shimmer = 0.25 + 0.75 * h01(y * 17 + 3);
+    const barW = w * (0.35 + 0.65 * edgeFade * shimmer);
+    const xOff = (w - barW) * 0.5 + (h01(y * 13 + 7) - 0.5) * 10;
+    const alpha = Math.pow(edgeFade, 0.75) * (0.18 + 0.45 * shimmer);
+    ctx.fillStyle = colorHex;
+    ctx.globalAlpha = alpha;
+    ctx.fillRect(xOff, y, barW, 2);
+  }
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Lightweight additive water shimmer bands under bridges and key riverfront landmarks (zero extra render pass). */
+export function buildRiverReflections(manifest: Manifest): RiverReflections {
+  const group = new THREE.Group();
+  group.name = 'river_reflections';
+  const mats: THREE.MeshBasicMaterial[] = [];
+  const geos: THREE.BufferGeometry[] = [];
+  const textures: THREE.CanvasTexture[] = [];
+  const baseOpacities: number[] = [];
+
+  const addBand = (x: number, z: number, width: number, length: number, rotY: number, colorHex: string, opacity: number) => {
+    const tex = createReflectionBandTexture(colorHex);
+    if (tex) textures.push(tex);
+    const geo = new THREE.PlaneGeometry(width, length);
+    geo.rotateX(-Math.PI / 2);
+    geos.push(geo);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex ?? undefined,
+      color: tex ? 0xffffff : new THREE.Color(colorHex),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    mats.push(mat);
+    baseOpacities.push(opacity);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, 0.11, z);
+    mesh.rotation.y = rotY;
+    group.add(mesh);
+  };
+
+  for (const b of manifest.bridges) {
+    if (b.kind === 'tunnel') continue;
+    const mx = (b.x1 + b.x2) / 2;
+    const mz = (b.z1 + b.z2) / 2;
+    const dx = b.x2 - b.x1;
+    const dz = b.z2 - b.z1;
+    const span = Math.hypot(dx, dz);
+    const rotY = -Math.atan2(dz, dx);
+    const col = b.id === 'br_bayidaqiao' ? '#ff8b54' : b.id === 'br_chaoyangdaqiao' ? '#ffbd55' : '#ffe29e';
+    // two flanking shimmer ribbons parallel to the bridge span
+    addBand(mx, mz + 24, span * 0.88, 34, rotY, col, 0.56);
+    addBand(mx, mz - 24, span * 0.88, 34, rotY, col, 0.56);
+  }
+
+  // Skyline glow shimmer bands near Honggutan CBD and Tengwangge along the river axis
+  addBand(3050, 2150, 240, 620, 0.18, '#ffd480', 0.44); // Qiushui / Greenland / Tengwangge corridor
+  addBand(3180, 2320, 180, 480, 0.18, '#8ec2ff', 0.36); // CBD cool glass shimmer
+  addBand(2600, 3200, 210, 520, 0.22, '#ff9f66', 0.32); // Mid-river warm glow
+  addBand(2050, 4200, 220, 460, 0.26, '#c89cff', 0.30); // Nanchang Star waterfront
+
+  group.visible = false;
+
+  const applyTimeOfDay = (tod: 'day' | 'dusk' | 'night') => {
+    const mul = tod === 'day' ? 0 : tod === 'dusk' ? 0.36 : 0.85;
+    group.visible = mul > 0;
+    mats.forEach((m, i) => { m.opacity = baseOpacities[i] * mul; });
+  };
+
+  return {
+    group,
+    applyTimeOfDay,
+    update: (elapsed) => {
+      if (!group.visible) return;
+      for (let i = 0; i < textures.length; i++) {
+        textures[i].offset.y = (elapsed * (0.04 + (i % 3) * 0.015)) % 1;
+      }
+    },
+    dispose: () => {
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+      textures.forEach((t) => t.dispose());
+    },
+  };
+}
+
 function coloredTree(parts: { geo: THREE.BufferGeometry; color: number }[]): THREE.BufferGeometry {
   const merged = mergeColored(parts.map((p) => p.geo), parts.map((p) => new THREE.Color(p.color)));
   parts.forEach((p) => p.geo.dispose());

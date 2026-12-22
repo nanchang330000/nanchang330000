@@ -21,11 +21,17 @@ describe('instanced NPC city traffic', () => {
     expect(a.some((c) => c.route.id === 'br_nanchangdaqiao')).toBe(true);
   });
 
-  it('uses five instanced meshes, advances cars over time, and toggles night lights', () => {
+  it('uses six instanced meshes with exposed glass cabins, advances cars, and toggles night lights', () => {
     const traffic = buildCityTraffic(manifest, 64);
     expect(traffic).not.toBeNull();
-    expect(traffic!.group.children.length).toBe(5);
+    expect(traffic!.group.children.length).toBe(6);
     const bodies = traffic!.group.children[0] as any;
+    const cabins = traffic!.group.children[1] as any;
+    bodies.geometry.computeBoundingBox();
+    cabins.geometry.computeBoundingBox();
+    const bodyW = bodies.geometry.boundingBox.max.x - bodies.geometry.boundingBox.min.x;
+    const cabinW = cabins.geometry.boundingBox.max.x - cabins.geometry.boundingBox.min.x;
+    expect(cabinW).toBeGreaterThan(bodyW);
     const heads = traffic!.group.children[3] as any;
     const tails = traffic!.group.children[4] as any;
     expect(heads.visible).toBe(false);

@@ -132,7 +132,7 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   const group = new THREE.Group();
   group.name = 'city_traffic';
 
-  // Sleek extruded sedan silhouette + wheels (5 instanced draw calls total).
+  // Sleek extruded sedan silhouette + exposed glass cabin + wheels + taxi signs (6 instanced draw calls total).
   const profile = new THREE.Shape();
   profile.moveTo(-2.12, 0.28);
   profile.lineTo(-2.15, 0.72);
@@ -150,15 +150,19 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   // Rotate so profile +x (front of car) aligns with +z travel direction.
   bodyGeo.rotateY(-Math.PI / 2);
 
+  // Slightly proud on sides, roof slope, windshield, and rear glass so bevelled body never hides it.
   const cabinShape = new THREE.Shape();
-  cabinShape.moveTo(-1.08, 0.90);
-  cabinShape.lineTo(-0.74, 1.34);
-  cabinShape.lineTo(0.54, 1.34);
-  cabinShape.lineTo(1.04, 0.90);
+  cabinShape.moveTo(-1.21, 0.94);
+  cabinShape.lineTo(-0.83, 1.46);
+  cabinShape.lineTo(0.65, 1.46);
+  cabinShape.lineTo(1.18, 0.94);
   cabinShape.closePath();
-  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, { depth: 1.62, bevelEnabled: false });
-  cabinGeo.translate(0, 0, -0.81);
+  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, { depth: 1.92, bevelEnabled: false });
+  cabinGeo.translate(0, 0, -0.96);
   cabinGeo.rotateY(-Math.PI / 2);
+
+  const taxiSignGeo = new THREE.BoxGeometry(0.46, 0.16, 0.22);
+  taxiSignGeo.translate(0, 1.56, -0.06);
 
   const wheelParts: THREE.BufferGeometry[] = [];
   for (const [wx, wz] of [[-0.86, -1.28], [0.86, -1.28], [-0.86, 1.32], [0.86, 1.32]]) {
@@ -180,6 +184,7 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   const wheelMat = new THREE.MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.85, metalness: 0.08 });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfff0c2, toneMapped: false });
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f, toneMapped: false });
+  const taxiMat = new THREE.MeshBasicMaterial({ color: 0xffdf7a, toneMapped: false });
 
   const n = cars.length;
   const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, n);
@@ -187,6 +192,7 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   const wheels = new THREE.InstancedMesh(wheelGeo, wheelMat, n);
   const heads = new THREE.InstancedMesh(headGeo, headMat, n);
   const tails = new THREE.InstancedMesh(tailGeo, tailMat, n);
+  const taxiSigns = new THREE.InstancedMesh(taxiSignGeo, taxiMat, n);
   bodies.castShadow = true;
   bodies.receiveShadow = true;
   bodies.frustumCulled = false;
@@ -194,6 +200,7 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
   wheels.frustumCulled = false;
   heads.frustumCulled = false;
   tails.frustumCulled = false;
+  taxiSigns.frustumCulled = false;
 
   const col = new THREE.Color();
   cars.forEach((car, i) => {
@@ -204,9 +211,10 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
 
   heads.visible = false;
   tails.visible = false;
-  group.add(bodies, cabins, wheels, heads, tails);
+  group.add(bodies, cabins, wheels, heads, tails, taxiSigns);
 
   const mat = new THREE.Matrix4();
+  const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const eul = new THREE.Euler();
@@ -232,12 +240,14 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
       bodies.setMatrixAt(i, mat);
       cabins.setMatrixAt(i, mat);
       wheels.setMatrixAt(i, mat);
+      taxiSigns.setMatrixAt(i, car.color === 0xd8b24a || car.color === 0x2b6e5e ? mat : zeroMat);
       if (heads.visible) heads.setMatrixAt(i, mat);
       if (tails.visible) tails.setMatrixAt(i, mat);
     }
     bodies.instanceMatrix.needsUpdate = true;
     cabins.instanceMatrix.needsUpdate = true;
     wheels.instanceMatrix.needsUpdate = true;
+    taxiSigns.instanceMatrix.needsUpdate = true;
     if (heads.visible) heads.instanceMatrix.needsUpdate = true;
     if (tails.visible) tails.instanceMatrix.needsUpdate = true;
   };
@@ -259,11 +269,13 @@ export function buildCityTraffic(manifest: Manifest, maxCars = 92): CityTraffic 
       bodyGeo.dispose();
       cabinGeo.dispose();
       wheelGeo.dispose();
+      taxiSignGeo.dispose();
       headGeo.dispose();
       tailGeo.dispose();
       bodyMat.dispose();
       cabinMat.dispose();
       wheelMat.dispose();
+      taxiMat.dispose();
       headMat.dispose();
       tailMat.dispose();
     },

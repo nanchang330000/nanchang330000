@@ -62,6 +62,7 @@ const ui = reactive({
   panel: '' as string,
   payload: null as Record<string, unknown> | null,
   hudHidden: false,
+  firstPerson: false,
   prompt: null as PromptInfo | null,
   minimap: { x: 0, z: 0, yaw: 0 } as MinimapState,
   dignity: null as DignityZone | null,
@@ -310,19 +311,29 @@ async function submitReport(): Promise<void> {
   }
 }
 
+function cycleTimeOfDay(): void {
+  const next = nextTimeOfDay(normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
+  store.updateSave((s) => { s.settings = { ...s.settings, timeOfDay: next }; });
+  engine.value?.setTimeOfDay(next);
+  store.toast(`时段已切换：${TIME_OF_DAY_LABELS[next]}`, 'info');
+}
+function toggleCameraView(): void {
+  if (!engine.value) return;
+  const fp = engine.value.toggleFirstPerson();
+  ui.firstPerson = fp;
+  store.toast(fp ? '已切换：第一人称视角（按 K 返回）' : '已切换：第三人称视角', 'info');
+}
+const currentTod = computed(() => normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
+
 function onKeyDownGlobal(e: KeyboardEvent): void {
   const target = e.target as HTMLElement | null;
   if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
   if (e.code === 'KeyO' && !ui.panel && engine.value) {
-    const next = nextTimeOfDay(normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
-    store.updateSave((s) => { s.settings = { ...s.settings, timeOfDay: next }; });
-    engine.value.setTimeOfDay(next);
-    store.toast(`时段已切换：${TIME_OF_DAY_LABELS[next]}`, 'info');
+    cycleTimeOfDay();
     return;
   }
   if (e.code === 'KeyK' && !ui.panel && engine.value) {
-    const fp = engine.value.toggleFirstPerson();
-    store.toast(fp ? '已切换：第一人称视角（按 K 返回）' : '已切换：第三人称视角', 'info');
+    toggleCameraView();
     return;
   }
   if (e.code !== 'Escape' || !ui.panel) return;
@@ -445,8 +456,11 @@ async function startEngine(): Promise<void> {
     openPanel,
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
     setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
-    setTimeOfDay: (tod: 'day' | 'dusk' | 'night') => eng.setTimeOfDay(tod),
-    setFirstPerson: (flag: boolean) => eng.setFirstPerson(flag),
+    setTimeOfDay: (tod: 'day' | 'dusk' | 'night') => {
+      store.updateSave((s) => { s.settings = { ...s.settings, timeOfDay: tod }; });
+      eng.setTimeOfDay(tod);
+    },
+    setFirstPerson: (flag: boolean) => { ui.firstPerson = flag; eng.setFirstPerson(flag); },
     callVehicle: () => eng.toggleVehicle(),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
@@ -564,6 +578,20 @@ window.addEventListener('beforeunload', handleUnload);
         >
           <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :waypoint="ui.waypoint" :size="182" />
           <span class="compass">N</span>
+        </div>
+        <div class="hud-quickbar">
+          <button class="quick-pill" type="button" :title="'切换时段（快捷键 O）'" @click="cycleTimeOfDay()">
+            <svg v-if="currentTod === 'day'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            <svg v-else-if="currentTod === 'dusk'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M4.9 8.9l2.1 2.1M19.1 8.9 17 11M2 17h20M7 17a5 5 0 0 1 10 0"/></svg>
+            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+            <span>{{ TIME_OF_DAY_LABELS[currentTod] }}</span>
+            <kbd>O</kbd>
+          </button>
+          <button class="quick-pill" type="button" :class="{ active: ui.firstPerson }" :title="'切换第一/第三人称（快捷键 K）'" @click="toggleCameraView()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>
+            <span>{{ ui.firstPerson ? '第一人称' : '第三人称' }}</span>
+            <kbd>K</kbd>
+          </button>
         </div>
       </div>
 
