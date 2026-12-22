@@ -157,6 +157,14 @@ def stitch_rings(members: list[dict]) -> list[list[tuple[float, float]]]:
     return rings
 
 
+def _num(text: object, hi: float = 500.0) -> float | None:
+    try:
+        v = float("".join(c for c in str(text) if c.isdigit() or c == "."))
+    except ValueError:
+        return None
+    return v if 0.5 <= v <= hi else None
+
+
 def fetch_buildings() -> list[dict]:
     query = f'[out:json][timeout:150];way["building"]({BBOX_STR});out geom;'
     doc = overpass(query)
@@ -170,17 +178,32 @@ def fetch_buildings() -> list[dict]:
         ring = [[r5(p["lon"]), r5(p["lat"])] for p in geom if p and "lon" in p and "lat" in p]
         if len(ring) < 4:
             continue
+        # Keep the tags the modeling pipeline uses to reference real buildings:
+        # footprint ring, type, real height/levels, name (style cue), roof hints.
         entry: dict = {"id": el["id"], "type": btype, "ring": ring}
-        if "height" in tags:
-            try:
-                entry["height"] = float("".join(c for c in str(tags["height"]) if c.isdigit() or c == "."))
-            except ValueError:
-                pass
+        height = _num(tags.get("height"))
+        if height is not None:
+            entry["height"] = height
         if "building:levels" in tags:
             try:
                 entry["levels"] = int(float(str(tags["building:levels"]).strip()))
             except ValueError:
                 pass
+        min_height = _num(tags.get("min_height"), 200.0)
+        if min_height is not None:
+            entry["min_height"] = min_height
+        name = str(tags.get("name", "")).strip()
+        if name:
+            entry["name"] = name[:80]
+        roof_shape = str(tags.get("roof:shape", "")).strip()
+        if roof_shape:
+            entry["roof_shape"] = roof_shape[:24]
+        roof_levels = _num(tags.get("roof:levels"), 20.0)
+        if roof_levels is not None:
+            entry["roof_levels"] = int(roof_levels)
+        roof_height = _num(tags.get("roof:height"), 60.0)
+        if roof_height is not None:
+            entry["roof_height"] = roof_height
         out.append(entry)
     return out
 

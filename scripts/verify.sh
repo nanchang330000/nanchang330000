@@ -4,6 +4,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 echo "== verify-content"
 python3 scripts/verify-content.py
+echo "== pipeline unit tests"
+python3 -m unittest discover -s pipeline -p 'test_*.py'
+if [[ -f world-build/manifest.json ]]; then
+  echo "== verify-world"
+  python3 scripts/verify-world.py
+else
+  echo "== verify-world skipped (world-build/ not present; run make world)"
+fi
 echo "== verify_openapi"
 python3 scripts/verify_openapi.py
 echo "== gofmt"

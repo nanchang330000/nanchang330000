@@ -69,7 +69,13 @@ export interface LeaderboardData {
   alumni: LeaderboardBoard<LeaderboardAlumniEntry>;
 }
 
-export interface TileBuilding { x: number; z: number; w: number; d: number; h: number; yaw?: number }
+export interface TileBuilding {
+  /** World-space oriented bounding box: collision, fallback rendering, tree clearance. */
+  x: number; z: number; w: number; d: number; h: number; yaw?: number;
+  /** Model metadata from pipeline/world_model.py (schema 2); GLB is the primary renderer. */
+  id?: number; floors?: number; style?: string; roof?: string;
+  foot?: [number, number][]; ground?: boolean; tower?: boolean; spire?: boolean;
+}
 export interface TileDoc { id: string; col: number; row: number; buildings: TileBuilding[] }
 export interface Road { class: string; width: number; points: [number, number][]; crossing_id?: string }
 export interface Bridge { id: string; name: string; kind: string; stamp_id: string; x1: number; z1: number; x2: number; z2: number; half_width: number }

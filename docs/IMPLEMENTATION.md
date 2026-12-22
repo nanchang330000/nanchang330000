@@ -2,6 +2,28 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 建筑建模升级（2026-12-22）
+
+问题：旧版将 9,202 条 OSM 轮廓压成最小外接矩形并由 `glb_writer.py` 挤出单一盒体（约 10 三角面/栋），12 个地标为少量原始几何体拼装，且缺少模型质量门禁。
+
+根因（Shift Left）：
+1. 抓取层丢弃 `name`/屋顶等标签，无法引用真实建筑差异；
+2. 生成层以 `oriented_box` 替代真实轮廓，L/U/凹形建筑全部塌成盒子；
+3. 表现层只有单一 64×64 立面贴图、平屋顶、无细部与退台；
+4. 校验层只检查内容 ID，没有能拦截“退化为盒子”的自动门禁。
+
+修复：
+- 数据契约：`fetch_osm.py` 增补 `name`/`min_height`/`roof_shape`/`roof_levels`/`roof_height`；新增 `pipeline/world_model.py`（轮廓清洗/简化/自交回落、按 OSM 高度与层数优先的确定性南昌形态高度模型、名称关键词分类、立面风格与屋型选择、凸性判断）。
+- 几何：`glb_writer.py` 重写为真实轮廓挤出 + Ear clipping 屋顶 + 逐瓦片立面图集（旧城/灰泥/住宅/高层/玻璃幕墙/石材办公/红砖/公共/工业/文保 + 底层商铺带）+ 屋型（女儿墙、檐口、双坡、四坡、锯齿、塔楼退台冠部与桅杆）+ 屋顶细部（楼梯间、水箱、太阳能板、机械层、航标灯）+ 入口雨棚；墙/屋顶细部两个 primitive，法线与顶点色用归一化字节压缩，Draco 压缩。
+- 地标：`web/src/game/landmarks.ts` 12 处地标按真实建筑重做（曲面翘角屋顶、拱券、柱廊、马头墙、60 轿厢 160 m 摩天轮、303 m 双子塔等），并用 `mergeStatic` 按材质合并静态网格；保留喷泉 `fountainJets/mainJet` 与摩天轮 `wheel` 动画钩子，同时把摩天轮乘坐镜头半径由 44 m 调整到 82 m 匹配 160 m 轮体。
+- 门禁前置：新增 `pipeline/test_world_model.py`（17 项单测）与 `scripts/verify-world.py`（轮廓保留率、非矩形比例、坡屋顶/塔楼/风格/屋型分布、真实高度标签数、每栋三角面密度、GLB 结构与三角面/预算核对）；接入 `make world`、`make verify-world` 与 `scripts/verify.sh`；新增 `scripts/render_world.py` 视觉回归渲染工具与根目录 `AGENTS.md` 建模契约。
+
+验证结果（本机，2026-12-22）：
+- `python3 pipeline/build_world.py`（Draco 89/89 瓦片）：`world_version=aca5c9862240`、`content_version=576f81d4f967`；9,082 栋（轮廓保留 9,073 / OBB 回落 9，非矩形 23.3%，坡屋顶 8.9%，塔楼 16.5%，10 种立面风格、7 种屋型，真实 OSM 高度/层数 325 栋）；总三角面 1,450,370（约 160/栋，旧版约 10/栋），单瓦片最大 52,832 / 150,000；GLB 合计 6.60 MB（Draco），JSON 瓦片约 2.12 MB，每瓦片 1 张贴图（最大 6.2 KB，全量 0.36 MB）；`verify-world.py` 通过。
+- `python3 -m unittest discover -s pipeline -p 'test_*.py'`：17 项通过。
+- `web`：`vue-tsc --noEmit` 通过；`npm run test`（24 项 Vitest）通过；`npm run build` 通过；`node scripts/budget-check.mjs` 通过；`python3 scripts/verify-content.py` 通过（ids=141, pois=60）。
+- 视觉核对：`scripts/render_world.py` 渲染 t_5_4 / t_7_4 / t_2_2 三个瓦片与 12 个地标（改前基线 `/tmp/nc-before/`），确认真实轮廓、坡屋顶、屋顶设备、商铺底层、玻璃幕墙塔楼与地标原型辨识度。
+
 ## 模块对照
 
 | 方案模块 | 实现位置 | 验证方式 | 状态 |

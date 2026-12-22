@@ -50,7 +50,7 @@ server/       Go 1.24 全栈单体（Gin、coder/websocket、pgx、PostgreSQL 15
               cmd/server（serve / migrate up / healthcheck）、cmd/loadtest（压测工具）、internal/{config,content,server}、migrations
 api/          OpenAPI 3.1 契约；scripts/verify_openapi.py 校验与 router.go 一致
 pipeline/     Python 城市数据管线：fetch_osm.py 抓取并紧凑化 OSM（pipeline/data/，ODbL）→ apply_places.py 对齐内容坐标 →
-              glb_writer.py 写出 GLB 瓦片并做 Draco 压缩；build_world.py 生成 world-build/（manifest + 11×9 瓦片 + 带版本的内容包）；make_voice_audio.py 生成占位语音
+              world_model.py 做建筑分类/高度/轮廓建模，glb_writer.py 生成真实轮廓挤出、立面图集、屋型与屋顶细节的 GLB 瓦片并做 Draco 压缩；build_world.py 生成 world-build/（manifest + 11×9 瓦片 + 带版本的内容包）；make_voice_audio.py 生成占位语音；scripts/verify-world.py 为建模质量门禁
 content/      content.json（地标、街区、美食、15 套高校校服、方言字幕与音频、任务、活动、游船航线、庄重区、经济数值；坐标基于 OSM 锚点）
 deploy/       docker compose（本地 / 开发 / 测试 / 生产 / oldbird 宿主机 Nginx 方案）、Dockerfile、Caddyfile、Nginx 子路径配置、部署与备份脚本
 scripts/      verify-content、verify_openapi、budget-check、api_flow、verify.sh、test-integration.sh、ui_smoke.py、publish-launch.sh
@@ -64,7 +64,7 @@ world-build/  管线产物（gitignore，由 make world 生成）
 
 - 后端按业务域分文件（platform、player、gameplay、minigame、leaderboard、transit、events、safety、admin、analytics、presence），编译为一个 distroless 二进制（约 20 MB）。小游戏按 `game_id` 读取内容包配置（`mg_breakfast` 过早摊、`mg_stall` 夜市摆摊），热点时段倍率由服务端按北京时间判定并向下取整；游船、活动到场与母校打卡均为幂等服务端结算。
 - 存档 `player_saves.state` 为 JSONB，带 revision 乐观锁；所有权字段由服务端写入；钱包流水按幂等键去重；15 位居民号 = 6 位区划码 + 2 位年份 + 3 位年内天数 + 3 位当日序号 + Luhn 校验位（每区每日 1,000 个，9 个区县码合计 9,000）。
-- 前端 800 米瓦片流式加载（11×9 瓦片）、OSM 真实建筑以 GLB + Draco 瓦片经 GLTFLoader 渲染（JSON 瓦片保留作碰撞与回退）、画质低/中/高/自动四档按像素比、雾距与行道树调节并在自动档按帧率升降、程序化地标（滕王阁、八一大桥、秋水广场喷泉、南昌之星摩天轮等 12 处）与夜市摊位灯笼模型、游船码头与游船模型、周末烟花粒子、OBB 碰撞、13 组键位、三种离线 PNG 分享图（居民证、护照盖章页、滕王阁明信片）、Web Audio 语音播放（地铁报站、游船讲解、过早摊与夜市摆摊结算、滕王阁答对、喷泉预告、升旗观礼、设置页 24 条试听）。
+- 前端 800 米瓦片流式加载（11×9 瓦片）、OSM 真实建筑按真实轮廓挤出并生成坡/四坡/女儿墙/塔楼冠部等屋型、屋顶水箱与太阳能板等细节、底层商铺带与每瓦片立面图集（GLB + Draco 经 GLTFLoader 渲染；JSON 瓦片保留作 OBB 碰撞与回退）、画质低/中/高/自动四档按像素比、雾距与行道树调节并在自动档按帧率升降、参考真实建筑的程序化地标（滕王阁、绳金塔、绿地 303 双子塔、南昌之星 160 m 摩天轮、秋水广场喷泉、八一起义纪念塔与纪念馆、万寿宫街区、江西省博物馆/美术馆、佑民寺、中山路骑楼、八一大桥等 12 处）与夜市摊位灯笼模型、游船码头与游船模型、周末烟花粒子、OBB 碰撞、13 组键位、三种离线 PNG 分享图（居民证、护照盖章页、滕王阁明信片）、Web Audio 语音播放（地铁报站、游船讲解、过早摊与夜市摆摊结算、滕王阁答对、喷泉预告、升旗观礼、设置页 24 条试听）。
 - 第一版本宣传片：[`promo/`](promo/README.md) → [`promo/output/nanchang-v1-promo.mp4`](promo/output/nanchang-v1-promo.mp4)（1080p / 42.6 秒，真实游戏录制 + 原创配乐，可一条命令重跑生成）。
 - 界面视觉：加载页为深色夜色洪城地图加居中加载进度环（大号百分比、阶段进度条、四阶段状态与转场小贴士，接入真实加载阶段），区别于中转页的纸色落霞天际线；HUD 为品牌锁定区、进度段任务卡、图标停靠栏与纸张/朱金/青绿设计系统，面板与 toast 使用 160–240 ms 缓出过渡并尊重 reduced-motion；3D 场景为黄昏天空穹顶、暖光、带窗格与屋顶的立面、行道树、动态赣江水面与人物投影。
 - PWA 离线壳：`web/public/manifest.webmanifest`、`web/public/sw.js` 与 `web/public/icons/`；生产构建注册 service worker，导航请求网络优先回退缓存 `index.html`，同源静态资源 stale-while-revalidate，不缓存 `/api/` 与 `/ws/`；支持默认 `/` 与 `VITE_PUBLIC_BASE` 子路径；`make verify-pwa` 用 Playwright 对两种构建做离线重载、深链接回退与缓存隔离校验。

@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Unit tests for the building modeling pipeline (stdlib unittest).
+
+Run: python3 -m unittest discover -s pipeline -p 'test_*.py'
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "pipeline") not in sys.path:
+    sys.path.insert(0, str(ROOT / "pipeline"))
+
+import glb_writer  # noqa: E402
+import world_model as wm  # noqa: E402
+
+
+L_SHAPE = [(0.0, 0.0), (20.0, 0.0), (20.0, 8.0), (8.0, 8.0), (8.0, 20.0), (0.0, 20.0)]
+
+
+class FootprintTests(unittest.TestCase):
+    def test_clean_ring_orients_and_drops_noise(self):
+        raw = [(0, 0), (0.02, 0.01), (10, 0), (10, 5), (10, 10), (0, 10), (0, 0)]
+        ring = wm.clean_ring(raw)
+        self.assertLess(wm.signed_area(ring), 0)
+        self.assertEqual(len(ring), 4)
+        self.assertAlmostEqual(wm.polygon_area(ring), 100.0, delta=0.3)
+
+    def test_l_shape_preserved_not_collapsed_to_box(self):
+        ring = wm.footprint_ring(L_SHAPE)
+        self.assertEqual(len(ring), 6)
+        self.assertAlmostEqual(wm.polygon_area(ring), 20 * 8 + 8 * 12, delta=0.1)
+        cx, cz, w, d, _ = wm.oriented_box(ring)
+        self.assertGreater(w * d, wm.polygon_area(ring) * 1.4)
+
+    def test_self_intersection_rejected(self):
+        bowtie = [(0, 0), (10, 10), (10, 0), (0, 10)]
+        self.assertEqual(wm.footprint_ring(bowtie), [])
+
+    def test_simplify_keeps_corners_removes_midpoints(self):
+        pts = [(0, 0), (0, 5), (0, 10), (5, 10), (10, 10), (10, 0)]
+        ring = wm.simplify_ring(wm.clean_ring(pts), tol=0.2)
+        self.assertEqual(len(ring), 4)
+
+    def test_obb_ring_matches_box_dimensions(self):
+        ring = wm.obb_ring(100.0, 200.0, 24.0, 12.0, 0.4)
+        self.assertLess(wm.signed_area(ring), 0)
+        self.assertAlmostEqual(wm.polygon_area(ring), 24.0 * 12.0, delta=0.01)
+        cx, cz, w, d, yaw = wm.oriented_box(ring)
+        self.assertAlmostEqual(cx, 100.0, delta=0.2)
+        self.assertAlmostEqual(cz, 200.0, delta=0.2)
+        self.assertAlmostEqual(w * d, 24.0 * 12.0, delta=0.5)
+        self.assertAlmostEqual(sorted((w, d))[0], 12.0, delta=0.05)
+        self.assertAlmostEqual(sorted((w, d))[1], 24.0, delta=0.05)
+        self.assertTrue(min(abs(abs(yaw) - 0.4), abs(abs(yaw) - (math.pi / 2 - 0.4))) < 0.01)
+
+
+class ModelTests(unittest.TestCase):
+    def test_real_osm_height_and_levels_win(self):
+        h, floors, src = wm.estimate_height({"id": 1, "height": 88.0}, "commercial", 500, 4000, 3500)
+        self.assertEqual((h, src), (88.0, "height"))
+        h, floors, src = wm.estimate_height({"id": 2, "levels": 12}, "residential", 500, 4000, 3500)
+        self.assertEqual(src, "levels")
+        self.assertEqual(floors, 12)
+        self.assertAlmostEqual(h, 36.0)
+
+    def test_west_bank_towers_taller_than_old_town(self):
+        # Same building kind/area, different position in Nanchang.
+        b = {"id": 4242, "type": "apartments"}
+        west, _, src = wm.estimate_height(b, "apartments", 420, 1500, 1700)
+        self.assertEqual(src, "estimate")
+        east, _, _ = wm.estimate_height(b, "apartments", 420, 5900, 3600)
+        self.assertGreater(west, east)
+        self.assertGreaterEqual(west, 55.0)
+
+    def test_name_keywords_refine_bare_building_classification(self):
+        ring = wm.footprint_ring([(0, 0), (40, 0), (40, 20), (0, 20)])
+        b = {"id": 7, "type": "yes", "name": "洪城国际大厦"}
+        spec = wm.model_building(b, ring, wm.polygon_area(ring), 20, 10, 40, 20, 0.0)
+        self.assertEqual(spec.kind, "commercial")
+        self.assertIn(spec.style, ("glass", "office_stone"))
+
+    def test_deep_concave_footprint_gets_parapet_not_fan_roof(self):
+        u_shape = [(0, 0), (30, 0), (30, 24), (22, 24), (22, 8), (8, 8), (8, 24), (0, 24)]
+        ring = wm.footprint_ring(u_shape)
+        b = {"id": 99, "type": "yes"}
+        spec = wm.model_building(b, ring, wm.polygon_area(ring), 15, 12, 30, 24, 0.0)
+        self.assertNotIn(spec.roof, ("hip", "gable", "sawtooth"))
+
+    def test_model_is_deterministic(self):
+        ring = wm.footprint_ring([(0, 0), (18, 0), (18, 11), (0, 11)])
+        b = {"id": 55, "type": "residential"}
+        a = wm.model_building(b, ring, wm.polygon_area(ring), 9, 5.5, 18, 11, 0.0)
+        c = wm.model_building(b, ring, wm.polygon_area(ring), 9, 5.5, 18, 11, 0.0)
+        self.assertEqual(a, c)
+
+
+class TriangulationTests(unittest.TestCase):
+    def test_concave_triangles_cover_polygon_area_facing_up(self):
+        ring = wm.footprint_ring(L_SHAPE)
+        tris = glb_writer.triangulate(ring)
+        self.assertEqual(len(tris), len(ring) - 2)
+        area = 0.0
+        for a, b, c in tris:
+            cross_z = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            self.assertLess(cross_z, 0, "triangle must face +y for area<0 ring")
+            area += abs(cross_z) / 2
+        self.assertAlmostEqual(area, wm.polygon_area(ring), delta=0.01)
+
+
+class RoofGeometryTests(unittest.TestCase):
+    def test_hip_roof_bounds_and_normals(self):
+        b = {"x": 0.0, "z": 0.0, "w": 40.0, "d": 24.0, "yaw": 0.0}
+        ring = wm.obb_ring(0.0, 0.0, 40.0, 24.0, 0.0)
+        mesh = glb_writer._Mesh()
+        glb_writer._emit_hip_roof(mesh, ring, b, 10.0, 17.0, (0.2, 0.4, 0.3))
+        pos = [tuple(mesh.s_pos[i:i + 3]) for i in range(0, len(mesh.s_pos), 3)]
+        self.assertGreaterEqual(len(pos), 18)
+        xs = [p[0] for p in pos]
+        ys = [p[1] for p in pos]
+        self.assertAlmostEqual(max(xs) - min(xs), 40.0 + 0.9, delta=0.5)
+        self.assertAlmostEqual(max(ys), 17.0, delta=0.01)
+        corner_y = max(p[1] for p in pos if abs(p[0]) > 19.5 and abs(p[2]) > 11.5)
+        self.assertAlmostEqual(corner_y, 10.0, delta=0.11)
+        self.assertEqual(len(mesh.s_nor), len(mesh.s_pos))
+        self.assertGreater(len(mesh.s_idx), 0)
+
+
+def _parse_glb(glb: bytes) -> dict:
+    magic, version, total = struct.unpack_from("<III", glb, 0)
+    assert magic == 0x46546C67 and version == 2 and total == len(glb)
+    json_len, json_type = struct.unpack_from("<II", glb, 12)
+    assert json_type == 0x4E4F534A
+    return json.loads(glb[20:20 + json_len].decode("utf-8"))
+
+
+class TileGlbTests(unittest.TestCase):
+    def _sample_buildings(self):
+        specs = [
+            {"id": 1, "x": 100.0, "z": 100.0, "w": 20.0, "d": 12.0, "h": 18.0, "yaw": 0.0,
+             "floors": 6, "style": "residential", "roof": "parapet", "ground": True,
+             "foot": wm.obb_ring(100.0, 100.0, 20.0, 12.0, 0.0)},
+            {"id": 2, "x": 160.0, "z": 120.0, "w": 40.0, "d": 14.0, "h": 82.0, "yaw": 0.3,
+             "floors": 26, "style": "highrise", "roof": "mech", "tower": True,
+             "foot": wm.obb_ring(160.0, 120.0, 40.0, 14.0, 0.3)},
+            {"id": 3, "x": 220.0, "z": 160.0, "w": 16.0, "d": 10.0, "h": 7.0, "yaw": 0.0,
+             "floors": 2, "style": "oldtown", "roof": "gable",
+             "foot": wm.obb_ring(220.0, 160.0, 16.0, 10.0, 0.0)},
+            {"id": 4, "x": 260.0, "z": 100.0, "w": 22.0, "d": 18.0, "h": 40.0, "yaw": 0.1,
+             "floors": 9, "style": "glass", "roof": "crown", "tower": True, "spire": True,
+             "foot": wm.obb_ring(260.0, 100.0, 22.0, 18.0, 0.1)},
+        ]
+        for s in specs:
+            s["foot"] = [[round(x, 1), round(z, 1)] for x, z in s["foot"]]
+        return specs
+
+    def test_glb_has_walls_roof_primitives_and_details(self):
+        glb, stats = glb_writer.build_tile_glb("t_test", self._sample_buildings())
+        self.assertIsNotNone(glb)
+        doc = _parse_glb(glb)
+        self.assertEqual(len(doc["meshes"][0]["primitives"]), 2)
+        self.assertLessEqual(len(doc.get("images", [])), 2)
+        self.assertGreater(stats["triangles"], 400)  # boxes-only would be ~40
+        self.assertEqual(stats["buildings"], 4)
+        for prim in doc["meshes"][0]["primitives"]:
+            attrs = prim["attributes"]
+            self.assertIn("NORMAL", attrs)
+            self.assertIn("COLOR_0", attrs)
+        self.assertIn("TEXCOORD_0", doc["meshes"][0]["primitives"][0]["attributes"])
+        # normals are unit-length normalized bytes -> decoded within tolerance
+        self.assertEqual(doc["accessors"][doc["meshes"][0]["primitives"][0]["attributes"]["NORMAL"]]["componentType"], 5120)
+
+    def test_glb_is_deterministic(self):
+        b1 = self._sample_buildings()
+        b2 = self._sample_buildings()
+        g1, s1 = glb_writer.build_tile_glb("t_test", b1)
+        g2, s2 = glb_writer.build_tile_glb("t_test", b2)
+        self.assertEqual(g1, g2)
+        self.assertEqual(s1, s2)
+
+    def test_all_styles_and_roofs_build_without_errors(self):
+        styles = list(wm.FACADE_STYLES)
+        roofs = ["parapet", "cornice", "gable", "hip", "sawtooth", "mech", "crown"]
+        buildings = []
+        for i, style in enumerate(styles):
+            roof = roofs[i % len(roofs)]
+            cx = 60.0 + (i % 4) * 50.0
+            cz = 60.0 + (i // 4) * 50.0
+            spec = wm.model_building({"id": 100 + i, "type": "yes"}, wm.obb_ring(cx, cz, 18, 12, 0.2),
+                                     216.0, cx, cz, 18, 12, 0.2)
+            buildings.append({
+                "id": 100 + i, "x": cx, "z": cz, "w": 18.0, "d": 12.0, "h": spec.h, "yaw": 0.2,
+                "floors": spec.floors, "style": style, "roof": roof,
+                "foot": [[round(x, 1), round(z, 1)] for x, z in wm.obb_ring(cx, cz, 18, 12, 0.2)],
+            })
+        glb, stats = glb_writer.build_tile_glb("t_styles", buildings)
+        self.assertIsNotNone(glb)
+        self.assertEqual(stats["buildings"], len(styles))
+        self.assertGreater(stats["triangles"], len(styles) * 40)
+        for b in buildings:
+            for x, z in b["foot"]:
+                self.assertTrue(math.isfinite(x) and math.isfinite(z))
+
+    def test_atlas_only_contains_requested_cells(self):
+        png, mapping, cols, rows = glb_writer.facade_atlas_png(["glass", "residential"])
+        self.assertTrue(png.startswith(b"\x89PNG"))
+        self.assertEqual(set(mapping), {"glass", "residential"})
+        self.assertEqual(cols, 4)
+        self.assertEqual(rows, 1)
+
+    def test_empty_tile_returns_none(self):
+        glb, stats = glb_writer.build_tile_glb("t_empty", [])
+        self.assertIsNone(glb)
+        self.assertEqual(stats["buildings"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

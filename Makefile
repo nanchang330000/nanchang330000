@@ -21,7 +21,8 @@ help:
 	@echo "  make api              校验 router.go 与 api/openapi.yaml 一致"
 	@echo "  make verify           容器内一条龙校验（内容、契约、单测、构建、体积门禁）"
 	@echo "  make verify-pwa       宿主机验证 PWA 离线壳（默认 base 与子路径构建，Playwright）"
-	@echo "  make world            容器内重建世界包 world-build/"
+	@echo "  make world            容器内重建世界包 world-build/ 并校验模型质量门禁"
+	@echo "  make verify-world     宿主机校验 world-build/ 建筑建模质量（轮廓/屋型/细节/预算）"
 	@echo "  make images           构建 api / gateway 镜像 (dev 标签)"
 	@echo "  make deploy ENV=beta TAG=<sha>  服务器部署并自动回滚"
 	@echo "  make launch-publish   把 launch/ 中转页推到 GitHub Pages（nanchang330000.com）"
@@ -82,6 +83,10 @@ budget-check:
 
 world:
 	$(TOOLS) python3 pipeline/build_world.py
+	$(TOOLS) python3 scripts/verify-world.py
+
+verify-world:
+	python3 scripts/verify-world.py
 
 images:
 	$(COMPOSE) build api gateway

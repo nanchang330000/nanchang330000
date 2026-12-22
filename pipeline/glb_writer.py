@@ -1,11 +1,16 @@
-"""Minimal glTF 2.0 binary (GLB) writer for 网上南昌 building tiles.
+"""glTF 2.0 (GLB) builder for 网上南昌 building tiles.
 
-Each tile becomes one mesh with two primitives:
-  walls  - facade material (embedded 64x64 PNG window cell, tiled by UV) tinted by COLOR_0
-  roofs  - flat roof material tinted by COLOR_0 (warm grey from the building tint)
+Each OSM building becomes an architectural model instead of a bounding box:
+  - walls follow the real footprint polygon (L/U/courtyard shapes survive),
+  - facade windows/shopfronts come from a per-tile generated facade atlas,
+  - roofs are gable / hip / sawtooth / parapet / crown with rooftop details
+    (stair cores, water tanks, solar heaters, mechanical rooms, spires).
 
-No third-party dependencies. Palette mirrors BUILDING_TINTS in
-web/src/game/scenery.ts; keep both lists in sync.
+Two primitives per tile:
+  walls - textured facade atlas, tinted per building via COLOR_0
+  solid - roofs, parapets, trim, rooftop and entrance details via COLOR_0
+
+No third-party dependencies. Deterministic: same input tiles -> same bytes.
 """
 from __future__ import annotations
 
@@ -14,24 +19,41 @@ import math
 import struct
 import zlib
 
-PALETTE = [
-    0xF3EAD9, 0xE9DCC6, 0xDCCBB3, 0xD3DADD, 0xE8D6C8, 0xD6C4AE,
-    0xF5ECDC, 0xCDD7D1, 0xE4CBBB, 0xDFCAA9, 0xE6DCCB, 0xCFC6B5,
+import world_model as wm
+
+CELL_PX = 128
+ATLAS_COLS = 4
+BAYS_PER_CELL = 4
+FLOORS_PER_CELL = 2
+CHUNK_W = 15.2          # metres covered by one atlas cell horizontally (4 bays)
+GROUND_H = 4.2          # ground-floor shopfront band height
+PARAPET_H = 0.9
+
+STYLE_CELL_ORDER = [
+    "oldtown", "stucco", "residential", "highrise", "glass",
+    "office_stone", "brick", "public", "industrial", "heritage", "shopfront",
 ]
-CELL_M = 3.2  # metres per facade texture cell (one floor / one window bay)
+STYLE_FLOOR_H = {
+    "oldtown": 3.2, "stucco": 3.2, "residential": 3.0, "highrise": 3.0,
+    "glass": 4.0, "office_stone": 4.0, "brick": 3.2, "public": 3.8,
+    "industrial": 5.0, "heritage": 4.6, "shopfront": 4.2,
+}
+WALL_BASE = {
+    "oldtown": (228, 216, 196), "stucco": (222, 220, 212), "residential": (218, 205, 184),
+    "highrise": (205, 187, 160), "glass": (88, 132, 158), "office_stone": (196, 186, 166),
+    "brick": (150, 92, 72), "public": (208, 198, 178), "industrial": (150, 158, 156),
+    "heritage": (150, 52, 40),
+}
+ROOF_TILE_COLORS = [(74, 80, 86), (112, 68, 56), (72, 96, 112), (92, 94, 98)]
 
 
-def _srgb_to_linear(v: int) -> float:
+def _srgb_to_linear(v: float) -> float:
     c = v / 255.0
-    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    return c / 12.92 if c <= 0.04045 else ((c + 55.0 / 255.0) / 1.055) ** 2.4
 
 
-def _tint(hex_color: int) -> tuple[float, float, float]:
-    return (
-        _srgb_to_linear((hex_color >> 16) & 255),
-        _srgb_to_linear((hex_color >> 8) & 255),
-        _srgb_to_linear(hex_color & 255),
-    )
+def lin(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    return (_srgb_to_linear(rgb[0]), _srgb_to_linear(rgb[1]), _srgb_to_linear(rgb[2]))
 
 
 def _hash2(x: float, z: float) -> float:
@@ -42,42 +64,825 @@ def _hash2(x: float, z: float) -> float:
     return (h % 10000) / 10000.0
 
 
-def facade_png(size: int = 64) -> bytes:
-    """One facade cell: warm plaster wall with a framed blue-grey window."""
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+# ---------- facade atlas ----------
 
-    rows = []
-    for y in range(size):
-        row = bytearray([0])  # filter type 0
-        for x in range(size):
-            r, g, b = 247, 241, 230
-            # floor slab shadow along the bottom edge of the cell
-            if y >= size - 4:
-                r, g, b = 213, 203, 186
-            elif y >= size - 6:
-                r, g, b = 236, 229, 216
-            # window frame + glass
-            wx0, wx1, wy0, wy1 = 15, size - 15, 14, size - 15
-            if wx0 - 2 <= x <= wx1 + 2 and wy0 - 2 <= y <= wy1 + 2:
-                if wx0 <= x <= wx1 and wy0 <= y <= wy1:
-                    r, g, b = 126, 149, 172
-                    if y < wy0 + 10 or x < wx0 + 9:
-                        r, g, b = 168, 190, 210
-                    if x == (wx0 + wx1) // 2 or y == (wy0 + wy1) // 2:
-                        r, g, b = 226, 232, 238
-                else:
-                    r, g, b = 74, 80, 88
-            row += bytes((r, g, b, 255))
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(raw, 9))
-        + chunk(b"IEND", b"")
-    )
+class _Img:
+    def __init__(self, w: int, h: int, bg=(0, 0, 0)) -> None:
+        self.w, self.h = w, h
+        row = bytes(bg) * w
+        self.rows = [bytearray(row) for _ in range(h)]
 
+    def rect(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]) -> None:
+        x0, y0 = max(0, int(x0)), max(0, int(y0))
+        x1, y1 = min(self.w, int(x1)), min(self.h, int(y1))
+        if x1 <= x0 or y1 <= y0:
+            return
+        seg = bytes(rgb) * (x1 - x0)
+        for y in range(y0, y1):
+            self.rows[y][x0 * 3:x1 * 3] = seg
+
+    def png(self) -> bytes:
+        raw = bytearray()
+        for row in self.rows:
+            raw.append(0)
+            raw += row
+
+        def chunk(tag: bytes, data: bytes) -> bytes:
+            return (struct.pack(">I", len(data)) + tag + data
+                    + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+        return (b"\x89PNG\r\n\x1a\n"
+                + chunk(b"IHDR", struct.pack(">IIBBBBB", self.w, self.h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+                + chunk(b"IEND", b""))
+
+
+def _cell_rng(cell: str, *, bay: int, ix: int, iy: int, salt: int = 0) -> float:
+    key = f"{cell}:{bay}:{ix}:{iy}:{salt}"
+    h = zlib.crc32(key.encode("ascii")) & 0xFFFFFFFF
+    h = ((h ^ (h >> 15)) * 0x2C1B3C6D) & 0xFFFFFFFF
+    h = ((h ^ (h >> 12)) * 0x297A2D39) & 0xFFFFFFFF
+    return (h % 10000) / 10000.0
+
+
+def _shade(c: tuple[int, int, int], f: float) -> tuple[int, int, int]:
+    return (max(0, min(255, int(c[0] * f))), max(0, min(255, int(c[1] * f))), max(0, min(255, int(c[2] * f))))
+
+
+def _window(img: _Img, x: int, y: int, w: int, h: int, style: str, r: float, r2: float) -> None:
+    """Crisp framed window with glass reflection and optional mullion."""
+    if style in ("glass", "office_stone"):
+        frame, glass, hi = (188, 200, 206), (68, 102, 128), (130, 168, 188)
+        if r > 0.86:
+            glass, hi = (214, 184, 120), (238, 214, 158)
+    elif style == "heritage":
+        frame, glass, hi = (226, 188, 110), (52, 44, 40), (96, 78, 62)
+    elif style == "industrial":
+        frame, glass, hi = (104, 112, 112), (84, 106, 118), (150, 174, 186)
+    elif style == "brick":
+        frame, glass, hi = (230, 224, 212), (66, 88, 104), (118, 146, 162)
+    elif style in ("oldtown", "stucco"):
+        frame, glass, hi = (104, 96, 86), (88, 112, 130), (148, 172, 190)
+        if r > 0.9:
+            glass, hi = (196, 166, 110), (226, 200, 148)
+    else:
+        frame, glass, hi = (236, 236, 230), (76, 104, 126), (136, 164, 184)
+        if r > 0.88:
+            glass, hi = (212, 182, 124), (236, 210, 156)
+    img.rect(x - 2, y - 2, x + w + 2, y + h + 2, frame)
+    img.rect(x, y, x + w, y + h, glass)
+    # sky reflection top-left
+    img.rect(x, y, x + max(2, w // 2), y + max(2, h // 4), hi)
+    img.rect(x + max(1, w // 4), y + h // 5, x + max(3, w // 2), y + h - 2, _shade(hi, 0.82))
+    # mullions
+    img.rect(x + w // 2 - 1, y, x + w // 2 + 1, y + h, frame)
+    if style != "industrial" and r2 > 0.35:
+        img.rect(x, y + h // 2 - 1, x + w, y + h // 2 + 1, frame)
+    # sill
+    img.rect(x - 3, y + h + 2, x + w + 3, y + h + 4, _shade(frame, 0.86))
+
+
+def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str) -> None:
+    wall = WALL_BASE[cell]
+    cw = CELL_PX // BAYS_PER_CELL       # 32 px per bay
+    fh = CELL_PX // FLOORS_PER_CELL     # 64 px per floor
+    img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, wall)
+    if cell == "brick":
+        for y in range(oy, oy + CELL_PX, 8):
+            img.rect(ox, y, ox + CELL_PX, y + 1, (182, 136, 112))
+            off = (y // 8 % 2) * 12
+            for x in range(ox + off, ox + CELL_PX, 24):
+                img.rect(x, y, x + 1, y + 8, (176, 128, 104))
+    elif cell == "glass":
+        # curtain wall grid: 4 bays x 2 floors, slight panel tone variation
+        for f in range(FLOORS_PER_CELL):
+            y0 = oy + f * fh
+            for b in range(BAYS_PER_CELL):
+                x0 = ox + b * cw
+                r = _cell_rng(cell, bay=b, ix=0, iy=f)
+                tone = 0.88 + 0.24 * r
+                panel = _shade(wall, tone)
+                if r > 0.9:
+                    panel = (206, 180, 126)
+                img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + fh - 10, panel)
+                img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + 14, _shade(panel, 1.22))
+                img.rect(x0 + 3, y0 + 14, x0 + cw // 2, y0 + fh - 12, _shade(panel, 1.12))
+            # spandrel + slab band
+            img.rect(ox, y0 + fh - 10, ox + CELL_PX, y0 + fh, _shade(wall, 0.62))
+            img.rect(ox, y0 + fh - 11, ox + CELL_PX, y0 + fh - 9, _shade(wall, 0.42))
+        for x in range(ox, ox + CELL_PX, cw):
+            img.rect(x, oy, x + 2, oy + CELL_PX, (196, 208, 214))
+            img.rect(x + cw - 2, oy, x + cw, oy + CELL_PX, (164, 180, 190))
+        for y in range(oy, oy + CELL_PX, fh):
+            img.rect(ox, y, ox + CELL_PX, y + 2, (198, 210, 216))
+        return
+    elif cell == "industrial":
+        for x in range(ox, ox + CELL_PX, 6):
+            img.rect(x, oy, ox + x - ox + 2, oy + CELL_PX, _shade(wall, 0.86))
+            img.rect(x + 2, oy, x + 4, oy + CELL_PX, _shade(wall, 1.1))
+        for f in range(FLOORS_PER_CELL):
+            y0 = oy + f * fh
+            img.rect(ox, y0 + fh - 8, ox + CELL_PX, y0 + fh, _shade(wall, 0.72))
+            img.rect(ox + 4, y0 + 20, ox + CELL_PX - 4, y0 + 40, (84, 104, 116))
+            for b in range(BAYS_PER_CELL):
+                x0 = ox + b * cw
+                img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 40, (100, 124, 138) if _cell_rng(cell, bay=b, ix=0, iy=f) > 0.3 else (168, 190, 200))
+                img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 24, (154, 176, 188))
+            for x in range(ox, ox + CELL_PX + 1, cw):
+                img.rect(x - 1, y0 + 18, x + 1, y0 + 42, (96, 104, 104))
+        return
+    elif cell == "heritage":
+        # red timber wall with white base course and gold lattice windows
+        img.rect(ox, oy + CELL_PX - 16, ox + CELL_PX, oy + CELL_PX, (226, 218, 202))
+        img.rect(ox, oy + CELL_PX - 18, ox + CELL_PX, oy + CELL_PX - 16, (128, 40, 32))
+        for b in range(0, BAYS_PER_CELL + 1):
+            x = ox + b * cw
+            img.rect(x - 3, oy, x + 3, oy + CELL_PX, (116, 36, 28))
+            img.rect(x - 1, oy, x + 1, oy + CELL_PX, (162, 60, 44))
+        for f in range(FLOORS_PER_CELL):
+            y0 = oy + f * fh
+            img.rect(ox, y0 + fh - 6, ox + CELL_PX, y0 + fh, (108, 34, 28))
+            for b in range(BAYS_PER_CELL):
+                x0 = ox + b * cw
+                _window(img, x0 + 8, y0 + 18, cw - 16, fh - 40, cell, 0.5, 0.8)
+                # lattice
+                for lx in range(x0 + 12, x0 + cw - 8, 6):
+                    img.rect(lx, y0 + 18, lx + 1, y0 + fh - 22, (214, 176, 104))
+                for ly in range(y0 + 26, y0 + fh - 22, 8):
+                    img.rect(x0 + 8, ly, x0 + cw - 8, ly + 1, (214, 176, 104))
+        return
+
+    # generic punched-window facade
+    for f in range(FLOORS_PER_CELL):
+        y0 = oy + f * fh
+        slab = _shade(wall, 0.82)
+        img.rect(ox, y0 + fh - 5, ox + CELL_PX, y0 + fh, slab)
+        img.rect(ox, y0 + fh - 7, ox + CELL_PX, y0 + fh - 5, _shade(wall, 1.12))
+        if cell in ("oldtown", "stucco"):
+            img.rect(ox, y0, ox + CELL_PX, y0 + 2, _shade(wall, 0.86))
+        for b in range(BAYS_PER_CELL):
+            x0 = ox + b * cw
+            r = _cell_rng(cell, bay=b, ix=0, iy=f)
+            r2 = _cell_rng(cell, bay=b, ix=1, iy=f)
+            if cell == "public":
+                # stone piers + tall narrow windows
+                img.rect(x0, y0, x0 + 4, y0 + fh, _shade(wall, 1.12))
+                img.rect(x0 + cw - 4, y0, x0 + cw, y0 + fh, _shade(wall, 0.86))
+                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 30, cell, r, 0.9)
+            elif cell == "office_stone":
+                img.rect(x0, y0 + fh - 18, x0 + cw, y0 + fh, _shade(wall, 0.94))
+                _window(img, x0 + 3, y0 + 14, cw - 6, fh - 38, cell, r, 0.6)
+                img.rect(x0, y0, x0 + 2, y0 + fh, _shade(wall, 0.88))
+            elif cell in ("residential", "highrise"):
+                # balcony band on lower half of each floor
+                rail = (226, 222, 212) if cell == "highrise" else (198, 196, 190)
+                img.rect(x0 + 1, y0 + 30, x0 + cw - 1, y0 + fh - 9, _shade(rail, 0.84))
+                img.rect(x0 + 3, y0 + 33, x0 + cw - 3, y0 + fh - 12, _shade(wall, 0.72))
+                _window(img, x0 + 4, y0 + 8, cw - 8, 24, cell, r, 0.4)
+                for bx in range(x0 + 3, x0 + cw - 2, 5):
+                    img.rect(bx, y0 + 31, bx + 2, y0 + fh - 9, rail)
+                if r2 > 0.72:   # AC condenser on balcony
+                    img.rect(x0 + cw - 11, y0 + 44, x0 + cw - 4, y0 + 54, (188, 190, 190))
+            elif cell == "brick":
+                _window(img, x0 + 6, y0 + 12, cw - 12, fh - 32, cell, r, 0.5)
+                if r2 > 0.8:
+                    img.rect(x0 + 4, y0 + fh - 22, x0 + 12, y0 + fh - 14, (176, 180, 180))
+            else:  # oldtown / stucco
+                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 34, cell, r, 0.4)
+                if r2 > 0.62:   # AC condenser under window (very Chinese street)
+                    img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 12, (202, 204, 202))
+                    img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 20, (150, 152, 152))
+                if _cell_rng(cell, bay=b, ix=2, iy=f) > 0.86:  # balcony cage
+                    img.rect(x0 + 2, y0 + 36, x0 + cw - 2, y0 + fh - 8, (110, 116, 120))
+                    for bx in range(x0 + 4, x0 + cw - 3, 4):
+                        img.rect(bx, y0 + 36, bx + 1, y0 + fh - 8, (176, 182, 186))
+
+
+def _draw_shopfront_cell(img: _Img, ox: int, oy: int) -> None:
+    wall = WALL_BASE["oldtown"]
+    cw = CELL_PX // BAYS_PER_CELL
+    img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, _shade(wall, 0.9))
+    # upper band = sign boards; lower = glass shopfront, door, awning
+    img.rect(ox, oy, ox + CELL_PX, oy + 34, _shade(wall, 0.72))
+    signs = [(176, 60, 48), (28, 114, 100), (214, 168, 72), (48, 88, 138), (198, 78, 54)]
+    awnings = [(176, 60, 48), (226, 220, 206), (28, 114, 100), (214, 168, 72)]
+    for b in range(BAYS_PER_CELL):
+        x0 = ox + b * cw
+        r = _cell_rng("shop", bay=b, ix=0, iy=0)
+        sign = signs[int(r * len(signs)) % len(signs)]
+        img.rect(x0 + 2, oy + 6, x0 + cw - 2, oy + 28, sign)
+        # sign "text" pixels
+        for k in range(1, 5):
+            tx = x0 + 5 + k * 5
+            if tx < x0 + cw - 4:
+                img.rect(tx, oy + 12, tx + 3, oy + 16, (242, 236, 224))
+                img.rect(tx + 1, oy + 18, tx + 2, oy + 23, (242, 236, 224))
+        # shopfront glass + interior warm light
+        img.rect(x0 + 2, oy + 38, x0 + cw - 2, oy + CELL_PX - 6, (72, 94, 108))
+        img.rect(x0 + 4, oy + 62, x0 + cw - 8, oy + CELL_PX - 10, (150, 132, 100))
+        img.rect(x0 + 4, oy + 40, x0 + cw - 6, oy + 58, (122, 152, 170))
+        img.rect(x0 + cw // 2 - 1, oy + 38, x0 + cw // 2 + 1, oy + CELL_PX - 6, (54, 60, 66))
+        # door
+        img.rect(x0 + cw - 11, oy + 48, x0 + cw - 3, oy + CELL_PX - 4, (52, 48, 44))
+        img.rect(x0 + cw - 9, oy + 52, x0 + cw - 5, oy + 78, (120, 142, 156))
+        # striped awning
+        awn = awnings[int(_cell_rng("shop", bay=b, ix=1, iy=0) * len(awnings)) % len(awnings)]
+        for sx in range(x0 + 1, x0 + cw - 1, 4):
+            img.rect(sx, oy + 34, sx + 2, oy + 42, awn)
+            img.rect(sx + 2, oy + 34, min(sx + 4, x0 + cw - 1), oy + 42, (238, 232, 220))
+        img.rect(x0, oy + 42, x0 + cw, oy + 44, (54, 50, 46))
+    img.rect(ox, oy + CELL_PX - 6, ox + CELL_PX, oy + CELL_PX, (96, 90, 82))
+
+
+def facade_atlas_png(styles: list[str]) -> tuple[bytes, dict[str, int], int, int]:
+    """Render only the facade cells used by one tile -> (png, style->cell, cols, rows)."""
+    cells = [s for s in STYLE_CELL_ORDER if s in set(styles)]
+    if not cells:
+        cells = ["oldtown"]
+    rows_n = (len(cells) + ATLAS_COLS - 1) // ATLAS_COLS
+    img = _Img(ATLAS_COLS * CELL_PX, rows_n * CELL_PX, WALL_BASE["oldtown"])
+    mapping: dict[str, int] = {}
+    for idx, style in enumerate(cells):
+        mapping[style] = idx
+        ox = (idx % ATLAS_COLS) * CELL_PX
+        oy = (idx // ATLAS_COLS) * CELL_PX
+        if style == "shopfront":
+            _draw_shopfront_cell(img, ox, oy)
+        else:
+            _draw_standard_cell(img, ox, oy, style)
+    return img.png(), mapping, ATLAS_COLS, rows_n
+
+
+# ---------- mesh accumulation ----------
+
+def triangulate(ring: list[tuple[float, float]]) -> list[tuple[tuple[float, float], tuple[float, float], tuple[float, float]]]:
+    """Ear-clip a simple polygon with signed area < 0 into upward-facing triangles."""
+    pts = list(ring)
+    n = len(pts)
+    if n < 3:
+        return []
+    out = []
+    indices = list(range(n))
+    guard = 0
+    while len(indices) > 3 and guard < n * n + 16:
+        guard += 1
+        m = len(indices)
+        ear_found = False
+        for k in range(m):
+            ia, ib, ic = indices[k - 1], indices[k], indices[(k + 1) % m]
+            a, b, c = pts[ia], pts[ib], pts[ic]
+            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            if cross >= -1e-9:
+                continue
+            # no other vertex inside triangle abc
+            inside = False
+            for j in indices:
+                if j in (ia, ib, ic):
+                    continue
+                p = pts[j]
+                d1 = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+                d2 = (c[0] - b[0]) * (p[1] - b[1]) - (c[1] - b[1]) * (p[0] - b[0])
+                d3 = (a[0] - c[0]) * (p[1] - c[1]) - (a[1] - c[1]) * (p[0] - c[0])
+                if d1 <= 1e-9 and d2 <= 1e-9 and d3 <= 1e-9:
+                    inside = True
+                    break
+            if inside:
+                continue
+            out.append((a, b, c))
+            indices.pop(k)
+            ear_found = True
+            break
+        if not ear_found:
+            # degenerate polygon: fall back to centroid fan
+            cx = sum(p[0] for p in pts) / n
+            cz = sum(p[1] for p in pts) / n
+            out = []
+            for i in range(n):
+                a, b = pts[i], pts[(i + 1) % n]
+                out.append((a, b, (cx, cz)))
+            return out
+    if len(indices) == 3:
+        out.append(tuple(pts[i] for i in indices))
+    return out
+
+
+class _Mesh:
+    def __init__(self) -> None:
+        self.w_pos: list[float] = []
+        self.w_nor: list[float] = []
+        self.w_uv: list[float] = []
+        self.w_col: list[float] = []
+        self.w_idx: list[int] = []
+        self.s_pos: list[float] = []
+        self.s_nor: list[float] = []
+        self.s_col: list[float] = []
+        self.s_idx: list[int] = []
+
+    # --- solid primitive helpers ---
+    def tri(self, p0, p1, p2, color: tuple[float, float, float], hint=None) -> None:
+        ux, uy, uz = p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]
+        vx, vy, vz = p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]
+        nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+        ln = math.sqrt(nx * nx + ny * ny + nz * nz)
+        if ln < 1e-12:
+            return
+        if hint is not None and nx * hint[0] + ny * hint[1] + nz * hint[2] < 0:
+            p1, p2 = p2, p1
+            nx, ny, nz = -nx, -ny, -nz
+        nx, ny, nz = nx / ln, ny / ln, nz / ln
+        base = len(self.s_pos) // 3
+        for p in (p0, p1, p2):
+            self.s_pos.extend(p)
+            self.s_nor.extend((nx, ny, nz))
+            self.s_col.extend((color[0], color[1], color[2], 1.0))
+        self.s_idx.extend((base, base + 1, base + 2))
+
+    def quad(self, p0, p1, p2, p3, color, hint=None) -> None:
+        self.tri(p0, p1, p2, color, hint)
+        self.tri(p0, p2, p3, color, hint)
+
+    def box(self, cx: float, y0: float, cz: float, sx: float, sy: float, sz: float,
+            yaw: float, color, top_color=None) -> None:
+        c, s = math.cos(yaw), math.sin(yaw)
+        hx, hz = sx / 2.0, sz / 2.0
+
+        def w(lx, ly, lz):
+            return (cx + lx * c + lz * s, ly, cz - lx * s + lz * c)
+
+        y1 = y0 + sy
+        top = top_color or _shade_lin(color, 1.08)
+        # sides with hints pointing outward
+        self.quad(w(-hx, y0, hz), w(hx, y0, hz), w(hx, y1, hz), w(-hx, y1, hz), color, (0, 0, 1))
+        self.quad(w(hx, y0, -hz), w(-hx, y0, -hz), w(-hx, y1, -hz), w(hx, y1, -hz), color, (0, 0, -1))
+        self.quad(w(hx, y0, hz), w(hx, y0, -hz), w(hx, y1, -hz), w(hx, y1, hz), color, (1, 0, 0))
+        self.quad(w(-hx, y0, -hz), w(-hx, y0, hz), w(-hx, y1, hz), w(-hx, y1, -hz), color, (-1, 0, 0))
+        self.quad(w(-hx, y1, -hz), w(-hx, y1, hz), w(hx, y1, hz), w(hx, y1, -hz), top, (0, 1, 0))
+
+    def prism(self, cx: float, y0: float, cz: float, radius: float, height: float,
+              sides: int, color, yaw: float = 0.0) -> None:
+        top_y = y0 + height
+        pts = [(cx + math.cos(yaw + i * 2 * math.pi / sides) * radius, cz + math.sin(yaw + i * 2 * math.pi / sides) * radius) for i in range(sides)]
+        top_c = _shade_lin(color, 1.1)
+        for i in range(sides):
+            a, b = pts[i], pts[(i + 1) % sides]
+            mx, mz = (a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cz
+            self.quad((a[0], y0, a[1]), (b[0], y0, b[1]), (b[0], top_y, b[1]), (a[0], top_y, a[1]), color, (mx, 0, mz))
+            self.tri((cx, top_y, cz), (a[0], top_y, a[1]), (b[0], top_y, b[1]), top_c, (0, 1, 0))
+
+    # --- facade primitive helper ---
+    def facade_quad(self, xa, za, xb, zb, ya, yb, nx, nz, u0, u1, v_bot, v_top, tint) -> None:
+        """Wall quad from (xa,za)->(xb,zb); u0/u1 left->right, v_bot/v_top image V."""
+        base = len(self.w_pos) // 3
+        for (x, z, y, u, v) in ((xa, za, ya, u0, v_bot), (xb, zb, ya, u1, v_bot),
+                                (xb, zb, yb, u1, v_top), (xa, za, yb, u0, v_top)):
+            self.w_pos.extend((x, y, z))
+            self.w_nor.extend((nx, 0.0, nz))
+            self.w_uv.extend((u, v))
+            self.w_col.extend((tint[0], tint[1], tint[2], 1.0))
+        self.w_idx.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+
+
+def _shade_lin(c: tuple[float, float, float], f: float) -> tuple[float, float, float]:
+    return (min(1.0, c[0] * f), min(1.0, c[1] * f), min(1.0, c[2] * f))
+
+
+def _cell_uv(atlas_cols: int, atlas_rows: int, cell: int, u0: float, v0: float, u1: float, v1: float):
+    """Map local cell UV (u right, v up from 0 bottom) to atlas UV with texel inset."""
+    cu = cell % atlas_cols
+    cv = cell // atlas_cols
+    pad_u = 1.5 / (atlas_cols * CELL_PX)
+    pad_v = 1.5 / (atlas_rows * CELL_PX)
+    au0 = cu / atlas_cols + pad_u
+    au1 = (cu + 1) / atlas_cols - pad_u
+    av_top = cv / atlas_rows + pad_v
+    av_bot = (cv + 1) / atlas_rows - pad_v
+    return (au0 + (au1 - au0) * u0, av_bot - (av_bot - av_top) * v0,
+            au0 + (au1 - au0) * u1, av_bot - (av_bot - av_top) * v1)
+
+
+def _tint_linear(b: dict, style: str) -> tuple[float, float, float]:
+    r = _hash2(b["x"], b["z"])
+    m = 0.88 + 0.16 * r
+    if style in ("glass", "office_stone", "public", "industrial"):
+        cool = 0.96 + 0.08 * r
+        return (m * 0.94, m * 0.98, m * cool)
+    return (m, m * (0.97 + 0.04 * r), m * (0.90 + 0.10 * r))
+
+
+def _ring_of(b: dict) -> list[tuple[float, float]]:
+    foot = b.get("foot")
+    if foot and len(foot) >= 3:
+        ring = [(float(p[0]), float(p[1])) for p in foot]
+        if wm.signed_area(ring) > 0:
+            ring.reverse()
+        return ring
+    return wm.obb_ring(b["x"], b["z"], b["w"], b["d"], b.get("yaw", 0.0))
+
+
+def _scale_ring(ring: list[tuple[float, float]], cx: float, cz: float, s: float) -> list[tuple[float, float]]:
+    return [(cx + (x - cx) * s, cz + (z - cz) * s) for x, z in ring]
+
+
+def _emit_walls(mesh: _Mesh, ring, y0: float, y1: float, style: str, ground_shop: bool,
+                atlas_cols: int, atlas_rows: int, cell_of: dict[str, int],
+                tint, b: dict, ground_band: bool = True) -> None:
+    if y1 - y0 < 0.05:
+        return
+    fh = STYLE_FLOOR_H.get(style, 3.2)
+    regions: list[tuple[float, float, int, float]] = []
+    if ground_band and ground_shop and y0 <= 0.01 and y1 > GROUND_H + 1.2:
+        regions.append((0.0, GROUND_H, cell_of["shopfront"], GROUND_H))
+        regions.append((GROUND_H, y1, cell_of[style], 2.0 * fh))
+    else:
+        regions.append((y0, y1, cell_of[style], 2.0 * fh))
+    n = len(ring)
+    for i in range(n):
+        ax, az = ring[i]
+        bx, bz = ring[(i + 1) % n]
+        dx, dz = bx - ax, bz - az
+        length = math.hypot(dx, dz)
+        if length < 0.25:
+            continue
+        nx, nz = -dz / length, dx / length
+        nchunks = max(1, int(math.ceil(length / CHUNK_W - 0.12)))
+        for (ry0, ry1, cell, cell_h) in regions:
+            rows = max(1, int(round((ry1 - ry0) / cell_h)))
+            row_h = (ry1 - ry0) / rows
+            v_frac = min(1.0, row_h / cell_h)
+            cu = cell % atlas_cols
+            cv = cell // atlas_cols
+            pad_u = 1.5 / (atlas_cols * CELL_PX)
+            pad_v = 1.5 / (atlas_rows * CELL_PX)
+            u_left = cu / atlas_cols + pad_u
+            u_right = (cu + 1) / atlas_cols - pad_u
+            v_top = cv / atlas_rows + pad_v
+            v_bottom = (cv + 1) / atlas_rows - pad_v
+            v_top_cropped = v_bottom - (v_bottom - v_top) * v_frac
+            for r_i in range(rows):
+                ya = ry0 + r_i * row_h
+                yb = ya + row_h
+                for c_i in range(nchunks):
+                    t0, t1 = c_i / nchunks, (c_i + 1) / nchunks
+                    pxa, pza = ax + dx * t0, az + dz * t0
+                    pxb, pzb = ax + dx * t1, az + dz * t1
+                    mesh.facade_quad(pxa, pza, pxb, pzb, ya, yb, nx, nz,
+                                     u_left, u_right, v_bottom, v_top_cropped, tint)
+
+
+def _emit_cap(mesh: _Mesh, ring, y: float, color, up: bool = True) -> None:
+    hint = (0, 1, 0) if up else (0, -1, 0)
+    for a, b, c in triangulate(ring):
+        mesh.tri((a[0], y, a[1]), (b[0], y, b[1]), (c[0], y, c[1]), color, hint)
+
+
+def _emit_parapet(mesh: _Mesh, ring, deck_y: float, top_y: float, color, thickness: float = 0.32) -> None:
+    n = len(ring)
+    for i in range(n):
+        ax, az = ring[i]
+        bx, bz = ring[(i + 1) % n]
+        dx, dz = bx - ax, bz - az
+        length = math.hypot(dx, dz)
+        if length < 0.25:
+            continue
+        nx, nz = -dz / length, dx / length
+        ox0, oz0 = ax + nx * 0.08, az + nz * 0.08
+        ox1, oz1 = bx + nx * 0.08, bz + nz * 0.08
+        ix0, iz0 = ax - nx * thickness, az - nz * thickness
+        ix1, iz1 = bx - nx * thickness, bz - nz * thickness
+        # outer face
+        mesh.quad((ox0, deck_y, oz0), (ox1, deck_y, oz1), (ox1, top_y, oz1), (ox0, top_y, oz0), color, (nx, 0, nz))
+        # top strip
+        mesh.quad((ox0, top_y, oz0), (ox1, top_y, oz1), (ix1, top_y, iz1), (ix0, top_y, iz0), _shade_lin(color, 1.12), (0, 1, 0))
+
+
+def _emit_cornice(mesh: _Mesh, ring, y0: float, y1: float, color, overhang: float = 0.5) -> None:
+    n = len(ring)
+    for i in range(n):
+        ax, az = ring[i]
+        bx, bz = ring[(i + 1) % n]
+        dx, dz = bx - ax, bz - az
+        length = math.hypot(dx, dz)
+        if length < 0.25:
+            continue
+        nx, nz = -dz / length, dx / length
+        # extend corners slightly along edge for continuous band
+        ex, ez = dx / length * 0.25, dz / length * 0.25
+        a0 = (ax - ex + nx * overhang, az - ez + nz * overhang)
+        b0 = (bx + ex + nx * overhang, bz + ez + nz * overhang)
+        a_in = (ax - ex, az - ez)
+        b_in = (bx + ex, bz + ez)
+        mesh.quad((a0[0], y0, a0[1]), (b0[0], y0, b0[1]), (b0[0], y1, b0[1]), (a0[0], y1, a0[1]), color, (nx, 0, nz))
+        mesh.quad((a0[0], y1, a0[1]), (b0[0], y1, b0[1]), (b_in[0], y1, b_in[1]), (a_in[0], y1, a_in[1]), _shade_lin(color, 1.1), (0, 1, 0))
+        mesh.quad((a0[0], y0, a0[1]), (b0[0], y0, b0[1]), (b_in[0], y0, b_in[1]), (a_in[0], y0, a_in[1]), _shade_lin(color, 0.7), (0, -1, 0))
+
+
+def _obb_transform(b: dict):
+    cx, cz, yaw = b["x"], b["z"], b.get("yaw", 0.0)
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def w(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        return (cx + lx * c + lz * s, ly, cz - lx * s + lz * c)
+
+    return w
+
+
+def _emit_gable_roof(mesh: _Mesh, b: dict, eave_y: float, ridge_y: float, roof_color, gable_color) -> None:
+    w = _obb_transform(b)
+    bw, bd = b["w"], b["d"]
+    along_x = bw >= bd
+    half_along = (bw if along_x else bd) / 2.0 + 0.45
+    half_cross = (bd if along_x else bw) / 2.0 + 0.45
+    if roof_color is None:
+        roof_color = (0, 0, 0)
+
+    def p(a: float, y: float, c: float) -> tuple[float, float, float]:
+        return w(a, y, c) if along_x else w(c, y, a)
+
+    A = p(-half_along, eave_y, -half_cross)
+    B = p(-half_along, eave_y, half_cross)
+    C = p(half_along, eave_y, half_cross)
+    D = p(half_along, eave_y, -half_cross)
+    R0 = p(-half_along, ridge_y, 0.0)
+    R1 = p(half_along, ridge_y, 0.0)
+    n_cross = (0, 0.9, -1) if along_x else (-1, 0.9, 0)
+    n_cross2 = (0, 0.9, 1) if along_x else (1, 0.9, 0)
+    mesh.quad(A, D, R1, R0, roof_color, n_cross)
+    mesh.quad(C, B, R0, R1, roof_color, n_cross2)
+    end0 = (-1, 0, 0) if along_x else (0, 0, -1)
+    end1 = (1, 0, 0) if along_x else (0, 0, 1)
+    mesh.tri(A, B, R0, gable_color, end0)
+    mesh.tri(D, C, R1, gable_color, end1)
+    # ridge cap
+    mesh.box((R0[0] + R1[0]) / 2, ridge_y - 0.12, (R0[2] + R1[2]) / 2,
+             0.35 if along_x else (bw + 0.9), 0.22, (bd + 0.9) if along_x else 0.35,
+             b.get("yaw", 0.0), _shade_lin(roof_color, 0.72))
+
+
+def _emit_hip_roof(mesh: _Mesh, ring, b: dict, eave_y: float, ridge_y: float, roof_color) -> None:
+    cx, cz = wm.centroid(ring)
+    if wm.point_in_polygon(cx, cz, ring) and not (len(ring) <= 4 and abs(wm.signed_area(ring)) / (b["w"] * b["d"]) >= 0.86):
+        # fan roof over arbitrary footprint, small overhang
+        n = len(ring)
+        for i in range(n):
+            ax, az = ring[i]
+            bx, bz = ring[(i + 1) % n]
+            dx, dz = bx - ax, bz - az
+            ln = math.hypot(dx, dz)
+            if ln < 0.25:
+                continue
+            nx, nz = dz / ln, -dx / ln
+            # outward for area<0 ring is (-dz, dx); since we want outward use that
+            nx, nz = -dz / ln, dx / ln
+            pa = (ax + nx * 0.35, eave_y, az + nz * 0.35)
+            pb = (bx + nx * 0.35, eave_y, bz + nz * 0.35)
+            apex = (cx, ridge_y, cz)
+            midx, midz = (ax + bx) / 2 - cx, (az + bz) / 2 - cz
+            mesh.tri(pa, pb, apex, roof_color, (midx, 0.8, midz))
+        return
+    w = _obb_transform(b)
+    bw, bd = b["w"], b["d"]
+    along_x = bw >= bd
+    L = bw if along_x else bd
+    C = bd if along_x else bw
+    ha = L / 2.0 + 0.45
+    hc = C / 2.0 + 0.45
+    r = max(0.0, (L - C) / 2.0)
+
+    def p(a: float, y: float, c: float) -> tuple[float, float, float]:
+        return w(a, y, c) if along_x else w(c, y, a)
+
+    A = p(-ha, eave_y, -hc)
+    B = p(-ha, eave_y, hc)
+    Cc = p(ha, eave_y, hc)
+    D = p(ha, eave_y, -hc)
+    R0 = p(-r, ridge_y, 0.0)
+    R1 = p(r, ridge_y, 0.0)
+    if r < 0.05:
+        apex = p(0, ridge_y, 0.0)
+        R0 = R1 = apex
+    # long slopes
+    n1 = (0, 0.9, -1) if along_x else (-1, 0.9, 0)
+    n2 = (0, 0.9, 1) if along_x else (1, 0.9, 0)
+    if r < 0.05:
+        mesh.tri(A, D, R0, roof_color, n1)
+        mesh.tri(Cc, B, R0, roof_color, n2)
+    else:
+        mesh.quad(A, D, R1, R0, roof_color, n1)
+        mesh.quad(Cc, B, R0, R1, roof_color, n2)
+    # hip ends
+    e0 = (-1, 0.6, 0) if along_x else (0, 0.6, -1)
+    e1 = (1, 0.6, 0) if along_x else (0, 0.6, 1)
+    mesh.tri(A, B, R0, roof_color, e0)
+    mesh.tri(D, Cc, R1, roof_color, e1)
+
+
+def _emit_sawtooth_roof(mesh: _Mesh, b: dict, eave_y: float, ridge_y: float, roof_color) -> None:
+    w = _obb_transform(b)
+    bw, bd = b["w"], b["d"]
+    along_x = bw >= bd
+    L = bw if along_x else bd
+    C = bd if along_x else bw
+    hl, hc = L / 2.0, C / 2.0
+    teeth = max(2, int(round(L / 7.0)))
+
+    def p(a: float, y: float, c: float) -> tuple[float, float, float]:
+        return w(a, y, c) if along_x else w(c, y, a)
+
+    for i in range(teeth):
+        a0 = -hl + i * L / teeth
+        a1 = a0 + L / teeth
+        p00, p01 = p(a0, eave_y, -hc), p(a0, eave_y, hc)
+        p10, p11 = p(a1, ridge_y, -hc), p(a1, ridge_y, hc)
+        # sloped roof face rising from a0 to a1
+        hint = (-0.5, 1, 0) if along_x else (0, 1, -0.5)
+        mesh.quad(p00, p01, p11, p10, roof_color, hint)
+        # vertical north-light face at a1
+        p1b0, p1b1 = p(a1, eave_y, -hc), p(a1, eave_y, hc)
+        vhint = (1, 0, 0) if along_x else (0, 0, 1)
+        mesh.quad(p1b0, p1b1, p11, p10, _shade_lin(roof_color, 0.72), vhint)
+    # end triangles
+    for i, a in enumerate((-hl, hl)):
+        e0, e1 = p(a, eave_y, -hc), p(a, eave_y, hc)
+        e_ridge = p(a, ridge_y, 0.0)
+        mesh.tri(e0, e1, e_ridge, _shade_lin(roof_color, 0.85), (-1, 0, 0) if i == 0 else (1, 0, 0))
+
+
+def _inward_point(ring, cx: float, cz: float, fx: float, fz: float) -> tuple[float, float] | None:
+    """Pick a deterministic point inside the footprint along OBB-local offsets."""
+    x, z = cx + fx, cz + fz
+    if wm.point_in_polygon(x, z, ring):
+        return x, z
+    if wm.point_in_polygon(cx, cz, ring):
+        return cx, cz
+    gx, gz = wm.centroid(ring)
+    return gx, gz
+
+
+def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
+                  cell_of: dict[str, int]) -> None:
+    ring = _ring_of(b)
+    h = float(b["h"])
+    style = b.get("style", "oldtown")
+    roof = b.get("roof", "parapet")
+    ground_shop = bool(b.get("ground", False))
+    tint = _tint_linear(b, style)
+    wall_srgb = WALL_BASE.get(style, WALL_BASE["oldtown"])
+    wall_color = lin(tuple(c * (0.90 + 0.12 * _hash2(b["x"], b["z"])) for c in wall_srgb))
+    trim_color = lin((196, 188, 172) if style not in ("glass", "industrial") else (150, 158, 164))
+    seed = _hash2(b["x"] + 7.3, b["z"] - 3.1)
+    cx, cz = b["x"], b["z"]
+    area = wm.polygon_area(ring)
+    yaw = b.get("yaw", 0.0)
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def lw(lx: float, lz: float, ox: float = 0.0, oz: float = 0.0) -> tuple[float, float]:
+        return (ox + lx * c + lz * s, oz - lx * s + lz * c)
+
+    spire = bool(b.get("spire", False))
+    is_tower = bool(b.get("tower", False)) and h >= 40.0
+
+    if is_tower:
+        spire_h = max(3.0, min(14.0, h * 0.05)) if spire else 0.0
+        if style == "glass" and area >= 700.0 and h >= 60.0:
+            podium_h = min(12.0, h * 0.14)
+            _emit_walls(mesh, ring, 0.0, podium_h, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+            podium_roof = lin((128, 128, 126))
+            _emit_cap(mesh, ring, podium_h, podium_roof)
+            _emit_parapet(mesh, ring, podium_h, podium_h + 0.8, trim_color, 0.35)
+            shaft = _scale_ring(ring, cx, cz, 0.80)
+            shaft_y0 = podium_h
+            crown_y0 = h * 0.86
+            _emit_walls(mesh, shaft, shaft_y0, crown_y0, style, False, atlas_cols, atlas_rows, cell_of, tint, b, False)
+            _emit_cap(mesh, shaft, crown_y0, lin((96, 100, 106)))
+            crown = _scale_ring(ring, cx, cz, 0.58)
+        else:
+            crown_y0 = h * 0.86
+            _emit_walls(mesh, ring, 0.0, crown_y0, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+            _emit_cap(mesh, ring, crown_y0, lin((104, 104, 106)))
+            crown = _scale_ring(ring, cx, cz, 0.72)
+        crown_top = h - spire_h
+        _emit_walls(mesh, crown, crown_y0, crown_top, style, False, atlas_cols, atlas_rows, cell_of, tint, b, False)
+        _emit_cap(mesh, crown, crown_top, lin((88, 92, 98)))
+        # crown rim band (glass/office only; residential crowns stay simple)
+        if style != "highrise":
+            _emit_parapet(mesh, crown, crown_top, crown_top + 0.55, lin((168, 176, 182)), 0.3)
+        if spire_h > 0:
+            mesh.box(cx, crown_top, cz, 1.1, spire_h * 0.72, 1.1, yaw, lin((188, 196, 202)))
+            mesh.box(cx, crown_top + spire_h * 0.72, cz, 0.45, spire_h * 0.28, 0.45, yaw, lin((168, 176, 182)))
+            mesh.box(cx, h - 0.9, cz, 0.8, 0.9, 0.8, yaw, lin((196, 64, 48)))
+        # mechanical units on crown
+        mx, mz = lw(0.0, 0.0, cx, cz)
+        mesh.box(mx, crown_top, mz, min(8.0, b["w"] * 0.3), 2.2, min(6.0, b["d"] * 0.3), yaw, lin((176, 180, 184)))
+        return
+
+    if roof == "gable":
+        roof_h = max(1.6, min(5.5, 0.34 * h))
+        eave_y = h - roof_h
+        _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+        idx = int(seed * 4) % 4
+        roof_col = lin((58, 112, 88)) if style == "heritage" else lin(ROOF_TILE_COLORS[idx])
+        _emit_gable_roof(mesh, b, eave_y, h, roof_col, wall_color)
+        return
+    if roof == "hip":
+        roof_h = max(1.6, min(5.0, 0.30 * h))
+        eave_y = h - roof_h
+        _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+        roof_col = lin((52, 114, 92)) if style == "heritage" else lin(ROOF_TILE_COLORS[int(seed * 4) % 4])
+        _emit_hip_roof(mesh, ring, b, eave_y, h, roof_col)
+        if style == "heritage":
+            mx, mz = lw(0.0, 0.0, cx, cz)
+            mesh.box(mx, h - 0.35, mz, max(1.2, b["w"] * 0.12), 0.55, max(1.2, b["d"] * 0.12), yaw, lin((214, 172, 74)))
+        return
+    if roof == "sawtooth":
+        roof_h = max(1.4, min(4.0, 0.26 * h))
+        eave_y = h - roof_h
+        _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+        _emit_sawtooth_roof(mesh, b, eave_y, h, lin((118, 126, 128)))
+        return
+
+    # flat / parapet / cornice / mech
+    ph = PARAPET_H
+    deck_y = h - ph
+    _emit_walls(mesh, ring, 0.0, deck_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+    roof_srgb = {
+        "glass": (102, 108, 114), "office_stone": (132, 128, 120), "highrise": (132, 128, 122),
+        "residential": (126, 122, 116), "oldtown": (124, 120, 114), "stucco": (130, 128, 124),
+        "brick": (118, 114, 110), "public": (138, 132, 122), "heritage": (74, 80, 84),
+        "industrial": (112, 116, 114),
+    }.get(style, (128, 124, 118))
+    deck_col = lin(roof_srgb)
+    _emit_cap(mesh, ring, deck_y, deck_col)
+    trim = trim_color
+    if style in ("public",):
+        _emit_cornice(mesh, ring, deck_y - 0.9, deck_y, lin((224, 216, 200)), 0.55)
+        _emit_parapet(mesh, ring, deck_y, h, trim, 0.34)
+    elif roof == "cornice":
+        _emit_cornice(mesh, ring, deck_y - 0.7, deck_y, lin((224, 216, 200)), 0.45)
+        _emit_parapet(mesh, ring, deck_y, h, trim, 0.32)
+    else:
+        _emit_parapet(mesh, ring, deck_y, h, trim, 0.32)
+    # entrance canopy on the longest edge
+    best_i, best_len = -1, 0.0
+    for i in range(len(ring)):
+        ax, az = ring[i]
+        bx, bz = ring[(i + 1) % len(ring)]
+        ln = math.hypot(bx - ax, bz - az)
+        if ln > best_len:
+            best_len, best_i = ln, i
+    if best_i >= 0 and h >= 4.5:
+        ax, az = ring[best_i]
+        bx, bz = ring[(best_i + 1) % len(ring)]
+        dx, dz = bx - ax, bz - az
+        ln = math.hypot(dx, dz)
+        nx, nz = -dz / ln, dx / ln
+        mx, mz = (ax + bx) / 2 + nx * 1.1, (az + bz) / 2 + nz * 1.1
+        canopy_y = GROUND_H if ground_shop else min(3.6, h * 0.45)
+        accent = (176, 60, 48) if seed > 0.66 else (32, 116, 102) if seed > 0.33 else (54, 88, 126)
+        mesh.box(mx, canopy_y, mz, min(ln * 0.4, 9.0), 0.32, 2.2, math.atan2(-dz, dx), lin(accent))
+
+    # rooftop details
+    if area >= 90.0:
+        r1 = (seed * 7.17 + 0.13) % 1.0
+        r2 = (seed * 13.7 + 0.41) % 1.0
+        local_x = (r1 - 0.5) * b["w"] * 0.45
+        local_z = (r2 - 0.5) * b["d"] * 0.45
+        pt = _inward_point(ring, cx, cz, *lw(local_x, local_z))
+        if pt:
+            px, pz = pt
+            if style in ("residential", "highrise", "oldtown", "stucco", "brick"):
+                # stair/elevator penthouse
+                mesh.box(px, deck_y, pz, 4.6, 2.7, 3.2, yaw, _shade_lin(wall_color, 0.86), _shade_lin(wall_color, 0.96))
+            if style in ("glass", "office_stone", "public", "heritage") or (is_tower is False and h > 26):
+                mesh.box(px, deck_y, pz, 5.4, 2.4, 3.8, yaw, lin((174, 178, 180)), lin((198, 202, 204)))
+        # water tanks / solar heaters
+        if style in ("residential", "highrise", "oldtown", "stucco", "brick", "apartments") and area >= 140.0:
+            tx, tz = lw(-local_z * 0.5, local_x * 0.4, cx, cz)
+            tp = _inward_point(ring, cx, cz, tx - cx, tz - cz)
+            if tp:
+                tank_col = lin((58, 108, 164)) if seed < 0.62 else lin((188, 194, 198))
+                mesh.prism(tp[0], deck_y, tp[1], 1.15, 2.1, 6, tank_col, seed * 3.0)
+                if seed > 0.55:
+                    tp2 = _inward_point(ring, cx, cz, (cx - tp[0]) * 0.9, (cz - tp[1]) * 0.9)
+                    if tp2:
+                        mesh.prism(tp2[0], deck_y, tp2[1], 0.95, 1.8, 6, tank_col, seed * 5.0)
+            if seed > 0.45 and area >= 220.0:
+                # solar water heater row (dark blue tilted-looking panels)
+                sx, sz = lw(local_z * 0.6, -local_x * 0.6, cx, cz)
+                sp = _inward_point(ring, cx, cz, sx - cx, sz - cz)
+                if sp:
+                    panel_col = lin((102, 132, 168))
+                    for k in (-1, 0, 1):
+                        ox, oz = lw(k * 1.7, 0.0, sp[0], sp[1])
+                        pc = [(ox - 0.85 * c - 1.1 * s, oz + 0.85 * s - 1.1 * c),
+                              (ox + 0.85 * c - 1.1 * s, oz - 0.85 * s - 1.1 * c),
+                              (ox + 0.85 * c + 1.1 * s, oz - 0.85 * s + 1.1 * c),
+                              (ox - 0.85 * c + 1.1 * s, oz + 0.85 * s + 1.1 * c)]
+                        py = deck_y + 0.5
+                        mesh.quad((pc[0][0], py, pc[0][1]), (pc[1][0], py, pc[1][1]),
+                                  (pc[2][0], py, pc[2][1]), (pc[3][0], py, pc[3][1]), panel_col, (0, 1, 0))
+
+
+# ---------- GLB assembly ----------
 
 class _Bin:
     def __init__(self) -> None:
@@ -96,78 +901,51 @@ class _Bin:
         return len(self.views) - 1
 
 
-def build_tile_glb(tile_id: str, buildings: list[dict], png: bytes | None = None) -> bytes | None:
+def build_tile_glb(tile_id: str, buildings: list[dict]) -> tuple[bytes | None, dict]:
+    """Build one tile GLB + stats. Returns (None, stats) when the tile is empty."""
+    stats = {"buildings": len(buildings), "triangles": 0, "vertices": 0, "styles": {}, "roofs": {}}
     if not buildings:
-        return None
-    png = png or facade_png()
-
-    w_pos: list[float] = []
-    w_nor: list[float] = []
-    w_uv: list[float] = []
-    w_col: list[float] = []
-    w_idx: list[int] = []
-    r_pos: list[float] = []
-    r_nor: list[float] = []
-    r_col: list[float] = []
-    r_idx: list[int] = []
-
+        return None, stats
+    styles_needed = set()
     for b in buildings:
-        hw, hd, h = b["w"] / 2.0, b["d"] / 2.0, b["h"]
-        cx, cz = b["x"], b["z"]
-        yaw = b.get("yaw", 0.0)
-        cos, sin = math.cos(yaw), math.sin(yaw)
-        tint = _tint(PALETTE[int(_hash2(b["x"], b["z"]) * len(PALETTE)) % len(PALETTE)])
-
-        def world(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
-            return (cx + lx * cos + lz * sin, ly, cz - lx * sin + lz * cos)
-
-        def normal(lx: float, lz: float) -> tuple[float, float, float]:
-            return (lx * cos + lz * sin, 0.0, -lx * sin + lz * cos)
-
-        faces = [
-            ((0.0, 0.0, 1.0), [(-hw, 0.0, hd), (hw, 0.0, hd), (hw, h, hd), (-hw, h, hd)], b["w"]),
-            ((0.0, 0.0, -1.0), [(hw, 0.0, -hd), (-hw, 0.0, -hd), (-hw, h, -hd), (hw, h, -hd)], b["w"]),
-            ((1.0, 0.0, 0.0), [(hw, 0.0, hd), (hw, 0.0, -hd), (hw, h, -hd), (hw, h, hd)], b["d"]),
-            ((-1.0, 0.0, 0.0), [(-hw, 0.0, -hd), (-hw, 0.0, hd), (-hw, h, hd), (-hw, h, -hd)], b["d"]),
-        ]
-        for n_local, pts, length in faces:
-            n = normal(n_local[0], n_local[2])
-            base = len(w_pos) // 3
-            u_max = max(1.0, length / CELL_M)
-            v_max = max(1.0, h / CELL_M)
-            uvs = [(0.0, 0.0), (u_max, 0.0), (u_max, v_max), (0.0, v_max)]
-            for (lx, ly, lz), uv in zip(pts, uvs):
-                wx, wy, wz = world(lx, ly, lz)
-                w_pos.extend((wx, wy, wz))
-                w_nor.extend(n)
-                w_uv.extend(uv)
-                w_col.extend((tint[0], tint[1], tint[2], 1.0))
-            w_idx.extend((base, base + 1, base + 2, base, base + 2, base + 3))
-
-        # roof quad
-        roof_tint = (tint[0] * 0.68, tint[1] * 0.66, tint[2] * 0.62)
-        base = len(r_pos) // 3
-        for lx, lz in ((-hw, -hd), (-hw, hd), (hw, hd), (hw, -hd)):
-            wx, wy, wz = world(lx, h, lz)
-            r_pos.extend((wx, wy, wz))
-            r_nor.extend((0.0, 1.0, 0.0))
-            r_col.extend((roof_tint[0], roof_tint[1], roof_tint[2], 1.0))
-        r_idx.extend((base, base + 1, base + 2, base, base + 2, base + 3))
+        styles_needed.add(b.get("style", "oldtown"))
+        if b.get("ground"):
+            styles_needed.add("shopfront")
+    png, cell_of, atlas_cols, atlas_rows = facade_atlas_png(sorted(styles_needed))
+    stats["texture_bytes"] = len(png)
+    mesh = _Mesh()
+    for b in buildings:
+        emit_building(mesh, b, atlas_cols, atlas_rows, cell_of)
+        stats["styles"][b.get("style", "oldtown")] = stats["styles"].get(b.get("style", "oldtown"), 0) + 1
+        stats["roofs"][b.get("roof", "parapet")] = stats["roofs"].get(b.get("roof", "parapet"), 0) + 1
 
     blob = _Bin()
     accessors: list[dict] = []
 
-    def add_vec(values: list[float], comps: int, typ: str, minmax: bool = False) -> int:
+    def add_vec(values: list[float], comps: int, typ: str, with_bounds: bool = False) -> int:
         raw = struct.pack(f"<{len(values)}f", *values)
         view = blob.add(raw, 34962)
         acc: dict = {"bufferView": view, "componentType": 5126, "count": len(values) // comps, "type": typ}
-        if minmax:
-            xs = values[0::comps]
-            ys = values[1::comps]
-            zs = values[2::comps]
+        if with_bounds:
+            xs, ys, zs = values[0::3], values[1::3], values[2::3]
             acc["min"] = [min(xs), min(ys), min(zs)]
             acc["max"] = [max(xs), max(ys), max(zs)]
         accessors.append(acc)
+        return len(accessors) - 1
+
+    def add_nor(values: list[float]) -> int:
+        # glTF normalized byte normals: 4 bytes/vertex instead of 12.
+        ints = [max(-127, min(127, int(round(v * 127.0)))) for v in values]
+        view = blob.add(struct.pack(f"<{len(ints)}b", *ints), 34962)
+        accessors.append({"bufferView": view, "componentType": 5120, "normalized": True,
+                          "count": len(ints) // 3, "type": "VEC3"})
+        return len(accessors) - 1
+
+    def add_col(values: list[float]) -> int:
+        ints = [max(0, min(255, int(round(v * 255.0)))) for v in values]
+        view = blob.add(struct.pack(f"<{len(ints)}B", *ints), 34962)
+        accessors.append({"bufferView": view, "componentType": 5121, "normalized": True,
+                          "count": len(ints) // 4, "type": "VEC4"})
         return len(accessors) - 1
 
     def add_idx(values: list[int]) -> int:
@@ -181,16 +959,18 @@ def build_tile_glb(tile_id: str, buildings: list[dict], png: bytes | None = None
         accessors.append({"bufferView": view, "componentType": comp, "count": len(values), "type": "SCALAR"})
         return len(accessors) - 1
 
-    w_pos_acc = add_vec(w_pos, 3, "VEC3", True)
-    w_nor_acc = add_vec(w_nor, 3, "VEC3")
-    w_uv_acc = add_vec(w_uv, 2, "VEC2")
-    w_col_acc = add_vec(w_col, 4, "VEC4")
-    w_idx_acc = add_idx(w_idx)
-    r_pos_acc = add_vec(r_pos, 3, "VEC3", True)
-    r_nor_acc = add_vec(r_nor, 3, "VEC3")
-    r_col_acc = add_vec(r_col, 4, "VEC4")
-    r_idx_acc = add_idx(r_idx)
+    w_pos_acc = add_vec(mesh.w_pos, 3, "VEC3", True)
+    w_nor_acc = add_nor(mesh.w_nor)
+    w_uv_acc = add_vec(mesh.w_uv, 2, "VEC2")
+    w_col_acc = add_col(mesh.w_col)
+    w_idx_acc = add_idx(mesh.w_idx)
+    s_pos_acc = add_vec(mesh.s_pos, 3, "VEC3", True)
+    s_nor_acc = add_nor(mesh.s_nor)
+    s_col_acc = add_col(mesh.s_col)
+    s_idx_acc = add_idx(mesh.s_idx)
     png_view = blob.add(png)
+    stats["triangles"] = (len(mesh.w_idx) + len(mesh.s_idx)) // 3
+    stats["vertices"] = len(mesh.w_pos) // 3 + len(mesh.s_pos) // 3
 
     doc = {
         "asset": {"version": "2.0", "generator": "online-nanchang pipeline"},
@@ -202,22 +982,21 @@ def build_tile_glb(tile_id: str, buildings: list[dict], png: bytes | None = None
             "primitives": [
                 {"attributes": {"POSITION": w_pos_acc, "NORMAL": w_nor_acc, "TEXCOORD_0": w_uv_acc, "COLOR_0": w_col_acc},
                  "indices": w_idx_acc, "material": 0},
-                {"attributes": {"POSITION": r_pos_acc, "NORMAL": r_nor_acc, "COLOR_0": r_col_acc},
-                 "indices": r_idx_acc, "material": 1},
+                {"attributes": {"POSITION": s_pos_acc, "NORMAL": s_nor_acc, "COLOR_0": s_col_acc},
+                 "indices": s_idx_acc, "material": 1},
             ],
         }],
         "materials": [
-            {"name": "facade", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 1.0}},
-            {"name": "roof", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 1.0}},
+            {"name": "facade", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.95}},
+            {"name": "roof", "pbrMetallicRoughness": {"baseColorFactor": [1.0, 1.0, 1.0, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.92}},
         ],
         "textures": [{"sampler": 0, "source": 0}],
-        "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+        "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 33071, "wrapT": 33071}],
         "images": [{"bufferView": png_view, "mimeType": "image/png"}],
         "accessors": accessors,
         "bufferViews": blob.views,
         "buffers": [{"byteLength": len(blob.data)}],
     }
-
     json_bytes = json.dumps(doc, separators=(",", ":")).encode("utf-8")
     while len(json_bytes) % 4:
         json_bytes += b" "
@@ -229,4 +1008,4 @@ def build_tile_glb(tile_id: str, buildings: list[dict], png: bytes | None = None
     out += struct.pack("<III", 0x46546C67, 2, total)
     out += struct.pack("<II", len(json_bytes), 0x4E4F534A) + json_bytes
     out += struct.pack("<II", len(bin_bytes), 0x004E4942) + bin_bytes
-    return bytes(out)
+    return bytes(out), stats

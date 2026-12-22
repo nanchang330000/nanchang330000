@@ -1,0 +1,271 @@
+#!/usr/bin/env python3
+"""Render world tiles and landmark models to PNG for visual review.
+
+Serves the repo over a temporary local HTTP server, draws tiles (GLB + Draco)
+or landmark groups (bundled from web/src/game/landmarks.ts with esbuild) in a
+headless Chromium WebGL2 context using three.js, and writes screenshots.
+
+Usage:
+  python3 scripts/render_world.py --out /tmp/world-shots tile:t_5_4 tile:t_7_4
+  python3 scripts/render_world.py --out /tmp/world-shots landmark:lm_tengwangge
+  python3 scripts/render_world.py --out /tmp/world-shots all
+Requires: python playwright + chromium, web/node_modules (vite/three/esbuild).
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = ROOT / "web"
+ESBUILD = WEB / "node_modules" / ".bin" / "esbuild"
+
+LANDMARKS = [
+    "lm_tengwangge", "lm_qiushui_square", "lm_bayi_square", "lm_bayi_memorial",
+    "lm_nc_star", "lm_wanshougong", "lm_shengjinta", "lm_greenland_303",
+    "lm_jx_museum", "lm_jx_art_museum", "lm_youmin_temple", "lm_zhongshan_arcade",
+]
+DEFAULT_TILES = ["t_5_4", "t_7_4", "t_2_2"]
+
+VIEWER = r"""<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;background:#e8dcc8;overflow:hidden}canvas{display:block}
+</style><canvas id="c"></canvas>
+<script type="importmap">{"imports":{
+  "three":"/web/node_modules/three/build/three.module.js",
+  "three/addons/":"/web/node_modules/three/examples/jsm/"
+}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+const q = new URLSearchParams(location.search);
+const mode = q.get('mode') || 'tile';
+const id = q.get('id');
+const W = 1280, H = 800;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.setPixelRatio(1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.04;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xcfe0ee);
+scene.fog = new THREE.Fog(0xefdcc4, 1200, 4600);
+const camera = new THREE.PerspectiveCamera(50, W / H, 1, 12000);
+scene.add(new THREE.HemisphereLight(0xe4f1ff, 0xb9a78f, 1.25));
+const sun = new THREE.DirectionalLight(0xffe2b8, 2.0);
+sun.position.set(6400, 2800, 500);
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0xbfd8f5, 0.45);
+fill.position.set(-1800, 1400, 4200);
+scene.add(fill);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(20000, 20000), new THREE.MeshLambertMaterial({ color: 0xd9d0be }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.05;
+scene.add(ground);
+
+window.__renderError = '';
+window.__renderDone = false;
+window.__stats = {};
+try {
+  const target = new THREE.Group();
+  scene.add(target);
+  const box = new THREE.Box3();
+  if (mode === 'tile') {
+    const loader = new GLTFLoader();
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('/web/public/draco/');
+    loader.setDRACOLoader(draco);
+    const gltf = await loader.loadAsync(`/world-build/tiles/${id}.glb`);
+    target.add(gltf.scene);
+    box.setFromObject(gltf.scene);
+    let tris = 0, meshes = 0;
+    gltf.scene.traverse((o) => {
+      if (o.isMesh) {
+        meshes++;
+        const g = o.geometry;
+        tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
+      }
+    });
+    window.__stats = { meshes, tris, box: box.getSize(new THREE.Vector3()).toArray() };
+  } else {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const g = mod.buildLandmark(id);
+    if (!g) throw new Error('no landmark builder ' + id);
+    target.add(g);
+    g.updateMatrixWorld(true);
+    g.traverse((o) => {
+      if (!o.isMesh) return;
+      for (let p = o; p; p = p.parent) { if (!p.visible) return; }
+      o.geometry.computeBoundingBox();
+      box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    });
+    window.__stats = { box: box.getSize(new THREE.Vector3()).toArray(), min: box.min.toArray(), max: box.max.toArray() };
+  }
+  const center = box.getCenter(new THREE.Vector3());
+  const span = box.getSize(new THREE.Vector3());
+  if (q.get('fx')) {
+    center.set(parseFloat(q.get('fx')), 0, parseFloat(q.get('fz')));
+  }
+  let radius = Math.max(span.x, span.y, span.z) * 0.62;
+  if (q.get('radius')) radius = parseFloat(q.get('radius'));
+  const fov = THREE.MathUtils.degToRad(camera.fov);
+  const dist = (radius / Math.sin(fov / 2)) * (parseFloat(q.get('zoom')) || 1.0);
+  const az = THREE.MathUtils.degToRad(parseFloat(q.get('az') || '35'));
+  const el = THREE.MathUtils.degToRad(parseFloat(q.get('el') || '26'));
+  camera.position.set(
+    center.x + Math.sin(az) * Math.cos(el) * dist,
+    Math.max(4, center.y + Math.sin(el) * dist),
+    center.z + Math.cos(az) * Math.cos(el) * dist,
+  );
+  camera.lookAt(center);
+  camera.near = Math.max(1, dist / 500);
+  camera.far = dist * 12 + 4000;
+  camera.updateProjectionMatrix();
+} catch (e) {
+  window.__renderError = String(e && e.stack || e);
+}
+renderer.render(scene, camera);
+window.__renderDone = true;
+</script>"""
+
+
+class _Handler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):  # quiet
+        pass
+
+
+def serve(root: Path, bundle: Path) -> tuple[socketserver.TCPServer, int]:
+    class Handler(_Handler):
+        def do_GET(self):
+            if self.path.split("?")[0] == "/__viewer.html":
+                body = VIEWER.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path.split("?")[0] == "/__bundle/landmarks.mjs":
+                body = bundle.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            return super().do_GET()
+
+        def translate_path(self, path):
+            clean = path.split("?")[0].lstrip("/")
+            return str(root / clean)
+
+    socketserver.TCPServer.allow_reuse_address = True
+    srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, srv.server_address[1]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="/tmp/world-shots")
+    ap.add_argument("--zoom", default="1.0")
+    ap.add_argument("--az", default="35")
+    ap.add_argument("--el", default="26")
+    ap.add_argument("--focus", default="")
+    ap.add_argument("--radius", default="")
+    ap.add_argument("shots", nargs="*", default=["all"])
+    args = ap.parse_args()
+
+    shots = []
+    for s in args.shots:
+        if s == "all":
+            shots += [f"tile:{t}" for t in DEFAULT_TILES]
+            shots += [f"landmark:{l}" for l in LANDMARKS]
+        else:
+            shots.append(s)
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
+    bundle = tmp / "landmarks.mjs"
+    if any(s.startswith("landmark:") for s in shots):
+        subprocess.run(
+            [str(ESBUILD), str(WEB / "src/game/landmarks.ts"), "--bundle", "--format=esm",
+             f"--outfile={bundle}"],
+            check=True, cwd=str(WEB),
+        )
+    if not bundle.exists():
+        bundle.write_text("export function buildLandmark(){return null}")
+
+    srv, port = serve(ROOT, bundle)
+    base = f"http://127.0.0.1:{port}"
+    queries = []
+    for shot in shots:
+        mode, _, ident = shot.partition(":")
+        params = f"mode={mode}&id={ident}&zoom={args.zoom}&az={args.az}&el={args.el}"
+        if args.focus:
+            fx, fz = args.focus.split(",")
+            params += f"&fx={fx}&fz={fz}&radius={args.radius or '60'}"
+        queries.append((shot, mode, ident, params))
+    failed = 0
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        chrome = next((c for c in [
+            "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            shutil.which("google-chrome") or "", shutil.which("chromium") or "",
+        ] if c and Path(c).exists()), "")
+        if not chrome:
+            print("render_world: install python playwright or Chrome/Chromium", file=sys.stderr)
+            srv.shutdown()
+            return 1
+        for _shot, mode, ident, params in queries:
+            name = f"{mode}-{ident}.png"
+            png = out / name
+            r = subprocess.run([
+                chrome, "--headless=new", "--disable-gpu-sandbox", "--enable-gpu", "--use-angle=metal",
+                "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader", "--hide-scrollbars",
+                "--window-size=1280,800", "--virtual-time-budget=6000", f"--screenshot={png}",
+                f"{base}/__viewer.html?{params}",
+            ], capture_output=True, text=True, timeout=90)
+            ok = png.exists() and png.stat().st_size > 1000 and r.returncode == 0
+            if not ok:
+                failed += 1
+            print(f"{'ok' if ok else 'FAIL'} {name} via Chrome headless")
+        srv.shutdown()
+        return 1 if failed else 0
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True, args=[
+            "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader",
+        ])
+        page = browser.new_page(viewport={"width": 1280, "height": 800})
+        for _shot, mode, ident, params in queries:
+            page.goto(f"{base}/__viewer.html?{params}", wait_until="load", timeout=60000)
+            page.wait_for_function("() => window.__renderDone === true", timeout=60000)
+            err = page.evaluate("() => window.__renderError")
+            stats = page.evaluate("() => window.__stats")
+            name = f"{mode}-{ident}.png"
+            page.screenshot(path=str(out / name))
+            status = "FAIL" if err else "ok"
+            if err:
+                failed += 1
+            print(f"{status} {name} {stats} {err[:300] if err else ''}")
+        browser.close()
+    srv.shutdown()
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
