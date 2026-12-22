@@ -2,6 +2,27 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 建筑不得压在路面：生成过滤、填充密采样与门禁（2026-12-22）
+
+- 根因：`build_world.py` 只剔除横穿路面的地下站/天桥壳，不检查普通 OSM 建筑轮廓与渲染路面走廊的相交；`infill.ts` 仅用中心与 8 个点按 2.5 m 采样 `isNearRoad`，长边可跨过窄路。审计发现 649 栋已发布瓦片建筑与渲染路面走廊重叠（591 栋内部 + 58 栋地图边缘，其中 184 栋穿透 >2 m），以及 3 栋程序化填充建筑压路。
+- 重叠判定（`pipeline/world_model.py`，纯函数）：`point_in_ring`（射线法）、`segments_intersect`（含端点接触与共线）、`point_to_segment_distance`、`footprint_hits_road(ring, road_segments)`。`road_segments` 为 `(x1, z1, x2, z2, hw)` 可迭代序列；当路中线端点落在轮廓内、任一轮廓顶点距中线 ≤ `hw`、或路中线与任一轮廓边相交即判重叠，先用扩展包围盒（± `hw`）跳过无关路段，不设额外容差。
+- 生成过滤（`pipeline/build_world.py`）：`build_surface_road_grid` 改为与 manifest 一致地把道路点裁到世界边界并取 0.1 m，跳过长度 <8 m 的道路；新增 `ring_hits_surface_road(ring, road_grid, pad=12)` 按轮廓扩展包围盒从 40 m 网格收集候选路段后调用 `wm.footprint_hits_road`。`build_osm` 在 `is_underground_or_bridge_shell` 之后、地名/地标排除之前，用最终发布轮廓（`foot` 取整后）检测并跳过重叠建筑；排除高架桥与隧道（非地面道路）。`stats.road_overlaps_removed` 记录剔除数。
+- 程序化填充（`web/src/game/infill.ts`）：新增 `infillFootprintSamples`（四角 + 周边每 ≤2 m + 3×3 内部网格，Three.js `rotateY` 约定）与 `infillFootprintNearRoad(manifest, x, z, w, d, yaw, margin=0.6)`，任一采样点落入 `isNearRoad(..., 0.6)` 即拒绝；原有 `pointInFlatPoly`、`inWater`、`inExcludedArea`、`hitsPath` 与间距检查保留。
+- 门禁（`scripts/verify-world.py`）：从 `manifest.roads` 排除 `crossing_id`、`class=bridge/tunnel` 构建 80 m 网格路面索引，逐建筑 `foot` 调用 `footprint_hits_road`，新增 `GATES["max_road_overlaps"] = 0`，汇总行输出 `road_overlaps=0`；原有阈值未改。
+- 测试：`pipeline/test_world_model.py` 新增 `RoadOverlapTests`（点在轮廓内、线段相交/接触/共线、点线距离、空路/穿行路/平行走廊擦墙/走廊外保留/凹轮廓，以及 `ring_hits_surface_road` 合成路网压路剔除、路外保留）；`web/src/game/infill.test.ts` 对每栋生成建筑按密集采样以 `isNearRoad(..., 0)` 校验。
+- 重建与验证（本机，2026-12-22）：`python3 pipeline/build_world.py` 通过（Draco 89/89，`world_version=5c96e236afea`、`content_version=95fe2f6e69af`、raw OSM 9,202 栋、路面过滤剔除 652 栋、保留 `buildings=8,395`、roads=2,123、water=58、pois=60）；脚本 `infill.ts` 生成 1,400 栋（触达上限）。`python3 scripts/verify-world.py` 通过（`road_overlaps=0`、轮廓保留 99.9%、非矩形 22.5%、坡屋顶 8.9%、塔楼 16.6%、风格 10、屋型 7、真实高度/层数 307 栋、157.7 三角面/栋、单瓦片 45,015/150,000、89 GLB 瓦片、每瓦片最多 2 贴图）。`python3 -m unittest discover -s pipeline -p 'test_*.py'` 24 项通过；`python3 scripts/verify-content.py` 通过（ids=178 landmarks=12 stamps=10 pois=60 voices=24 uniforms=29）；`npm run typecheck`、`npm run test -- --run`（33 文件 167 项）、`npm run build` 通过；`node scripts/budget-check.mjs` 全项 ok（总 JS gzip 531,275 B、入口 406,399 B、首屏 1,610,673 B、首屏请求 3）。 浏览器加载新世界包 `5c96e236afea` 正常，无页面错误。
+
+## 高度感知碰撞：路缘石与车辆实体（2026-12-22）
+
+- 根因：`worldMath.ts` 的 `circleOverlaps` / `pushCircleOut` / `resolveGroundMove` 只做平面判定，完全忽略 `Collider.h`；`streetscape.ts` 只生成 0.12 m 高的路缘石可视化面片，不产出碰撞体；`traffic.ts` 的 92 辆 NPC 车只写实例矩阵、不暴露碰撞体，`engine.ts` 的 `nearbyColliders` 从不包含它们；玩家自己的停放载具用半径 1.7 / 0.85 的圆代替约 3.6 m 车身与约 1.9 m 电动车。
+- 高度感知：三个移动函数追加 `feetY = 0` 参数（`resolveGroundMove` 位于 `maxStep` 之后），`c.h <= feetY` 的碰撞体跳过并贯穿全部内部检查（含 `pushCircleOut` 的环形搜索回退）。默认 0 保持既有调用与测试语义；`engine.ts` 在 `handleMovement` 与 `settleCollision` 传 `this.jumpY`（最大约 0.90 m，骑行时为 0）。跳跃初速 5.2、重力 15 未改，0.12 m 路缘可跳过，1.5 m 以上车辆仍阻挡。
+- 空间索引：`worldMath.ts` 新增 `ColliderIndex` 与 `buildColliderIndex(colliders, cellSize = 32)`，按世界 AABB 入格（旋转盒用 `|cos|`、`|sin|` 展开半宽；圆用半径），`query(x, z, range = 2)` 查覆盖区域的格并去重。
+- 路缘碰撞：`buildRoadSurfaces` 返回 `curbColliders: BoxCollider[]`，在与可视化路缘完全相同的 `kerbSkip` / `subtractRanges` 分段处，每侧每段生成一个盒（`h: 0.12`、宽 0.20、中心 `side * (hw + 0.12)`、长 `s1 - s0`、中点帧定中心与切向，`yaw = -atan2(tz, tx)` 使盒局部 x 对齐切向）。路口与斑马线断口保持一致；`engine.ts` 以 `curbIndex` 索引并在 `nearbyColliders` 查询 ±2.5 m。
+- 车流与停放载具：`TrafficCar` 增加当前位姿 `x / z / yaw`（`buildTrafficCars` 初始化、每次 `update(elapsed)` 与实例矩阵同步），`CityTraffic.collidersNear(x, z, range = 6)` 返回 `range + 2.6 m` 内车辆的定向盒（`w: 1.92*scale`、`d: 4.3*scale` 沿局部 z 前向、`h: 1.55*scale`、`yaw = atan2(fx, fz)`）；`engine.ts` 将其并入 `nearbyColliders`，每帧 `settleCollision` 可把静止玩家推出驶来的车辆。`collision.ts` 新增 `vehicleCollider(kind, x, z, yaw)`：汽车 `3.7×1.85×1.7`、电单车 `1.9×0.7×1.3`、自行车 `1.8×0.55×1.2`，替换原先停放载具的圆碰撞（停放网格旋转 0.8）；`vehicleRadius()` 仍用于骑行与选位。
+- 测试：`worldMath.test.ts` 覆盖 0.12 m 路缘地面阻挡 / `feetY` 放行、0.9 m 跳跃仍被 1.55 m 车盒阻挡、`ColliderIndex` 旋转盒与圆查询去重；`streetscape.test.ts` 验证东西/南北走向路缘盒尺寸与朝向、地面过路缘被挡、`feetY = 0.2` 可越过、路口断口处地面横穿可行；`traffic.test.ts` 验证 `collidersNear` 尺寸/高度、位姿与矩阵同步、`update` 后移动、远处返回空；`collision.test.ts` 验证停放汽车/电单车不可穿越且高度大于 0.9，并在真实世界包中确认出生点、12 处地标 `approach` 不与路缘重叠、加载路缘后仍可走到交互半径内。
+- 验证（本机，2026-12-22）：`npm run typecheck` 通过；`npm run test -- --run` 33 个文件 167 项通过；`npm run build` 成功；`node scripts/budget-check.mjs` 全项 ok（总 JS gzip 531,275 B、首屏入口 406,399 B）；`python3 scripts/verify-content.py` 与 `python3 scripts/verify-world.py` 通过（未改内容包或世界包）。
+- 浏览器实测（本机 Vite + Go + Metal headless Chromium，640×400）：沿新府路中心走向路缘，地面在侧向 3.31 m 被挡住（理论 3.37 m）；按住 Space 跳跃后越过路缘到 6.49 m 人行道；在公寓前呼叫载具后向前走 2.2 秒仅移动 0.94 m 即被车身挡住（自由行走约 3.96 m）；页面 0 错误。
+
 ## 道路标线去掉导向箭头（2026-12-22）
 
 - 按反馈移除道路上的方向箭头：`web/src/game/streetscape.ts` 删除 `MARK_ARROW`、`LaneLayout.arrowLanes`、箭头绘制循环与 `pushArrowHead()`，保留双黄线/黄色虚线中线、分道虚线、边线、斑马线与停止线。

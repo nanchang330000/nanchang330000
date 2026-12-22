@@ -15,6 +15,8 @@ Checks:
   6. GLB structure: 2 primitives, <=2 textures, triangle counts match manifest,
      positions finite and near the tile, normals/colors present
   7. budgets: per-tile triangles <= manifest budget, texture <= budget
+  8. road clearance: no building footprint overlaps a rendered surface-road
+     corridor (bridge/tunnel decks and crossing triggers are excluded)
 """
 from __future__ import annotations
 
@@ -25,6 +27,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "pipeline") not in sys.path:
+    sys.path.insert(0, str(ROOT / "pipeline"))
+import world_model as wm  # noqa: E402
+
 WORLD = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "world-build"
 
 ALLOWED_STYLES = {
@@ -48,6 +54,7 @@ GATES = {
     "min_triangles_per_building": 80,
     "min_glb_primitives": 2,
     "max_images_per_tile": 2,
+    "max_road_overlaps": 0,
 }
 
 errors: list[str] = []
@@ -71,6 +78,49 @@ def parse_glb(path: Path) -> tuple[dict, int]:
         raise ValueError("first chunk is not JSON")
     doc = json.loads(raw[20:20 + json_len].decode("utf-8"))
     return doc, len(raw)
+
+
+def build_surface_road_index(roads: list[dict], cell: float = 80.0):
+    """Spatial index of surface road segments: (x1, z1, x2, z2, hw)."""
+    segs: list[tuple[float, float, float, float, float]] = []
+    grid: dict[tuple[int, int], list[int]] = {}
+    max_hw = 0.0
+    for r in roads:
+        if r.get("crossing_id") or r.get("class") in ("bridge", "tunnel"):
+            continue
+        hw = float(r.get("width", 6.0)) / 2.0
+        max_hw = max(max_hw, hw)
+        pts = r.get("points", [])
+        for i in range(len(pts) - 1):
+            x1, z1 = pts[i]
+            x2, z2 = pts[i + 1]
+            if math.hypot(x2 - x1, z2 - z1) < 0.5:
+                continue
+            sid = len(segs)
+            segs.append((float(x1), float(z1), float(x2), float(z2), hw))
+            for cx in range(int(math.floor((min(x1, x2) - hw) / cell)), int(math.floor((max(x1, x2) + hw) / cell)) + 1):
+                for cz in range(int(math.floor((min(z1, z2) - hw) / cell)), int(math.floor((max(z1, z2) + hw) / cell)) + 1):
+                    grid.setdefault((cx, cz), []).append(sid)
+    return segs, grid, cell, max_hw
+
+
+def footprint_overlaps_road(foot: list, road_index) -> bool:
+    segs, grid, cell, max_hw = road_index
+    ring = [(float(p[0]), float(p[1])) for p in foot]
+    if len(ring) < 3:
+        return False
+    min_x = min(p[0] for p in ring) - max_hw
+    max_x = max(p[0] for p in ring) + max_hw
+    min_z = min(p[1] for p in ring) - max_hw
+    max_z = max(p[1] for p in ring) + max_hw
+    ids: set[int] = set()
+    for cx in range(int(math.floor(min_x / cell)), int(math.floor(max_x / cell)) + 1):
+        for cz in range(int(math.floor(min_z / cell)), int(math.floor(max_z / cell)) + 1):
+            for sid in grid.get((cx, cz), ()):
+                ids.add(sid)
+    if not ids:
+        return False
+    return wm.footprint_hits_road(ring, [segs[sid] for sid in sorted(ids)])
 
 
 def main() -> int:
@@ -104,6 +154,9 @@ def main() -> int:
     pitched = 0
     towers = 0
     height_min, height_max = 1e9, 0.0
+    road_overlaps = 0
+    road_overlap_examples: list[str] = []
+    road_index = build_surface_road_index(manifest.get("roads", []))
 
     for t in tiles:
         tid = t["id"]
@@ -145,6 +198,10 @@ def main() -> int:
                         s += x0 * z1 - x1 * z0
                     if abs(s) / 2 < 8.0:
                         fail(f"{tid}: building {item['id']} degenerate footprint area {abs(s) / 2:.2f}")
+                    if footprint_overlaps_road(foot, road_index):
+                        road_overlaps += 1
+                        if len(road_overlap_examples) < 5:
+                            road_overlap_examples.append(f"{tid}:{item['id']}@({item['x']},{item['z']})")
                 style_seen[item["style"]] = style_seen.get(item["style"], 0) + 1
                 roof_seen[item["roof"]] = roof_seen.get(item["roof"], 0) + 1
                 if item["roof"] in ("gable", "hip"):
@@ -254,6 +311,8 @@ def main() -> int:
         fail(f"manifest stats.buildings {stats.get('buildings')} != tile total {total_buildings}")
     if not (stats.get("glb_tiles", 0) > 0):
         fail("no GLB tiles in manifest stats")
+    if road_overlaps > g["max_road_overlaps"]:
+        fail(f"buildings overlapping surface roads {road_overlaps} > {g['max_road_overlaps']}: {road_overlap_examples}")
 
     if errors:
         for e in errors[:40]:
@@ -265,7 +324,8 @@ def main() -> int:
         f"buildings={total_buildings} footprints={fp_ratio:.1%} nonrect={nonrect_ratio:.1%} "
         f"pitched={pitched_ratio:.1%} towers={tower_ratio:.1%} styles={len(style_seen)} roofs={len(roof_seen)} "
         f"real_height_tags={real_h} tris/bldg={tpb:.1f} max_tile_tris={max_tile_tris}/{tile_max} "
-        f"glb_tiles={stats.get('glb_tiles')} max_textures={max_images} height={height_min}..{height_max}m"
+        f"glb_tiles={stats.get('glb_tiles')} max_textures={max_images} height={height_min}..{height_max}m "
+        f"road_overlaps={road_overlaps}"
     )
     return 0
 

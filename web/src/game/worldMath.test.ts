@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, inWater, isRestorableLocation, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
+import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, compassLabel, distToSegment, hash2, inCrossing, inWater, isRestorableLocation, pointInPolygon, pushCircleOut, resolveGroundMove, zoneAt } from './worldMath';
 import type { Manifest } from './contentTypes';
 
 function miniManifest(): Manifest {
@@ -134,6 +134,49 @@ describe('worldMath', () => {
 
   it('compassLabel maps yaw', () => {
     expect(typeof compassLabel(0)).toBe('string');
+  });
+
+  it('height-aware collision lets jump clearance pass a low curb but keeps tall cars solid', () => {
+    const curb = [{ shape: 'box' as const, x: 300, z: 300, w: 10, d: 0.2, h: 0.12 }];
+    expect(circleOverlaps(300, 300, 0.65, curb)).toBe(true);
+    expect(circleOverlaps(300, 300, 0.65, curb, 0.12)).toBe(false);
+    expect(circleOverlaps(300, 300, 0.65, curb, 0.2)).toBe(false);
+    expect(pushCircleOut(300, 300, 0.65, curb, 4, 0.2)).toEqual({ x: 300, z: 300 });
+    const pushed = pushCircleOut(300, 300, 0.65, curb);
+    expect(Math.abs(pushed.z - 300)).toBeCloseTo(0.75, 5);
+
+    const car = [{ shape: 'box' as const, x: 300, z: 300, w: 1.9, d: 4.3, h: 1.55 }];
+    expect(circleOverlaps(300, 300, 0.65, car, 0.9)).toBe(true);
+    expect(pushCircleOut(300, 300, 0.65, car, 4, 0.9)).not.toEqual({ x: 300, z: 300 });
+
+    const m = miniManifest();
+    const grounded = resolveGroundMove(300, 297, 300, 303, 0.5, m, curb);
+    expect(grounded.z).toBeLessThan(300 - 0.1 - 0.5 + 1e-6);
+    expect(circleOverlaps(grounded.x, grounded.z, 0.5, curb)).toBe(false);
+    const jumped = resolveGroundMove(300, 297, 300, 303, 0.5, m, curb, 0.3, 0.2);
+    expect(jumped.z).toBeCloseTo(303, 5);
+    expect(jumped.blocked).toBe(false);
+  });
+
+  it('ColliderIndex indexes rotated boxes and circles and dedupes multi-cell hits', () => {
+    const rotated = { shape: 'box' as const, x: 100, z: 100, w: 40, d: 1, h: 0.12, yaw: Math.PI / 4 };
+    const circle = { shape: 'circle' as const, x: 134, z: 100, r: 1.5, h: 3 };
+    const far = { shape: 'box' as const, x: 500, z: 500, w: 4, d: 4, h: 3 };
+    const index = buildColliderIndex([rotated, circle, far], 16);
+    expect(index.query(134, 100, 0.5)).toEqual([circle]);
+    const near = index.query(100, 100, 40);
+    expect(near.filter((c) => c === rotated).length).toBe(1);
+    expect(near).toContain(circle);
+    expect(near).not.toContain(far);
+    // the rotated box's long axis runs along (+x, -z); its AABB spans many cells
+    const onAxis = 100 + 12 * Math.SQRT1_2;
+    const onAxisHits = index.query(onAxis, 200 - onAxis, 1);
+    expect(onAxisHits).toContain(rotated);
+    expect(circleOverlaps(onAxis, 200 - onAxis, 0.1, onAxisHits)).toBe(true);
+    const offAxis = index.query(onAxis, onAxis, 1);
+    expect(circleOverlaps(onAxis, onAxis, 0.1, offAxis)).toBe(false);
+    expect(index.query(500, 500, 2)).toEqual([far]);
+    expect(index.query(-300, -300, 2)).toEqual([]);
   });
 
   it('clampCameraBoom pulls in before walls and ignores low roofs or open air', () => {

@@ -6,7 +6,7 @@ import {
   scatterLamps, scatterStreetProps, streetPropCollider,
 } from './streetscape';
 import { scatterTrees } from './scenery';
-import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
+import { circleOverlaps, inWater, isNearRoad, resolveGroundMove, spanX, spanZ } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
 function readContent(): ContentPack {
@@ -246,6 +246,71 @@ describe('road junctions', () => {
     // Stop line on the +x arm serves traffic driving WEST (-x), whose right-hand lane is -z (< 0)!
     expect(stopLineQuad).toBeTruthy();
     expect(stopLineQuad!.maxZ).toBeLessThan(0);
+  });
+
+  it('returns kerb colliders on both sides of an arterial and blocks ground-level crossing', () => {
+    const manifest = flatManifest();
+    manifest.roads = [{ class: 'arterial', width: 18, points: [[200, 1200], [2200, 1200]] }];
+    const surfaces = buildRoadSurfaces(manifest);
+    const curbs = surfaces.curbColliders;
+    expect(curbs.length).toBe(2);
+    for (const c of curbs) {
+      expect(c.shape).toBe('box');
+      expect(c.h).toBeCloseTo(0.12);
+      expect(c.d).toBeCloseTo(0.2);
+      expect(c.w).toBeCloseTo(2000);
+    }
+    expect(curbs.filter((c) => c.z < 1200).length).toBe(1);
+    expect(curbs.filter((c) => c.z > 1200).length).toBe(1);
+
+    const blocked = resolveGroundMove(800, 1200, 800, 1213, 0.65, manifest, curbs);
+    expect(blocked.z).toBeLessThan(1209.02 - 0.65 + 1e-6);
+    expect(blocked.z).toBeGreaterThan(1200);
+    expect(circleOverlaps(blocked.x, blocked.z, 0.65, curbs)).toBe(false);
+
+    const jumped = resolveGroundMove(800, 1200, 800, 1213, 0.65, manifest, curbs, 0.3, 0.2);
+    expect(jumped.z).toBeCloseTo(1213, 5);
+    expect(jumped.blocked).toBe(false);
+  });
+
+  it('orients kerb colliders along a north-south road so the road-side edge blocks, not the long axis', () => {
+    const manifest = flatManifest();
+    manifest.roads = [{ class: 'arterial', width: 18, points: [[800, 200], [800, 2200]] }];
+    const surfaces = buildRoadSurfaces(manifest);
+    const curbs = surfaces.curbColliders;
+    expect(curbs.length).toBe(2);
+    const east = curbs.find((c) => c.x > 800)!;
+    const west = curbs.find((c) => c.x < 800)!;
+    expect(east.x).toBeCloseTo(809.12);
+    expect(west.x).toBeCloseTo(790.88);
+    expect(east.w).toBeCloseTo(2000);
+    expect(east.d).toBeCloseTo(0.2);
+
+    const blocked = resolveGroundMove(800, 800, 815, 800, 0.65, manifest, curbs);
+    expect(blocked.x).toBeLessThan(809.02 - 0.65 + 1e-6);
+    expect(blocked.x).toBeGreaterThan(800);
+    expect(blocked.z).toBeCloseTo(800, 5);
+    const jumped = resolveGroundMove(800, 800, 815, 800, 0.65, manifest, curbs, 0.3, 0.2);
+    expect(jumped.x).toBeCloseTo(815, 5);
+    expect(jumped.blocked).toBe(false);
+  });
+
+  it('breaks kerb colliders at junctions so ground-level crossing stays open', () => {
+    const manifest = flatManifest();
+    manifest.roads = [
+      { class: 'arterial', width: 18, points: [[200, 1200], [2200, 1200]] },
+      { class: 'local', width: 6, points: [[1200, 200], [1200, 2200]] },
+    ];
+    const surfaces = buildRoadSurfaces(manifest);
+    const arterialCurbs = surfaces.curbColliders.filter((c) => Math.abs(Math.abs(c.z - 1200) - 9.12) < 0.02);
+    expect(arterialCurbs.length).toBe(4);
+    for (const c of arterialCurbs) {
+      // each contiguous run ends before the ~4.4 m kerb gap around the crossing at x = 1200
+      expect(Math.abs(1200 - c.x) - c.w / 2).toBeGreaterThanOrEqual(4.4 - 1e-3);
+    }
+    const across = resolveGroundMove(1200, 1200, 1200, 1213, 0.65, manifest, surfaces.curbColliders);
+    expect(across.z).toBeCloseTo(1213, 5);
+    expect(across.blocked).toBe(false);
   });
 
   it('keeps trees, lamps and street props out of crossing carriageways and parallel dual carriageways', () => {

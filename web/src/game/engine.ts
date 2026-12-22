@@ -6,8 +6,8 @@ import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, bui
 import { buildBridge } from './bridges';
 import { buildGreenery } from './greenery';
 import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
-import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
-import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
+import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
+import { landmarkColliders, landmarkInteractRadius, propColliders, vehicleCollider } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
@@ -140,6 +140,7 @@ export class Engine {
   private treePitGeo!: THREE.BufferGeometry;
   private propMap = new Map<string, StreetPropSpot[]>();
   private roadIndex: RoadIndex | null = null;
+  private curbIndex: ColliderIndex | null = null;
   private shopfrontMat!: THREE.MeshLambertMaterial;
   private waterTex: THREE.CanvasTexture | null = null;
   private waterMat: THREE.MeshPhongMaterial | null = null;
@@ -758,6 +759,7 @@ export class Engine {
     surfaces.curbs.receiveShadow = true;
     surfaces.curbs.castShadow = true;
     this.scene.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
+    this.curbIndex = buildColliderIndex(surfaces.curbColliders);
     this.lampGeo = makeLampPoleGeometry();
     this.lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.lampGlowMat = new THREE.PointsMaterial({
@@ -2061,8 +2063,10 @@ export class Engine {
       }
     }
     if (this.cityWalkers) out.push(...this.cityWalkers.collidersNear(x, z, 16));
+    if (this.curbIndex) out.push(...this.curbIndex.query(x, z, 2.5));
+    if (this.cityTraffic) out.push(...this.cityTraffic.collidersNear(x, z, 6));
     if (includeVehicle && this.vehicleReady && !this.riding) {
-      out.push({ shape: 'circle', x: this.vehiclePos.x, z: this.vehiclePos.z, r: this.vehicleRadius(), h: 2 });
+      out.push(vehicleCollider(this.vehicleKind, this.vehiclePos.x, this.vehiclePos.z, 0.8));
     }
     return out;
   }
@@ -2070,10 +2074,11 @@ export class Engine {
   /** Push the player out of any solid that appeared around them (tile load, teleport, etc.). */
   private settleCollision(): void {
     const r = this.playerRadius();
+    const feetY = this.jumpY;
     const near = this.nearbyColliders(this.pos.x, this.pos.z);
-    if (!circleOverlaps(this.pos.x, this.pos.z, r, near)) return;
-    const pushed = pushCircleOut(this.pos.x, this.pos.z, r, near);
-    if (canStand(pushed.x, pushed.z, this.manifest) && !circleOverlaps(pushed.x, pushed.z, r, near)) {
+    if (!circleOverlaps(this.pos.x, this.pos.z, r, near, feetY)) return;
+    const pushed = pushCircleOut(this.pos.x, this.pos.z, r, near, 4, feetY);
+    if (canStand(pushed.x, pushed.z, this.manifest) && !circleOverlaps(pushed.x, pushed.z, r, near, feetY)) {
       this.pos.x = pushed.x;
       this.pos.z = pushed.z;
     }
@@ -2696,7 +2701,7 @@ export class Engine {
     if (len > 0) {
       const nx = this.pos.x + wx * speed * dt;
       const nz = this.pos.z + wz * speed * dt;
-      const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz));
+      const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, this.jumpY);
       this.pos.x = moved.x;
       this.pos.z = moved.z;
       this.yaw = Math.atan2(wx, wz);

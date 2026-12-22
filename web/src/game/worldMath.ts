@@ -246,12 +246,85 @@ function circleHitsCollider(x: number, z: number, radius: number, c: Collider): 
   return !!hit && hit.d2 < radius * radius - 1e-7;
 }
 
-/** True when a circle at (x,z) penetrates any collider. Touching exactly is free. */
-export function circleOverlaps(x: number, z: number, radius: number, colliders: Collider[]): boolean {
+/** True when a circle at (x,z) penetrates any collider. Touching exactly is free. Colliders whose top is at or below the circle's feet are cleared. */
+export function circleOverlaps(x: number, z: number, radius: number, colliders: Collider[], feetY = 0): boolean {
   for (const c of colliders) {
+    if (c.h <= feetY) continue;
     if (circleHitsCollider(x, z, radius, c)) return true;
   }
   return false;
+}
+
+interface ColliderGrid {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+}
+
+/** Uniform-grid spatial index over colliders, bucketed by each collider's world AABB. */
+export class ColliderIndex {
+  private readonly cell: number;
+  private readonly items: Collider[];
+  private readonly grid = new Map<string, number[]>();
+
+  constructor(colliders: Collider[], cellSize = 32) {
+    this.cell = Math.max(1, cellSize);
+    this.items = colliders;
+    colliders.forEach((c, id) => {
+      const box = colliderAabb(c);
+      const x0 = Math.floor(box.x0 / this.cell);
+      const x1 = Math.floor(box.x1 / this.cell);
+      const z0 = Math.floor(box.z0 / this.cell);
+      const z1 = Math.floor(box.z1 / this.cell);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const key = `${cx},${cz}`;
+          let list = this.grid.get(key);
+          if (!list) { list = []; this.grid.set(key, list); }
+          list.push(id);
+        }
+      }
+    });
+  }
+
+  /** Colliders whose AABB intersects the cells covering [x-range, x+range] x [z-range, z+range], deduplicated. */
+  query(x: number, z: number, range = 2): Collider[] {
+    const x0 = Math.floor((x - range) / this.cell);
+    const x1 = Math.floor((x + range) / this.cell);
+    const z0 = Math.floor((z - range) / this.cell);
+    const z1 = Math.floor((z + range) / this.cell);
+    const out: Collider[] = [];
+    const seen = new Set<number>();
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const list = this.grid.get(`${cx},${cz}`);
+        if (!list) continue;
+        for (const id of list) {
+          if (seen.has(id)) continue;
+          seen.add(id);
+          out.push(this.items[id]);
+        }
+      }
+    }
+    return out;
+  }
+}
+
+function colliderAabb(c: Collider): ColliderGrid {
+  if (isCircleCollider(c)) {
+    return { x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r };
+  }
+  const yaw = c.yaw ?? 0;
+  const cos = Math.abs(Math.cos(yaw));
+  const sin = Math.abs(Math.sin(yaw));
+  const ex = (cos * c.w + sin * c.d) / 2;
+  const ez = (sin * c.w + cos * c.d) / 2;
+  return { x0: c.x - ex, x1: c.x + ex, z0: c.z - ez, z1: c.z + ez };
+}
+
+export function buildColliderIndex(colliders: Collider[], cellSize = 32): ColliderIndex {
+  return new ColliderIndex(colliders, cellSize);
 }
 
 /**
@@ -279,12 +352,13 @@ export function clampCameraBoom(
 }
 
 // pushCircleOut resolves a circle against oriented boxes and circles over several passes.
-export function pushCircleOut(x: number, z: number, radius: number, colliders: Collider[], iterations = 4): { x: number; z: number } {
+export function pushCircleOut(x: number, z: number, radius: number, colliders: Collider[], iterations = 4, feetY = 0): { x: number; z: number } {
   let px = x;
   let pz = z;
   for (let pass = 0; pass < Math.max(1, iterations); pass++) {
     let moved = false;
     for (const c of colliders) {
+      if (c.h <= feetY) continue;
       if (isCircleCollider(c)) {
         const dx = px - c.x;
         const dz = pz - c.z;
@@ -338,7 +412,7 @@ export function pushCircleOut(x: number, z: number, radius: number, colliders: C
     }
     if (!moved) break;
   }
-  if (circleOverlaps(px, pz, radius, colliders)) {
+  if (circleOverlaps(px, pz, radius, colliders, feetY)) {
     // Adjacent boxes can ping-pong a shallow-axis push. Fall back to the nearest
     // free point around the original target so a circle never stays inside solids.
     for (let ring = 1; ring <= 40; ring++) {
@@ -347,7 +421,7 @@ export function pushCircleOut(x: number, z: number, radius: number, colliders: C
         const a = (k / 32) * Math.PI * 2;
         const nx = x + Math.cos(a) * dist;
         const nz = z + Math.sin(a) * dist;
-        if (!circleOverlaps(nx, nz, radius, colliders)) return { x: nx, z: nz };
+        if (!circleOverlaps(nx, nz, radius, colliders, feetY)) return { x: nx, z: nz };
       }
     }
   }
@@ -363,14 +437,14 @@ export interface MoveResult { x: number; z: number; blocked: boolean }
  */
 export function resolveGroundMove(
   prevX: number, prevZ: number, targetX: number, targetZ: number,
-  radius: number, manifest: Manifest, colliders: Collider[], maxStep = 0.3,
+  radius: number, manifest: Manifest, colliders: Collider[], maxStep = 0.3, feetY = 0,
 ): MoveResult {
-  const ok = (x: number, z: number): boolean => canStand(x, z, manifest) && !circleOverlaps(x, z, radius, colliders);
+  const ok = (x: number, z: number): boolean => canStand(x, z, manifest) && !circleOverlaps(x, z, radius, colliders, feetY);
   const dx = targetX - prevX;
   const dz = targetZ - prevZ;
   const len = Math.hypot(dx, dz);
   if (len < 1e-9) {
-    const pushed = pushCircleOut(prevX, prevZ, radius, colliders);
+    const pushed = pushCircleOut(prevX, prevZ, radius, colliders, 4, feetY);
     if (ok(pushed.x, pushed.z)) return { x: pushed.x, z: pushed.z, blocked: false };
     return { x: prevX, z: prevZ, blocked: false };
   }
@@ -381,12 +455,12 @@ export function resolveGroundMove(
   let cz = prevZ;
   let blocked = false;
   for (let i = 0; i < steps; i++) {
-    const full = pushCircleOut(cx + sx, cz + sz, radius, colliders);
+    const full = pushCircleOut(cx + sx, cz + sz, radius, colliders, 4, feetY);
     if (ok(full.x, full.z)) { cx = full.x; cz = full.z; continue; }
     let moved = false;
-    const ax = pushCircleOut(cx + sx, cz, radius, colliders);
+    const ax = pushCircleOut(cx + sx, cz, radius, colliders, 4, feetY);
     if (ok(ax.x, ax.z)) { cx = ax.x; cz = ax.z; moved = true; }
-    const az = pushCircleOut(cx, cz + sz, radius, colliders);
+    const az = pushCircleOut(cx, cz + sz, radius, colliders, 4, feetY);
     if (ok(az.x, az.z)) { cx = az.x; cz = az.z; moved = true; }
     if (!moved) blocked = true;
   }

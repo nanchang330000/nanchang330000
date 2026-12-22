@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { buildInfillMeshes, generateInfillBuildings } from './infill';
+import { buildInfillMeshes, generateInfillBuildings, infillFootprintSamples } from './infill';
 import { landmarkApproach } from './collision';
 import type { LanduseDoc } from './landuse';
 import { circleOverlaps, inWater, isNearRoad } from './worldMath';
@@ -35,7 +35,9 @@ describe('procedural low-rise block infill', () => {
     for (const ib of a) {
       if (ib.h < 5.5 || ib.h > 19) issues.push(`height:${ib.h}`);
       if (inWater(ib.x, ib.z, manifest)) issues.push(`water:(${ib.x},${ib.z})`);
-      if (isNearRoad(ib.x, ib.z, manifest, 2.0)) issues.push(`road:(${ib.x},${ib.z})`);
+      // Dense perimeter + interior samples must not touch any road corridor.
+      const samples = infillFootprintSamples(ib.x, ib.z, ib.w, ib.d, ib.yaw ?? 0);
+      if (samples.some(([qx, qz]) => isNearRoad(qx, qz, manifest, 0))) issues.push(`road:(${ib.x},${ib.z})`);
       if (Math.hypot(ib.x - spawn.x, ib.z - spawn.z) < 24) issues.push(`spawn:(${ib.x},${ib.z})`);
       // Verify the rendered box stays clear of every landmark approach point.
       for (const ap of approaches) {
