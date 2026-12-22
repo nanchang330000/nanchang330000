@@ -32,6 +32,7 @@ import { buildApartmentSite } from './residential';
 import { resolveHomeApartment } from './apartments';
 import { buildRiverLife, type RiverLife } from './riverLife';
 import { buildCityWalkers, type CityWalkers } from './cityLife';
+import { buildCityTraffic, type CityTraffic } from './traffic';
 
 export interface Interactable {
   id: string;
@@ -178,9 +179,13 @@ export class Engine {
   private vehicleReady = false;
   private vehiclePos = { x: 0, z: 0 };
   private vehicleMesh: THREE.Group | null = null;
+  private vehicleNightRig: THREE.Group | null = null;
+  private vehicleHeadlight: THREE.SpotLight | null = null;
   private vehicleKind = 'ebike';
+  private firstPerson = false;
   private riverLife: RiverLife | null = null;
   private cityWalkers: CityWalkers | null = null;
+  private cityTraffic: CityTraffic | null = null;
   private activeVehicleKey = '';
   private moving = false;
 
@@ -332,6 +337,11 @@ export class Engine {
       this.scene.remove(this.cityWalkers.group);
       this.cityWalkers.dispose();
       this.cityWalkers = null;
+    }
+    if (this.cityTraffic) {
+      this.scene.remove(this.cityTraffic.group);
+      this.cityTraffic.dispose();
+      this.cityTraffic = null;
     }
     this.postFx?.dispose();
     this.postFx = null;
@@ -516,6 +526,8 @@ export class Engine {
       item.light.visible = uplightMul > 0;
       item.light.intensity = item.baseIntensity * uplightMul;
     }
+    this.cityTraffic?.setNight(this.timeOfDay !== 'day');
+    this.syncVehicleNightRig();
     for (const tile of this.tiles.values()) {
       tile.pbrMats?.forEach((m) => {
         m.envMapIntensity = 0.45;
@@ -962,6 +974,8 @@ export class Engine {
     // neighbourhood walkers on landmark plazas
     this.cityWalkers = buildCityWalkers();
     this.scene.add(this.cityWalkers.group);
+    this.cityTraffic = buildCityTraffic(this.manifest, 92);
+    if (this.cityTraffic) this.scene.add(this.cityTraffic.group);
 
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     this.staticColliders.push(...propColliders(this.content));
@@ -1112,10 +1126,32 @@ export class Engine {
     return `${this.store.activeUniformId ?? ''}|${this.store.accessories.join(',')}|${a.skin},${a.hairStyle},${a.hairColor},${a.pants},${a.headShape},${a.gender},${a.height}`;
   }
 
+  setFirstPerson(flag: boolean): void {
+    this.firstPerson = flag;
+  }
+
+  toggleFirstPerson(): boolean {
+    this.firstPerson = !this.firstPerson;
+    return this.firstPerson;
+  }
+
+  private syncVehicleNightRig(): void {
+    if (!this.vehicleNightRig) return;
+    const active = this.timeOfDay !== 'day';
+    this.vehicleNightRig.visible = active;
+    if (this.vehicleHeadlight) {
+      const mul = this.qualityTier === 'low' || !active ? 0 : this.timeOfDay === 'dusk' ? 0.5 : 1;
+      this.vehicleHeadlight.intensity = 22 * mul;
+      this.vehicleHeadlight.visible = mul > 0;
+    }
+  }
+
   private rebuildVehicleMesh(): void {
     if (this.vehicleMesh) {
       this.scene.remove(this.vehicleMesh);
       this.vehicleMesh = null;
+      this.vehicleNightRig = null;
+      this.vehicleHeadlight = null;
     }
     const vid = this.store.activeVehicleId;
     this.activeVehicleKey = vid ?? '';
@@ -1127,6 +1163,72 @@ export class Engine {
       const m = obj as THREE.Mesh;
       if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
     });
+    // Local vehicle forward points along +x (engine rotates mesh by yaw - PI/2).
+    const isCar = this.vehicleKind === 'car';
+    const frontX = isCar ? 1.98 : 0.88;
+    const rearX = isCar ? -1.96 : -0.88;
+    const lampY = isCar ? 0.72 : 0.88;
+    const tailY = isCar ? 0.78 : 0.76;
+    const nightRig = new THREE.Group();
+    nightRig.name = 'vehicle_night_rig';
+
+    const coneLen = isCar ? 13 : 8.5;
+    const coneRad = isCar ? 2.4 : 1.55;
+    const coneGeo = new THREE.ConeGeometry(coneRad, coneLen, 16, 1, true);
+    // Point cone apex toward the lamp and flare outward along +x slightly downward.
+    coneGeo.rotateZ(Math.PI / 2);
+    coneGeo.translate(coneLen / 2, 0, 0);
+    const gradCanvas = document.createElement('canvas');
+    gradCanvas.width = 4;
+    gradCanvas.height = 64;
+    const gctx = gradCanvas.getContext('2d')!;
+    const grad = gctx.createLinearGradient(0, 0, 0, 64);
+    grad.addColorStop(0.0, 'rgba(255,240,192,0.34)');
+    grad.addColorStop(0.35, 'rgba(255,232,174,0.14)');
+    grad.addColorStop(1.0, 'rgba(255,224,156,0.0)');
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, 4, 64);
+    const coneTex = new THREE.CanvasTexture(gradCanvas);
+    coneTex.colorSpace = THREE.SRGBColorSpace;
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      map: coneTex,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const cone = new THREE.Mesh(coneGeo, coneMat);
+    cone.position.set(frontX, lampY, 0);
+    cone.rotation.z = -0.05;
+    nightRig.add(cone);
+
+    const headGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, isCar ? 0.18 : 0.14, isCar ? 1.32 : 0.24),
+      new THREE.MeshBasicMaterial({ color: 0xfff5d6, toneMapped: false }),
+    );
+    headGlow.position.set(frontX, lampY, 0);
+    nightRig.add(headGlow);
+
+    const tailGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, isCar ? 0.18 : 0.12, isCar ? 1.36 : 0.24),
+      new THREE.MeshBasicMaterial({ color: 0xff3b2f, toneMapped: false }),
+    );
+    tailGlow.position.set(rearX, tailY, 0);
+    nightRig.add(tailGlow);
+
+    const spot = new THREE.SpotLight(0xffefc4, 22, 38, Math.PI / 4.8, 0.55, 1.25);
+    spot.position.set(frontX, lampY + 0.15, 0);
+    const target = new THREE.Object3D();
+    target.position.set(frontX + 20, -0.5, 0);
+    nightRig.add(spot, target);
+    spot.target = target;
+
+    g.add(nightRig);
+    this.vehicleNightRig = nightRig;
+    this.vehicleHeadlight = spot;
+    this.syncVehicleNightRig();
     this.vehicleMesh = g;
     this.scene.add(g);
   }
@@ -1691,7 +1793,7 @@ export class Engine {
     } catch { /* retry next time */ }
   }
 
-  private toggleVehicle(): void {
+  toggleVehicle(): void {
     if (this.ferris.active) return;
     if (this.riding) { this.dismount(); return; }
     const zone = this.dignityActiveZone();
@@ -2173,6 +2275,7 @@ export class Engine {
     this.elapsed += dt;
     this.riverLife?.update(this.elapsed);
     this.cityWalkers?.update(this.elapsed, this.pos);
+    this.cityTraffic?.update(this.elapsed);
     if (this.avatarKey() !== this.lookKey) this.applyUniformColor();
     if ((this.store.activeVehicleId ?? '') !== this.activeVehicleKey) this.rebuildVehicleMesh();
     this.adaptQuality(dt);
@@ -2418,7 +2521,19 @@ export class Engine {
       }
     }
 
-    // camera follow with boom collision so walls never swallow the view
+    // camera follow: first-person driving/walking eye view or third-person boom with wall collision
+    if (this.firstPerson) {
+      const fwdX = Math.sin(this.camYaw);
+      const fwdZ = Math.cos(this.camYaw);
+      const eyeY = this.riding ? (this.vehicleKind === 'car' ? 1.52 : 1.72) : 1.78 + this.jumpY;
+      const forwardPush = this.riding ? (this.vehicleKind === 'car' ? 0.65 : 0.35) : 0.15;
+      const pitchOffset = Math.sin(Math.max(-0.35, Math.min(0.45, 0.18 - this.camPitch))) * 18;
+      this.camera.position.set(this.pos.x + fwdX * forwardPush, eyeY, this.pos.z + fwdZ * forwardPush);
+      this.camera.lookAt(this.pos.x + fwdX * 20, eyeY + pitchOffset, this.pos.z + fwdZ * 20);
+      if (this.player.visible) this.player.visible = false;
+      if (this.blob && this.blob.visible) this.blob.visible = false;
+      return;
+    }
     const target = new THREE.Vector3(this.pos.x, 1.7 + this.jumpY, this.pos.z);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);

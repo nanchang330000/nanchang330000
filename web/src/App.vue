@@ -320,6 +320,11 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
     store.toast(`时段已切换：${TIME_OF_DAY_LABELS[next]}`, 'info');
     return;
   }
+  if (e.code === 'KeyK' && !ui.panel && engine.value) {
+    const fp = engine.value.toggleFirstPerson();
+    store.toast(fp ? '已切换：第一人称视角（按 K 返回）' : '已切换：第三人称视角', 'info');
+    return;
+  }
   if (e.code !== 'Escape' || !ui.panel) return;
   // minigame and metro handle their own Esc; panels close here
   if (ui.panel === 'minigame' || ui.panel === 'fishing' || ui.panel === 'riddle' || ui.panel === 'metro') return;
@@ -441,6 +446,8 @@ async function startEngine(): Promise<void> {
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
     setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
     setTimeOfDay: (tod: 'day' | 'dusk' | 'night') => eng.setTimeOfDay(tod),
+    setFirstPerson: (flag: boolean) => eng.setFirstPerson(flag),
+    callVehicle: () => eng.toggleVehicle(),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
     getSoundscape: () => soundscapeStatus(),
