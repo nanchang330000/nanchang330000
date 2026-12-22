@@ -193,52 +193,18 @@ describe('road junctions', () => {
     expect(ribbons.bridge!.boundingBox!.min.y).toBeGreaterThan(ribbons.arterial!.boundingBox!.max.y);
   });
 
-  it('places right-hand arrows centered inside both lanes and clear of lane dividers', () => {
+  it('draws lane lines and crossings without directional arrows', () => {
     const manifest = flatManifest();
-    // Straight east-bound (+x) 18 m arterial: right-hand side (+z) must point +x, left-hand side (-z) must point -x.
     manifest.roads = [{ class: 'arterial', width: 18, points: [[0, 0], [300, 0]] }];
     const surfaces = buildRoadSurfaces(manifest);
-    const pos = surfaces.markings.geometry.attributes.position;
-    const idx = surfaces.markings.geometry.index!;
     const col = surfaces.markings.geometry.attributes.color;
-    // Collect arrow-head triangles: isolated triangles (not part of quads) identified by exact arrow color.
-    const triUse = new Map<number, number>();
-    const heads: { cx: number; cz: number; dirX: number }[] = [];
-    for (let t = 0; t < idx.count; t += 3) {
-      const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
-      // Arrow color is MARK_ARROW [0.93, 0.91, 0.85]
-      if (Math.abs(col.getX(a) - 0.93) > 0.01 || Math.abs(col.getY(a) - 0.91) > 0.01) continue;
-      // Arrow head vertices are never shared with another triangle.
-      triUse.set(a, (triUse.get(a) ?? 0) + 1);
-      triUse.set(b, (triUse.get(b) ?? 0) + 1);
-      triUse.set(c, (triUse.get(c) ?? 0) + 1);
+    const allowed: [number, number, number][] = [[0.95, 0.93, 0.87], [0.97, 0.79, 0.25]];
+    for (let i = 0; i < col.count; i++) {
+      const rgb: [number, number, number] = [col.getX(i), col.getY(i), col.getZ(i)];
+      const ok = allowed.some((a) => a.every((v, j) => Math.abs(v - rgb[j]) < 0.01));
+      expect(ok, `unexpected marking color ${rgb.join(',')} at vertex ${i}`).toBe(true);
     }
-    for (let t = 0; t < idx.count; t += 3) {
-      const a = idx.getX(t), b = idx.getX(t + 1), c = idx.getX(t + 2);
-      if (triUse.get(a) !== 1 || triUse.get(b) !== 1 || triUse.get(c) !== 1) continue;
-      const xs = [pos.getX(a), pos.getX(b), pos.getX(c)];
-      const zs = [pos.getZ(a), pos.getZ(b), pos.getZ(c)];
-      const cx = (xs[0] + xs[1] + xs[2]) / 3;
-      const cz = (zs[0] + zs[1] + zs[2]) / 3;
-      // Tip is the single vertex furthest along x from the base pair.
-      const sorted = [...xs].sort((u, v) => u - v);
-      const dirX = Math.abs(sorted[2] - sorted[1]) > Math.abs(sorted[1] - sorted[0]) ? 1 : -1;
-      heads.push({ cx, cz, dirX });
-    }
-    expect(heads.length).toBeGreaterThanOrEqual(8);
-    const rightSide = heads.filter((h) => h.cz > 0);
-    const leftSide = heads.filter((h) => h.cz < 0);
-    expect(rightSide.length).toBeGreaterThanOrEqual(4);
-    expect(leftSide.length).toBeGreaterThanOrEqual(4);
-    // Right-hand traffic: +z lane points east (+1), -z lane points west (-1).
-    for (const h of rightSide) expect(h.dirX, `right arrow at z=${h.cz}`).toBe(1);
-    for (const h of leftSide) expect(h.dirX, `left arrow at z=${h.cz}`).toBe(-1);
-    // Arrows sit at inner/outer lane centres (~2.29, ~6.43), far from the white dashed divider (~4.36).
-    for (const h of heads) {
-      const az = Math.abs(h.cz);
-      expect(Math.abs(az - 4.36), `arrow straddling divider at |z|=${az}`).toBeGreaterThan(1.5);
-      expect(az < 3.0 ? Math.abs(az - 2.29) : Math.abs(az - 6.43)).toBeLessThan(0.2);
-    }
+    expect(col.count).toBeGreaterThan(100);
   });
 
   it('places zebra crossings outside wider crossing roads and limits stop lines to approaching lanes', () => {
