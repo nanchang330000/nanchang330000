@@ -724,7 +724,7 @@ window.addEventListener('beforeunload', handleUnload);
       </div>
 
       <!-- interaction prompt -->
-      <div v-if="ui.prompt && !ui.panel" class="hud-prompt">
+      <div v-if="ui.prompt && !ui.panel && !ui.touring" class="hud-prompt">
         <div class="prompt-box">
           <span class="keycap">E</span>
           <span>{{ ui.prompt.action }} · {{ ui.prompt.title }}</span>

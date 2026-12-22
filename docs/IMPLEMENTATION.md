@@ -2,6 +2,16 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 视觉追赶、昼夜光影、动态车流与第二批体验升级（2026-12-22）
+
+对标路线图见 [docs/VISUAL-POLISH-ROADMAP.md](VISUAL-POLISH-ROADMAP.md)。涉及提交：`8e1feeb`、`82802d7`、`b500eab`、`ee34e00`、并行提交 `ffeb4a3` / `2e2579c` 及本轮收尾修复。
+
+- **夜景与昼夜光影（`8e1feeb`、`82802d7`、`ee34e00`）**：`pipeline/glb_writer.py` 为每瓦片新增 `emissiveTexture` 夜景亮窗 PNG 图集（维持每瓦片 `<= 2` 张贴图门禁，89/89 GLB 瓦片含自发光贴图）；`web/src/game/atmosphere.ts` 新增日/黄昏/夜三套预设、西山梅岭远景低模山体、程序化薄云、夜空实例化星空点阵与弯月；`web/src/game/postFx.ts` 按需动态加载 Bloom 后处理（`4.54 kB` gzip，低画质或白天关闭）；`web/src/game/landmarkModels.ts` 保留 12 处 Blender 地标 PBR 材质并由 `scene.environmentIntensity` 统一控光；启用跟随玩家的 `PCFSoftShadowMap`（1024×1024）；`bridges.ts` 新增三座大桥夜间 LED 灯带与调色；五处核心地标加暖金无阴影泛光；`scenery.ts` 升级青石都市/贴岸绿带分区底图与夜景江面波纹倒影带。
+- **动态车流、视角与 HUD 快捷胶囊（`b500eab`、`ee34e00`）**：新增 `web/src/game/traffic.ts`（最多 92 辆 NPC 双向车流，5 个 `InstancedMesh`，修复轿车反光车窗并增加出租车顶灯）；玩家载具增加渐隐车头灯锥、`SpotLight` 与红色尾灯；`K` 键切换第一/第三人称，`O` 键切换白天/黄昏/夜晚，左上角小地图下方增加快捷胶囊（`1280px` 宽度隐藏 `.hud-keybar` 避开底栏遮挡）；传送到地标时根据 `approach -> landmark.pos` 自动朝向正门。
+- **第二批体验与宣传片（`ffeb4a3` 及本轮修复）**：`content/content.json` 与 `web/src/game/vehicleModels.ts` 新增 `vh_banfen_delivery`（「拌粉外卖电驴」，300 HCC，28 km/h，橙黄保温箱）与 `vh_hongcheng_gt`（「洪城熊猫 GT」，1500 HCC，52 km/h，黑白双拼/翻灯/鸭尾翼）；`engine.ts` 支持同乘双人真挂二轮后座/汽车副驾偏移与 `tandemRiding` 坐姿、`firstPerson && riding` 车把/仪表前景轮廓 `buildFirstPersonCockpit()`、以及 `U` 键一键航拍「洪城巡游」（沿秋水广场 → 绿地 303 → 八一大桥 → 滕王阁 → 南昌之星闭合 `CatmullRomCurve3`，`Esc` 退出）。本轮补修 `.quick-pill` 切换 `color 150ms ease` 过渡闪烁并在巡游时隐藏 `.hud-prompt` 交互提示；重录去 HUD 纯 3D 宣传片 `promo/output/nanchang-v2-promo.mp4`（`1920×1080`、`30 fps`、`h264 + aac`、`17.77s`、`8.9 MB`，基于 6 组 `1280×720` 纯 3D 静帧 Ken Burns 缓推升采样生成，附 `nanchang-v2-storyboard.jpg`）。
+- **土地利用与低矮填充（并行提交 `ffeb4a3`、`2e2579c`）**：接入 `pipeline/data/osm_landuse.json` 并在 `world-build/landuse.json` 输出 681 KB 异步土地利用数据包；修正道路标线导向箭头/斑马线/停止线与路口断开；`web/src/game/infill.ts` 为稀疏城区补充确定性低矮上下文建筑（2 个 `InstancedMesh`）。
+- **验证结果（本机，2026-12-22）**：`world_version=87fca71c74dc`、`content_version=63ef20d5e53f`、`buildings=9,040`（`glb_tiles=89`、`glb_bytes=6,684,312`）；`python3 scripts/verify-content.py`（157 id）、`make verify-world`、`vue-tsc --noEmit`、前端单测、`vite build`（入口 JS `395.79 kB` gzip、`postFx` `4.54 kB` gzip）、`node scripts/budget-check.mjs`（first load `1,567,894 / 3,145,728`、`requests 3 / 80`）与本地 Docker `gateway`/`api` 启动健康检查通过。v2 宣传片分镜与抽帧逐张验收无 HUD 遮挡（`r_04.png` 中绿地双子塔沿视线略重合，黄昏江面远岸条纹偏锐利，留作后续细节调优）。
+
 ## 洪城手记寻访收集（2026-12-22）
 
 - 玩法：把地图上已有的 53 个点位（12 地标、8 街区、10 美食、3 过早摊、7 地铁站、2 夜市、3 游船码头、3 夜钓台、1 灯谜台、4 过江通道）变成寻访收集目标。走近即自动收录（地标 55 m、街区 24 m、地铁站 22 m、美食 / 夜市 / 码头 / 夜钓 / 灯谜 18 m、其余 16 m），过江通道在现有触发区内穿过时收录；首次收录奖励 5 洪城币（`content.json` 的 `journal.reward`），收录 20 处解锁称号「洪城漫步者」，53 处全收集解锁「洪城活地图」，称号按 `title_new_resident` 0 / `title_new_nanchang` 1 / `title_city_walker` 1 / `title_city_atlas` 2 的等级只升不降。未收录点位在手记里隐藏介绍，只显示距离与带路按钮，收录后展示原有 POI 文案。
