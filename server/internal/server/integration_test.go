@@ -119,9 +119,10 @@ func newTestEnv(t *testing.T) *testEnv {
 }
 
 type httpResult struct {
-	status int
-	body   map[string]any
-	raw    string
+	status  int
+	body    map[string]any
+	raw     string
+	headers http.Header
 }
 
 func (e *testEnv) newClient(t *testing.T) *http.Client {
@@ -153,7 +154,7 @@ func (e *testEnv) call(t *testing.T, c *http.Client, method, path string, body a
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	out := httpResult{status: resp.StatusCode, raw: string(raw)}
+	out := httpResult{status: resp.StatusCode, raw: string(raw), headers: resp.Header}
 	_ = json.Unmarshal(raw, &out.body)
 	return out
 }

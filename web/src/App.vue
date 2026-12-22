@@ -25,6 +25,7 @@ import MobileGuide from './components/MobileGuide.vue';
 import CruiseOverlay from './components/CruiseOverlay.vue';
 import EventCalendarPanel from './components/EventCalendarPanel.vue';
 import SplashScreen from './components/SplashScreen.vue';
+import MaintenanceScreen from './components/MaintenanceScreen.vue';
 import MetroOverlay from './components/MetroOverlay.vue';
 import PoemPanel from './components/PoemPanel.vue';
 import AuthModal from './components/AuthModal.vue';
@@ -37,6 +38,7 @@ import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, nextEventStart } from './game/events';
 import { collectJournalSpots, journalProgress, journalReward, nearestUndiscovered } from './game/journal';
 import { formatDistance } from './game/mapModel';
+import { evaluateMeta } from './game/update';
 import { unlockAudio } from './game/audio';
 import { soundscapeStatus, startSoundscape, stopSoundscape, updateSoundscape } from './game/soundscape';
 
@@ -58,6 +60,8 @@ const nowTick = ref(Date.now());
 const reportReason = ref('nickname');
 const reportDetail = ref('');
 let tickTimer: ReturnType<typeof setInterval> | null = null;
+let metaTimer: ReturnType<typeof setInterval> | null = null;
+const announcedUpdateVersion = ref('');
 
 const ui = reactive({
   panel: '' as string,
@@ -107,6 +111,12 @@ const nav = computed(() => {
   if (!ui.waypoint || !ui.minimap.nav) return null;
   return { label: ui.waypoint.label, dist: ui.minimap.nav.dist, angle: ui.minimap.nav.angle };
 });
+
+const showUpdateBanner = computed(() => store.updateAvailable && !store.maintenance && !store.error);
+
+function reloadPage(): void {
+  window.location.reload();
+}
 
 function setWaypoint(x: number, z: number, label: string): void {
   const target = store.content ? waypointTarget(x, z, store.content.landmarks) : { x, z };
@@ -437,7 +447,7 @@ async function endRide(): Promise<void> {
 }
 
 async function startEngine(): Promise<void> {
-  if (engine.value || !canvasEl.value || !store.manifest || !store.content) return;
+  if (store.maintenance || engine.value || !canvasEl.value || !store.manifest || !store.content) return;
   bootProgress.loaded = 0;
   bootProgress.total = 9;
   // Pinia state is deeply reactive; unwrap once so geometry/physics loops never run through proxies.
@@ -507,11 +517,50 @@ async function startEngine(): Promise<void> {
 }
 
 watch(mobileBlocked, async (blocked) => {
-  if (!blocked && store.ready && webglSupported.value) {
+  if (!blocked && store.ready && webglSupported.value && !store.maintenance) {
     await nextTick();
     await startEngine();
   }
 });
+
+watch(() => store.maintenance, (on, was) => {
+  if (on) {
+    if (engine.value) {
+      engine.value.dispose();
+      engine.value = null;
+    }
+    stopSoundscape();
+    booted.value = false;
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    return;
+  }
+  if (was) window.location.reload();
+});
+
+watch(() => store.updateAvailable, (on) => {
+  if (!on || store.maintenance || !store.latestMeta) return;
+  const next = store.latestMeta;
+  const version = `${next.app_build}|${next.world_version}|${next.content_version ?? ''}`;
+  if (announcedUpdateVersion.value === version) return;
+  announcedUpdateVersion.value = version;
+  store.track('update_prompt_shown', {
+    app_build: store.meta?.app_build ?? '',
+    world_version: store.meta?.world_version ?? '',
+    content_version: store.meta?.content_version ?? '',
+    latest_app_build: next.app_build,
+    latest_world_version: next.world_version,
+    latest_content_version: next.content_version ?? '',
+    changed: store.meta ? evaluateMeta(store.meta, next).changed : [],
+  });
+});
+
+function startMetaPoll(): void {
+  if (metaTimer) return;
+  metaTimer = setInterval(() => {
+    if (document.hidden) return;
+    void store.refreshMeta();
+  }, 60_000);
+}
 
 onMounted(async () => {
   window.addEventListener('error', onWindowError);
@@ -524,7 +573,8 @@ onMounted(async () => {
   window.addEventListener('resize', onViewportResize);
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   await store.init();
-  if (store.error) return;
+  startMetaPoll();
+  if (store.error || store.maintenance) return;
   webglSupported.value = checkWebGL2();
   if (!webglSupported.value) return;
   await nextTick();
@@ -542,6 +592,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onFirstGesture);
   stopSoundscape();
   if (tickTimer) clearInterval(tickTimer);
+  if (metaTimer) { clearInterval(metaTimer); metaTimer = null; }
   engine.value?.dispose();
   engine.value = null;
   void flush();
@@ -556,7 +607,9 @@ window.addEventListener('beforeunload', handleUnload);
 </script>
 
 <template>
-  <SplashScreen v-if="store.error" variant="error" :error="store.error" />
+  <MaintenanceScreen v-if="store.maintenance" :last-checked-at="store.lastMetaCheckAt" />
+
+  <SplashScreen v-else-if="store.error" variant="error" :error="store.error" />
 
   <SplashScreen v-else-if="!store.ready" variant="loading" :step="store.loadStep" :progress="store.loadProgress" />
 
@@ -925,6 +978,12 @@ window.addEventListener('beforeunload', handleUnload);
       </div>
     </div>
   </template>
+
+  <div v-if="showUpdateBanner" class="update-banner" role="status" aria-live="polite">
+    <i class="update-banner-dot" aria-hidden="true"></i>
+    <span><b>发现新版本</b> · 刷新以载入最新城市内容</span>
+    <button type="button" @click="reloadPage">立即刷新</button>
+  </div>
 
   <TransitionGroup name="toast" tag="div" class="toasts">
     <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
