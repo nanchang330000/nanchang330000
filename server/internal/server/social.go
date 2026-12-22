@@ -314,6 +314,13 @@ func (s *Server) handleSocialSendMessage(c *gin.Context) {
 		fail(c, 400, "invalid_param", "私信最长 300 字")
 		return
 	}
+	muted, err := s.isMuted(ctx, rid)
+	if err != nil {
+		s.logf("moderation", "isMuted check failed, allowing dm", "err", err)
+	} else if muted {
+		fail(c, 403, "muted", "你已被禁言")
+		return
+	}
 	if !s.areFriends(ctx, rid, req.ToID) {
 		fail(c, 403, "forbidden", "只能给好友发私信")
 		return

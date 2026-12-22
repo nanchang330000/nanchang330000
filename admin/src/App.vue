@@ -19,6 +19,7 @@ const ICON = {
   flags: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6',
   errors: 'M12 4 2.8 19.5A1.5 1.5 0 0 0 4.1 22h15.8a1.5 1.5 0 0 0 1.3-2.5L12 4Zm0 6.5v4M12 17.5h.01',
   gates: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  moderation: 'M12 3 4 6v5c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-3Zm-3 9 2.2 2.2L15.5 10',
 };
 const NAV_GROUPS: NavGroup[] = [
   { label: '工作台', items: [
@@ -28,6 +29,7 @@ const NAV_GROUPS: NavGroup[] = [
     { id: 'reports', label: '举报队列', kicker: 'REPORTS', desc: '处理居民举报，警告、禁言或封禁违规账号。', icon: ICON.reports },
     { id: 'players', label: '玩家管理', kicker: 'PLAYERS', desc: '检索居民档案，查看处置、流水与存档版本。', icon: ICON.users },
     { id: 'creator', label: '创作审核', kicker: 'CREATOR REVIEW', desc: '审核居民投稿的路线、店铺与校服模板。', icon: ICON.creator },
+    { id: 'moderation', label: '内容安全', kicker: 'MODERATION', desc: '维护敏感词库并热更新，巡查全城与附近频道消息。', icon: ICON.moderation },
   ] },
   { label: '城市运营', items: [
     { id: 'announcements', label: '公告', kicker: 'ANNOUNCEMENTS', desc: '发布站内公告，在客户端 HUD 顶部展示。', icon: ICON.announcements },
@@ -92,6 +94,11 @@ const seasonForm = reactive({ name: '', days: 30 });
 const creatorStatus = ref('pending');
 const creatorSubs = ref<any[]>([]);
 const creatorNotes = reactive<Record<string, string>>({});
+const moderationWordsText = ref('');
+const moderationWordCount = ref(0);
+const savingModerationWords = ref(false);
+const recentChat = ref<any[]>([]);
+const recentChatMax = ref(200);
 
 const overview = reactive({
   loaded: false,
@@ -257,6 +264,51 @@ async function reviewCreator(s: any, approve: boolean): Promise<void> {
     await loadCreator();
   } catch (e) { ElMessage.error(errMsg(e)); }
 }
+async function loadModerationWords(): Promise<void> {
+  const res = await adminApi.moderationWords();
+  moderationWordsText.value = res.words.join('\n');
+  moderationWordCount.value = res.words.length;
+}
+async function loadRecentChat(): Promise<void> {
+  const res = await adminApi.recentChat(100);
+  recentChat.value = res.messages;
+  recentChatMax.value = res.max;
+}
+async function loadModeration(): Promise<void> {
+  const results = await Promise.allSettled([loadModerationWords(), loadRecentChat()]);
+  for (const r of results) {
+    if (r.status === 'rejected') ElMessage.error(errMsg(r.reason));
+  }
+}
+async function saveModerationWords(): Promise<void> {
+  if (savingModerationWords.value) return;
+  const words = moderationWordsText.value.split(/\r?\n/).map((w) => w.trim()).filter((w) => w.length > 0);
+  if (!words.length) { ElMessage.warning('至少保留 1 个敏感词'); return; }
+  if (words.length > 200) { ElMessage.warning('敏感词最多 200 个'); return; }
+  savingModerationWords.value = true;
+  try {
+    const res = await adminApi.saveModerationWords(words);
+    moderationWordsText.value = res.words.join('\n');
+    moderationWordCount.value = res.words.length;
+    ElMessage.success(`敏感词库已热更新（${res.words.length} 个）`);
+  } catch (e) {
+    ElMessage.error(errMsg(e));
+  } finally {
+    savingModerationWords.value = false;
+  }
+}
+async function muteFromChat(msg: any, hours: number): Promise<void> {
+  try {
+    await adminApi.sanction(msg.from, {
+      type: 'mute',
+      reason: '聊天巡查禁言',
+      note: String(msg.body || '').slice(0, 50),
+      expires_at: new Date(Date.now() + hours * 3600 * 1000).toISOString(),
+    });
+    ElMessage.success(`已禁言 ${msg.nickname || '该居民'} ${hours} 小时`);
+    await loadRecentChat();
+  } catch (e) { ElMessage.error(errMsg(e)); }
+}
 function payloadText(p: any): string {
   if (!p) return '';
   if (Array.isArray(p.stops)) return '站点：' + p.stops.join(' → ');
@@ -306,6 +358,7 @@ async function refreshTab(): Promise<void> {
     else if (tab.value === 'mail') await loadMails();
     else if (tab.value === 'seasons') await loadSeasons();
     else if (tab.value === 'creator') await loadCreator();
+    else if (tab.value === 'moderation') await loadModeration();
   } finally {
     pageLoading.value = false;
   }
@@ -490,6 +543,18 @@ function inviteUsage(i: any): number {
 }
 function inviteExpired(i: any): boolean {
   return !i.active || i.used_count >= i.max_uses;
+}
+function fmtCstTime(at: number | null | undefined): string {
+  if (!at) return '—';
+  const d = new Date(Number(at) + 8 * 3600 * 1000);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toISOString().slice(11, 19);
+}
+function shortId(id: string | null | undefined): string {
+  return (id || '').slice(0, 8) || '—';
+}
+function chatScopeLabel(scope: string): string {
+  return scope === 'city' ? '全城' : '附近';
 }
 
 onMounted(async () => {
@@ -1144,6 +1209,66 @@ onMounted(async () => {
               </div>
             </div>
             <div v-else class="empty-state"><div class="empty-mark">创</div><b>没有对应的投稿</b><span>切换状态筛选查看其他投稿。</span></div>
+          </div>
+        </section>
+
+        <!-- ============ 内容安全 ============ -->
+        <section v-else-if="tab === 'moderation'" class="view">
+          <div class="split-grid wide-left">
+            <div class="panel-card">
+              <div class="card-head">
+                <div><h3>敏感词库</h3><p>当前生效 <b>{{ moderationWordCount }}</b> 个 · 保存后立即热更新，无需重启</p></div>
+              </div>
+              <div class="form-stack">
+                <div class="field">
+                  <label>敏感词 <small>每行一个，保存时自动去重并转为小写</small></label>
+                  <el-input v-model="moderationWordsText" type="textarea" :rows="12" placeholder="每行输入一个敏感词" />
+                </div>
+                <p class="hint-line">1–200 词，每词最多 30 字；聊天、私信、昵称与举报说明会按当前词库实时校验。</p>
+                <button class="btn-primary" type="button" :disabled="savingModerationWords" @click="saveModerationWords">
+                  {{ savingModerationWords ? '正在保存…' : '保存并热更新' }}
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="card-head">
+                <div><h3>聊天巡查</h3><p>最近广播的频道消息（最多 {{ recentChatMax }} 条，最新在前）</p></div>
+                <el-button size="small" :loading="pageLoading" @click="loadRecentChat">刷新</el-button>
+              </div>
+              <div v-if="recentChat.length" class="table-wrap">
+                <el-table :data="recentChat" class="soft-table">
+                  <el-table-column label="时间" width="96">
+                    <template #default="{ row }"><span class="time-text mono">{{ fmtCstTime(row.at) }}</span></template>
+                  </el-table-column>
+                  <el-table-column label="频道" width="76">
+                    <template #default="{ row }">
+                      <span class="soft-tag" :class="row.scope === 'city' ? 'jade' : 'gold'">{{ chatScopeLabel(row.scope) }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="居民" min-width="150">
+                    <template #default="{ row }">
+                      <div class="user-cell small">
+                        <span class="avatar sm">{{ initialOf(row.nickname) }}</span>
+                        <div><b>{{ row.nickname }}</b><small class="mono">{{ shortId(row.from) }}</small></div>
+                      </div>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="body" label="内容" min-width="200" />
+                  <el-table-column label="操作" width="190" align="right">
+                    <template #default="{ row }">
+                      <el-button size="small" type="warning" @click="muteFromChat(row, 1)">禁言 1 小时</el-button>
+                      <el-button size="small" type="danger" @click="muteFromChat(row, 24)">禁言 24 小时</el-button>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
+              <div v-else class="empty-state">
+                <div class="empty-mark">聊</div>
+                <b>暂无频道消息</b>
+                <span>居民在城市频道或附近频道发言后会出现在这里。</span>
+              </div>
+            </div>
           </div>
         </section>
 

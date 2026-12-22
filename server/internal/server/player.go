@@ -54,7 +54,7 @@ func (s *Server) handleRegister(c *gin.Context) {
 		fail(c, 400, "invalid_param", "用户名需为 3 至 16 位中英文、数字或下划线")
 		return
 	}
-	if !validNickname(req.Nickname) || hasSensitive(req.Nickname) {
+	if !validNickname(req.Nickname) || s.hasSensitive(req.Nickname) {
 		fail(c, 409, "nickname_invalid", "该昵称不可用")
 		return
 	}
