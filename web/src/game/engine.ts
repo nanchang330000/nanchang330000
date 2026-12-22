@@ -1176,8 +1176,8 @@ export class Engine {
       return;
     }
     const a = (elapsed / FERRIS_MS) * Math.PI * 2;
-    const radius = 44;
-    this.camera.position.set(star.pos.x + Math.cos(a) * radius, 52 + Math.sin(a * 2) * 5, star.pos.z + Math.sin(a) * radius);
+    const radius = 82;
+    this.camera.position.set(star.pos.x + Math.cos(a) * radius, 72 + Math.sin(a * 2) * 8, star.pos.z + Math.sin(a) * radius);
     this.camera.lookAt(star.pos.x, 44, star.pos.z);
   }
 

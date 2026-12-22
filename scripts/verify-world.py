@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Quality gate for the built world pack (world-build/).
+
+Blocks regressions to "bounding-box buildings" and budget overruns before a
+world pack ships. Run after `make world`:
+
+  python3 scripts/verify-world.py [world_dir]
+
+Checks:
+  1. manifest/grid/tile/JSON schema consistency and building counts
+  2. footprint fidelity: real polygons kept, OBB fallbacks rare
+  3. architectural variety: pitched roofs, towers, facade styles in use
+  4. height fidelity: real OSM height/levels used, plausible Nanchang ranges
+  5. detail density: triangles per building far above a 10-triangle box
+  6. GLB structure: 2 primitives, <=2 textures, triangle counts match manifest,
+     positions finite and near the tile, normals/colors present
+  7. budgets: per-tile triangles <= manifest budget, texture <= budget
+"""
+from __future__ import annotations
+
+import json
+import math
+import struct
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORLD = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "world-build"
+
+ALLOWED_STYLES = {
+    "oldtown", "stucco", "residential", "highrise", "glass",
+    "office_stone", "brick", "public", "industrial", "heritage",
+}
+ALLOWED_ROOFS = {"parapet", "cornice", "gable", "hip", "sawtooth", "mech", "crown"}
+
+# Quality thresholds. These sit with headroom under the current pack and far
+# above the old "one box per building" model (10 tris, 0 pitched, 0 polygons).
+GATES = {
+    "min_buildings": 8000, "max_buildings": 12000,
+    "min_footprint_ratio": 0.95,
+    "min_nonrect_ratio": 0.10,
+    "max_obb_fallback_ratio": 0.02,
+    "min_pitched_roof_ratio": 0.05,
+    "min_tower_ratio": 0.05, "max_tower_ratio": 0.35,
+    "min_styles_used": 8,
+    "min_roof_kinds_used": 6,
+    "min_real_height_count": 150,
+    "min_triangles_per_building": 80,
+    "min_glb_primitives": 2,
+    "max_images_per_tile": 2,
+}
+
+errors: list[str] = []
+
+
+def fail(msg: str) -> None:
+    errors.append(msg)
+
+
+def parse_glb(path: Path) -> tuple[dict, int]:
+    raw = path.read_bytes()
+    if len(raw) < 20:
+        raise ValueError("file too small")
+    magic, version, total = struct.unpack_from("<III", raw, 0)
+    if magic != 0x46546C67 or version != 2:
+        raise ValueError("not a glTF 2.0 binary")
+    if total != len(raw):
+        raise ValueError(f"declared length {total} != file size {len(raw)}")
+    json_len, json_type = struct.unpack_from("<II", raw, 12)
+    if json_type != 0x4E4F534A:
+        raise ValueError("first chunk is not JSON")
+    doc = json.loads(raw[20:20 + json_len].decode("utf-8"))
+    return doc, len(raw)
+
+
+def main() -> int:
+    if not WORLD.exists():
+        print(f"verify-world: {WORLD} missing; run `make world`", file=sys.stderr)
+        return 1
+    manifest = json.loads((WORLD / "manifest.json").read_text(encoding="utf-8"))
+    tiles = manifest.get("tiles", [])
+    stats = manifest.get("stats", {})
+    model = manifest.get("model")
+    budgets = manifest.get("budgets", {})
+    grid = manifest.get("grid", {})
+
+    if not isinstance(model, dict) or model.get("schema_version", 0) < 2:
+        fail("manifest.model missing or schema_version < 2 (old box-only world pack?)")
+        model = model if isinstance(model, dict) else {}
+
+    if len(tiles) != grid.get("cols", 0) * grid.get("rows", 0):
+        fail(f"tile count {len(tiles)} != grid {grid}")
+
+    total_buildings = 0
+    total_tris = 0
+    tile_max = budgets.get("tile_max_triangles", 150000)
+    max_tex = budgets.get("tile_max_textures", 2)
+    max_tile_tris = 0
+    max_images = 0
+    style_seen: dict[str, int] = {}
+    roof_seen: dict[str, int] = {}
+    hsrc_seen: dict[str, int] = {}
+    nonrect = 0
+    pitched = 0
+    towers = 0
+    height_min, height_max = 1e9, 0.0
+
+    for t in tiles:
+        tid = t["id"]
+        tile_doc = json.loads((WORLD / t["file"]).read_text(encoding="utf-8"))
+        buildings = tile_doc.get("buildings", [])
+        if len(buildings) != t.get("buildings"):
+            fail(f"{tid}: manifest buildings {t.get('buildings')} != tile JSON {len(buildings)}")
+        total_buildings += len(buildings)
+        b = tile_doc.get("bounds") or {}
+        if tile_doc.get("schema_version", 0) < 2:
+            fail(f"{tid}: tile JSON schema_version < 2")
+        cx0, cz0 = b.get("x0", 0), b.get("z0", 0)
+        cx1, cz1 = b.get("x1", 0), b.get("z1", 0)
+        for item in buildings:
+            for key in ("id", "x", "z", "w", "d", "h", "yaw", "floors", "style", "roof", "foot"):
+                if key not in item:
+                    fail(f"{tid}: building missing field {key}")
+                    break
+            else:
+                if item["h"] < 3.0 or item["h"] > 320.0:
+                    fail(f"{tid}: building {item['id']} implausible height {item['h']}")
+                if item["floors"] < 1:
+                    fail(f"{tid}: building {item['id']} floors < 1")
+                if item["style"] not in ALLOWED_STYLES:
+                    fail(f"{tid}: building {item['id']} unknown style {item['style']}")
+                if item["roof"] not in ALLOWED_ROOFS:
+                    fail(f"{tid}: building {item['id']} unknown roof {item['roof']}")
+                foot = item["foot"]
+                if not isinstance(foot, list) or len(foot) < 3:
+                    fail(f"{tid}: building {item['id']} footprint has <3 points")
+                else:
+                    if len(foot) > 4:
+                        nonrect += 1
+                    # polygon must have non-trivial area
+                    s = 0.0
+                    for i in range(len(foot)):
+                        x0, z0 = foot[i]
+                        x1, z1 = foot[(i + 1) % len(foot)]
+                        s += x0 * z1 - x1 * z0
+                    if abs(s) / 2 < 8.0:
+                        fail(f"{tid}: building {item['id']} degenerate footprint area {abs(s) / 2:.2f}")
+                style_seen[item["style"]] = style_seen.get(item["style"], 0) + 1
+                roof_seen[item["roof"]] = roof_seen.get(item["roof"], 0) + 1
+                if item["roof"] in ("gable", "hip"):
+                    pitched += 1
+                if item.get("tower"):
+                    towers += 1
+                height_min = min(height_min, item["h"])
+                height_max = max(height_max, item["h"])
+                for key in ("x", "z", "w", "d", "h"):
+                    if not math.isfinite(item[key]):
+                        fail(f"{tid}: building {item['id']} non-finite {key}")
+
+        glb_rel = t.get("glb")
+        if not buildings:
+            continue
+        if not glb_rel:
+            fail(f"{tid}: non-empty tile has no GLB")
+            continue
+        try:
+            doc, _size = parse_glb(WORLD / glb_rel)
+        except Exception as exc:  # noqa: BLE001
+            fail(f"{tid}: unreadable GLB: {exc}")
+            continue
+        images = doc.get("images", [])
+        max_images = max(max_images, len(images))
+        if len(images) > min(max_tex, GATES["max_images_per_tile"]):
+            fail(f"{tid}: {len(images)} textures exceeds tile budget {max_tex}")
+        prims = doc.get("meshes", [{}])[0].get("primitives", [])
+        if len(prims) < GATES["min_glb_primitives"]:
+            fail(f"{tid}: GLB has {len(prims)} primitives, need walls + roof/detail")
+        acc = doc.get("accessors", [])
+        glb_tris = 0
+        for prim in prims:
+            attrs = prim.get("attributes", {})
+            for name in ("POSITION", "NORMAL", "COLOR_0"):
+                if name not in attrs:
+                    fail(f"{tid}: primitive missing attribute {name}")
+            if "TEXCOORD_0" not in attrs and prim.get("material") == 0:
+                fail(f"{tid}: wall primitive missing TEXCOORD_0")
+            idx = prim.get("indices")
+            if idx is None:
+                fail(f"{tid}: primitive missing indices")
+                continue
+            glb_tris += acc[idx]["count"] // 3
+            pos_acc = acc[attrs["POSITION"]]
+            if not pos_acc.get("min") or not pos_acc.get("max"):
+                fail(f"{tid}: POSITION accessor missing bounds")
+            else:
+                mn, mx = pos_acc["min"], pos_acc["max"]
+                if not all(math.isfinite(v) for v in mn + mx):
+                    fail(f"{tid}: non-finite POSITION bounds")
+                # Large footprints (station halls, malls) may straddle a tile
+                # edge because they are assigned by OBB centre; allow half the
+                # largest footprint plus eaves, while still catching frame bugs.
+                pad = max(60.0, max((max(bb["w"], bb["d"]) for bb in buildings), default=0.0) / 2 + 25.0)
+                if mn[0] < cx0 - pad or mx[0] > cx1 + pad or mn[2] < cz0 - pad or mx[2] > cz1 + pad:
+                    fail(f"{tid}: geometry bounds outside tile by >{pad:.0f} m: {mn} .. {mx} vs {b}")
+                if mn[1] < -1.0 or mx[1] > 340.0:
+                    fail(f"{tid}: vertical bounds implausible: {mn[1]} .. {mx[1]}")
+        if t.get("triangles") != glb_tris:
+            fail(f"{tid}: manifest triangles {t.get('triangles')} != decoded GLB {glb_tris}")
+        if glb_tris > tile_max:
+            fail(f"{tid}: {glb_tris} triangles exceeds per-tile budget {tile_max}")
+        max_tile_tris = max(max_tile_tris, glb_tris)
+        total_tris += glb_tris
+
+    # --- population-level gates ---
+    g = GATES
+    if not (g["min_buildings"] <= total_buildings <= g["max_buildings"]):
+        fail(f"building count {total_buildings} outside {g['min_buildings']}..{g['max_buildings']}")
+    if total_buildings == 0:
+        print("verify-world: no buildings", file=sys.stderr)
+        return 1
+    model = model or {}
+    fp = model.get("footprint_polygons", 0)
+    fallback = model.get("obb_fallbacks", 0)
+    fp_ratio = fp / total_buildings
+    fallback_ratio = fallback / total_buildings
+    if fp_ratio < g["min_footprint_ratio"]:
+        fail(f"footprint polygon ratio {fp_ratio:.3f} < {g['min_footprint_ratio']} (buildings collapsed?)")
+    if fallback_ratio > g["max_obb_fallback_ratio"]:
+        fail(f"OBB fallback ratio {fallback_ratio:.3f} > {g['max_obb_fallback_ratio']}")
+    nonrect_ratio = nonrect / total_buildings
+    if nonrect_ratio < g["min_nonrect_ratio"]:
+        fail(f"non-rectangular footprint ratio {nonrect_ratio:.3f} < {g['min_nonrect_ratio']}")
+    pitched_ratio = pitched / total_buildings
+    if pitched_ratio < g["min_pitched_roof_ratio"]:
+        fail(f"pitched-roof ratio {pitched_ratio:.3f} < {g['min_pitched_roof_ratio']}")
+    tower_ratio = towers / total_buildings
+    if not (g["min_tower_ratio"] <= tower_ratio <= g["max_tower_ratio"]):
+        fail(f"tower ratio {tower_ratio:.3f} outside {g['min_tower_ratio']}..{g['max_tower_ratio']}")
+    if len(style_seen) < g["min_styles_used"]:
+        fail(f"facade styles in use {len(style_seen)} < {g['min_styles_used']}: {sorted(style_seen)}")
+    if len(roof_seen) < g["min_roof_kinds_used"]:
+        fail(f"roof kinds in use {len(roof_seen)} < {g['min_roof_kinds_used']}: {sorted(roof_seen)}")
+    real_h = model.get("height_sources", {}).get("height", 0) + model.get("height_sources", {}).get("levels", 0)
+    if real_h < g["min_real_height_count"]:
+        fail(f"real OSM heights+levels used {real_h} < {g['min_real_height_count']}")
+    tpb = total_tris / total_buildings
+    if tpb < g["min_triangles_per_building"]:
+        fail(f"triangles per building {tpb:.1f} < {g['min_triangles_per_building']} (details missing?)")
+    if abs(model.get("max_tile_triangles", -1) - max_tile_tris) > 0:
+        fail(f"manifest model.max_tile_triangles {model.get('max_tile_triangles')} != decoded {max_tile_tris}")
+    if abs(model.get("total_triangles", -1) - total_tris) > 0:
+        fail(f"manifest model.total_triangles {model.get('total_triangles')} != decoded {total_tris}")
+    if abs(stats.get("buildings", -1) - total_buildings) > 0:
+        fail(f"manifest stats.buildings {stats.get('buildings')} != tile total {total_buildings}")
+    if not (stats.get("glb_tiles", 0) > 0):
+        fail("no GLB tiles in manifest stats")
+
+    if errors:
+        for e in errors[:40]:
+            print("FAIL", e, file=sys.stderr)
+        print(f"verify-world failed: {len(errors)} issue(s)", file=sys.stderr)
+        return 1
+    print(
+        "world model ok: "
+        f"buildings={total_buildings} footprints={fp_ratio:.1%} nonrect={nonrect_ratio:.1%} "
+        f"pitched={pitched_ratio:.1%} towers={tower_ratio:.1%} styles={len(style_seen)} roofs={len(roof_seen)} "
+        f"real_height_tags={real_h} tris/bldg={tpb:.1f} max_tile_tris={max_tile_tris}/{tile_max} "
+        f"glb_tiles={stats.get('glb_tiles')} max_textures={max_images} height={height_min}..{height_max}m"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

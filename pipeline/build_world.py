@@ -10,8 +10,15 @@ x east, z south, metres. Tiles are 800 m; 11 columns x 9 rows cover 8800 x 7200 
 
 Outputs under world-build/:
   manifest.json   version hashes, grid, stats, roads, water, bridges, landmarks, spawn
-  tiles/t_{col}_{row}.json   oriented building boxes {x,z,w,d,h,yaw}
+  tiles/t_{col}_{row}.json   buildings: OBB {x,z,w,d,h,yaw} for collision/fallback
+                             + real footprint polygon, floors, facade/roof style
+  tiles/t_{col}_{row}.glb    extruded footprint walls, facade atlas, roofs,
+                             rooftop/entrance details (Draco compressed)
   content.json    content pack stamped with content_version
+
+Building modeling lives in world_model.py (classification, heights, footprints)
+and glb_writer.py (facade atlas + mesh generation). Verify with
+scripts/verify-world.py after building.
 
 OSM data © OpenStreetMap contributors, ODbL.
 """
@@ -30,6 +37,7 @@ import sys
 from pathlib import Path
 
 import glb_writer
+import world_model as wm
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT_PATH = ROOT / "content" / "content.json"
@@ -69,8 +77,7 @@ HEIGHT_BY_TYPE = {
 
 
 def h01(key: str) -> float:
-    h = hashlib.sha256(key.encode("utf-8")).digest()
-    return int.from_bytes(h[:6], "big") / float(1 << 48)
+    return wm.h01(key)
 
 
 def to_world(lon: float, lat: float) -> tuple[float, float]:
@@ -108,70 +115,7 @@ def clip_polygon(pts: list[tuple[float, float]], x0: float, z0: float, x1: float
     return pts
 
 
-def polygon_area(pts: list[tuple[float, float]]) -> float:
-    if len(pts) < 3:
-        return 0.0
-    s = 0.0
-    for (ax, az), (bx, bz) in zip(pts, pts[1:] + pts[:1]):
-        s += ax * bz - bx * az
-    return abs(s) / 2.0
-
-
-def oriented_box(pts: list[tuple[float, float]]) -> tuple[float, float, float, float, float]:
-    """Minimum-area oriented rectangle -> centre x,z, width, depth, rotationY yaw."""
-    pts = pts[:-1] if len(pts) > 1 and pts[0] == pts[-1] else pts
-    best = None
-    n = len(pts)
-    angles = []
-    for i in range(n):
-        ax, az = pts[i]
-        bx, bz = pts[(i + 1) % n]
-        if abs(bx - ax) + abs(bz - az) > 1e-6:
-            angles.append(math.atan2(bz - az, bx - ax))
-    if not angles:
-        angles = [0.0]
-    for theta in angles:
-        ux, uz = math.cos(theta), math.sin(theta)
-        vx, vz = -uz, ux
-        us = [p[0] * ux + p[1] * uz for p in pts]
-        vs = [p[0] * vx + p[1] * vz for p in pts]
-        umin, umax, vmin, vmax = min(us), max(us), min(vs), max(vs)
-        area = (umax - umin) * (vmax - vmin)
-        if best is None or area < best[0] - 1e-9:
-            cu, cv = (umin + umax) / 2, (vmin + vmax) / 2
-            cx = cu * ux + cv * vx
-            cz = cu * uz + cv * vz
-            best = (area, cx, cz, umax - umin, vmax - vmin, theta)
-    assert best is not None
-    _, cx, cz, w, d, theta = best
-    yaw = -theta
-    # normalise to (-pi/2, pi/2]; keep axis-aligned boxes exactly at 0
-    while yaw > math.pi / 2:
-        yaw -= math.pi
-    while yaw <= -math.pi / 2:
-        yaw += math.pi
-    if abs(yaw) < 1e-4:
-        yaw = 0.0
-    return cx, cz, w, d, round(yaw, 4)
-
-
-def building_height(tags: dict, btype: str, key: str) -> float:
-    if tags.get("height"):
-        try:
-            v = float(tags["height"])
-            if 3.0 <= v <= 180.0:
-                return round(v, 1)
-        except (TypeError, ValueError):
-            pass
-    if tags.get("levels"):
-        try:
-            v = float(tags["levels"]) * 3.2
-            if 3.0 <= v <= 180.0:
-                return round(v, 1)
-        except (TypeError, ValueError):
-            pass
-    base, span = HEIGHT_BY_TYPE.get(btype, (8.0, 6.0))
-    return round(base + h01(key) * span, 1)
+polygon_area = wm.polygon_area
 
 
 def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, dict]:
@@ -196,16 +140,23 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
 
     tiles: dict[str, list[dict]] = {f"t_{c}_{r}": [] for c in range(GRID_COLS) for r in range(GRID_ROWS)}
     kept = 0
+    model_counts = {
+        "footprint_polygons": 0, "obb_fallbacks": 0, "pitched_roofs": 0, "towers": 0,
+        "ground_shopfronts": 0, "rectangular": 0,
+        "styles": {}, "roofs": {}, "height_sources": {}, "kinds": {},
+    }
     for b in buildings_doc["buildings"]:
-        tags = {"height": b.get("height"), "levels": b.get("levels")}
         ring_w = [to_world(lon, lat) for lon, lat in b["ring"]]
         ring_w = clip_polygon(ring_w, 2.0, 2.0, SPAN_X - 2.0, SPAN_Z - 2.0)
         if len(ring_w) < 3:
             continue
-        area = polygon_area(ring_w)
-        if area < 20.0 or area > 40000.0:
+        raw_area = polygon_area(ring_w)
+        if raw_area < 20.0 or raw_area > 40000.0:
             continue
-        cx, cz, w, d, yaw = oriented_box(ring_w)
+        try:
+            cx, cz, w, d, yaw = wm.oriented_box(ring_w)
+        except (AssertionError, ValueError):
+            continue
         if w < 3.0 or d < 3.0:
             continue
         skip = False
@@ -215,14 +166,42 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
                 break
         if skip:
             continue
-        h = building_height(tags, b.get("type", "yes"), f"b-{b['id']}")
+        # Keep the real footprint polygon. If OSM's ring is degenerate,
+        # self-intersecting or too noisy, fall back to the OBB rectangle.
+        ring = wm.footprint_ring(ring_w)
+        used_obb = not ring
+        if used_obb:
+            ring = wm.obb_ring(cx, cz, w, d, yaw)
+        spec = wm.model_building(b, ring, polygon_area(ring), cx, cz, w, d, yaw)
         col = min(GRID_COLS - 1, max(0, int(cx // TILE_SIZE)))
         row = min(GRID_ROWS - 1, max(0, int(cz // TILE_SIZE)))
-        tiles[f"t_{col}_{row}"].append({
+        rec = {
+            "id": spec.id,
             "x": round(cx, 1), "z": round(cz, 1), "w": round(w, 1), "d": round(d, 1),
-            "h": h, "yaw": yaw,
-        })
+            "h": spec.h, "yaw": yaw,
+            "floors": spec.floors, "style": spec.style, "roof": spec.roof,
+            "foot": [[round(x, 1), round(z, 1)] for x, z in ring],
+        }
+        if spec.ground_shop:
+            rec["ground"] = True
+        if spec.tower:
+            rec["tower"] = True
+        if spec.spire:
+            rec["spire"] = True
+        tiles[f"t_{col}_{row}"].append(rec)
         kept += 1
+        model_counts["obb_fallbacks" if used_obb else "footprint_polygons"] += 1
+        if len(ring) <= 4:
+            model_counts["rectangular"] += 1
+        if spec.roof in ("gable", "hip"):
+            model_counts["pitched_roofs"] += 1
+        if spec.tower:
+            model_counts["towers"] += 1
+        if spec.ground_shop:
+            model_counts["ground_shopfronts"] += 1
+        for bucket, value in (("styles", spec.style), ("roofs", spec.roof),
+                              ("height_sources", spec.h_src), ("kinds", spec.kind)):
+            model_counts[bucket][value] = model_counts[bucket].get(value, 0) + 1
 
     crossing_names = {c["name"] for c in content["crossings"]}
     roads: list[dict] = []
@@ -274,7 +253,7 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     stats = {"buildings": kept, "road_segments": len(roads), "water_bodies": len(river_polys) + len(lakes),
              "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(buildings_doc["buildings"]),
              "osm_roads": len(roads_doc["roads"]), "osm_fetched_at": meta.get("fetched_at")}
-    return tiles, roads, water, stats
+    return tiles, roads, water, stats, model_counts
 
 
 
@@ -484,7 +463,7 @@ def main() -> int:
     content_version = hashlib.sha256(content_canonical.encode("utf-8")).hexdigest()[:12]
     content["content_version"] = content_version
 
-    tile_buildings, roads, water, stats = build_osm(content)
+    tile_buildings, roads, water, stats, model_counts = build_osm(content)
     total_buildings = sum(len(v) for v in tile_buildings.values())
     if not (8000 <= total_buildings <= 12000):
         print(f"building count {total_buildings} outside target 8000..12000", file=sys.stderr)
@@ -499,14 +478,16 @@ def main() -> int:
     tiles_dir.mkdir(parents=True, exist_ok=True)
     for old in list(tiles_dir.glob("t_*.json")) + list(tiles_dir.glob("t_*.glb")):
         old.unlink()
-    facade_png = glb_writer.facade_png()
     manifest_tiles = []
+    max_tile_tris = 0
+    max_tile_verts = 0
+    total_tris = 0
     for col in range(GRID_COLS):
         for row in range(GRID_ROWS):
             tid = f"t_{col}_{row}"
             buildings = tile_buildings[tid]
             tile_doc = {
-                "schema_version": 1, "id": tid, "col": col, "row": row,
+                "schema_version": 2, "id": tid, "col": col, "row": row,
                 "bounds": {"x0": col * TILE_SIZE, "z0": row * TILE_SIZE,
                            "x1": min((col + 1) * TILE_SIZE, SPAN_X), "z1": min((row + 1) * TILE_SIZE, SPAN_Z)},
                 "buildings": buildings,
@@ -517,12 +498,18 @@ def main() -> int:
                 "id": tid, "col": col, "row": row, "file": rel,
                 "buildings": len(buildings), "bytes": (OUT_DIR / rel).stat().st_size,
             }
-            glb = glb_writer.build_tile_glb(tid, buildings, facade_png)
+            glb, glb_stats = glb_writer.build_tile_glb(tid, buildings)
             if glb is not None:
                 rel_glb = f"tiles/{tid}.glb"
                 (OUT_DIR / rel_glb).write_bytes(glb)
                 entry["glb"] = rel_glb
                 entry["glb_bytes"] = len(glb)
+                entry["triangles"] = glb_stats["triangles"]
+                entry["vertices"] = glb_stats["vertices"]
+                entry["texture_bytes"] = glb_stats.get("texture_bytes", 0)
+                max_tile_tris = max(max_tile_tris, glb_stats["triangles"])
+                max_tile_verts = max(max_tile_verts, glb_stats["vertices"])
+                total_tris += glb_stats["triangles"]
             manifest_tiles.append(entry)
 
     manifest = {
@@ -544,6 +531,13 @@ def main() -> int:
             "tile_max_triangles": 150000, "tile_max_textures": 2, "texture_max_size": 2048,
         },
         "stats": {**stats, "pois": pois},
+        "model": {
+            "schema_version": 2,
+            **model_counts,
+            "max_tile_triangles": max_tile_tris,
+            "max_tile_vertices": max_tile_verts,
+            "total_triangles": total_tris,
+        },
         "tiles": manifest_tiles,
         "roads": roads,
         "water": water,
@@ -576,6 +570,9 @@ def main() -> int:
     print(f"world_version={world_version} content_version={content_version} buildings={total_buildings} "
           f"roads={len(roads)} water={manifest['stats']['water_bodies']} "
           f"(river={stats['river_polygons']}, lakes={stats['lake_polygons']}) pois={pois} grid={GRID_COLS}x{GRID_ROWS}")
+    print(f"model: footprints={model_counts['footprint_polygons']} obb_fallback={model_counts['obb_fallbacks']} "
+          f"pitched={model_counts['pitched_roofs']} towers={model_counts['towers']} "
+          f"max_tile_triangles={max_tile_tris} total_triangles={total_tris} glb_bytes={manifest['stats']['glb_bytes']}")
     return 0
 
 
