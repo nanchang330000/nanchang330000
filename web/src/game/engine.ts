@@ -5,7 +5,7 @@ import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuild
 import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from './landmarks';
 import { buildBridge } from './bridges';
 import { buildGreenery } from './greenery';
-import { LANDMARK_MODEL_FILES, bindLandmarkModelHook, loadLandmarkModel } from './landmarkModels';
+import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import { canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider } from './worldMath';
 import { landmarkColliders, landmarkInteractRadius, propColliders } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
@@ -207,6 +207,8 @@ export class Engine {
   private journalAt = 0;
   private journalPending = new Set<string>();
   private landmarkGroups = new Map<string, THREE.Group>();
+  private landmarkModelsRequested = new Set<string>();
+  private landmarkCheckAt = 0;
   private fountainJets: THREE.Group | null = null;
   private fireworksGroup: THREE.Group | null = null;
   private fireworksBursts: { points: THREE.Points; mat: THREE.PointsMaterial; offset: number }[] = [];
@@ -283,47 +285,56 @@ export class Engine {
     };
     this.raf = requestAnimationFrame(loop);
     this.prewarm();
-    void this.loadLandmarkModels();
+    this.ensureLandmarkModels(this.pos.x, this.pos.z);
   }
 
-  /** Swap in Blender-authored GLBs once available; procedural models stay as the fallback. */
-  private async loadLandmarkModels(): Promise<void> {
-    await Promise.all(Object.keys(LANDMARK_MODEL_FILES).map(async (id) => {
+  /**
+   * Swap in Blender-authored GLBs as the player approaches; procedural models
+   * stay in place for distant landmarks until their hero asset streams in.
+   */
+  private ensureLandmarkModels(x: number, z: number): void {
+    for (const id of nearbyLandmarkModelIds(this.content.landmarks, x, z)) {
+      if (this.landmarkModelsRequested.has(id)) continue;
       const lm = this.content.landmarks.find((l) => l.id === id);
-      if (!lm) return;
-      try {
-        const model = await loadLandmarkModel(id, this.getGltfLoader());
-        if (!model || this.disposed) return;
-        model.name = id;
-        model.position.set(lm.pos.x, 0, lm.pos.z);
-        const hooks = bindLandmarkModelHook(id, model);
-        if (hooks.wheel) this.ferrisWheel = hooks.wheel as THREE.Group;
-        if (hooks.fountainJets) {
-          this.fountainJets = hooks.fountainJets as THREE.Group;
-          hooks.fountainJets.visible = false;
-        }
-        const current = this.landmarkGroups.get(id);
-        if (current) this.scene.remove(current);
-        const mats = new Set<THREE.MeshStandardMaterial>();
-        model.traverse((obj) => {
-          const mesh = obj as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          const transparent = list.some((m) => m.transparent);
-          mesh.castShadow = !transparent;
-          mesh.receiveShadow = !transparent;
-          for (const m of list) {
-            if (m instanceof THREE.MeshStandardMaterial) mats.add(m);
-          }
-        });
-        this.landmarkMats.set(id, Array.from(mats));
-        this.applyLandmarkAtmosphere(id);
-        this.scene.add(model);
-        this.landmarkGroups.set(id, model);
-      } catch {
-        // keep the procedural landmark if the GLB asset is missing or fails to decode
+      if (!lm) continue;
+      this.landmarkModelsRequested.add(id);
+      void this.attachLandmarkModel(id, lm);
+    }
+  }
+
+  private async attachLandmarkModel(id: string, lm: Landmark): Promise<void> {
+    try {
+      const model = await loadLandmarkModel(id, this.getGltfLoader());
+      if (!model || this.disposed) return;
+      model.name = id;
+      model.position.set(lm.pos.x, 0, lm.pos.z);
+      const hooks = bindLandmarkModelHook(id, model);
+      if (hooks.wheel) this.ferrisWheel = hooks.wheel as THREE.Group;
+      if (hooks.fountainJets) {
+        this.fountainJets = hooks.fountainJets as THREE.Group;
+        hooks.fountainJets.visible = false;
       }
-    }));
+      const current = this.landmarkGroups.get(id);
+      if (current) this.scene.remove(current);
+      const mats = new Set<THREE.MeshStandardMaterial>();
+      model.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        const transparent = list.some((m) => m.transparent);
+        mesh.castShadow = !transparent;
+        mesh.receiveShadow = !transparent;
+        for (const m of list) {
+          if (m instanceof THREE.MeshStandardMaterial) mats.add(m);
+        }
+      });
+      this.landmarkMats.set(id, Array.from(mats));
+      this.applyLandmarkAtmosphere(id);
+      this.scene.add(model);
+      this.landmarkGroups.set(id, model);
+    } catch {
+      // keep the procedural landmark if the GLB asset is missing or fails to decode
+    }
   }
 
   dispose(): void {
@@ -2085,6 +2096,7 @@ export class Engine {
     this.jumpY = 0;
     this.velY = 0;
     this.settleCollision();
+    this.ensureLandmarkModels(this.pos.x, this.pos.z);
     if (typeof yaw === 'number' && Number.isFinite(yaw)) {
       this.camYaw = yaw;
       this.yaw = yaw;
@@ -2479,6 +2491,11 @@ export class Engine {
 
   private update(dt: number, now: number): void {
     this.elapsed += dt;
+    if (now - this.landmarkCheckAt > 400) {
+      this.landmarkCheckAt = now;
+      if (this.tour.active || this.ferris.active) this.ensureLandmarkModels(this.camera.position.x, this.camera.position.z);
+      else this.ensureLandmarkModels(this.pos.x, this.pos.z);
+    }
     this.riverLife?.update(this.elapsed);
     this.cityWalkers?.update(this.elapsed, this.pos);
     this.cityTraffic?.update(this.elapsed);

@@ -2,6 +2,12 @@
 
 本文件记录 MVP 各模块的实现位置、与产品方案的偏差、以及实际验证结果。方案原文见 [产品方案/README.md](../产品方案/README.md)，压测详情见 [docs/load/README.md](load/README.md)。
 
+## 首屏地标 GLB 按需加载（2026-12-22）
+
+- 问题：`engine.ts` 启动时一次性 `Promise.all` 拉取 12 个地标 GLB（约 2.11 MB），首屏估算约 3.52 MB / 36 个请求，超过 3 MB 目标，且 `budget-check.mjs` 只统计入口与 manifest。
+- 修改：`landmarkModels.ts` 新增 `LANDMARK_PRELOAD_RADIUS_M = 1400` 与 `nearbyLandmarkModelIds(landmarks, x, z, radius)`；`engine.ts` 启动时只加载出生点（或续玩位置）1400 米内的地标 GLB（出生点仅秋水广场 160 KB 与绿地 303 110 KB），之后每 400 毫秒按玩家位置检查、传送时立即补载，巡游与摩天轮视角按相机位置检查；未加载地标继续显示原有程序化模型，GLB 到达后替换，运行钩子（喷泉、摩天轮）沿用原有绑定。
+- 验证：`landmarkModels.test.ts` 新增首屏只请求 2 个地标且字节数小于 350 KB、传送到滕王阁只请求本地地标、所有地标在抵达时均可覆盖的断言；`npm run typecheck`、`npm run test -- --run`（30 文件 135 项）、`npm run build`、`node scripts/budget-check.mjs` 通过。按 dist + 3×3 核心瓦片 + Draco + 地标 GLB 估算首屏约 1.68 MB / 26 个请求（未做浏览器网络抓包）。
+
 ## 玩法与资产阶梯补齐（2026-12-22）
 
 - 数据形状：`content/content.json` 的 `minigames.mg_fishing.fish` 从 5 种扩到 12 种（保留原 5 种，新增赣江鲶鱼/黄颡鱼/赣江草鱼/花鲢/黄尾鲴/江团/金鳞锦鲤）；三处 `fishing_spots` 各新增 3 个 `slots`（`{id,name,intro,fish}`，共 9 个，鱼池 7–9 种且覆盖全部 12 种，金鳞锦鲤仅出现在 `fish_tengwangge_west`）；`vehicles` 新增 4 辆可购载具（赣江巡航电摩 2600 / 洪城长轴轿车 4200 / 洪都风驰轿跑 7600 / 豫章旗舰 GT 12800，价格与速度递增）；`shop` 补齐 `vh_banfen_delivery`（300）与 `vh_hongcheng_gt`（1500）两个缺失的载具商品并新增 4 件软装（青瓷茶具 240 / 赣江鱼缸 420 / 洪城座钟 320 / 香樟盆景 280）。
