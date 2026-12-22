@@ -15,6 +15,7 @@ import { BUILDING_TINTS, createFacadeTexture, createGroundTexture, createSky, cr
 import { buildRoadSurfaces, createLampGlowTexture, makeLampPoleGeometry, scatterLamps, type LampSpot } from './streetscape';
 import { buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
+import { heightScale } from './appearance';
 import { buildApartmentSite } from './residential';
 
 export interface Interactable {
@@ -677,7 +678,9 @@ export class Engine {
     const c = this.content;
     const active = this.store.activeUniformId;
     const uniform = c.uniforms.find((u) => u.id === active);
-    this.lookKey = active ?? '';
+    const accessories = this.store.accessories;
+    const appearance = this.store.appearance;
+    this.lookKey = this.avatarKey();
     if (this.avatar) {
       this.player.remove(this.avatar.group);
       this.avatar.dispose();
@@ -686,9 +689,15 @@ export class Engine {
       uniform?.palette?.[0] ?? DEFAULT_PRIMARY,
       uniform?.palette?.[1] ?? DEFAULT_ACCENT,
       uniform?.pattern,
+      { accessories, appearance },
     );
     this.player.add(this.avatar.group);
     this.rebuildVehicleMesh();
+  }
+
+  private avatarKey(): string {
+    const a = this.store.appearance;
+    return `${this.store.activeUniformId ?? ''}|${this.store.accessories.join(',')}|${a.skin},${a.hairStyle},${a.hairColor},${a.pants},${a.headShape},${a.gender},${a.height}`;
   }
 
   private rebuildVehicleMesh(): void {
@@ -1563,7 +1572,7 @@ export class Engine {
 
   private update(dt: number, now: number): void {
     this.elapsed += dt;
-    if ((this.store.activeUniformId ?? '') !== this.lookKey) this.applyUniformColor();
+    if (this.avatarKey() !== this.lookKey) this.applyUniformColor();
     if ((this.store.activeVehicleId ?? '') !== this.activeVehicleKey) this.rebuildVehicleMesh();
     this.adaptQuality(dt);
     if (this.waterTex) {
@@ -1768,7 +1777,8 @@ export class Engine {
     // The vehicle models face +x; rotate them so +x points along the rider's forward (+z at yaw 0)
     // and nudge the bike/car forward so its seat sits under the rider's hips.
     const seatOffset = this.vehicleKind === 'car' ? 0.18 : 0.24;
-    const rideHeight = this.riding ? 0.32 : 0;
+    const hs = heightScale(this.store.appearance.height);
+    const rideHeight = this.riding ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
     this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.avatar?.pose(this.elapsed, this.anim, this.riding);

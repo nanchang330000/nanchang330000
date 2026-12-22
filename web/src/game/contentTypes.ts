@@ -1,3 +1,5 @@
+import type { AvatarAppearance } from './appearance';
+
 export interface Pos { x: number; z: number }
 export interface Landmark {
   id: string; name: string; side: string; level: 'L1' | 'L2'; pos: Pos; radius_m: number;
@@ -99,7 +101,8 @@ export interface SaveState {
   schema_version: number;
   tutorial: { step: string; seen_hints: string[] };
   home: { apartment_id: string };
-  inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; active_vehicle: string; active_uniform: string | null };
+  inventory: { vehicles: string[]; uniforms: string[]; apartments: string[]; active_vehicle: string; active_uniform: string | null; accessories?: string[] };
+  appearance?: AvatarAppearance;
   settings: { quality?: string; music?: boolean; ambient?: boolean; voice?: boolean } & Record<string, unknown>;
 }
 
