@@ -593,14 +593,14 @@ function tengwangge(): THREE.Group {
 
     // lower skirt eave (重檐下层) wrapping the body
     const skirt = hipRoof(bodyW + 4.8, bodyD + 4.4, 1.2, ROOF_GREEN, {
-      cornerLift: 0.9, curve: 0.72, fasciaColor: ROOF_GREEN_DARK, ridge: false,
+      cornerLift: 0.9, curve: 1.2, fasciaColor: ROOF_GREEN_DARK, ridge: false,
     });
     skirt.position.y = y + Math.max(1.2, h * 0.1);
     g.add(skirt);
 
     // main glazed roof with deep upturned eaves
     const roof = hipRoof(roofW, roofD, roofH, ROOF_GREEN, {
-      cornerLift: Math.min(2.4, roofH * 0.5), curve: 0.72, ridgeColor: GOLD, fasciaColor: ROOF_GREEN_DARK,
+      cornerLift: Math.min(2.4, roofH * 0.5), curve: 1.18, ridgeColor: GOLD, fasciaColor: ROOF_GREEN_DARK,
       ornaments: true,
     });
     roof.position.y = y + h + 0.72;
@@ -650,7 +650,7 @@ function tengwangge(): THREE.Group {
     }
     g.add(box(10.4, 0.45, 26.4, mat(FRIEZE), wx, y0 + 4.55, -3));
     const wr = hipRoof(13.6, 29.5, 2.8, ROOF_GREEN, {
-      cornerLift: 1.6, curve: 0.7, ridgeColor: GOLD, fasciaColor: ROOF_GREEN_DARK, ornaments: true,
+      cornerLift: 1.6, curve: 1.16, ridgeColor: GOLD, fasciaColor: ROOF_GREEN_DARK, ornaments: true,
     });
     wr.position.set(wx, y0 + 5.2, -3);
     g.add(wr);
@@ -823,9 +823,18 @@ function qiushuiSquare(): THREE.Group {
 
 function bayiSquare(): THREE.Group {
   const g = new THREE.Group();
+  // 八一广场与八一南昌起义纪念塔：纪念塔总高约 53.6 m，花岗岩塔身、
+  // 竖排金字碑文与红星，顶部红旗与细长天线；四周草坪花坛与五根旗杆。
+  const GRANITE_L = 0xc9c3b4;
+  const GRANITE_M = 0xb3ada0;
+  const GRANITE_D2 = 0x8e8a7e;
+  const RELIEF = 0x8f8066;
+  const FLAG_RED = 0xc43226;
+
+  // square paving and central circular plaza
   g.add(box(230, 0.4, 190, mat(0xdad2c1), 0, 0, 0));
   g.add(cyl(46, 46, 0.12, 40, mat(0xe6dfd0), 0, 0.4, 0));
-  for (const [inner, outer] of [[30, 32.5], [17, 19]]) {
+  for (const [inner, outer] of [[30, 32.5], [17, 19]] as [number, number][]) {
     const ring = new THREE.Mesh(new THREE.RingGeometry(inner, outer, 40), mat(0xcfc4ae));
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.54;
@@ -843,56 +852,88 @@ function bayiSquare(): THREE.Group {
     for (const [hx, hz, hw, hd] of [[0, 12.4, 42, 1.2], [0, -12.4, 42, 1.2], [20.4, 0, 1.2, 26], [-20.4, 0, 1.2, 26]] as [number, number, number, number][]) {
       g.add(box(hw, 0.75, hd, mat(0x4f7449), px + hx, 0.68, pz + hz));
     }
-    for (let i = -2; i <= 2; i++) {
-      g.add(sphere(0.7, mat(i % 2 ? RED : GOLD), px + i * 7, 1.25, pz, 6, 5));
-    }
+    for (let i = -2; i <= 2; i++) g.add(sphere(0.7, mat(i % 2 ? RED : GOLD), px + i * 7, 1.25, pz, 6, 5));
+    tree(g, px + sx * 17, pz, 0.85, 0.4);
   }
-  // 八一南昌起义纪念塔 (~53.6 m)
-  g.add(box(34, 0.4, 34, mat(GRANITE_DARK), 0, 0.4, 0));
-  g.add(box(28, 0.5, 28, mat(GRANITE), 0, 0.8, 0));
-  g.add(box(22, 0.7, 22, mat(0xe0d9ca), 0, 1.3, 0));
-  stairs(g, 9, 5, GRANITE, 0, 0.5, 2.0, 11, 1, 0.9);
-  g.add(box(10, 5.0, 10, mat(0xcbc3b2), 0, 2.0, 0));
-  // relief panels + inscription board on the pedestal
+
+  // stepped granite podium with relief frieze and broad front staircase
+  g.add(box(42, 1.2, 30, mat(GRANITE_D2), 0, 0.4, 0));
+  g.add(box(36, 1.4, 24, mat(GRANITE_M), 0, 1.6, 0));
+  g.add(box(26, 2.2, 14, mat(GRANITE_L), 0, 3.0, 0));
+  stairs(g, 12, 8, GRANITE_M, 0, 0.4, 1.6, 15, 1, 0.8);
+  stairs(g, 20, 7, GRANITE_L, 0, 1.6, 3.0, 12, 1, 0.8);
+  railing(g, 35.4, 23.4, 3.0, 0, 0, 0.85, WHITE, 2.4, 'front');
+  // relief frieze band around the upper podium
   for (const zf of [1, -1]) {
-    g.add(box(7.4, 0.35, 0.2, mat(GOLD), 0, 6.4, zf * 5.08));
-    g.add(box(6.0, 2.6, 0.22, mat(0x9d7c4e), 0, 3.0, zf * 5.06));
-  }
-  for (const xf of [1, -1]) {
-    g.add(box(0.22, 2.6, 6.0, mat(0x9d7c4e), xf * 5.06, 3.0, 0));
-  }
-  // fluted shaft tapering 7.2 m -> 5.8 m
-  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(2.9, 3.6, 35.3, 4), mat(0xe2dbcc));
-  shaft.rotation.y = Math.PI / 4;
-  shaft.position.y = 6.9 + 35.3 / 2;
-  g.add(shaft);
-  // vertical fluting strips on the four faces
-  for (const [fx, fz, rotY] of [[0, 1, 0], [0, -1, Math.PI], [1, 0, Math.PI / 2], [-1, 0, -Math.PI / 2]] as [number, number, number][]) {
-    for (const off of [-1.4, 0, 1.4]) {
-      const flute = box(0.32, 34.2, 0.18, mat(0xcfc7b7), 0, 0, 0);
-      // position along face using outward normal direction
-      const nx = fx;
-      const nz = fz;
-      const tx = nz * off;
-      const tz = -nx * off;
-      flute.position.set(tx + nx * 3.42 - nx * (off === 0 ? 0 : 0), 6.9 + 17.1, tz + nz * 3.42);
-      flute.rotation.y = rotY;
-      g.add(flute);
+    g.add(box(23, 1.7, 0.24, mat(RELIEF), 0, 3.3, zf * 7.1));
+    for (let i = -3; i <= 3; i++) {
+      g.add(box(2.1, 1.15, 0.3, mat(0x7d6f57), i * 3.1, 3.55, zf * 7.16));
     }
   }
-  g.add(box(8.2, 0.8, 8.2, mat(GRANITE), 0, 42.2, 0));
-  g.add(box(7.0, 0.9, 7.0, mat(0xc2baa8), 0, 43.0, 0));
-  // top sculpture: red banner-flag + rifle + star, reaching ~53.6 m
-  g.add(box(5.2, 1.3, 5.2, mat(GRANITE), 0, 43.9, 0));
-  const flag = box(5.6, 5.4, 0.55, mat(RED), 1.2, 45.2, 0);
-  flag.rotation.z = 0.10;
-  g.add(flag);
-  g.add(box(5.8, 0.5, 0.62, mat(GOLD), 1.3, 50.3, 0));
-  g.add(box(0.55, 9.6, 0.5, mat(0x9aa3ad), -1.6, 45.2, 0));
-  g.add(box(0.28, 1.4, 0.28, mat(0x9aa3ad), -1.6, 54.8, 0));
-  const star = new THREE.Mesh(starGeometry(1.25, 0.52, 0.25), mat(GOLD));
-  star.position.set(1.3, 48.0, 0.36);
-  g.add(star);
+  for (const sx of [-1, 1]) {
+    g.add(box(0.24, 1.7, 10, mat(RELIEF), sx * 13.1, 3.3, 0));
+  }
+
+  // pedestal blocks and tapered granite shaft
+  g.add(box(9.0, 3.2, 7.0, mat(GRANITE_L), 0, 5.2, 0));
+  g.add(box(6.0, 3.6, 5.2, mat(GRANITE_M), 0, 8.4, 0));
+  // carved vertical grooves on the lower pedestal
+  for (const zf of [1, -1]) {
+    for (let i = -2; i <= 2; i++) g.add(box(0.9, 2.4, 0.24, mat(GRANITE_M), i * 1.6, 5.6, zf * 3.55));
+  }
+
+  const sections: [number, number, number][] = [[5.4, 9.6, 12.0], [5.0, 9.0, 21.6], [4.6, 8.4, 30.6]];
+  for (const [w, h, sy] of sections) {
+    g.add(box(w, h, w, mat(GRANITE_L), 0, sy, 0));
+    g.add(box(w + 0.25, 0.26, w + 0.25, mat(GRANITE_M), 0, sy + h - 0.26, 0));
+    // shallow vertical grooves on the two side faces
+    for (const sx of [-1, 1]) {
+      for (const off of [-w * 0.26, 0, w * 0.26]) {
+        g.add(box(0.16, h - 1.2, w + 0.1, mat(GRANITE_M), sx * (w / 2 + 0.02), sy + 0.6, off));
+      }
+    }
+    // light marble inscription panel on front and back
+    for (const zf of [1, -1]) {
+      g.add(box(w * 0.56, h - 1.8, 0.22, mat(0xdcd6c6), 0, sy + 0.9, zf * (w / 2 + 0.12)));
+    }
+  }
+  // vertical gold inscription glyphs and star badge
+  const glyphRows: [number, number, number][] = [[5.4, 12.0, 3], [5.0, 21.6, 3], [4.6, 30.6, 1]];
+  for (const [w, sy, count] of glyphRows) {
+    for (let i = 0; i < count; i++) {
+      const gy = sy + 1.6 + i * 2.45;
+      for (const zf of [1, -1]) {
+        g.add(box(1.05, 1.1, 0.28, mat(0xb08a34), 0, gy, zf * (w / 2 + 0.26)));
+      }
+    }
+  }
+  for (const zf of [1, -1]) {
+    g.add(box(3.3, 3.0, 0.34, mat(GRANITE_M), 0, 36.0, zf * 2.5));
+    const star = new THREE.Mesh(starGeometry(1.15, 0.48, 0.25), mat(GOLD));
+    star.position.set(0, 37.5, zf * 2.75);
+    if (zf < 0) star.rotation.y = Math.PI;
+    g.add(star);
+  }
+  // capital blocks and top sculpture
+  g.add(box(6.0, 0.9, 6.0, mat(GRANITE_M), 0, 39.0, 0));
+  g.add(box(5.2, 0.8, 5.2, mat(GRANITE_L), 0, 39.9, 0));
+  for (const zf of [1, -1]) {
+    for (let i = -1; i <= 1; i++) g.add(box(1.1, 0.45, 0.3, mat(GRANITE_D2), i * 1.6, 39.15, zf * 3.02));
+  }
+  g.add(box(3.8, 3.0, 3.8, mat(GRANITE_L), 0, 40.7, 0));
+  g.add(box(2.8, 2.0, 2.8, mat(GRANITE_M), 0, 43.7, 0));
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 2.0, 2.0, 4), mat(GRANITE_L));
+  cap.rotation.y = Math.PI / 4;
+  cap.position.set(0, 46.7, 0);
+  g.add(cap);
+  // folded red flag sculpture on the upper side and tall antenna to ~53.6 m
+  for (let k = 0; k < 3; k++) {
+    const f = box(1.35 - k * 0.12, 4.4 - k * 0.35, 0.42, mat(k % 2 ? 0xb02a22 : FLAG_RED), 1.05 + k * 0.26, 42.6 + k * 0.2, -0.4 + k * 0.34);
+    f.rotation.z = -0.12 - k * 0.05;
+    g.add(f);
+  }
+  g.add(cyl(0.06, 0.11, 5.9, 6, mat(0x5d6166), 0, 47.7, 0));
+
   // five flagpoles at the north edge
   for (let i = -2; i <= 2; i++) {
     const fx = i * 9;
@@ -913,58 +954,165 @@ function bayiSquare(): THREE.Group {
 
 function bayiMemorial(): THREE.Group {
   const g = new THREE.Group();
+  // 江西大旅社：灰砖四层、连续石栏阳台、拱券窗套、中央拱门与彩色扇形窗，
+  // 屋顶中部机房旗杆；右侧现代展翼与前方铜雕群。
+  const GREY = 0x9c9d9b;
+  const GREY_L = 0xb6b4ab;
+  const GREY_D = 0x7f807d;
+  const RED_WIN = 0x8c2f26;
+  const GLASS_D = 0x27343c;
+
+  // paved forecourt
   g.add(box(92, 0.3, 64, mat(0xd9d1c0), 0, 0, 0));
   g.add(box(70, 0.2, 26, mat(0xcfc7b5), 0, 0.3, 16));
 
-  // 江西大旅社: 1924 grey-brick four-storey building with arched arcade
-  const bx = 0;
+  // ---- 江西大旅社 main block ----
+  const bw = 46;
+  const bd = 15;
   const bz = -10;
-  g.add(box(46, 16.6, 16, mat(BRICK_GREY), bx, 0.3, bz));
-  // horizontal white bands and cornice
-  for (const y of [5.1, 8.3, 11.6, 14.9, 16.6]) g.add(box(46.8, 0.34, 16.8, mat(0xd8d3c7), bx, y, bz));
-  // ground-floor arcade veranda slab, columns and arched front
-  g.add(box(46, 0.55, 4.2, mat(GRANITE), bx, 0.3, bz + 10.0));
-  g.add(box(46, 0.45, 4.0, mat(0xd8d3c7), bx, 5.0, bz + 9.9));
-  const openings = arcadeOpenings(45, 9, 1.0, 1.1, 2.95);
-  const arc = archedWall(45, 4.7, 0.55, 0xa09a90, openings);
-  arc.position.set(bx, 0.3, bz + 10.4);
-  g.add(arc);
-  // dark recessed shopfront behind the arcade
-  g.add(box(43, 4.5, 0.3, mat(0x3b454d), bx, 0.4, bz + 8.05));
-  for (let i = -4; i <= 4; i++) g.add(box(2.6, 3.2, 0.2, mat(GLASS_PALE), bx + i * 4.7, 1.0, bz + 8.2));
-  // second-floor veranda balustrade
-  g.add(box(46, 0.3, 1.8, mat(GRANITE), bx, 5.5, bz + 7.9));
-  railing(g, 45.6, 1.6, 5.8, bx, bz + 7.9, 0.85, WHITE, 2.6);
-  // upper-floor window rows (front/sides)
-  for (const y of [7.4, 10.7, 13.9]) {
-    windowRow(g, 10, 44, y, bz + 8.12, 4.2, 1.7, 2.1, 0xe4dfd2, DARK_GLASS);
-  }
+  const y0 = 0.3;
+  const groundH = 5.0;
+  const floorH = 3.9;
+  const bodyH = groundH + 3 * floorH; // 16.7
+  const frontZ = bz + bd / 2;
+  const topY = y0 + bodyH;
+
+  g.add(box(bw, bodyH, bd, mat(GREY), 0, y0, bz));
+  g.add(box(bw + 0.3, 1.2, bd + 0.3, mat(GREY_D), 0, y0, bz));
+  // corner piers and upper pilasters
   for (const sx of [-1, 1]) {
-    g.add(box(0.12, 11.0, 14, mat(BRICK_GREY), sx * 23.06, 5.3, bz));
-    for (const y of [7.4, 10.7, 13.9]) {
-      for (const zz of [-4.4, 0, 4.4]) {
-        g.add(box(0.2, 2.0, 1.6, mat(DARK_GLASS), sx * 23.1, y, bz + zz));
-        g.add(box(0.24, 0.2, 2.0, mat(0xe4dfd2), sx * 23.12, y - 0.12, bz + zz));
-      }
+    g.add(box(1.8, bodyH, 0.6, mat(GREY_L), sx * (bw / 2 - 0.9), y0, frontZ + 0.05));
+  }
+  for (const px of [-14.5, -8.7, 8.7, 14.5]) {
+    g.add(box(0.7, bodyH - groundH, 0.4, mat(GREY_L), px, y0 + groundH, frontZ + 0.08));
+  }
+  // horizontal stone string courses
+  for (const sy of [groundH, groundH + floorH, groundH + 2 * floorH]) {
+    g.add(box(bw + 0.2, 0.3, 0.44, mat(GREY_L), 0, y0 + sy - 0.1, frontZ + 0.1));
+  }
+  g.add(box(bw + 0.3, 0.45, 0.55, mat(GREY_D), 0, y0 + groundH - 0.25, frontZ + 0.12));
+  // carved pediment pieces at the two roof ends
+  for (const sx of [-1, 1]) {
+    const ped = new THREE.Shape();
+    ped.moveTo(-3.4, 0);
+    ped.lineTo(3.4, 0);
+    ped.lineTo(0, 1.9);
+    ped.closePath();
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(ped, { depth: 0.45, bevelEnabled: false }), mat(GREY_L));
+    mesh.position.set(sx * 19.4, topY + 0.7, frontZ - 0.2);
+    g.add(mesh);
+    g.add(box(8.4, 0.5, 0.7, mat(GREY_L), sx * 19.4, topY + 0.3, frontZ - 0.05));
+  }
+
+  // arched window frame helper
+  const archMesh = (w: number, h: number, depth: number, color: number, x: number, yBottom: number, z: number): void => {
+    const shape = new THREE.Shape();
+    const hw = w / 2;
+    const rectH = Math.max(0.1, h - hw);
+    shape.moveTo(-hw, 0);
+    shape.lineTo(hw, 0);
+    shape.lineTo(hw, rectH);
+    shape.absarc(0, rectH, hw, 0, Math.PI, false);
+    shape.lineTo(-hw, 0);
+    shape.closePath();
+    const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }), mat(color));
+    mesh.position.set(x, yBottom, z);
+    g.add(mesh);
+  };
+  const archedWindow = (x: number, yBottom: number, w: number, h: number): void => {
+    archMesh(w + 0.55, h + 0.5, 0.24, GREY_L, x, yBottom, frontZ + 0.04);
+    archMesh(w, h, 0.18, RED_WIN, x, yBottom, frontZ + 0.16);
+    archMesh(w - 0.55, h - 0.5, 0.12, GLASS_D, x, yBottom + 0.1, frontZ + 0.25);
+    g.add(box(0.1, h - 0.9, 0.14, mat(GREY_L), x, yBottom + 0.45, frontZ + 0.28));
+    for (const fy of [0.36, 0.66]) {
+      g.add(box(w - 0.6, 0.09, 0.14, mat(GREY_L), x, yBottom + h * fy, frontZ + 0.28));
+    }
+    g.add(box(0.34, 0.45, 0.3, mat(GREY_L), x, yBottom + h + 0.28, frontZ + 0.08));
+  };
+
+  const bayXs = [-17.4, -11.6, -5.8, 0, 5.8, 11.6, 17.4];
+  for (let f = 0; f < 3; f++) {
+    const fy = y0 + groundH + f * floorH + 0.72;
+    for (const bx of bayXs) archedWindow(bx, fy, 1.6, 2.75);
+  }
+  // ground-floor rectangular red-framed windows
+  for (const bx of bayXs) {
+    if (bx === 0) continue;
+    g.add(box(2.35, 3.4, 0.2, mat(GREY_L), bx, y0 + 0.55, frontZ + 0.06));
+    g.add(box(1.8, 2.9, 0.18, mat(RED_WIN), bx, y0 + 0.8, frontZ + 0.16));
+    g.add(box(1.35, 2.45, 0.12, mat(GLASS_D), bx, y0 + 1.05, frontZ + 0.24));
+    g.add(box(0.1, 2.45, 0.14, mat(RED_WIN), bx, y0 + 1.05, frontZ + 0.27));
+    g.add(box(1.35, 0.1, 0.14, mat(RED_WIN), bx, y0 + 2.2, frontZ + 0.27));
+    g.add(box(1.5, 0.32, 0.34, mat(GREY_L), bx, y0 + 3.8, frontZ + 0.08));
+  }
+
+  // central arched entrance with columns and fanlight
+  archMesh(5.9, 5.7, 0.45, GREY_L, 0, y0, frontZ + 0.1);
+  archMesh(4.2, 5.1, 0.4, 0x23272b, 0, y0, frontZ + 0.3);
+  for (const sx of [-2.6, 2.6]) {
+    g.add(cyl(0.33, 0.38, 4.8, 10, mat(GREY_L), sx, y0 + 0.15, frontZ + 0.85));
+    g.add(box(0.95, 0.3, 0.95, mat(GREY_L), sx, y0 + 0.15, frontZ + 0.85));
+    g.add(box(0.95, 0.3, 0.95, mat(GREY_L), sx, y0 + 4.95, frontZ + 0.85));
+  }
+  // fanlight semicircle with coloured panes
+  const fan = new THREE.Mesh(new THREE.CircleGeometry(1.75, 18, 0, Math.PI), mat(0xa8c6d8));
+  fan.position.set(0, y0 + 3.6, frontZ + 0.74);
+  g.add(fan);
+  const fanCols = [0xc33127, 0xf2c14e, 0x2f62c9, 0x2f7d5f, 0xf2c14e];
+  for (let k = 0; k < 5; k++) {
+    const a = Math.PI * ((k + 0.5) / 5);
+    const pane = box(0.36, 0.62, 0.1, mat(fanCols[k]), Math.cos(a) * 0.95, y0 + 3.6 + Math.sin(a) * 0.95 - 0.31, frontZ + 0.8);
+    pane.rotation.z = a - Math.PI / 2;
+    g.add(pane);
+  }
+  for (const a of [0.35, 0.85, 1.3]) {
+    g.add(beam(
+      new THREE.Vector3(Math.cos(a) * 1.75, y0 + 3.6 + Math.sin(a) * 1.75, frontZ + 0.82),
+      new THREE.Vector3(Math.cos(a + 0.6) * 1.75, y0 + 3.6 + Math.sin(a + 0.6) * 1.75, frontZ + 0.82),
+      0.05, 4, mat(0x3a3f42),
+    ));
+  }
+  g.add(box(4.4, 0.26, 0.3, mat(GREY_L), 0, y0 + 3.5, frontZ + 0.74));
+  for (const sx of [-1.3, 0, 1.3]) g.add(box(0.16, 3.4, 0.2, mat(RED_WIN), sx, y0 + 0.1, frontZ + 0.62));
+
+  // balconies with stone balustrades (3 upper floors)
+  const balustrade = (w: number, y: number, z: number): void => {
+    g.add(box(w, 0.16, 0.28, mat(GREY_L), 0, y, z));
+    g.add(box(w, 0.15, 0.32, mat(GREY_L), 0, y + 0.92, z));
+    const posts = Math.max(2, Math.round(w / 1.75));
+    for (let i = 0; i <= posts; i++) {
+      const px = -w / 2 + (i * w) / posts;
+      g.add(box(0.32, 1.18, 0.44, mat(GREY_L), px, y - 0.05, z));
+    }
+    const count = Math.round(w / 0.75);
+    for (let i = 1; i < count; i++) {
+      const px = -w / 2 + (i * w) / count;
+      g.add(box(0.16, 0.92, 0.2, mat(GREY_L), px, y + 0.04, z));
+    }
+  };
+  for (let f = 0; f < 3; f++) {
+    const by = y0 + groundH + f * floorH;
+    g.add(box(bw + 1.2, 0.32, 2.3, mat(GREY_L), 0, by - 0.28, frontZ + 0.95));
+    balustrade(bw + 0.6, by + 0.04, frontZ + 1.95);
+    for (const sx of [-1, 1]) {
+      g.add(box(0.3, 1.1, 2.1, mat(GREY_L), sx * (bw / 2 + 0.45), by + 0.04, frontZ + 0.95));
     }
   }
-  // roof parapet + central pediment with plaque + corner pavilions
-  g.add(box(46.6, 0.7, 16.6, mat(0x9b9c9c), bx, 16.9, bz));
-  g.add(box(13, 2.0, 1.0, mat(BRICK_GREY), bx, 17.4, bz + 8.2));
-  g.add(box(8.6, 1.1, 0.25, mat(0x27364a), bx, 18.0, bz + 8.75));
-  g.add(box(9.2, 0.2, 0.3, mat(GOLD), bx, 19.1, bz + 8.75));
-  for (const sx of [-1, 1]) {
-    const pav = hipRoof(6.4, 6.4, 2.0, ROOF_TILE, { ridge: false, cornerLift: 0.6, fasciaColor: ROOF_TILE_DARK });
-    pav.position.set(sx * 20.6, 17.6, bz + 6.2);
-    g.add(pav);
-    g.add(box(4.4, 1.4, 4.4, mat(0x9b9c9c), sx * 20.6, 16.9, bz + 6.2));
-  }
-  // main entrance plaque "南昌八一起义纪念馆"
-  g.add(box(9.2, 1.9, 0.3, mat(GOLD), 0, 4.5, bz + 10.75));
-  g.add(box(8.6, 1.35, 0.36, mat(RED), 0, 4.78, bz + 10.78));
-  for (let i = -3; i <= 3; i++) g.add(box(0.55, 0.8, 0.4, mat(GOLD), i * 1.05, 4.95, bz + 10.8));
 
-  // modern exhibition wing (right side)
+  // roof balustrade, central penthouse and flagpole
+  g.add(box(bw + 0.9, 0.6, bd + 0.9, mat(GREY_L), 0, topY - 0.15, bz));
+  balustrade(bw - 0.6, topY + 0.55, frontZ - 0.1);
+  balustrade(bw - 0.6, topY + 0.55, bz - bd / 2 + 0.1);
+  g.add(box(13.4, 4.3, 7.6, mat(GREY), 0, topY + 0.3, bz - 1));
+  for (const wx of [-4.1, 0, 4.1]) {
+    g.add(box(1.7, 2.3, 0.2, mat(RED_WIN), wx, topY + 1.2, bz + 2.9));
+    g.add(box(1.25, 1.9, 0.14, mat(GLASS_D), wx, topY + 1.4, bz + 3.02));
+  }
+  g.add(box(14.2, 0.5, 8.4, mat(GREY_D), 0, topY + 4.5, bz - 1));
+  g.add(cyl(0.09, 0.15, 8.6, 6, mat(0xbfc6cc), 0, topY + 5.0, bz - 1));
+  g.add(box(4.0, 2.4, 0.08, mat(RED), 2.05, topY + 11.2, bz - 1));
+
+  // ---- modern exhibition wing (right side) ----
   const wingX = 32;
   const wingZ = -8;
   g.add(box(22, 13.4, 18, mat(0xe3ddd0), wingX, 0.3, wingZ));
@@ -974,52 +1122,93 @@ function bayiMemorial(): THREE.Group {
   g.add(box(20, 0.7, 3.0, mat(0xd8d2c5), wingX, 5.4, wingZ + 10.2));
   stairs(g, 10, 4, GRANITE, wingX, 0.3, 1.4, wingZ + 11, 1, 0.8);
 
-  // forecourt bronze statue group on a plinth
-  g.add(box(7, 1.2, 4.4, mat(GRANITE_DARK), 0, 0.3, 21));
-  g.add(box(6.2, 0.4, 3.6, mat(GRANITE), 0, 1.5, 21));
+  // ---- forecourt bronze statue group on a plinth ----
+  g.add(box(8.4, 1.2, 4.8, mat(GRANITE_DARK), 0, 0.3, 21));
+  g.add(box(7.4, 0.4, 3.8, mat(GRANITE), 0, 1.5, 21));
   const bronze = mat(0x7a5a34);
-  const figures: [number, number, number][] = [[-1.8, 1.9, 0.9], [0, 2.1, 0.95], [1.8, 1.9, 0.9]];
-  for (const [fx, fh, fw] of figures) {
-    g.add(cyl(fw * 0.34, fw * 0.42, fh, 8, bronze, fx, 1.9, 21));
-    g.add(sphere(0.32, bronze, fx, 1.9 + fh + 0.28, 21, 8, 6));
-    g.add(box(0.72, 0.2, 0.72, mat(0x5c452a), fx, 1.9 + fh + 0.6, 21));
+  const bronzeDark = mat(0x5f4628);
+  g.add(box(5.8, 0.16, 2.4, mat(0x8a6a3a), 0, 0.35, 21));
+  g.add(cyl(0.09, 0.14, 9.5, 6, mat(0xbfc6cc), -2.7, 0.35, 20.2));
+  g.add(box(3.4, 2.0, 0.08, mat(RED), -1.0, 7.5, 20.2));
+  const figures: [number, number, number][] = [[-2.3, 1.85, 0], [-1.15, 2.0, 1], [0, 2.25, 2], [1.15, 1.95, 0], [2.3, 1.8, 1]];
+  for (const [fx, fh, pose] of figures) {
+    const yb = 1.9;
+    for (const lx of [-0.17, 0.17]) g.add(box(0.24, fh * 0.48, 0.28, bronzeDark, fx + lx, yb, 21 + (pose === 2 ? lx * 0.8 : 0)));
+    g.add(cyl(0.24, 0.34, fh * 0.42, 7, bronze, fx, yb + fh * 0.46, 21));
+    g.add(sphere(0.24, bronze, fx, yb + fh * 0.98, 21, 8, 6));
+    if (pose === 2) {
+      g.add(beam(new THREE.Vector3(fx + 0.3, yb + fh * 0.8, 21), new THREE.Vector3(fx + 0.95, yb + fh * 1.18, 21), 0.09, 5, bronze));
+    } else {
+      g.add(beam(new THREE.Vector3(fx + 0.28, yb + fh * 0.78, 21), new THREE.Vector3(fx + 0.5, yb + fh * 0.5, 21), 0.09, 5, bronze));
+    }
   }
-  // flagpole
-  g.add(cyl(0.12, 0.18, 13, 6, mat(0xbfc6cc), 15, 0.3, 17));
-  g.add(box(4.2, 2.6, 0.08, mat(RED), 17.15, 10.4, 17));
+
+  // trees and lamp posts along the forecourt
+  tree(g, -21, 16, 1.0, 0.3);
+  tree(g, 19, 16, 1.0, 0.3);
+  tree(g, -28, 21, 0.9, 0.3);
+  for (const sx of [-14, 14]) {
+    g.add(cyl(0.16, 0.24, 5.6, 8, mat(INK), sx, 0.3, 14));
+    g.add(sphere(0.5, mat(GOLD, { emissive: 0x6b5216 }), sx, 6.3, 14, 8, 6));
+  }
   return g;
 }
 
 function ncStar(): THREE.Group {
   const g = new THREE.Group();
+  // 南昌之星摩天轮：轮径约 153 m、总高 160 m、60 个彩色轿厢、两侧 A 字钢支架；
+  // 站房与票亭、轮缘与轮辐夜间灯珠（自发光）。
   const HUB_Y = 84.5;
   const R = 73;
-  // plaza + terminal building
+  const bulbWarm = mat(0xfff0c8, { emissive: 0xe8b24a });
+  const bulbWhite = mat(0xffffff, { emissive: 0xbfd8ff });
+  const bulbRed = mat(0xff6b5a, { emissive: 0xc8382c });
+
+  // plaza + modern terminal building
   g.add(cyl(30, 30, 0.4, 36, mat(0xe0d8c8), 0, 0, 0));
   const ring = new THREE.Mesh(new THREE.RingGeometry(21, 24, 36), mat(0xc9c0ad));
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.42;
   g.add(ring);
-  g.add(box(28, 7.2, 10, mat(0xece6d8), 0, 0.4, 25));
-  g.add(box(24, 3.4, 0.3, curtainWall(6, 2, 0), 0, 2.0, 20.1));
-  const stationRoof = hipRoof(30, 12, 3.4, 0x9fb4c4, { ridgeColor: STEEL, cornerLift: 0.8 });
-  stationRoof.position.set(0, 7.6, 25);
-  g.add(stationRoof);
-  g.add(box(6, 1.4, 0.3, mat(0x27364a), 0, 6.0, 19.9));
-  for (let i = -2; i <= 2; i++) g.add(box(0.6, 0.7, 0.34, mat(GOLD), i * 0.9, 6.3, 19.92));
+  g.add(box(32, 6.4, 11, mat(0xece6d8), 0, 0.4, 25));
+  g.add(box(28, 3.0, 0.3, curtainWall(7, 2, 0), 0, 1.8, 19.45));
+  g.add(box(32.6, 0.5, 11.6, mat(0xd6cfc0), 0, 6.8, 25));
+  // deep curved canopy with white piers and glazed entrance
+  g.add(box(35, 0.6, 9.5, mat(0xf3efe3), 0, 7.2, 24.0));
+  for (const px of [-15, -5, 5, 15]) {
+    g.add(cyl(0.32, 0.38, 6.4, 10, mat(0xe6e0d2), px, 0.4, 19.8));
+  }
+  g.add(box(12, 4.2, 0.4, mat(0x2f4f63), 0, 1.5, 19.5));
+  g.add(box(8.4, 1.5, 0.3, mat(0x27364a), 0, 6.2, 19.35));
+  for (let i = -2; i <= 2; i++) g.add(box(0.7, 0.85, 0.36, mat(GOLD), i * 1.4, 6.5, 19.32));
+  // red-gold ticket arch and side kiosk
+  for (const sx of [-1, 1]) {
+    g.add(box(0.5, 5.0, 0.6, mat(RED), sx * 7.2, 0.4, 19.1));
+  }
+  g.add(box(15.4, 0.5, 0.7, mat(GOLD), 0, 5.3, 19.1));
+  g.add(box(4.4, 2.9, 3.2, mat(0xece6d8), -19, 0.4, 17.5));
+  g.add(box(5.4, 0.4, 4.2, mat(RED), -19, 3.3, 17.5));
+  g.add(box(3.0, 1.6, 0.2, mat(0x27364a), -19, 1.2, 15.8));
+  for (let i = -1; i <= 1; i++) g.add(box(0.5, 0.6, 0.24, mat(GOLD), -19 + i * 0.8, 1.4, 15.75));
 
-  // A-frame supports either side of the wheel plane
+  // A-frame supports either side of the wheel plane with concrete footings and ties
   const steel = mat(0xc9d1d8);
   for (const sz of [-5.2, 5.2]) {
     for (const sx of [-1, 1]) {
-      g.add(beam(new THREE.Vector3(sx * 18, 0.4, sz), new THREE.Vector3(0, HUB_Y, sz), 1.0, 8, steel));
+      g.add(beam(new THREE.Vector3(sx * 18, 1.4, sz), new THREE.Vector3(0, HUB_Y, sz), 1.0, 8, steel));
+      g.add(box(4.6, 1.3, 4.0, mat(0xbfb7a6), sx * 18, 0.4, sz));
     }
     for (const y of [26, 52]) {
       const half = 18 * (1 - y / HUB_Y);
       g.add(beam(new THREE.Vector3(-half, y, sz), new THREE.Vector3(half, y, sz), 0.45, 6, steel));
     }
+    g.add(beam(new THREE.Vector3(-18, 1.4, sz), new THREE.Vector3(18, 1.4, sz), 0.5, 6, steel));
   }
-  for (const sx of [-9, 9]) g.add(box(3, 1.2, 14, mat(0xb9b2a2), sx, 0.4, 0));
+  for (const sx of [-1, 1]) {
+    g.add(beam(new THREE.Vector3(sx * 18, 1.4, -5.2), new THREE.Vector3(sx * 18, 1.4, 5.2), 0.5, 6, steel));
+    g.add(beam(new THREE.Vector3(sx * 12.8, 31, -5.2), new THREE.Vector3(sx * 12.8, 31, 5.2), 0.36, 6, steel));
+  }
+  for (const sx of [-9, 9]) g.add(box(3.2, 1.2, 14, mat(0xb9b2a2), sx, 0.4, 0));
   const hub = cyl(4.4, 4.4, 14, 16, mat(0x5c646c), 0, 0, 0);
   hub.rotation.x = Math.PI / 2;
   hub.position.set(0, HUB_Y, 0);
@@ -1063,33 +1252,60 @@ function ncStar(): THREE.Group {
       new THREE.Vector3(0, 0, 0),
       new THREE.Vector3(Math.cos(a) * R * 0.87, Math.sin(a) * R * 0.87, 0), 0.16, 4, spokeMat,
     ));
+    // warm LED dots along the spokes
+    for (const rr of [0.42, 0.68]) {
+      wheel.add(sphere(0.3, bulbWarm, Math.cos(a) * R * rr, Math.sin(a) * R * rr, 2.85, 5, 4));
+    }
+  }
+  // outer rim LEDs (two faces, alternating warm white and red)
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const mat0 = i % 6 === 0 ? bulbRed : i % 2 === 0 ? bulbWhite : bulbWarm;
+    for (const zz of [3.05, -3.05]) {
+      wheel.add(sphere(0.46, mat0, Math.cos(a) * R, Math.sin(a) * R, zz, 6, 4));
+    }
+    if (i % 2 === 0) {
+      wheel.add(sphere(0.34, bulbWhite, Math.cos(a) * R * 0.87, Math.sin(a) * R * 0.87, 1.6, 5, 4));
+    }
+  }
+  // hub light ring
+  for (const zz of [7.65, -7.65]) {
+    const lr = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.22, 5, 24), bulbWarm);
+    lr.position.z = zz;
+    wheel.add(lr);
   }
   const cabinColors = [RED, GOLD, 0xf1ece0, JADE];
+  const cabinGlow = [0x7a2a20, 0x6a5216, 0x4a4a3a, 0x1c4a42];
+  const cabinMats = cabinColors.map((c, i) => mat(c, { emissive: cabinGlow[i], emissiveIntensity: 0.55 }));
+  const cabinGlassMat = mat(GLASS_PALE, { emissive: 0x3a5668, emissiveIntensity: 0.6 });
   for (let i = 0; i < 60; i++) {
     const a = (i / 60) * Math.PI * 2;
     const cx = Math.cos(a) * R;
     const cy = Math.sin(a) * R;
     const cabin = new THREE.Group();
-    const body = cabinColors[i % cabinColors.length];
-    cabin.add(box(4.8, 4.4, 4.2, mat(body), 0, -2.2, 0));
-    cabin.add(box(4.9, 1.6, 4.3, mat(GLASS_PALE), 0, -1.2, 0));
+    cabin.add(box(4.8, 4.4, 4.2, cabinMats[i % cabinColors.length], 0, -2.2, 0));
+    cabin.add(box(4.9, 1.6, 4.3, cabinGlassMat, 0, -1.2, 0));
     cabin.add(box(5.0, 0.35, 4.4, mat(0x3a4249), 0, 2.2, 0));
     cabin.add(box(0.4, 0.9, 0.4, mat(0x5c646c), 0, 2.55, 0));
+    cabin.add(sphere(0.38, bulbWarm, 0, 2.35, 2.25, 6, 4));
     cabin.position.set(cx, cy, 0);
     wheel.add(cabin);
   }
   g.add(wheel);
   g.userData.wheel = wheel;
 
-  // ticketing kiosk + lamp posts
-  g.add(box(4, 2.8, 3, mat(0xece6d8), -14, 0.4, 17));
-  const kioskRoof = hipRoof(5.2, 4.2, 1.2, RED, { ridge: false, cornerLift: 0.4 });
-  kioskRoof.position.set(-14, 3.2, 17);
-  g.add(kioskRoof);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
-    const lx = Math.cos(a) * 27;
-    const lz = Math.sin(a) * 27;
+  // plaza lamp posts, trees, and standing 南昌之星 sign
+  g.add(box(7.2, 1.8, 0.4, mat(0x27364a), 13, 0.4, 20.5));
+  for (let i = -1; i <= 1; i++) g.add(box(1.4, 1.05, 0.45, mat(GOLD), 13 + i * 2.0, 0.8, 20.53));
+  g.add(cyl(0.16, 0.24, 4.6, 8, mat(INK), 10.2, 0.4, 20.5));
+  g.add(cyl(0.16, 0.24, 4.6, 8, mat(INK), 15.8, 0.4, 20.5));
+  for (const [tx, tz] of [[-24, 8], [24, 8], [-26, -8], [26, -8], [-12, 27], [12, 27], [-26, 18], [26, 18]] as [number, number][]) {
+    tree(g, tx, tz, 0.82, 0.4);
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
+    const lx = Math.cos(a) * 28.5;
+    const lz = Math.sin(a) * 28.5;
     g.add(cyl(0.16, 0.24, 4.6, 8, mat(INK), lx, 0.4, lz));
     g.add(sphere(0.48, mat(GOLD, { emissive: 0x6b5216 }), lx, 5.2, lz, 8, 6));
   }
@@ -1245,12 +1461,12 @@ function wanshougong(): THREE.Group {
   }
   g.add(box(26.4, 0.5, 11.4, mat(0x2f6f7d), 0, 7.9, -23.5));
   const lowerEave = hipRoof(32, 17.5, 1.6, TILE, {
-    cornerLift: 1.3, curve: 0.68, fasciaColor: TILE_DARK, ridge: false,
+    cornerLift: 1.3, curve: 1.18, fasciaColor: TILE_DARK, ridge: false,
   });
   lowerEave.position.set(0, 8.2, -23.2);
   g.add(lowerEave);
   const hallRoof = hipRoof(34, 19, 3.4, ROOF_GREEN_DARK, {
-    ridgeColor: GOLD, ornaments: true, cornerLift: 1.6, fasciaColor: TILE_DARK, curve: 0.72,
+    ridgeColor: GOLD, ornaments: true, cornerLift: 1.6, fasciaColor: TILE_DARK, curve: 1.2,
   });
   hallRoof.position.set(0, 8.9, -23.2);
   g.add(hallRoof);
@@ -1366,7 +1582,7 @@ function shengjinta(): THREE.Group {
     g.add(cyl(0.3, 0.36, groundH, 8, mat(RED_POST), Math.cos(a) * colR, baseY, Math.sin(a) * colR));
   }
   g.add(cyl(9.4, 9.4, 0.55, 8, mat(RED_DARK), 0, baseY + groundH - 0.85, 0));
-  const groundEave = radialRoof(8, 12.2, 7.0, 1.25, TILE, { lift: 1.7, curve: 0.6 });
+  const groundEave = radialRoof(8, 12.2, 7.0, 1.25, TILE, { lift: 1.7, curve: 1.15 });
   groundEave.position.y = baseY + groundH - 0.3;
   g.add(groundEave);
   for (let k = 0; k < 8; k++) {
@@ -1408,7 +1624,7 @@ function shengjinta(): THREE.Group {
     octRailing(r + 1.02, y + h - 0.35, 0.82, RED_POST);
     // bracket band + thin upturned eave
     g.add(cyl(r + 0.6, r + 0.35, 0.5, 8, mat(RED_DARK), 0, y + h - 0.5, 0));
-    const roof = radialRoof(8, r + 3.4, r * 0.86, 0.95, TILE, { lift: 1.4, curve: 0.58 });
+    const roof = radialRoof(8, r + 3.4, r * 0.86, 0.95, TILE, { lift: 1.4, curve: 1.12 });
     roof.position.y = y + h + 0.15;
     g.add(roof);
     for (let k = 0; k < 8; k++) {
@@ -1419,7 +1635,7 @@ function shengjinta(): THREE.Group {
   });
 
   // top roof + gilded finial (相轮 + 葫芦刹)
-  const crown = radialRoof(8, 5.0, 0.35, 2.1, TILE, { lift: 1.3, curve: 0.65 });
+  const crown = radialRoof(8, 5.0, 0.35, 2.1, TILE, { lift: 1.3, curve: 1.15 });
   crown.position.y = y;
   g.add(crown);
   g.add(cyl(0.7, 0.95, 0.55, 8, mat(GOLD), 0, y + 2.3, 0));
@@ -1468,6 +1684,8 @@ function shengjinta(): THREE.Group {
 
 function greenland303(): THREE.Group {
   const g = new THREE.Group();
+  const crownGlow = mat(0xffe2a0, { emissive: 0xd9a94e, emissiveIntensity: 0.85 });
+  const shaftGlow = mat(0xfff0c8, { emissive: 0xb98a3a, emissiveIntensity: 0.5 });
   g.add(box(88, 0.4, 58, mat(0xdcd4c3), 0, 0, 0));
   for (const sx of [-1, 1]) {
     for (let i = 0; i < 4; i++) {
@@ -1483,8 +1701,11 @@ function greenland303(): THREE.Group {
   g.add(box(60, 0.8, 40, mat(0x8e9aa2), 0, 19.5, -2));
   // entrance canopy and jade sign
   g.add(box(26, 1.0, 7, mat(GOLD), 0, 8.2, 22.6));
+  g.add(box(20, 4.4, 0.4, mat(0x2f4f63), 0, 2.6, 20.05));
   g.add(box(11, 2.2, 0.4, mat(0x27364a), 0, 12.4, 20.3));
   for (let i = -2; i <= 2; i++) g.add(box(0.9, 1.1, 0.45, mat(GOLD), i * 1.9, 12.9, 20.34));
+  g.add(box(18, 1.5, 0.3, mat(0x27364a), 0, 6.1, 19.75));
+  for (let i = -3; i <= 3; i++) g.add(box(1.2, 0.85, 0.36, mat(0xffe2a0, { emissive: 0xd9a94e }), i * 2.1, 6.42, 19.72));
   stairs(g, 24, 4, 0xd9d0be, 0, 0.4, 2.0, 24.5, 1, 0.8);
 
   // two 303 m towers (real Greenland Central Plaza: 303 m, 59 floors)
@@ -1506,17 +1727,28 @@ function greenland303(): THREE.Group {
     for (const by of [78, 140, 198, 246]) {
       g.add(box(20.2, 2.6, 20.2, mat(0xc6d0d6), tx, by, tz));
     }
-    // stepped crown
-    g.add(box(16.8, 9, 16.8, curtainWall(7, 3, 1), tx, 258, tz));
-    g.add(box(17.6, 0.8, 17.6, mat(0xc6d0d6), tx, 267, tz));
-    g.add(box(14.0, 8, 14.0, curtainWall(6, 2, 1), tx, 267.8, tz));
-    g.add(box(14.8, 0.8, 14.8, mat(0xc6d0d6), tx, 275.8, tz));
-    g.add(box(10.8, 7.2, 10.8, curtainWall(5, 2, 1), tx, 276.6, tz));
+    // stepped crown with warm LED edge light strips
+    const crowns: [number, number, number][] = [[16.8, 9, 258], [14.0, 8, 267.8], [10.8, 7.2, 276.6]];
+    for (const [cw, ch, cy] of crowns) {
+      g.add(box(cw, ch, cw, curtainWall(Math.round(cw / 2.4), Math.max(2, Math.round(ch / 3)), 1), tx, cy, tz));
+      for (const fx of [-1, 1]) for (const fz of [-1, 1]) {
+        g.add(box(0.5, ch, 0.5, crownGlow, tx + fx * (cw / 2 - 0.1), cy, tz + fz * (cw / 2 - 0.1)));
+      }
+      for (const fz of [-1, 1]) {
+        g.add(box(cw, 0.28, 0.24, crownGlow, tx, cy + ch - 0.28, tz + fz * (cw / 2 - 0.1)));
+        g.add(box(0.24, 0.28, cw, crownGlow, tx + fz * (cw / 2 - 0.1), cy + ch - 0.28, tz));
+      }
+      g.add(box(cw + 0.8, 0.8, cw + 0.8, mat(0xc6d0d6), tx, cy - 0.4, tz));
+    }
     g.add(box(11.6, 0.9, 11.6, mat(0xc6d0d6), tx, 283.8, tz));
-    // mast and beacon to 303 m
+    // vertical warm strips on the upper shaft corners
+    for (const fx of [-1, 1]) for (const fz of [-1, 1]) {
+      g.add(box(0.34, 26, 0.34, shaftGlow, tx + fx * 9.3, 232, tz + fz * 9.3));
+    }
+    // mast and lit beacon to 303 m
     g.add(box(3.0, 5.0, 3.0, mat(0xb9c4cc), tx, 284.7, tz));
     g.add(cyl(0.22, 0.95, 13.3, 6, mat(0xd2dae0), tx, 289.7, tz));
-    g.add(sphere(0.65, mat(RED), tx, 303.0, tz, 8, 6));
+    g.add(sphere(0.65, mat(RED, { emissive: 0x8c1f14 }), tx, 303.0, tz, 8, 6));
   }
   // plaza lamp posts and trees along the frontage
   for (const lx of [-36, -28, 28, 36]) {
@@ -1529,142 +1761,242 @@ function greenland303(): THREE.Group {
 
 function jxMuseum(): THREE.Group {
   const g = new THREE.Group();
-  g.add(box(80, 0.4, 58, mat(0xd9d1c0), 0, 0, 0));
-  // raised podium and front steps
-  g.add(box(66, 2.0, 44, mat(GRANITE), 0, 0.4, -5));
-  stairs(g, 26, 6, GRANITE, 0, 0.4, 2.4, 17.2, 1, 0.9);
-  const baseY = 2.4;
+  // 江西省博物馆新馆“赣地宝盒”：约 62×38 m 方盒体量、主体高约 25 m，
+  // 米白竖向格栅立面、嵌在上部的深色玻璃盒子、深色退台基座与广场青铜鼎。
+  const CREAM = 0xe9e4d8;
+  const FIN = 0xf2eee2;
+  const DARK = 0x3c4248;
 
-  // central hall with colonnade and stepped roof
-  g.add(box(28, 22, 30, mat(0xd8cfbc), 0, baseY, -8));
-  // recessed glass lobby behind the columns
-  g.add(box(24, 12.4, 0.4, curtainWall(8, 3, 0), 0, baseY, 7.2));
-  // eight square stone columns
-  for (let i = 0; i < 8; i++) {
-    const cx = -13.3 + i * 3.8;
-    g.add(box(1.25, 13.0, 1.25, mat(0xe6dfcf), cx, baseY, 10.6));
-    g.add(box(1.6, 0.6, 1.6, mat(GRANITE_DARK), cx, baseY, 10.6));
-    g.add(box(1.6, 0.7, 1.6, mat(0xdcd4c2), cx, baseY + 12.4, 10.6));
-  }
-  // entablature + frieze with gold accent + cornice
-  g.add(box(34, 3.4, 36, mat(0xc7bda7), 0, 15.4, -5));
-  g.add(box(28, 1.0, 0.3, mat(0x27364a), 0, 16.0, 13.05));
-  g.add(box(22, 0.3, 0.34, mat(GOLD), 0, 16.7, 13.10));
-  g.add(box(36, 0.5, 38, mat(0xe2dac8), 0, 18.8, -5));
-  // upper setback block + rooftop lantern
-  g.add(box(22, 7.0, 24, mat(0xe0d8c6), 0, 19.3, -7));
-  for (let i = -2; i <= 2; i++) g.add(box(1.2, 3.6, 0.3, mat(DARK_GLASS), i * 4.2, 21.0, 5.1));
-  g.add(box(24, 1.0, 26, mat(0xc9c0ad), 0, 26.3, -7));
-  g.add(box(10, 2.4, 10, curtainWall(4, 1, 1), 0, 27.3, -7));
-  const lanternRoof = hipRoof(13.5, 13.5, 3.2, ROOF_GREEN_DARK, {
-    ridgeColor: GOLD, cornerLift: 1.0, fasciaColor: ROOF_TILE_DARK, ridge: false, ornaments: true,
-  });
-  lanternRoof.position.set(0, 29.7, -7);
-  g.add(lanternRoof);
-  g.add(cyl(0.12, 0.4, 1.4, 6, mat(GOLD), 0, 32.4, -7));
+  // plaza and raised dark podium
+  g.add(box(88, 0.35, 64, mat(0xd6d0c4), 0, 0, 0));
+  g.add(box(76, 0.3, 54, mat(0xcfc8ba), 0, 0.35, -2));
+  g.add(box(70, 4.8, 46, mat(DARK), 0, 0.65, -4));
+  // podium glazing band and bronze entrance portal
+  g.add(box(64, 3.2, 0.4, curtainWall(14, 2, 1), 0, 1.4, 19.1));
+  g.add(box(13, 4.4, 1.0, mat(0x6b5a3c), 0, 0.65, 19.6));
+  g.add(box(10.5, 3.8, 0.4, mat(0x1f252a), 0, 0.9, 20.15));
+  g.add(box(13.4, 0.4, 1.4, mat(GOLD), 0, 5.0, 19.7));
+  // wide front stairs and side flights
+  stairs(g, 30, 8, 0xcfc8ba, 0, 0.4, 5.45, 19.0, 1, 0.75);
+  stairs(g, 12, 8, 0xcfc8ba, -25, 0.4, 5.45, 19.0, 1, 0.75);
+  stairs(g, 12, 8, 0xcfc8ba, 25, 0.4, 5.45, 19.0, 1, 0.75);
 
-  // side wings with stone piers and ribbon windows
-  for (const sx of [-1, 1]) {
-    const wx = sx * 23;
-    g.add(box(18, 15, 24, mat(0xcfc6b2), wx, baseY, -8));
-    g.add(box(18.4, 0.6, 24.4, mat(0xe0d8c6), wx, baseY + 14.6, -8));
-    g.add(box(15, 5.2, 0.3, curtainWall(5, 2, 0), wx, baseY + 2.4, 4.08));
-    g.add(box(15, 5.2, 0.3, curtainWall(5, 2, 0), wx, baseY + 8.6, 4.08));
-    for (let i = -2; i <= 2; i++) g.add(box(1.4, 15, 1.5, mat(0xdcd4c2), wx + i * 4.0, baseY, 4.3));
-    // rear block
-    g.add(box(38, 14, 16, mat(0xd2c9b5), 0, baseY, -27));
-    g.add(box(39, 0.6, 17, mat(0xe0d8c6), 0, baseY + 13.6, -27));
+  // main "treasure box" volume
+  const baseY = 5.45;
+  const mw = 62;
+  const mh = 25;
+  const md = 38;
+  const mz = -5;
+  g.add(box(mw, mh, md, mat(CREAM), 0, baseY, mz));
+  const frontZ = mz + md / 2;
+  // ground-level glass band visible between fins
+  g.add(box(mw - 6, 2.6, 0.35, curtainWall(14, 1, 1), 0, baseY + 0.6, frontZ + 0.16));
+  // vertical fins on all four facades
+  for (let i = 0; i <= 48; i++) {
+    const fx = -mw / 2 + 0.7 + (i * (mw - 1.4)) / 48;
+    g.add(box(0.34, mh - 1.2, 0.62, mat(FIN), fx, baseY + 0.6, frontZ + 0.31));
+    g.add(box(0.34, mh - 1.2, 0.62, mat(FIN), fx, baseY + 0.6, mz - md / 2 - 0.31));
   }
+  for (let i = 0; i <= 14; i++) {
+    const fz = mz - md / 2 + 1.0 + (i * (md - 2.0)) / 14;
+    g.add(box(0.62, mh - 1.2, 0.34, mat(FIN), -mw / 2 - 0.31, baseY + 0.6, fz));
+    g.add(box(0.62, mh - 1.2, 0.34, mat(FIN), mw / 2 + 0.31, baseY + 0.6, fz));
+  }
+  // two dark glazed boxes set into the upper facade
+  g.add(box(15.2, 8.8, 0.7, mat(0xd8d2c4), -19, baseY + 14.6, frontZ + 0.28));
+  g.add(box(13.5, 7.2, 1.2, curtainWall(5, 2, 1), -19, baseY + 15.4, frontZ + 0.55));
+  g.add(box(21, 10.1, 0.75, mat(0xd8d2c4), 9, baseY + 13.3, frontZ + 0.3));
+  g.add(box(19, 8.4, 1.3, curtainWall(7, 2, 0), 9, baseY + 14.2, frontZ + 0.6));
+  // mullions over the glass boxes
+  for (const [gx, gw] of [[-19, 13.5], [9, 19]] as [number, number][]) {
+    g.add(box(gw + 0.3, 0.22, 1.5, mat(0x2d3338), gx, baseY + 19.0, frontZ + 0.66));
+    for (let k = -2; k <= 2; k++) {
+      g.add(box(0.16, 8.2, 1.42, mat(0x2d3338), gx + k * (gw / 6), baseY + 14.6, frontZ + 0.62));
+    }
+  }
+  // roof: parapet, glazed atrium skylight, mechanical boxes
+  g.add(box(mw + 0.4, 1.0, md + 0.4, mat(0xe0dacb), 0, baseY + mh - 0.2, mz));
+  g.add(box(22, 0.8, 12, curtainWall(5, 2, 0), 0, baseY + mh + 0.8, mz - 2));
+  g.add(box(10, 2.2, 6, mat(0xb9b4a6), -18, baseY + mh + 0.6, mz - 8));
+  g.add(box(8, 1.8, 5, mat(0xb0ab9d), 17, baseY + mh + 0.6, mz - 8));
+  // museum sign above entrance
+  g.add(box(17, 2.4, 0.5, mat(0x27364a), 0, baseY - 0.2, frontZ + 1.1));
+  for (let i = -2; i <= 2; i++) g.add(box(2.0, 1.4, 0.55, mat(GOLD), i * 3.1, baseY + 0.3, frontZ + 1.15));
+  // side entrance canopy
+  g.add(box(10, 0.35, 5, mat(0x5b5f63), 27, baseY - 0.3, 16.5));
+  for (const px of [23.5, 30.5]) g.add(cyl(0.22, 0.26, 4.9, 8, mat(0x5b5f63), px, 0.65, 18.6));
+
   // bronze ding sculpture on the front plaza (museum emblem)
-  g.add(box(6.5, 0.7, 6.5, mat(GRANITE_DARK), 0, 0.4, 21));
+  const dingZ = 28.5;
+  g.add(box(6.5, 0.7, 6.5, mat(GRANITE_DARK), 0, 0.35, dingZ));
   for (const a of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
-    g.add(cyl(0.34, 0.42, 1.9, 8, mat(BRONZE), Math.cos(a) * 1.5, 1.1, 21 + Math.sin(a) * 1.5));
+    g.add(cyl(0.34, 0.42, 1.9, 8, mat(BRONZE), Math.cos(a) * 1.5, 1.05, dingZ + Math.sin(a) * 1.5));
   }
-  g.add(cyl(2.4, 1.8, 3.0, 12, mat(0x7d6036), 0, 2.6, 21));
-  g.add(cyl(2.55, 2.55, 0.35, 12, mat(BRONZE), 0, 5.6, 21));
-  g.add(cyl(0.95, 1.6, 1.0, 10, mat(0x6f5530), 0, 5.95, 21));
-  for (const sx of [-2.0, 2.0]) g.add(box(0.4, 1.7, 0.9, mat(BRONZE), sx, 5.9, 21));
-  // flagpoles and museum sign wall
-  for (const fx of [-30, -25, -20]) {
-    g.add(cyl(0.1, 0.16, 12.5, 6, mat(0xbfc6cc), fx, 0.4, 15));
-    g.add(box(4.0, 2.4, 0.08, mat(RED), fx + 2.05, 9.8, 15));
+  g.add(cyl(2.4, 1.8, 3.0, 12, mat(0x7d6036), 0, 2.55, dingZ));
+  g.add(cyl(2.55, 2.55, 0.35, 12, mat(BRONZE), 0, 5.55, dingZ));
+  g.add(cyl(0.95, 1.6, 1.0, 10, mat(0x6f5530), 0, 5.9, dingZ));
+  for (const sx of [-2.0, 2.0]) g.add(box(0.4, 1.7, 0.9, mat(BRONZE), sx, 5.85, dingZ));
+  // flagpoles, trees, lamps
+  for (const fx of [-32, -27, 27, 32]) {
+    g.add(cyl(0.1, 0.16, 12, 6, mat(0xbfc6cc), fx, 0.35, 22));
+    g.add(box(4.0, 2.4, 0.08, mat(RED), fx + 2.05, 9.8, 22));
   }
-  g.add(box(11, 2.6, 1.0, mat(GRANITE_DARK), 27, 0.4, 20));
-  g.add(box(9.4, 1.4, 0.2, mat(0x27364a), 27, 1.0, 20.52));
-  for (let i = -3; i <= 3; i++) g.add(box(0.6, 0.85, 0.24, mat(GOLD), 27 + i * 1.1, 1.28, 20.55));
-  for (const sx of [-32, 32]) {
-    g.add(cyl(0.16, 0.24, 4.8, 8, mat(INK), sx, 0.4, 18));
-    g.add(sphere(0.5, mat(GOLD, { emissive: 0x6b5216 }), sx, 5.5, 18, 8, 6));
+  for (const [tx, tz] of [[-38, 18], [38, 18], [-38, 4], [38, 4], [-24, 30], [24, 30]] as [number, number][]) {
+    tree(g, tx, tz, 0.9, 0.35);
+  }
+  for (const sx of [-34, 34]) {
+    g.add(cyl(0.16, 0.24, 5.2, 8, mat(INK), sx, 0.35, 26));
+    g.add(sphere(0.5, mat(GOLD, { emissive: 0x6b5216 }), sx, 5.9, 26, 8, 6));
   }
   return g;
 }
 
 function jxArtMuseum(): THREE.Group {
   const g = new THREE.Group();
-  g.add(box(60, 0.4, 46, mat(0xd9d1c0), 0, 0, 0));
-  g.add(box(50, 1.8, 30, mat(GRANITE), 0, 0.4, -3));
-  stairs(g, 20, 5, GRANITE, 0, 0.4, 2.2, 13.2, 1, 0.9);
-  const baseY = 2.2;
+  // 江西省美术馆（原江西省展览馆）：暖黄石材立面、七柱巨型门廊、
+  // 两侧方形塔楼与红褐色灯亭、屋顶中央红绸、金色圆盘与红五星。
+  const STONE_W = 0xdcc98f;
+  const STONE_L = 0xe6d7a6;
+  const STONE_D = 0xbfa46c;
+  const BROWN = 0x8b3a2c;
+  const BROWN_D = 0x6a2a20;
+  const SIGN_RED = 0xc33127;
 
-  // central monumental block
-  g.add(box(24, 14, 18, mat(0xd8cfbc), 0, baseY, -6));
-  g.add(box(20, 11.5, 0.4, curtainWall(6, 3, 1), 0, baseY, 3.05));
-  // giant portico columns
-  for (let i = 0; i < 6; i++) {
-    const cx = -10 + i * 4;
-    g.add(box(1.2, 12.0, 1.2, mat(0xe6dfcf), cx, baseY, 5.2));
-    g.add(box(1.55, 0.6, 1.55, mat(GRANITE_DARK), cx, baseY, 5.2));
-    g.add(box(1.55, 0.6, 1.55, mat(0xdcd4c2), cx, baseY + 11.4, 5.2));
+  // plaza and podium
+  g.add(box(84, 0.35, 56, mat(0xd9d1c0), 0, 0, 0));
+  g.add(box(72, 1.4, 34, mat(0xc9c0ad), 0, 0.35, -4));
+  stairs(g, 26, 5, GRANITE, 0, 0.35, 1.75, 13.5, 1, 0.9);
+  const baseY = 1.75;
+
+  // main building body: warm yellow stone with brown-red plinth
+  g.add(box(58, 13.5, 24, mat(STONE_W), 0, baseY, -6));
+  g.add(box(58.3, 2.2, 24.3, mat(BROWN), 0, baseY, -6));
+  g.add(box(59.2, 0.7, 25.2, mat(STONE_L), 0, baseY + 12.8, -6));
+  g.add(box(56, 0.4, 22, mat(0x8f8a7c), 0, baseY + 13.4, -6));
+  const frontZ = 6;
+
+  // central portico: seven tall square piers with recessed glazing
+  g.add(box(34, 12.0, 0.45, curtainWall(9, 3, 1), 0, baseY + 1.2, frontZ - 2.3));
+  for (let i = 0; i < 7; i++) {
+    const px = -15 + i * 5;
+    g.add(box(1.15, 11.4, 1.8, mat(STONE_L), px, baseY + 0.6, frontZ + 0.7));
+    g.add(box(1.5, 0.6, 2.2, mat(STONE_D), px, baseY + 0.1, frontZ + 0.7));
+    g.add(box(1.5, 0.55, 2.2, mat(STONE_D), px, baseY + 11.4, frontZ + 0.7));
   }
-  g.add(box(28, 2.6, 22, mat(0xc7bda7), 0, 16.2, -3));
-  g.add(box(28.8, 0.5, 22.8, mat(0xe2dac8), 0, 18.8, -3));
-  g.add(box(14, 8.0, 12, mat(0xe0d8c6), 0, 19.3, -6));
-  g.add(box(15, 0.6, 13, mat(0xc9c0ad), 0, 27.3, -6));
-  // red dedication panels + large gold star emblem on the upper block
-  g.add(box(2.0, 5.6, 0.3, mat(RED), -4.6, 20.4, 0.1));
-  g.add(box(2.0, 5.6, 0.3, mat(RED), 4.6, 20.4, 0.1));
-  for (let i = -1; i <= 1; i++) g.add(box(0.4, 4.6, 0.34, mat(GOLD), i * 0.9, 20.9, 0.14));
-  const star = new THREE.Mesh(starGeometry(2.6, 1.05, 0.55), mat(GOLD));
-  star.position.set(0, 24.2, 0.4);
+  // entablature + frieze over the portico
+  g.add(box(38, 2.2, 3.4, mat(STONE_W), 0, baseY + 11.9, frontZ + 0.2));
+  g.add(box(36, 0.5, 0.3, mat(STONE_D), 0, baseY + 12.3, frontZ + 1.75));
+  g.add(box(34, 0.5, 0.34, mat(BROWN), 0, baseY + 12.9, frontZ + 1.7));
+  // entrance landing
+  g.add(box(18, 0.9, 2.2, mat(GRANITE), 0, baseY, frontZ + 2.2));
+  stairs(g, 18, 3, GRANITE, 0, baseY, baseY + 0.9, frontZ + 3.2, 1, 0.9);
+
+  // side wings with vertical glazing bays
+  for (const sx of [-1, 1]) {
+    const wx = sx * 37;
+    g.add(box(18, 11.5, 22, mat(STONE_W), wx, baseY, -6));
+    g.add(box(18.3, 2.1, 22.3, mat(BROWN), wx, baseY, -6));
+    g.add(box(19, 0.6, 23, mat(STONE_L), wx, baseY + 10.9, -6));
+    for (let k = 0; k < 3; k++) {
+      const gx = wx + (k - 1) * 5.2;
+      g.add(box(3.4, 8.2, 0.4, curtainWall(4, 3, 0), gx, baseY + 1.6, -6 + 11.1));
+      if (k < 2) g.add(box(0.9, 10.8, 1.0, mat(STONE_L), gx + 2.6, baseY, -6 + 11.3));
+    }
+  }
+
+  // flanking square pylons with red-brown lantern pavilions
+  for (const sx of [-1, 1]) {
+    const px = sx * 25.5;
+    const pz = frontZ - 1.2;
+    g.add(box(5.2, 20.5, 5.2, mat(STONE_W), px, baseY, pz));
+    g.add(box(5.6, 2.2, 5.6, mat(BROWN), px, baseY, pz));
+    g.add(box(5.8, 0.6, 5.8, mat(STONE_L), px, baseY + 19.6, pz));
+    for (const cx of [-2.0, 2.0]) for (const cz of [-2.0, 2.0]) {
+      g.add(box(0.5, 2.8, 0.5, mat(BROWN_D), px + cx, baseY + 20.2, pz + cz));
+    }
+    g.add(box(3.6, 1.6, 3.6, mat(0x2f383c), px, baseY + 21.0, pz));
+    g.add(box(5.8, 0.5, 5.8, mat(BROWN_D), px, baseY + 23.0, pz));
+    const cap = hipRoof(6.6, 6.6, 1.5, BROWN, { ridge: false, cornerLift: 0.5, fasciaColor: BROWN_D });
+    cap.position.set(px, baseY + 24.2, pz);
+    g.add(cap);
+    g.add(cyl(0.12, 0.28, 1.8, 6, mat(GOLD), px, baseY + 25.3, pz));
+  }
+
+  // roof icon: red banner relief, gold cloud band, gold disc and red star
+  const iconY = baseY + 15.6;
+  // stone attic under the icon
+  g.add(box(36, 1.8, 9, mat(STONE_W), 0, baseY + 13.8, frontZ - 4.5));
+  const redParts: [number, number, number][] = [[7.0, 4.6, 8.2], [5.2, 5.4, 12.8], [3.4, 4.0, 16.5]];
+  for (const sx of [-1, 1]) {
+    for (const [bw, bh, cxAbs] of redParts) {
+      g.add(box(bw, bh, 1.2, mat(SIGN_RED), sx * cxAbs, iconY, frontZ - 3.2));
+      g.add(box(bw, 0.34, 1.3, mat(BROWN), sx * cxAbs, iconY + bh - 0.2, frontZ - 3.15));
+      for (let k = -1; k <= 1; k++) {
+        const tipX = sx * cxAbs + k * bw * 0.28;
+        g.add(box(0.3, 0.85, 0.32, mat(0xf3efe2), tipX, iconY + bh + 0.1, frontZ - 2.5));
+        g.add(cyl(0.02, 0.2, 0.62, 4, mat(0xf3efe2), tipX, iconY + bh + 0.95, frontZ - 2.5));
+      }
+    }
+  }
+  for (let i = -6; i <= 6; i++) {
+    g.add(sphere(0.78, mat(GOLD), i * 2.0, iconY + 0.75, frontZ - 2.4, 8, 6));
+  }
+  const disc = cyl(5.6, 5.6, 0.9, 28, mat(GOLD), 0, 0, 0);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.set(0, iconY + 4.3, frontZ - 1.5);
+  g.add(disc);
+  const star = new THREE.Mesh(starGeometry(4.3, 1.76, 0.5), mat(SIGN_RED));
+  star.position.set(0, iconY + 4.3, frontZ - 0.95);
   g.add(star);
-  const starRing = new THREE.Mesh(new THREE.TorusGeometry(2.9, 0.22, 6, 24), mat(RED));
-  starRing.position.set(0, 24.2, 0.15);
-  g.add(starRing);
-
-  // side wings
-  for (const sx of [-1, 1]) {
-    const wx = sx * 20.5;
-    g.add(box(16, 12, 14, mat(0xcfc6b2), wx, baseY, -7));
-    g.add(box(16.5, 0.55, 14.5, mat(0xe0d8c6), wx, baseY + 11.8, -7));
-    g.add(box(2.6, 7.6, 0.3, mat(DARK_GLASS), wx + sx * 3.2, baseY + 2.4, 0.06));
-    g.add(box(2.6, 7.6, 0.3, mat(DARK_GLASS), wx - sx * 3.2, baseY + 2.4, 0.06));
-    for (let i = -1; i <= 1; i++) g.add(box(1.2, 12, 1.3, mat(0xdcd4c2), wx + i * 5.2, baseY, 0.25));
-    g.add(box(5.4, 2.4, 0.3, mat(0x9d7c4e), wx, baseY + 7.4, 0.12));
+  // plaque and entrance banners
+  g.add(box(14, 1.6, 0.3, mat(BROWN_D), 0, baseY + 10.2, frontZ + 1.9));
+  for (let i = -2; i <= 2; i++) g.add(box(1.5, 0.85, 0.36, mat(GOLD), i * 2.4, baseY + 10.6, frontZ + 1.95));
+  for (const sx of [-1, 1]) g.add(box(2.4, 4.2, 0.18, mat(RED), sx * 9, baseY + 1.0, frontZ + 0.1));
+  // forecourt flagpoles and planters
+  for (const fx of [-22, 22]) {
+    g.add(cyl(0.12, 0.18, 13, 6, mat(0xbfc6cc), fx, 0.35, 18));
+    g.add(box(4.2, 2.6, 0.08, mat(RED), fx + 2.15, 10.2, 18));
   }
-  // plaque and forecourt sculpture
-  g.add(box(8.0, 1.9, 0.3, mat(GOLD), 0, 14.9, 4.85));
-  g.add(box(7.2, 1.3, 0.36, mat(0x27364a), 0, 15.15, 4.88));
-  for (let i = -2; i <= 2; i++) g.add(box(0.6, 0.8, 0.4, mat(GOLD), i * 1.15, 15.35, 4.9));
-  for (const sx of [-1, 1]) {
-    g.add(box(2.4, 1.2, 2.4, mat(GRANITE_DARK), sx * 14, 0.4, 17));
-    const sculpture = new THREE.Mesh(new THREE.TorusKnotGeometry(1.15, 0.34, 36, 6), mat(sx > 0 ? GOLD : RED));
-    sculpture.position.set(sx * 14, 3.0, 17);
-    sculpture.rotation.y = 0.6 * sx;
-    g.add(sculpture);
+  for (const sx of [-16, 16]) {
+    g.add(box(4.2, 0.55, 1.8, mat(0xb9b09c), sx, 0.35, 16));
+    g.add(box(3.8, 0.5, 1.4, mat(0x557a4d), sx, 0.9, 16));
   }
-  g.add(cyl(0.12, 0.18, 13, 6, mat(0xbfc6cc), 18, 0.4, 12));
-  g.add(box(4.2, 2.6, 0.08, mat(RED), 20.15, 10.2, 12));
-  tree(g, -21, 12, 0.85, 0.4);
-  tree(g, 22, 16, 0.8, 0.4);
+  tree(g, -31, 11, 0.9, 0.35);
+  tree(g, 31, 11, 0.9, 0.35);
   return g;
 }
 
 function youminTemple(): THREE.Group {
   const g = new THREE.Group();
-  g.add(box(52, 0.3, 62, mat(0xd6cebd), 0, 0, 0));
-  // yellow perimeter walls with dark tile caps, front gate gap
+  // 佑民寺：黄墙、重檐歇山式山门与斗拱、钟鼓楼、重檐大雄宝殿、铜佛殿与东西回廊。
   const wallCol = YELLOW_WALL;
   const capCol = ROOF_TILE_DARK;
+  const hallRed = 0xb23a2c;
+  const colRed = 0x8c1f14;
+  const ochre = ROOF_OCHRE;
+
+  // brackets (斗拱) band helper: red beam with gold/teal bracket blocks
+  const brackets = (w: number, d: number, y: number, n: number, cz = 0, cx = 0): void => {
+    g.add(box(w, 0.55, d, mat(0x8f2f1f), cx, y, cz));
+    for (const zf of [1, -1]) {
+      for (let i = 0; i <= n; i++) {
+        const bx = cx + (i - n / 2) * (w / (n + 0.6));
+        g.add(box(0.55, 0.4, 0.42, mat(0xd6b46a), bx, y + 0.08, cz + zf * (d / 2 + 0.2)));
+        g.add(box(0.28, 0.2, 0.48, mat(0x2f6f7d), bx, y + 0.46, cz + zf * (d / 2 + 0.24)));
+      }
+    }
+    const m = Math.max(3, Math.round((n * d) / w));
+    for (const sx of [-1, 1]) {
+      for (let i = 0; i <= m; i++) {
+        const bz = cz - d / 2 + (i * d) / m;
+        g.add(box(0.42, 0.4, 0.55, mat(0xd6b46a), cx + sx * (w / 2 + 0.2), y + 0.08, bz));
+        g.add(box(0.48, 0.2, 0.28, mat(0x2f6f7d), cx + sx * (w / 2 + 0.24), y + 0.46, bz));
+      }
+    }
+  };
+
+  g.add(box(52, 0.3, 68, mat(0xd6cebd), 0, 0, 0));
+  // yellow perimeter walls with dark tile caps and red mural panels on the street front
   const wallRun = (w: number, d: number, x: number, z: number): void => {
     g.add(box(w, 3.2, d, mat(wallCol), x, 0.3, z));
     g.add(box(w + 0.5, 0.4, d + 0.5, mat(capCol), x, 3.5, z));
@@ -1674,25 +2006,63 @@ function youminTemple(): THREE.Group {
   wallRun(0.6, 60, 25.7, 0);
   wallRun(19, 0.6, -16.5, 30);
   wallRun(19, 0.6, 16.5, 30);
-
-  // mountain gate (山门)
-  g.add(box(13, 5.4, 1.4, mat(0xb23a2c), 0, 0.3, 29.6));
-  for (const cx of [-5.0, -1.7, 1.7, 5.0]) g.add(cyl(0.34, 0.38, 5.2, 8, mat(0x8c1f14), cx, 0.3, 30.4));
-  for (const dx of [-3.3, 0, 3.3]) g.add(box(1.9, 3.4, 0.3, mat(WOOD_DARK), dx, 0.4, 30.32));
-  g.add(box(13.6, 0.6, 1.8, mat(WOOD), 0, 5.5, 29.8));
-  const gateRoof = hipRoof(15.5, 4.8, 2.7, ROOF_OCHRE, {
-    ridgeColor: GOLD, ornaments: true, cornerLift: 0.9, fasciaColor: 0x8a6a2a, curve: 0.74,
-  });
-  gateRoof.position.set(0, 6.1, 29.8);
-  g.add(gateRoof);
-  g.add(box(4.4, 1.3, 0.25, mat(GOLD), 0, 4.4, 30.95));
-  g.add(box(3.8, 0.85, 0.3, mat(0x27364a), 0, 4.62, 30.97));
-  for (let i = -1; i <= 1; i++) g.add(box(0.48, 0.55, 0.34, mat(GOLD), i * 0.95, 4.78, 31.0));
-  for (const sx of [-6.4, 6.4]) {
-    g.add(box(1.2, 0.9, 1.2, mat(GRANITE_DARK), sx, 0.3, 31.2));
-    g.add(box(0.85, 1.2, 0.85, mat(GRANITE), sx, 1.2, 31.2));
+  for (const sx of [-1, 1]) {
+    g.add(box(10.5, 1.7, 0.16, mat(0xb23a2c), sx * 16.5, 1.45, 30.4));
+    for (let k = -2; k <= 2; k++) g.add(box(1.1, 0.9, 0.2, mat(GOLD), sx * 16.5 + k * 1.9, 1.85, 30.42));
   }
-  stairs(g, 8, 4, GRANITE, 0, 0.3, 1.5, 31, 1, 0.8);
+
+  // ---- 山门 gate pavilion: double eave, red columns, open passage, stone lions ----
+  const gz = 29.8;
+  g.add(box(14, 0.6, 2.4, mat(GRANITE), 0, 0.3, 31.4));
+  for (const sx of [-1, 1]) {
+    g.add(box(5.4, 5.2, 2.0, mat(wallCol), sx * 5.4, 0.3, gz));
+    g.add(box(5.45, 1.2, 2.05, mat(0x9c3326), sx * 5.4, 0.3, gz));
+  }
+  for (const cx of [-5.4, -2.1, 2.1, 5.4]) {
+    g.add(cyl(0.34, 0.38, 5.7, 8, mat(colRed), cx, 0.3, gz + 1.3));
+    g.add(cyl(0.34, 0.38, 5.7, 8, mat(colRed), cx, 0.3, gz - 1.1));
+  }
+  // red double doors with gold studs
+  g.add(box(4.3, 4.7, 0.24, mat(0x6a1f16), 0, 0.35, gz));
+  g.add(box(0.08, 4.3, 0.3, mat(0x3a1510), 0, 0.55, gz + 0.02));
+  for (const sx of [-1, 1]) {
+    for (const ry of [1.4, 2.5, 3.6]) {
+      for (const rx of [0.7, 1.4]) g.add(sphere(0.12, mat(GOLD), sx * rx, ry + 1.8, gz + 0.18, 6, 4));
+    }
+  }
+  g.add(box(14.6, 0.7, 2.8, mat(0xa8372a), 0, 5.85, gz));
+  brackets(13.4, 2.6, 6.55, 10, gz);
+  const gateEave = hipRoof(17.5, 8.2, 1.8, ochre, {
+    ridge: false, cornerLift: 1.7, fasciaColor: 0x8a6a2a, curve: 1.15,
+  });
+  gateEave.position.set(0, 7.2, gz);
+  g.add(gateEave);
+  // upper storey with lattice windows and 佑民寺 plaque
+  g.add(box(10.6, 2.6, 3.8, mat(hallRed), 0, 8.0, gz));
+  g.add(box(10.9, 0.35, 4.1, mat(0xe9e1cd), 0, 8.2, gz));
+  for (const sx of [-1, 1]) {
+    g.add(box(1.9, 1.35, 0.22, mat(0x5a1f16), sx * 3.4, 8.65, gz + 1.95));
+    g.add(box(1.7, 0.1, 0.26, mat(GOLD), sx * 3.4, 9.05, gz + 1.97));
+    g.add(box(0.1, 1.35, 0.26, mat(GOLD), sx * 3.4, 8.65, gz + 1.97));
+  }
+  g.add(box(5.0, 1.45, 0.26, mat(GOLD), 0, 8.55, gz + 2.02));
+  g.add(box(4.4, 0.98, 0.32, mat(0x27364a), 0, 8.78, gz + 2.05));
+  for (let i = -1; i <= 1; i++) g.add(box(0.62, 0.68, 0.36, mat(GOLD), i * 1.15, 8.93, gz + 2.08));
+  brackets(11.2, 4.3, 10.55, 8, gz);
+  const gateTop = hipRoof(13.8, 6.4, 2.4, ochre, {
+    ridgeColor: GOLD, ornaments: true, cornerLift: 1.5, fasciaColor: 0x8a6a2a, curve: 1.15,
+  });
+  gateTop.position.set(0, 11.25, gz);
+  g.add(gateTop);
+  for (const sx of [-3.6, 3.6]) lantern(g, sx, 5.2, gz + 1.9, 0.42);
+  // stone lions flanking the steps
+  for (const sx of [-1, 1]) {
+    g.add(box(1.4, 0.85, 1.6, mat(GRANITE_DARK), sx * 7.6, 0.3, 32.6));
+    g.add(box(0.95, 1.45, 1.15, mat(GRANITE), sx * 7.6, 1.15, 32.6));
+    g.add(sphere(0.52, mat(GRANITE), sx * 7.6, 2.88, 32.75, 8, 6));
+    g.add(box(0.85, 0.45, 0.5, mat(GRANITE_DARK), sx * 7.6, 1.75, 33.05));
+  }
+  stairs(g, 9, 2, GRANITE, 0, 0.3, 0.9, 32.6, 1, 0.9);
 
   // incense burner in the first courtyard
   g.add(box(4.4, 0.5, 4.4, mat(GRANITE_DARK), 0, 0.3, 17));
@@ -1710,22 +2080,35 @@ function youminTemple(): THREE.Group {
     const px = sx * 14;
     g.add(box(6.2, 0.8, 6.2, mat(GRANITE), px, 0.3, 12));
     for (const cx of [-2.3, 2.3]) for (const cz of [-2.3, 2.3]) {
-      g.add(cyl(0.28, 0.32, 5.0, 8, mat(0x8c1f14), px + cx, 1.1, 12 + cz));
+      g.add(cyl(0.28, 0.32, 5.0, 8, mat(colRed), px + cx, 1.1, 12 + cz));
     }
-    g.add(box(5.2, 3.4, 5.2, mat(0xb23a2c), px, 1.1, 12));
-    const pr = hipRoof(8.0, 8.0, 2.8, ROOF_OCHRE, { ridge: false, cornerLift: 1.0, fasciaColor: 0x8a6a2a });
-    pr.position.set(px, 4.9, 12);
+    g.add(box(5.2, 3.4, 5.2, mat(wallCol), px, 1.1, 12));
+    g.add(box(5.25, 0.9, 5.25, mat(0x9c3326), px, 1.1, 12));
+    brackets(5.6, 5.6, 4.35, 5, 12, px);
+    const pr = hipRoof(8.2, 8.2, 2.6, ochre, {
+      ridge: false, cornerLift: 1.25, fasciaColor: 0x8a6a2a, curve: 1.15,
+    });
+    pr.position.set(px, 5.0, 12);
     g.add(pr);
     g.add(cyl(0.12, 0.28, 1.1, 6, mat(GOLD), px, 7.7, 12));
   }
 
-  // 大雄宝殿 (Mahavira hall): double-eave roof, platform, red columns
+  // ---- 大雄宝殿 (Mahavira hall): yellow walls, red columns, double eave, brackets ----
   g.add(box(34, 1.5, 22, mat(STONE), 0, 0.3, -5));
   stairs(g, 9, 4, 0xdcd4c2, 0, 0.3, 1.8, 6.2, 1, 0.8);
-  g.add(box(26, 12.4, 13, mat(0xb23a2c), 0, 1.8, -7));
+  g.add(box(26, 12.4, 13, mat(wallCol), 0, 1.8, -7));
+  g.add(box(26.3, 1.9, 13.3, mat(0x9c3326), 0, 1.8, -7));
+  // side lattice windows
+  for (const sx of [-1, 1]) {
+    for (const wz of [-10, -7, -4]) {
+      g.add(box(0.24, 3.6, 2.4, mat(0x5a1f16), sx * 13.1, 5.6, wz));
+      g.add(box(0.28, 0.14, 2.6, mat(GOLD), sx * 13.12, 9.2, wz));
+      g.add(box(0.28, 3.6, 0.14, mat(GOLD), sx * 13.12, 5.6, wz));
+    }
+  }
   // veranda columns
   for (let i = -3; i <= 3; i++) {
-    g.add(cyl(0.4, 0.44, 8.6, 8, mat(0x8c1f14), i * 4.0, 1.8, 0.6));
+    g.add(cyl(0.4, 0.44, 8.6, 8, mat(colRed), i * 4.0, 1.8, 0.6));
   }
   // timber lattice door panels + gold lattice
   for (let i = -4; i <= 4; i++) {
@@ -1733,17 +2116,18 @@ function youminTemple(): THREE.Group {
     for (const ly of [3.3, 4.5, 5.7, 6.9]) g.add(box(2.0, 0.12, 0.3, mat(GOLD), i * 2.65, ly, 0.37));
     g.add(box(0.12, 5.2, 0.3, mat(GOLD), i * 2.65, 2.3, 0.37));
   }
-  // lower eave roof
-  const lowerEave = hipRoof(34, 19.5, 2.6, ROOF_OCHRE, {
-    ridge: false, cornerLift: 1.3, fasciaColor: 0x8a6a2a, curve: 0.75,
+  brackets(27.4, 14.4, 9.7, 12, -7);
+  const lowerEave = hipRoof(34, 19.5, 2.6, ochre, {
+    ridge: false, cornerLift: 1.3, fasciaColor: 0x8a6a2a, curve: 1.25,
   });
   lowerEave.position.set(0, 10.8, -4.5);
   g.add(lowerEave);
   // upper storey + upper hip roof
-  g.add(box(17, 4.6, 9, mat(0x9c3326), 0, 11.6, -7));
+  g.add(box(17, 4.6, 9, mat(hallRed), 0, 11.6, -7));
   g.add(box(17.4, 0.5, 9.4, mat(WOOD), 0, 11.6, -7));
-  const upperRoof = hipRoof(27.5, 16.5, 3.9, ROOF_OCHRE, {
-    ridgeColor: GOLD, ornaments: true, cornerLift: 1.5, fasciaColor: 0x8a6a2a, curve: 0.72,
+  brackets(18.2, 10.2, 15.35, 8, -7);
+  const upperRoof = hipRoof(27.5, 16.5, 3.9, ochre, {
+    ridgeColor: GOLD, ornaments: true, cornerLift: 1.5, fasciaColor: 0x8a6a2a, curve: 1.25,
   });
   upperRoof.position.set(0, 16.2, -7);
   g.add(upperRoof);
@@ -1757,14 +2141,16 @@ function youminTemple(): THREE.Group {
 
   // rear hall 铜佛殿
   g.add(box(26, 1.2, 15, mat(STONE), 0, 0.3, -22));
-  g.add(box(19, 9.4, 9.5, mat(0xb23a2c), 0, 1.5, -22));
-  for (let i = -2; i <= 2; i++) g.add(cyl(0.34, 0.38, 7.4, 8, mat(0x8c1f14), i * 3.8, 1.5, -15.7));
+  g.add(box(19, 9.4, 9.5, mat(wallCol), 0, 1.5, -22));
+  g.add(box(19.3, 1.5, 9.8, mat(0x9c3326), 0, 1.5, -22));
+  for (let i = -2; i <= 2; i++) g.add(cyl(0.34, 0.38, 7.4, 8, mat(colRed), i * 3.8, 1.5, -15.7));
   for (let i = -2; i <= 2; i++) {
     g.add(box(2.1, 4.8, 0.24, mat(WOOD_DARK), i * 3.4, 1.8, -17.1));
     for (const ly of [2.8, 3.9, 5.0]) g.add(box(1.9, 0.12, 0.3, mat(GOLD), i * 3.4, ly, -17.08));
   }
+  brackets(20.2, 10.6, 9.85, 10, -22);
   const rearRoof = hipRoof(26.5, 14.5, 4.2, ROOF_GREEN_DARK, {
-    ridgeColor: GOLD, ornaments: true, cornerLift: 1.5, fasciaColor: ROOF_TILE_DARK, curve: 0.74,
+    ridgeColor: GOLD, ornaments: true, cornerLift: 1.5, fasciaColor: ROOF_TILE_DARK, curve: 1.2,
   });
   rearRoof.position.set(0, 10.5, -20.5);
   g.add(rearRoof);
@@ -1774,8 +2160,8 @@ function youminTemple(): THREE.Group {
   // side cloisters along both walls
   for (const sx of [-1, 1]) {
     const cx = sx * 20.5;
-    g.add(box(5.2, 3.6, 34, mat(0xb23a2c), cx, 0.3, -4));
-    for (let i = -3; i <= 3; i++) g.add(cyl(0.22, 0.26, 3.4, 6, mat(0x8c1f14), cx - sx * 2.7, 0.3, -4 + i * 5.2));
+    g.add(box(5.2, 3.6, 34, mat(hallRed), cx, 0.3, -4));
+    for (let i = -3; i <= 3; i++) g.add(cyl(0.22, 0.26, 3.4, 6, mat(colRed), cx - sx * 2.7, 0.3, -4 + i * 5.2));
     const croof = gableRoof(6.4, 35, 1.6, ROOF_TILE);
     croof.position.set(cx, 3.9, -4);
     g.add(croof);
@@ -1797,33 +2183,37 @@ function youminTemple(): THREE.Group {
 
 function zhongshanArcade(): THREE.Group {
   const g = new THREE.Group();
+  // 中山路骑楼街：连续拱廊、骑楼柱、沿街店面与竖向霓虹招牌，3–4 层商住楼。
   g.add(box(106, 0.32, 24, mat(0xcfc7b6), 0, 0, 2));
   g.add(box(112, 0.06, 9, mat(0x6f6a62), 0, 0.03, 14.5));
   for (let i = 0; i < 10; i++) g.add(box(6, 0.02, 0.28, mat(0xd9d2c3), -50 + i * 11.2, 0.1, 14.5));
 
   const units = [
     { w: 21, floors: 3, wall: 0xe6dcc8, trim: 0xb7a68c, roof: 'flat', sign: RED },
-    { w: 22, floors: 2, wall: 0xd9cbb3, trim: 0x8f7a60, roof: 'tile', sign: JADE },
+    { w: 22, floors: 4, wall: 0xd9cbb3, trim: 0x8f7a60, roof: 'tile', sign: JADE },
     { w: 18, floors: 3, wall: 0xcdbfa6, trim: 0x9a8a70, roof: 'flat', sign: GOLD },
-    { w: 24, floors: 2, wall: 0xe8e0cf, trim: 0xb9a98e, roof: 'tile', sign: JADE },
+    { w: 24, floors: 4, wall: 0xe8e0cf, trim: 0xb9a98e, roof: 'tile', sign: JADE },
     { w: 19, floors: 3, wall: 0xc9b394, trim: 0x8a6f50, roof: 'flat', sign: RED },
   ];
   let cursor = -52;
-  const faceZ = 4.2;       // upper facade / shopfront plane
-  const arcZ = 6.8;        // arcade front plane
-  for (const u of units) {
-    const cx = cursor + u.w / 2;
-    cursor += u.w;
+  const faceZ = 4.2;
+  const arcZ = 6.8;
+  units.forEach((u, ui) => {
     const w = u.w;
+    const cx = cursor + w / 2;
+    cursor += w;
     const groundH = 4.6;
-    const floorH = 3.3;
+    const floorH = 3.25;
     const upperH = (u.floors - 1) * floorH + 0.8;
     const topY = groundH + upperH;
     // upper body
     g.add(box(w - 0.2, upperH, 10.2, mat(u.wall), cx, groundH, faceZ - 5.2));
+    for (let f = 1; f < u.floors; f++) {
+      g.add(box(w - 0.1, 0.24, 0.3, mat(u.trim), cx, groundH + (f - 1) * floorH + 0.2, faceZ + 0.02));
+    }
     // recessed ground shopfront
     g.add(box(w - 1.0, groundH, 0.3, mat(0x3a3430), cx, 0.3, faceZ - 0.8));
-    const bays = Math.max(3, Math.round(w / 4.5));
+    const bays = Math.max(3, Math.round(w / 4.2));
     const bw = (w - 2.0) / bays;
     for (let b = 0; b < bays; b++) {
       const bx = cx - w / 2 + 1.0 + bw * (b + 0.5);
@@ -1831,6 +2221,10 @@ function zhongshanArcade(): THREE.Group {
       g.add(box(bw - 0.8, 3.0, 0.22, mat(DARK_GLASS), bx, 0.55, faceZ - 0.62));
       g.add(box(bw - 1.4, 1.7, 0.26, mat(0xc8a471), bx - 0.25, 0.75, faceZ - 0.6));
       g.add(box(bw - 2.2, 2.9, 0.26, mat(0x5d4630), bx + bw / 2 - 0.75, 0.55, faceZ - 0.58));
+      // fabric awning over the shopfront
+      const aw = box(bw - 0.9, 0.16, 1.25, mat((b + ui) % 2 ? 0xb83a2a : 0x2f6a58), bx, groundH - 1.35, faceZ + 0.15);
+      aw.rotation.x = 0.22;
+      g.add(aw);
       // sign board above shop
       g.add(box(bw - 0.7, 0.8, 0.24, mat(shopColor), bx, groundH - 0.95, faceZ - 0.55));
       for (let k = 0; k < 3; k++) g.add(box(0.3, 0.34, 0.28, mat(WHITE), bx - 0.7 + k * 0.6, groundH - 0.72, faceZ - 0.52));
@@ -1842,17 +2236,19 @@ function zhongshanArcade(): THREE.Group {
     arc.position.set(cx, 0.3, arcZ);
     g.add(arc);
     g.add(box(w + 0.2, 0.55, 0.7, mat(u.trim), cx, groundH - 0.25, arcZ));
-    // dark shadow ceiling strip inside the arcade
     g.add(box(w - 1.2, 0.12, 2.4, mat(0x7a7062), cx, groundH - 0.52, arcZ - 1.7));
-    // upper floor windows + trim
+    // upper floor windows, trim, balconies and AC units
     for (let f = 1; f < u.floors; f++) {
       const wy = groundH + 0.45 + (f - 1) * floorH;
       g.add(box(w - 0.3, 0.26, 0.4, mat(u.trim), cx, wy - 0.18, faceZ + 0.06));
       windowRow(g, bays, w, wy + 0.4, faceZ + 0.12, bw, 1.45, 1.85, 0xefe8da, DARK_GLASS);
-      // continuous balcony / ledge on the first upper floor
       if (f === 1) {
         g.add(box(w - 0.5, 0.22, 0.9, mat(u.trim), cx, wy - 0.1, faceZ + 0.45));
         railing(g, w - 0.8, 0.7, wy + 0.12, cx, faceZ + 0.45, 0.72, WHITE, 2.8, 'front');
+      }
+      for (let b = 0; b < bays; b += 2) {
+        const ax = cx - w / 2 + 1.0 + bw * (b + 0.5) + 1.2;
+        g.add(box(0.8, 0.55, 0.35, mat(0xb9bdbe), ax, wy + 2.35, faceZ + 0.3));
       }
     }
     // pilasters at unit edges
@@ -1864,6 +2260,16 @@ function zhongshanArcade(): THREE.Group {
     g.add(box(w * 0.38, 1.5, 0.55, mat(u.wall), cx, topY + 0.6, faceZ - 0.08));
     g.add(box(w * 0.3, 0.85, 0.24, mat(u.sign), cx, topY + 0.95, faceZ + 0.22));
     for (let k = -1; k <= 1; k++) g.add(box(0.55, 0.6, 0.28, mat(WHITE), cx + k * 1.15, topY + 1.05, faceZ + 0.25));
+    // big rooftop vertical neon signboard on two units
+    if (ui === 1 || ui === 3) {
+      const sx = cx + (ui === 1 ? -w * 0.32 : w * 0.3);
+      const sh = ui === 1 ? 7.0 : 8.5;
+      g.add(box(0.22, sh, 0.22, mat(0x4a4f55), sx - 1.2, topY + 0.4, faceZ + 0.3));
+      g.add(box(0.22, sh, 0.22, mat(0x4a4f55), sx + 1.2, topY + 0.4, faceZ + 0.3));
+      g.add(box(2.6, sh - 0.8, 0.32, mat(u.sign), sx, topY + 0.8, faceZ + 0.42));
+      const rows = Math.floor((sh - 1.4) / 1.1);
+      for (let k = 0; k < rows; k++) g.add(box(1.5, 0.72, 0.36, mat(WHITE), sx, topY + 1.15 + k * 1.08, faceZ + 0.45));
+    }
     // roof: flat deck with AC units, or low tile gable
     if (u.roof === 'tile') {
       const gr = gableRoof(w - 1.2, 10.6, 2.4, ROOF_TILE);
@@ -1877,27 +2283,27 @@ function zhongshanArcade(): THREE.Group {
     // vertical hanging shop signs on the arcade columns
     for (const off of [-0.32, 0.32]) {
       const vx = cx + off * w;
-      const vs = box(0.85, 3.0, 0.22, mat(u.sign), vx, groundH + 0.9, arcZ + 0.62);
-      g.add(vs);
-      for (let k = 0; k < 4; k++) g.add(box(0.46, 0.42, 0.26, mat(WHITE), vx, groundH + 1.3 + k * 0.62, arcZ + 0.64));
+      g.add(box(0.9, 3.4, 0.22, mat(u.sign), vx, groundH + 0.7, arcZ + 0.62));
+      for (let k = 0; k < 4; k++) g.add(box(0.5, 0.46, 0.26, mat(WHITE), vx, groundH + 1.25 + k * 0.68, arcZ + 0.64));
     }
     // lanterns under the arcade beam
     for (let b = 0; b < bays; b += 1) {
       const lx = cx - w / 2 + 1.0 + bw * (b + 0.5);
       lantern(g, lx, groundH - 0.95, arcZ + 0.35, 0.3);
     }
+  });
+  // street trees, lamps, benches, planters along the sidewalk
+  for (const lx of [-42, -24, 24, 42]) {
+    g.add(cyl(0.13, 0.2, 6.2, 8, mat(INK), lx, 0.32, 10.6));
+    g.add(sphere(0.48, mat(GOLD, { emissive: 0x6b5216 }), lx, 6.75, 10.6, 8, 6));
   }
-  // street lamps, benches, planters along the sidewalk
-  for (const lx of [-36, -12, 12, 36]) {
-    g.add(cyl(0.13, 0.2, 6.2, 8, mat(INK), lx, 0.32, 10.4));
-    g.add(sphere(0.48, mat(GOLD, { emissive: 0x6b5216 }), lx, 6.75, 10.4, 8, 6));
-  }
+  for (const tx of [-36, -12, 12, 36]) tree(g, tx, 10.2, 0.62, 0.35);
   for (const bx of [-24, 0, 24]) {
     g.add(box(3.0, 0.16, 0.8, mat(WOOD), bx, 0.85, 10.0));
     g.add(box(0.16, 0.55, 0.7, mat(INK), bx - 1.25, 0.32, 10.0));
     g.add(box(0.16, 0.55, 0.7, mat(INK), bx + 1.25, 0.32, 10.0));
   }
-  for (const px of [-42, -18, 6, 30]) {
+  for (const px of [-50, -18, 6, 30, 48]) {
     g.add(box(2.6, 0.55, 1.4, mat(0xb9b09c), px, 0.32, 9.6));
     g.add(box(2.2, 0.5, 1.0, mat(0x557a4d), px, 0.87, 9.6));
     g.add(sphere(0.42, mat(RED), px, 1.55, 9.6, 6, 5));
