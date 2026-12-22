@@ -15,7 +15,7 @@ import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type 
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
-import { BUILDING_TINTS, buildRiverReflections, createFacadeTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot } from './scenery';
+import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot } from './scenery';
 import {
   applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
 } from './atmosphere';
@@ -120,6 +120,7 @@ export class Engine {
   private manifest!: Manifest;
   private content!: ContentPack;
   private tiles = new Map<string, TileVisual>();
+  private tileMetaMap = new Map<string, Manifest['tiles'][number]>();
   private loadingTiles = new Set<string>();
   private staticColliders: Collider[] = [];
   private staticColliderIndex: ColliderIndex | null = null;
@@ -267,6 +268,7 @@ export class Engine {
   ) {
     this.manifest = manifest;
     this.content = content;
+    for (const t of manifest.tiles) this.tileMetaMap.set(t.id, t);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
@@ -440,6 +442,29 @@ export class Engine {
     this.envTex?.dispose();
     this.envTex = null;
     this.scene.environment = null;
+    this.facadeGeo?.dispose();
+    if (this.facadeMat) {
+      this.facadeMat.map?.dispose();
+      this.facadeMat.emissiveMap?.dispose();
+      this.facadeMat.dispose();
+    }
+    this.treeGeos.forEach((g) => g.dispose());
+    this.treeGeos = [];
+    this.treeMat?.dispose();
+    this.lampGeo?.dispose();
+    this.lampMat?.dispose();
+    this.lampGlowMat?.dispose();
+    this.streetMat?.dispose();
+    this.treePitGeo?.dispose();
+    if (this.propGeos) Object.values(this.propGeos).forEach((g) => g.dispose());
+    this.shopfrontMat?.dispose();
+    this.waterTex?.dispose();
+    this.waterTex = null;
+    this.waterMat?.dispose();
+    this.waterMat = null;
+    this.groundMat?.map?.dispose();
+    this.groundMat?.dispose();
+    this.groundMat = null;
     (this.renderer as unknown as { dispose?: () => void }).dispose?.();
   }
 
@@ -621,6 +646,7 @@ export class Engine {
     }
     this.cityTraffic?.setNight(this.timeOfDay !== 'day');
     this.syncVehicleNightRig();
+    if (this.facadeMat) this.facadeMat.emissiveIntensity = p.buildingEmissive;
     for (const tile of this.tiles.values()) {
       tile.pbrMats?.forEach((m) => {
         m.envMapIntensity = 0.45;
@@ -741,7 +767,12 @@ export class Engine {
 
     // shared materials for buildings and street trees
     this.facadeGeo = makeFacadeGeometry();
-    this.facadeMat = new THREE.MeshLambertMaterial({ map: createFacadeTexture() });
+    this.facadeMat = new THREE.MeshLambertMaterial({
+      map: createFacadeTexture(),
+      emissive: 0xffffff,
+      emissiveMap: createFacadeEmissiveTexture(),
+      emissiveIntensity: 0,
+    });
     this.treeGeos = makeTreeGeometries();
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.treeMap = scatterTrees(this.manifest);
@@ -1608,7 +1639,7 @@ export class Engine {
     if (col < 0 || row < 0 || col >= cols || row >= rows) return;
     const key = this.tileKey(col, row);
     if (this.tiles.has(key) || this.loadingTiles.has(key)) return;
-    const info = this.manifest.tiles.find((t) => t.id === key);
+    const info = this.tileMetaMap.get(key);
     if (!info) return;
     this.loadingTiles.add(key);
     try {
@@ -1808,16 +1839,31 @@ export class Engine {
     const size = this.manifest.tile_size_m;
     const pc = Math.floor(this.pos.x / size);
     const pr = Math.floor(this.pos.z / size);
-    for (let dc = -2; dc <= 2; dc++) {
-      for (let dr = -2; dr <= 2; dr++) {
-        void this.loadTile(pc + dc, pr + dr);
+    const loadR = this.qualityTier === 'low' ? 1 : 2;
+    const keepR = this.qualityTier === 'low' ? 2 : 3;
+    // Queue missing tiles nearest-first and cap concurrent fetches to keep frame pacing smooth.
+    const want: { c: number; r: number; d: number }[] = [];
+    for (let dc = -loadR; dc <= loadR; dc++) {
+      for (let dr = -loadR; dr <= loadR; dr++) {
+        const c = pc + dc;
+        const r = pr + dr;
+        const k = this.tileKey(c, r);
+        if (!this.tiles.has(k) && !this.loadingTiles.has(k) && this.tileMetaMap.has(k)) {
+          want.push({ c, r, d: dc * dc + dr * dr });
+        }
       }
+    }
+    want.sort((a, b) => a.d - b.d);
+    const maxConcurrent = 6;
+    for (const item of want) {
+      if (this.loadingTiles.size >= maxConcurrent) break;
+      void this.loadTile(item.c, item.r);
     }
     for (const [key, visual] of this.tiles) {
       const [, c, r] = key.split('_');
       const col = Number(c);
       const row = Number(r);
-      if (Math.abs(col - pc) > 3 || Math.abs(row - pr) > 3) {
+      if (Math.abs(col - pc) > keepR || Math.abs(row - pr) > keepR) {
         this.scene.remove(visual.root);
         visual.mesh?.dispose();
         if (visual.gltf) this.disposeObject(visual.gltf);

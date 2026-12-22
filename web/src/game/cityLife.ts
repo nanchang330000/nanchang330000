@@ -103,6 +103,22 @@ export function buildCityWalkers(): CityWalkers {
   const group = new THREE.Group();
   group.name = 'city_walkers';
   const geometries: THREE.BufferGeometry[] = [];
+  const geoCache = new Map<string, THREE.BufferGeometry>();
+  const sharedGeo = <T extends THREE.BufferGeometry>(key: string, make: () => T): T => {
+    let g = geoCache.get(key) as T | undefined;
+    if (!g) {
+      g = make();
+      geoCache.set(key, g);
+      geometries.push(g);
+    }
+    return g;
+  };
+  const gBox = (w: number, h: number, d: number) => sharedGeo(`b:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d));
+  const gCyl = (rt: number, rb: number, h: number, seg: number) => sharedGeo(`cy:${rt}:${rb}:${h}:${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg));
+  const gCap = (r: number, l: number, cs: number, rs: number) => sharedGeo(`ca:${r}:${l}:${cs}:${rs}`, () => new THREE.CapsuleGeometry(r, l, cs, rs));
+  const gSph = (r: number, ws: number, hs: number, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) =>
+    sharedGeo(`sp:${r}:${ws}:${hs}:${ps}:${pl}:${ts}:${tl}`, () => new THREE.SphereGeometry(r, ws, hs, ps, pl, ts, tl));
+  const gCone = (r: number, h: number, seg: number) => sharedGeo(`co:${r}:${h}:${seg}`, () => new THREE.ConeGeometry(r, h, seg));
   const materials: THREE.Material[] = [];
   const matCache = new Map<number, THREE.MeshLambertMaterial>();
   const mat = (color: number): THREE.MeshLambertMaterial => {
@@ -145,7 +161,6 @@ export function buildCityWalkers(): CityWalkers {
     root.add(body);
 
     const addMesh = (geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, parent: THREE.Object3D = body): THREE.Mesh => {
-      geometries.push(geo);
       const mesh = new THREE.Mesh(geo, mat(color));
       mesh.position.set(x, y, z);
       parent.add(mesh);
@@ -154,44 +169,44 @@ export function buildCityWalkers(): CityWalkers {
 
     // torso / robe
     if (look.robe) {
-      addMesh(new THREE.CylinderGeometry(0.2, 0.34, 1.15, 14), look.jacket, 0, 0.85, 0);
-      addMesh(new THREE.BoxGeometry(0.42, 0.09, 0.26), look.accent, 0, 1.12, 0.02);
-      addMesh(new THREE.BoxGeometry(0.52, 0.5, 0.2), look.sleeve ?? look.jacket, 0, 1.2, -0.02);
+      addMesh(gCyl(0.2, 0.34, 1.15, 14), look.jacket, 0, 0.85, 0);
+      addMesh(gBox(0.42, 0.09, 0.26), look.accent, 0, 1.12, 0.02);
+      addMesh(gBox(0.52, 0.5, 0.2), look.sleeve ?? look.jacket, 0, 1.2, -0.02);
     } else {
-      addMesh(new THREE.CapsuleGeometry(0.215, 0.42, 4, 10), look.jacket, 0, 1.14, 0);
-      addMesh(new THREE.BoxGeometry(0.18, 0.42, 0.04), look.accent, 0, 1.16, 0.19);
-      addMesh(new THREE.BoxGeometry(0.44, 0.18, 0.28), look.pants, 0, 0.8, 0);
+      addMesh(gCap(0.215, 0.42, 4, 10), look.jacket, 0, 1.14, 0);
+      addMesh(gBox(0.18, 0.42, 0.04), look.accent, 0, 1.16, 0.19);
+      addMesh(gBox(0.44, 0.18, 0.28), look.pants, 0, 0.8, 0);
     }
     if (look.backpack) {
-      addMesh(new THREE.BoxGeometry(0.34, 0.42, 0.19), look.accent, 0, 1.16, -0.25);
-      addMesh(new THREE.BoxGeometry(0.06, 0.44, 0.04), look.pants, -0.14, 1.2, 0.19);
-      addMesh(new THREE.BoxGeometry(0.06, 0.44, 0.04), look.pants, 0.14, 1.2, 0.19);
-      addMesh(new THREE.BoxGeometry(0.2, 0.16, 0.1), look.pants, 0, 1.04, -0.35);
+      addMesh(gBox(0.34, 0.42, 0.19), look.accent, 0, 1.16, -0.25);
+      addMesh(gBox(0.06, 0.44, 0.04), look.pants, -0.14, 1.2, 0.19);
+      addMesh(gBox(0.06, 0.44, 0.04), look.pants, 0.14, 1.2, 0.19);
+      addMesh(gBox(0.2, 0.16, 0.1), look.pants, 0, 1.04, -0.35);
     }
     if (slot.look === 'tourist') {
-      addMesh(new THREE.BoxGeometry(0.24, 0.15, 0.1), 0x2a2d31, 0, 1.24, 0.22);
-      addMesh(new THREE.CylinderGeometry(0.055, 0.065, 0.08, 10), 0x15181b, 0, 1.24, 0.3);
+      addMesh(gBox(0.24, 0.15, 0.1), 0x2a2d31, 0, 1.24, 0.22);
+      addMesh(gCyl(0.055, 0.065, 0.08, 10), 0x15181b, 0, 1.24, 0.3);
     }
 
     // head + hair / hat
-    const head = addMesh(new THREE.SphereGeometry(0.19, 16, 12), look.skin, 0, 1.64, 0);
+    const head = addMesh(gSph(0.19, 16, 12), look.skin, 0, 1.64, 0);
     head.scale.set(0.94, 1.08, 0.96);
-    addMesh(new THREE.SphereGeometry(0.198, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), look.hair, 0, 1.66, -0.01);
-    if (look.hairStyle === 'bun') addMesh(new THREE.SphereGeometry(0.1, 10, 8), look.hair, 0, 1.79, -0.15);
+    addMesh(gSph(0.198, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56), look.hair, 0, 1.66, -0.01);
+    if (look.hairStyle === 'bun') addMesh(gSph(0.1, 10, 8), look.hair, 0, 1.79, -0.15);
     if (look.hairStyle === 'ponytail') {
-      const tail = addMesh(new THREE.CapsuleGeometry(0.055, 0.28, 3, 8), look.hair, 0, 1.56, -0.22);
+      const tail = addMesh(gCap(0.055, 0.28, 3, 8), look.hair, 0, 1.56, -0.22);
       tail.rotation.x = 0.35;
     }
     if (look.hairStyle === 'long') {
-      addMesh(new THREE.CapsuleGeometry(0.15, 0.42, 4, 10), look.hair, 0, 1.34, -0.15);
+      addMesh(gCap(0.15, 0.42, 4, 10), look.hair, 0, 1.34, -0.15);
     }
     if (look.hat === 'cap') {
-      addMesh(new THREE.SphereGeometry(0.205, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), look.accent, 0, 1.69, 0);
-      addMesh(new THREE.BoxGeometry(0.3, 0.035, 0.24), look.accent, 0, 1.7, 0.21);
+      addMesh(gSph(0.205, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.45), look.accent, 0, 1.69, 0);
+      addMesh(gBox(0.3, 0.035, 0.24), look.accent, 0, 1.7, 0.21);
     } else if (look.hat === 'straw') {
-      const hat = addMesh(new THREE.ConeGeometry(0.32, 0.12, 16), look.accent, 0, 1.84, 0);
+      const hat = addMesh(gCone(0.32, 0.12, 16), look.accent, 0, 1.84, 0);
       hat.scale.y = 0.9;
-      addMesh(new THREE.CylinderGeometry(0.2, 0.2, 0.025, 16), look.accent, 0, 1.79, 0);
+      addMesh(gCyl(0.2, 0.2, 0.025, 16), look.accent, 0, 1.79, 0);
     }
 
     // legs
@@ -199,9 +214,9 @@ export function buildCityWalkers(): CityWalkers {
       const p = new THREE.Group();
       p.position.set(side * 0.125, 0.78, 0);
       body.add(p);
-      if (!look.robe) addMesh(new THREE.CapsuleGeometry(0.08, 0.5, 4, 9), look.pants, 0, -0.34, 0, p);
-      else addMesh(new THREE.CapsuleGeometry(0.07, 0.42, 4, 9), look.pants, 0, -0.36, 0, p);
-      addMesh(new THREE.BoxGeometry(0.16, 0.09, 0.27), 0x2b2f36, 0, -0.7, 0.05, p);
+      if (!look.robe) addMesh(gCap(0.08, 0.5, 4, 9), look.pants, 0, -0.34, 0, p);
+      else addMesh(gCap(0.07, 0.42, 4, 9), look.pants, 0, -0.36, 0, p);
+      addMesh(gBox(0.16, 0.09, 0.27), 0x2b2f36, 0, -0.7, 0.05, p);
       return p;
     };
     const legL = legPivot(-1);
@@ -213,8 +228,8 @@ export function buildCityWalkers(): CityWalkers {
       p.position.set(side * 0.31, 1.35, 0);
       body.add(p);
       const sleeveColor = look.sleeve ?? look.jacket;
-      addMesh(new THREE.CapsuleGeometry(look.robe ? 0.085 : 0.065, look.robe ? 0.46 : 0.38, 4, 9), sleeveColor, 0, -0.27, 0, p);
-      addMesh(new THREE.SphereGeometry(0.062, 10, 8), look.skin, 0, -0.53, 0, p);
+      addMesh(gCap(look.robe ? 0.085 : 0.065, look.robe ? 0.46 : 0.38, 4, 9), sleeveColor, 0, -0.27, 0, p);
+      addMesh(gSph(0.062, 10, 8), look.skin, 0, -0.53, 0, p);
       return p;
     };
     const armL = armPivot(-1);

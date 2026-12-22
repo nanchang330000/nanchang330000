@@ -150,22 +150,32 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     materials.push(m);
     return m;
   };
+  const geoCache = new Map<string, THREE.BufferGeometry>();
+  const sharedGeo = <T extends THREE.BufferGeometry>(key: string, make: () => T): T => {
+    let g = geoCache.get(key) as T | undefined;
+    if (!g) {
+      g = make();
+      geoCache.set(key, g);
+      geometries.push(g);
+    }
+    return g;
+  };
   const mesh = (geo: THREE.BufferGeometry, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh => {
-    geometries.push(geo);
     const m = new THREE.Mesh(geo, material);
     m.position.set(x, y, z);
     return m;
   };
   const box = (w: number, h: number, d: number, material: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh =>
-    mesh(new THREE.BoxGeometry(w, h, d), material, x, y, z);
+    mesh(sharedGeo(`b:${w}:${h}:${d}`, () => new THREE.BoxGeometry(w, h, d)), material, x, y, z);
   const cyl = (rt: number, rb: number, h: number, material: THREE.Material, x = 0, y = 0, z = 0, seg = 10): THREE.Mesh =>
-    mesh(new THREE.CylinderGeometry(rt, rb, h, seg), material, x, y, z);
+    mesh(sharedGeo(`cy:${rt}:${rb}:${h}:${seg}`, () => new THREE.CylinderGeometry(rt, rb, h, seg)), material, x, y, z);
   const sphere = (r: number, material: THREE.Material, x = 0, y = 0, z = 0, seg = 10): THREE.Mesh =>
-    mesh(new THREE.SphereGeometry(r, seg, Math.max(6, seg - 2)), material, x, y, z);
+    mesh(sharedGeo(`sp:${r}:${seg}`, () => new THREE.SphereGeometry(r, seg, Math.max(6, seg - 2))), material, x, y, z);
   const tri = (pts: [number, number, number][], material: THREE.Material): THREE.Mesh => {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3));
     geo.computeVertexNormals();
+    geometries.push(geo);
     return mesh(geo, material);
   };
 
@@ -267,15 +277,14 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
   }
 
   interface BirdItem { group: THREE.Group; wings: [THREE.Group, THREE.Group]; flock: BirdFlockRoute }
+  const birdWingGeo = sharedGeo('bird:wing', () => new THREE.BoxGeometry(0.42, 0.055, 1.35));
   const buildBird = (): { group: THREE.Group; wings: [THREE.Group, THREE.Group] } => {
     const g = new THREE.Group();
     g.add(box(0.55, 0.14, 0.2, birdWhite, 0, 0, 0));
     g.add(box(0.14, 0.07, 0.08, beak, 0.34, 0.01, 0));
-    const wingGeo = new THREE.BoxGeometry(0.42, 0.055, 1.35);
-    geometries.push(wingGeo);
-    const wingL = new THREE.Mesh(wingGeo, birdGrey);
+    const wingL = new THREE.Mesh(birdWingGeo, birdGrey);
     wingL.position.set(0, 0.02, -0.68);
-    const wingR = new THREE.Mesh(wingGeo, birdGrey);
+    const wingR = new THREE.Mesh(birdWingGeo, birdGrey);
     wingR.position.set(0, 0.02, 0.68);
     const pivotL = new THREE.Group();
     pivotL.position.set(0, 0.02, -0.02);

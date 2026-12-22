@@ -241,6 +241,45 @@ export function createFacadeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Paired night-emissive window mask matching createFacadeTexture() pixel-for-pixel. */
+export function createFacadeEmissiveTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, size, size);
+  const u0 = 23;
+  const u1 = size;
+  const v0 = 23;
+  const v1 = size;
+  const cols = 9;
+  const rows = 12;
+  const cw = (u1 - u0) / cols;
+  const rh = (v1 - v0) / rows;
+  for (let r = 0; r < rows; r++) {
+    const y = v0 + r * rh;
+    for (let col = 0; col < cols; col++) {
+      const r1 = h01(r * 31 + col * 17 + 5);
+      if (r1 <= 0.66) continue;
+      const x = u0 + col * cw + cw * 0.2;
+      const ww = cw * 0.6;
+      const wh = rh * 0.5;
+      const wy = y + rh * 0.18;
+      ctx.fillStyle = r1 > 0.88 ? '#d6e9ff' : '#ffd285';
+      ctx.beginPath();
+      ctx.roundRect(x + 1, wy + 1, ww - 2, wh - 2, 2);
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
 /** Unit box whose walls map to the window grid and top/bottom to the roof swatch. */
 export function makeFacadeGeometry(): THREE.BoxGeometry {
   const geo = new THREE.BoxGeometry(1, 1, 1);
