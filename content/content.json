@@ -1,1870 +1,2293 @@
 {
-  "schema_version": 1,
-  "content_version": "576f81d4f967",
-  "landmarks": [
-    {
-      "id": "lm_tengwangge",
-      "name": "滕王阁",
-      "side": "east",
-      "level": "L2",
-      "pos": {
-        "x": 4116.6,
-        "z": 2387.4
-      },
-      "radius_m": 40,
-      "interaction": "poem",
-      "poi_text": "江南三大名楼之一，1989 年重建，高 57.5 米，九层。登楼答诗词可盖第一枚印章。",
-      "tags": [
-        "地标",
-        "印章",
-        "观景"
-      ]
-    },
-    {
-      "id": "lm_qiushui_square",
-      "name": "秋水广场",
-      "side": "west",
-      "level": "L2",
-      "pos": {
-        "x": 2209.5,
-        "z": 2195.0
-      },
-      "radius_m": 60,
-      "interaction": "fountain",
-      "poi_text": "红谷滩江边的音乐喷泉广场，主喷 128 米。每日 19:30 有一场约 10 分钟的喷泉。",
-      "tags": [
-        "地标",
-        "印章",
-        "事件"
-      ]
-    },
-    {
-      "id": "lm_bayi_square",
-      "name": "八一广场",
-      "side": "east",
-      "level": "L2",
-      "pos": {
-        "x": 6301.7,
-        "z": 3194.6
-      },
-      "radius_m": 110,
-      "interaction": "flag",
-      "poi_text": "英雄城的中心广场与纪念塔。庄重区，只做观礼与史料讲解。",
-      "tags": [
-        "地标",
-        "庄重区",
-        "事件"
-      ]
-    },
-    {
-      "id": "lm_bayi_memorial",
-      "name": "八一起义纪念馆",
-      "side": "east",
-      "level": "L2",
-      "pos": {
-        "x": 4840.4,
-        "z": 3096.8
-      },
-      "radius_m": 50,
-      "interaction": "museum",
-      "poi_text": "原江西大旅社旧址，八一起义总指挥部。庄重区，提供史料卡片。",
-      "tags": [
-        "地标",
-        "庄重区",
-        "史料"
-      ]
-    },
-    {
-      "id": "lm_nc_star",
-      "name": "南昌之星",
-      "side": "west",
-      "level": "L2",
-      "pos": {
-        "x": 1056.5,
-        "z": 5170.6
-      },
-      "radius_m": 35,
-      "interaction": "ferris",
-      "poi_text": "赣江西岸的摩天轮，高 160 米。按 E 登轮，看一江两岸灯光。",
-      "tags": [
-        "地标",
-        "观景"
-      ]
-    },
-    {
-      "id": "lm_wanshougong",
-      "name": "万寿宫街区",
-      "side": "east",
-      "level": "L1",
-      "pos": {
-        "x": 4581.9,
-        "z": 3173.5
-      },
-      "radius_m": 60,
-      "poi_text": "老城的烟火街区，白糖糕、藜蒿炒腊肉与拌粉都在这一带。",
-      "tags": [
-        "地标",
-        "街区",
-        "美食"
-      ]
-    },
-    {
-      "id": "lm_shengjinta",
-      "name": "绳金塔",
-      "side": "east",
-      "level": "L1",
-      "pos": {
-        "x": 5848.1,
-        "z": 4629.0
-      },
-      "radius_m": 35,
-      "poi_text": "始建于唐天祐年间的古塔，老城的地标之一。",
-      "tags": [
-        "地标",
-        "历史"
-      ]
-    },
-    {
-      "id": "lm_greenland_303",
-      "name": "绿地 303 双子塔",
-      "side": "west",
-      "level": "L1",
-      "pos": {
-        "x": 1473.0,
-        "z": 1790.2
-      },
-      "radius_m": 30,
-      "poi_text": "红谷滩 CBD 的双子塔，夜里亮灯后是西岸最好认的天际线。",
-      "tags": [
-        "地标",
-        "天际线"
-      ]
-    },
-    {
-      "id": "lm_jx_museum",
-      "name": "江西省博物馆",
-      "side": "west",
-      "level": "L1",
-      "pos": {
-        "x": 3923.4,
-        "z": 2832.1
-      },
-      "radius_m": 45,
-      "poi_text": "红谷滩的省博物馆，看江西历史与海昏侯文物介绍。",
-      "tags": [
-        "地标",
-        "文化"
-      ]
-    },
-    {
-      "id": "lm_jx_art_museum",
-      "name": "江西省美术馆",
-      "side": "east",
-      "level": "L1",
-      "pos": {
-        "x": 6127.1,
-        "z": 3188.0
-      },
-      "radius_m": 30,
-      "poi_text": "八一广场西侧的美术馆，常设江西主题展览。",
-      "tags": [
-        "地标",
-        "文化"
-      ]
-    },
-    {
-      "id": "lm_youmin_temple",
-      "name": "佑民寺",
-      "side": "east",
-      "level": "L1",
-      "pos": {
-        "x": 5567.1,
-        "z": 2250.6
-      },
-      "radius_m": 25,
-      "poi_text": "南昌老城的千年古寺，闹市里的一处清静。",
-      "tags": [
-        "地标",
-        "历史"
-      ]
-    },
-    {
-      "id": "lm_zhongshan_arcade",
-      "name": "中山路骑楼",
-      "side": "east",
-      "level": "L1",
-      "pos": {
-        "x": 5196.4,
-        "z": 3033.4
-      },
-      "radius_m": 30,
-      "poi_text": "老城中山路的骑楼街，逛街、吃白糖糕的起点。",
-      "tags": [
-        "地标",
-        "街区"
-      ]
-    }
-  ],
-  "crossings": [
-    {
-      "id": "br_bayidaqiao",
-      "name": "八一大桥",
-      "kind": "bridge",
-      "stamp_id": "stamp_bridge_bayi",
-      "trigger": {
-        "x1": 3085.5,
-        "z1": 1148.6,
-        "x2": 4762.3,
-        "z2": 1644.6,
-        "half_width": 32.0
-      }
-    },
-    {
-      "id": "br_nanchangdaqiao",
-      "name": "南昌大桥",
-      "kind": "bridge",
-      "stamp_id": "stamp_bridge_nanchang",
-      "trigger": {
-        "x1": 1304.2,
-        "z1": 4654.6,
-        "x2": 3328.4,
-        "z2": 5162.8,
-        "half_width": 34.0
-      }
-    },
-    {
-      "id": "br_chaoyangdaqiao",
-      "name": "朝阳大桥",
-      "kind": "bridge",
-      "stamp_id": "stamp_bridge_chaoyang",
-      "trigger": {
-        "x1": 538.5,
-        "z1": 6414.8,
-        "x2": 2015.4,
-        "z2": 6985.3,
-        "half_width": 28.0
-      }
-    },
-    {
-      "id": "br_honggu_tunnel",
-      "name": "红谷隧道",
-      "kind": "tunnel",
-      "stamp_id": "stamp_bridge_honggu",
-      "trigger": {
-        "x1": 1135.5,
-        "z1": 2887.7,
-        "x2": 3741.0,
-        "z2": 3245.8,
-        "half_width": 20.0
-      }
-    }
-  ],
-  "stamps": [
-    {
-      "id": "stamp_bridge_bayi",
-      "name": "八一大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "骑行或驾车通过八一大桥触发区。",
-      "unlocked_in_mvp": true
-    },
-    {
-      "id": "stamp_bridge_nanchang",
-      "name": "南昌大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "通过南昌大桥触发区。",
-      "unlocked_in_mvp": true
-    },
-    {
-      "id": "stamp_bridge_chaoyang",
-      "name": "朝阳大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "通过朝阳大桥触发区。",
-      "unlocked_in_mvp": true
-    },
-    {
-      "id": "stamp_bridge_honggu",
-      "name": "红谷隧道",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "驾车通过红谷隧道触发区。",
-      "unlocked_in_mvp": true
-    },
-    {
-      "id": "stamp_tengwangge",
-      "name": "滕王阁",
-      "category": "landmark",
-      "grant": "poem",
-      "reward": 20,
-      "description": "完成滕王阁诗词任务后获得。",
-      "unlocked_in_mvp": true
-    },
-    {
-      "id": "stamp_qiushui",
-      "name": "秋水广场",
-      "category": "landmark",
-      "grant": "client",
-      "reward": 20,
-      "description": "在秋水广场看一次喷泉或首次抵达。",
-      "unlocked_in_mvp": true
-    },
-    {
-      "id": "stamp_bridge_yingxiong",
-      "name": "英雄大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "公测开放。",
-      "unlocked_in_mvp": false
-    },
-    {
-      "id": "stamp_bridge_ganjiang",
-      "name": "赣江大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "公测开放。",
-      "unlocked_in_mvp": false
-    },
-    {
-      "id": "stamp_bridge_hongzhou",
-      "name": "洪州大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "公测开放。",
-      "unlocked_in_mvp": false
-    },
-    {
-      "id": "stamp_bridge_longxing",
-      "name": "隆兴大桥",
-      "category": "crossing",
-      "grant": "client",
-      "reward": 20,
-      "description": "公测开放。",
-      "unlocked_in_mvp": false
-    }
-  ],
-  "metro": {
-    "lines": [
-      {
-        "id": "line1",
-        "name": "1 号线",
-        "color": "#c8402e"
-      },
-      {
-        "id": "line2",
-        "name": "2 号线",
-        "color": "#f2c14e"
-      }
-    ],
-    "stations": [
-      {
-        "id": "ms_qiushui",
-        "name": "秋水广场",
-        "line": "line1",
-        "pos": {
-          "x": 1928.5,
-          "z": 2377.3
-        },
-        "rideable": true,
-        "intro": "过江段西端。从这里坐一站到滕王阁。"
-      },
-      {
-        "id": "ms_tengwangge",
-        "name": "滕王阁",
-        "line": "line1",
-        "pos": {
-          "x": 3697.1,
-          "z": 3245.8
-        },
-        "rideable": true,
-        "intro": "过江段东端。出站即到滕王阁。"
-      },
-      {
-        "id": "ms_wanshougong",
-        "name": "万寿宫",
-        "line": "line1",
-        "pos": {
-          "x": 4486.3,
-          "z": 3053.4
-        },
-        "rideable": false,
-        "intro": "1 号线老城段，出站就是万寿宫街区。"
-      },
-      {
-        "id": "ms_bayiguan",
-        "name": "八一馆",
-        "line": "line1",
-        "pos": {
-          "x": 5046.2,
-          "z": 2986.7
-        },
-        "rideable": false,
-        "intro": "1 号线老城段，邻近八一起义纪念馆。"
-      },
-      {
-        "id": "ms_bayi_square",
-        "name": "八一广场",
-        "line": "line1",
-        "pos": {
-          "x": 6195.3,
-          "z": 3076.8
-        },
-        "rideable": false,
-        "intro": "1 号线老城段，出站到八一广场。"
-      },
-      {
-        "id": "ms_ditiedasha",
-        "name": "地铁大厦",
-        "line": "line1",
-        "pos": {
-          "x": 1261.3,
-          "z": 2049.3
-        },
-        "rideable": false,
-        "intro": "1 号线红谷滩段。"
-      },
-      {
-        "id": "ms_nanchangzhan",
-        "name": "南昌站",
-        "line": "line2",
-        "pos": {
-          "x": 7956.1,
-          "z": 4367.7
-        },
-        "rideable": false,
-        "intro": "2 号线，老城东侧的火车站。"
-      }
-    ],
-    "rideable_segments": [
-      {
-        "from": "ms_qiushui",
-        "to": "ms_tengwangge",
-        "duration_s": 30,
-        "audio_id": "voice_metro_01",
-        "subtitle": "下一站，滕王阁。列车过江，请站稳扶好。"
-      },
-      {
-        "from": "ms_tengwangge",
-        "to": "ms_qiushui",
-        "duration_s": 30,
-        "audio_id": "voice_metro_02",
-        "subtitle": "下一站，秋水广场。过江请站稳扶好。"
-      }
-    ]
+ "schema_version": 1,
+ "content_version": "576f81d4f967",
+ "landmarks": [
+  {
+   "id": "lm_tengwangge",
+   "name": "滕王阁",
+   "side": "east",
+   "level": "L2",
+   "pos": {
+    "x": 4116.6,
+    "z": 2387.4
+   },
+   "radius_m": 40,
+   "interaction": "poem",
+   "poi_text": "江南三大名楼之一，1989 年重建，高 57.5 米，九层。登楼答诗词可盖第一枚印章。",
+   "tags": [
+    "地标",
+    "印章",
+    "观景"
+   ]
   },
-  "streets": [
-    {
-      "id": "street_wanshougong",
-      "name": "万寿宫",
-      "pos": {
-        "x": 4581.9,
-        "z": 3173.5
-      },
-      "intro": "老城烟火气最足的街区，白糖糕与拌粉都能找到。",
-      "food_ids": [
-        "food_baitanggao",
-        "food_banfen",
-        "food_waguantang"
-      ]
-    },
-    {
-      "id": "street_zhongshanlu",
-      "name": "中山路",
-      "pos": {
-        "x": 5196.4,
-        "z": 3033.4
-      },
-      "intro": "骑楼老街，逛街的人从早到晚不断。",
-      "food_ids": [
-        "food_baitanggao"
-      ]
-    },
-    {
-      "id": "street_shengli",
-      "name": "胜利路",
-      "pos": {
-        "x": 4672.6,
-        "z": 2573.0
-      },
-      "intro": "老牌的步行街，巷子里的炒粉锅气十足。",
-      "food_ids": [
-        "food_chaofen"
-      ]
-    },
-    {
-      "id": "street_zhubaojie",
-      "name": "珠宝街",
-      "pos": {
-        "x": 4928.2,
-        "z": 3327.0
-      },
-      "intro": "窄窄一条街，藏着小吃摊和麻花铺。",
-      "food_ids": [
-        "food_mahua",
-        "food_dongmitang"
-      ]
-    },
-    {
-      "id": "street_chuanshanlu",
-      "name": "船山路",
-      "pos": {
-        "x": 5109.6,
-        "z": 3887.4
-      },
-      "intro": "夜里最热闹的夜宵街，藜蒿炒腊肉要趁热吃。",
-      "food_ids": [
-        "food_lihao",
-        "food_mifenzhengrou"
-      ]
-    },
-    {
-      "id": "street_yangzixiang",
-      "name": "羊子巷",
-      "pos": {
-        "x": 5813.9,
-        "z": 3235.8
-      },
-      "intro": "居民巷里的老味道，拌粉配瓦罐汤。",
-      "food_ids": [
-        "food_banfen",
-        "food_waguantang"
-      ]
-    },
-    {
-      "id": "street_hamajie",
-      "name": "蛤蟆街",
-      "pos": {
-        "x": 4730.2,
-        "z": 1879.2
-      },
-      "intro": "老城夜宵的招牌街，江湖菜馆一溜排开。",
-      "food_ids": [
-        "food_pangyutou",
-        "food_crab"
-      ]
-    },
-    {
-      "id": "street_dashiyuan",
-      "name": "大士院",
-      "pos": {
-        "x": 4389.7,
-        "z": 1879.2
-      },
-      "intro": "早市起得早，拌粉、白糖糕和瓦罐汤一样不少。",
-      "food_ids": [
-        "food_banfen",
-        "food_baitanggao",
-        "food_waguantang"
-      ]
-    }
-  ],
-  "foods": [
-    {
-      "id": "food_banfen",
-      "name": "南昌拌粉",
-      "pos": {
-        "x": 4594.6,
-        "z": 3213.5
-      },
-      "intro": "米粉拌上酱油、辣椒、萝卜干与葱花，南昌人的早餐头牌。"
-    },
-    {
-      "id": "food_waguantang",
-      "name": "瓦罐汤",
-      "pos": {
-        "x": 4545.8,
-        "z": 3224.7
-      },
-      "intro": "小瓦罐慢煨，肉饼汤和排骨汤最受欢迎，配拌粉刚好。"
-    },
-    {
-      "id": "food_baitanggao",
-      "name": "白糖糕",
-      "pos": {
-        "x": 5228.6,
-        "z": 3069.0
-      },
-      "intro": "糯米炸得外脆里软，滚一圈白糖，甜而不腻。"
-    },
-    {
-      "id": "food_chaofen",
-      "name": "南昌炒粉",
-      "pos": {
-        "x": 4643.3,
-        "z": 2613.1
-      },
-      "intro": "大火爆炒，锅气足，配一碗汤最舒服。"
-    },
-    {
-      "id": "food_lihao",
-      "name": "藜蒿炒腊肉",
-      "pos": {
-        "x": 5053.0,
-        "z": 3858.5
-      },
-      "intro": "鄱阳湖畔的藜蒿配腊肉，清香里带一点咸鲜。"
-    },
-    {
-      "id": "food_mifenzhengrou",
-      "name": "米粉蒸肉",
-      "pos": {
-        "x": 5014.0,
-        "z": 3902.9
-      },
-      "intro": "五花肉裹上米粉上锅蒸，软糯入味。"
-    },
-    {
-      "id": "food_mahua",
-      "name": "石头街麻花",
-      "pos": {
-        "x": 4955.5,
-        "z": 3302.5
-      },
-      "intro": "老字号麻花，酥脆香甜，适合带走当手信。"
-    },
-    {
-      "id": "food_dongmitang",
-      "name": "冻米糖",
-      "pos": {
-        "x": 4916.5,
-        "z": 3347.0
-      },
-      "intro": "米花与麦芽糖压成的传统点心，切块脆香。"
-    },
-    {
-      "id": "food_crab",
-      "name": "军山湖大闸蟹",
-      "pos": {
-        "x": 4799.4,
-        "z": 1901.4
-      },
-      "intro": "进贤军山湖的大闸蟹，秋天最肥。"
-    },
-    {
-      "id": "food_pangyutou",
-      "name": "鄱阳湖胖鱼头",
-      "pos": {
-        "x": 4701.9,
-        "z": 1868.1
-      },
-      "intro": "大鱼头炖汤或剁椒蒸，鲜辣下饭。"
-    }
-  ],
-  "uniforms": [
-    {
-      "id": "uniform_ncu",
-      "school_name": "南昌大学",
-      "palette": [
-        "#1c4e9c",
-        "#f2f6ff"
-      ],
-      "pattern": "stripe",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxnu",
-      "school_name": "江西师范大学",
-      "palette": [
-        "#0f7a6a",
-        "#f5fbf7"
-      ],
-      "pattern": "chevron",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxufe",
-      "school_name": "江西财经大学",
-      "palette": [
-        "#7a1f2b",
-        "#fdf3e7"
-      ],
-      "pattern": "grid",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_ecjtu",
-      "school_name": "华东交通大学",
-      "palette": [
-        "#2f4858",
-        "#f2c14e"
-      ],
-      "pattern": "band",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_nchu",
-      "school_name": "南昌航空大学",
-      "palette": [
-        "#2563a8",
-        "#e8eef7"
-      ],
-      "pattern": "wing",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxstnu",
-      "school_name": "江西科技师范大学",
-      "palette": [
-        "#c8402e",
-        "#fff4ec"
-      ],
-      "pattern": "dots",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxau",
-      "school_name": "江西农业大学",
-      "palette": [
-        "#2e7d32",
-        "#f4f8e8"
-      ],
-      "pattern": "leaf",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxutcm",
-      "school_name": "江西中医药大学",
-      "palette": [
-        "#6a4c93",
-        "#f7f2fb"
-      ],
-      "pattern": "grid",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_ecut",
-      "school_name": "东华理工大学",
-      "palette": [
-        "#1f5f8b",
-        "#f0f6fb"
-      ],
-      "pattern": "band",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_nit",
-      "school_name": "南昌工程学院",
-      "palette": [
-        "#0b6e99",
-        "#eef8fc"
-      ],
-      "pattern": "wave",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxut",
-      "school_name": "江西科技学院",
-      "palette": [
-        "#b23a48",
-        "#fff3f0"
-      ],
-      "pattern": "stripe",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_nut",
-      "school_name": "南昌理工学院",
-      "palette": [
-        "#1d4e89",
-        "#f2f6ff"
-      ],
-      "pattern": "chevron",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jift",
-      "school_name": "江西服装学院",
-      "palette": [
-        "#a23b72",
-        "#fdf1f7"
-      ],
-      "pattern": "dots",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_jxpc",
-      "school_name": "江西警察学院",
-      "palette": [
-        "#1b365d",
-        "#e8eef7"
-      ],
-      "pattern": "band",
-      "is_default_owned": true
-    },
-    {
-      "id": "uniform_ncmu",
-      "school_name": "南昌医学院",
-      "palette": [
-        "#00796b",
-        "#effaf7"
-      ],
-      "pattern": "wing",
-      "is_default_owned": true
-    }
-  ],
-  "voices": [
-    {
-      "id": "voice_metro_01",
-      "category": "metro",
-      "subtitle": "列车运行前方是滕王阁站。",
-      "meaning": "报站：下一站滕王阁。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_metro_01.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_metro_02",
-      "category": "metro",
-      "subtitle": "秋水广场到了，请从左侧车门下车。",
-      "meaning": "报站：秋水广场到了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_metro_02.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_metro_03",
-      "category": "metro",
-      "subtitle": "欢迎乘坐南昌地铁。",
-      "meaning": "欢迎乘坐。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_metro_03.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_metro_04",
-      "category": "metro",
-      "subtitle": "列车即将过江，请站稳扶好。",
-      "meaning": "过江提示。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_metro_04.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_metro_05",
-      "category": "metro",
-      "subtitle": "滕王阁到了，登楼的乘客请下车。",
-      "meaning": "报站：滕王阁到了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_metro_05.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_metro_06",
-      "category": "metro",
-      "subtitle": "秋水广场站到了，看喷泉的乘客请下车。",
-      "meaning": "报站：秋水广场到了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_metro_06.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_breakfast_01",
-      "category": "breakfast",
-      "subtitle": "恰粉咯，拌粉好咯！",
-      "meaning": "吃粉了，拌粉好了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_breakfast_01.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_breakfast_02",
-      "category": "breakfast",
-      "subtitle": "瓦罐汤煨得喷香。",
-      "meaning": "瓦罐汤很香。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_breakfast_02.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_breakfast_03",
-      "category": "breakfast",
-      "subtitle": "老板，来一碗拌粉一碗汤。",
-      "meaning": "点单。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_breakfast_03.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_breakfast_04",
-      "category": "breakfast",
-      "subtitle": "多加点辣椒。",
-      "meaning": "加辣。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_breakfast_04.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_breakfast_05",
-      "category": "breakfast",
-      "subtitle": "味道绝杀！",
-      "meaning": "味道极好。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_breakfast_05.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_breakfast_06",
-      "category": "breakfast",
-      "subtitle": "慢慢恰，莫急。",
-      "meaning": "慢慢吃，别急。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_breakfast_06.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_daily_01",
-      "category": "daily",
-      "subtitle": "回来啦，辛苦咯。",
-      "meaning": "回来了，辛苦了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_daily_01.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_daily_02",
-      "category": "daily",
-      "subtitle": "今朝天气蛮好。",
-      "meaning": "今天天气很好。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_daily_02.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_daily_03",
-      "category": "daily",
-      "subtitle": "去江边吹吹风。",
-      "meaning": "去江边散步。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_daily_03.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_daily_04",
-      "category": "daily",
-      "subtitle": "转角就到了。",
-      "meaning": "拐个弯就到了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_daily_04.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_event_01",
-      "category": "event",
-      "subtitle": "秋水广场喷泉要开始咯。",
-      "meaning": "喷泉快开始了。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_event_01.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_event_02",
-      "category": "event",
-      "subtitle": "落霞与孤鹜齐飞，秋水共长天一色。",
-      "meaning": "《滕王阁序》名句。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_event_02.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_event_03",
-      "category": "event",
-      "subtitle": "八一广场升旗，请肃立观礼。",
-      "meaning": "升旗观礼提示。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_event_03.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_event_04",
-      "category": "event",
-      "subtitle": "英雄城南昌，欢迎您。",
-      "meaning": "欢迎来到南昌。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_event_04.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_cruise_01",
-      "category": "cruise",
-      "subtitle": "滕王阁号游船启航，请坐稳扶好。",
-      "meaning": "游船启航提示。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_cruise_01.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_cruise_02",
-      "category": "cruise",
-      "subtitle": "滕王阁号驶过赣江，一江两岸尽收眼底。",
-      "meaning": "游船途经赣江主航道。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_cruise_02.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_cruise_03",
-      "category": "cruise",
-      "subtitle": "秋水广场到了，看喷泉的乘客请往左侧看。",
-      "meaning": "游船停靠秋水广场码头。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_cruise_03.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    },
-    {
-      "id": "voice_cruise_04",
-      "category": "cruise",
-      "subtitle": "南昌之星摩天轮到了，请带好随身物品。",
-      "meaning": "游船停靠南昌之星码头。",
-      "reviewed_by": "内容组",
-      "audio_url": "/voices/voice_cruise_04.m4a",
-      "audio_source": "tts-placeholder",
-      "audio_voice": "Tingting"
-    }
-  ],
-  "vehicles": [
-    {
-      "id": "vh_ebike_shared",
-      "name": "共享电单车",
-      "price": 0,
-      "max_speed_kmh": 25,
-      "kind": "ebike",
-      "is_default_owned": true
-    },
-    {
-      "id": "vh_ebike_personal",
-      "name": "小电驴",
-      "price": 600,
-      "max_speed_kmh": 30,
-      "kind": "ebike",
-      "is_default_owned": false
-    },
-    {
-      "id": "vh_hongcheng_car",
-      "name": "洪城小卡",
-      "price": 1200,
-      "max_speed_kmh": 45,
-      "kind": "car",
-      "is_default_owned": false
-    }
-  ],
-  "apartments": [
-    {
-      "id": "apt_1802",
-      "name": "江景公寓 1802 室",
-      "price": 0,
-      "spawn": {
-        "x": 2029.0,
-        "z": 2212.8,
-        "yaw": 1.487
-      },
-      "is_default_owned": true
-    },
-    {
-      "id": "apt_2802",
-      "name": "高层江景房 2802 室",
-      "price": 1500,
-      "spawn": {
-        "x": 2029.0,
-        "z": 2212.8,
-        "yaw": 1.487
-      },
-      "is_default_owned": false
-    }
-  ],
-  "quests": [
-    {
-      "id": "q_downstairs",
-      "title": "下楼取车",
-      "description": "离开 1802 室，在楼下呼叫并跨上共享电单车。",
-      "reward": 10,
-      "order": 1,
-      "trigger": "client"
-    },
-    {
-      "id": "q_breakfast",
-      "title": "巷口过早",
-      "description": "找到任意一个过早摊，完成一局 30 秒的过早摊小游戏。",
-      "reward": 10,
-      "order": 2,
-      "trigger": "minigame"
-    },
-    {
-      "id": "q_metro",
-      "title": "坐地铁过江",
-      "description": "在秋水广场站与滕王阁站之间乘一次地铁。",
-      "reward": 20,
-      "order": 3,
-      "trigger": "metro"
-    },
-    {
-      "id": "q_first_stamp",
-      "title": "盖第一枚章",
-      "description": "获得任意一枚十桥护照印章。推荐去滕王阁完成诗词任务。",
-      "reward": 30,
-      "order": 4,
-      "trigger": "stamp"
-    }
-  ],
-  "landmark_tasks": [
-    {
-      "id": "task_tengwangge_poem",
-      "landmark_id": "lm_tengwangge",
-      "type": "poem",
-      "pass_correct": 2,
-      "stamp_id": "stamp_tengwangge",
-      "questions": [
-        {
-          "prompt": "《滕王阁序》中“落霞与孤鹜齐飞”的下一句是？",
-          "options": [
-            "秋水共长天一色",
-            "浊浪排空",
-            "风烟望五津",
-            "江山如此多娇"
-          ],
-          "answer_index": 0
-        },
-        {
-          "prompt": "滕王阁始建于哪个朝代？",
-          "options": [
-            "唐代",
-            "宋代",
-            "明代",
-            "清代"
-          ],
-          "answer_index": 0
-        },
-        {
-          "prompt": "现代滕王阁于哪一年重建落成？",
-          "options": [
-            "1989 年",
-            "1949 年",
-            "1978 年",
-            "2000 年"
-          ],
-          "answer_index": 0
-        }
-      ]
-    }
-  ],
-  "minigames": {
-    "mg_breakfast": {
-      "duration_s": 30,
-      "step_window_ms": 1500,
-      "soup_window_ms": 600,
-      "steps": [
-        "烫粉",
-        "落粉",
-        "加料",
-        "拌匀",
-        "出碗"
-      ],
-      "keys": [
-        "F",
-        "G",
-        "H",
-        "F",
-        "G"
-      ],
-      "ingredients": [
-        "酱油",
-        "辣椒",
-        "萝卜干",
-        "葱花",
-        "花生"
-      ],
-      "reward_bands": [
-        [
-          90,
-          15
-        ],
-        [
-          75,
-          10
-        ],
-        [
-          60,
-          6
-        ],
-        [
-          0,
-          3
-        ]
-      ],
-      "daily_rewarded_rounds": 5
-    },
-    "mg_stall": {
-      "duration_s": 25,
-      "customer_window_ms": 3500,
-      "foods": [
-        "food_banfen",
-        "food_waguantang",
-        "food_baitanggao",
-        "food_chaofen",
-        "food_lihao",
-        "food_mifenzhengrou"
-      ],
-      "reward_bands": [
-        [
-          90,
-          20
-        ],
-        [
-          75,
-          15
-        ],
-        [
-          60,
-          10
-        ],
-        [
-          0,
-          5
-        ]
-      ],
-      "daily_rewarded_rounds": 5,
-      "hotspot": {
-        "start": "20:00",
-        "end": "23:00",
-        "multiplier": 1.5
-      }
-    }
+  {
+   "id": "lm_qiushui_square",
+   "name": "秋水广场",
+   "side": "west",
+   "level": "L2",
+   "pos": {
+    "x": 2209.5,
+    "z": 2195.0
+   },
+   "radius_m": 60,
+   "interaction": "fountain",
+   "poi_text": "红谷滩江边的音乐喷泉广场，主喷 128 米。每日 19:30 有一场约 10 分钟的喷泉。",
+   "tags": [
+    "地标",
+    "印章",
+    "事件"
+   ]
   },
-  "events": [
-    {
-      "id": "ev_fountain_daily",
-      "name": "秋水广场喷泉",
-      "kind": "fountain",
-      "days": [
-        "mon",
-        "tue",
-        "wed",
-        "thu",
-        "fri",
-        "sat",
-        "sun"
-      ],
-      "start": "19:30",
-      "duration_s": 600,
-      "landmark_id": "lm_qiushui_square",
-      "radius_m": 80,
-      "min_stay_s": 30,
-      "reward": 10,
-      "flag": "fountain_event_enabled"
-    },
-    {
-      "id": "ev_flag_weekend",
-      "name": "八一广场升旗观礼",
-      "kind": "flag",
-      "days": [
-        "sat",
-        "sun"
-      ],
-      "start": "08:00",
-      "duration_s": 1200,
-      "landmark_id": "lm_bayi_square",
-      "radius_m": 120,
-      "min_stay_s": 60,
-      "reward": 0,
-      "flag": "flag_ceremony_enabled"
-    },
-    {
-      "id": "ev_fireworks_sat",
-      "name": "秋水广场周末烟花",
-      "kind": "fireworks",
-      "days": [
-        "sat"
-      ],
-      "start": "20:30",
-      "duration_s": 300,
-      "landmark_id": "lm_qiushui_square",
-      "radius_m": 220,
-      "min_stay_s": 5,
-      "reward": 10,
-      "flag": "fireworks_enabled"
-    }
-  ],
-  "dignity_zones": [
-    {
-      "id": "zone_dignity_bayi_square",
-      "name": "八一广场庄重区",
-      "speed_limit_mps": 1.2,
-      "polygon": [
-        [
-          6106.6,
-          3347.0
-        ],
-        [
-          6496.8,
-          3347.0
-        ],
-        [
-          6496.8,
-          2968.9
-        ],
-        [
-          6106.6,
-          2968.9
-        ]
-      ]
-    },
-    {
-      "id": "zone_dignity_bayi_memorial",
-      "name": "八一起义纪念馆庄重区",
-      "speed_limit_mps": 1.2,
-      "polygon": [
-        [
-          4760.4,
-          3191.3
-        ],
-        [
-          4926.2,
-          3191.3
-        ],
-        [
-          4926.2,
-          2991.1
-        ],
-        [
-          4760.4,
-          2991.1
-        ]
-      ]
-    }
-  ],
-  "dignity_content": [
-    {
-      "id": "dc_bayi_square",
-      "zone_id": "zone_dignity_bayi_square",
-      "title": "八一广场与八一起义纪念塔",
-      "body": "八一广场是南昌的城市中心。纪念塔于 1977 年动工、1979 年落成，塔身正面镌刻“八一南昌起义纪念塔”。广场上的升旗仪式庄重肃穆，请在观礼区肃立观看。",
-      "reviewed_by": "内容组·审稿人A",
-      "reviewed_at": "2026-12-21"
-    },
-    {
-      "id": "dc_bayi_memorial",
-      "zone_id": "zone_dignity_bayi_memorial",
-      "title": "八一起义纪念馆",
-      "body": "纪念馆以原江西大旅社旧址为核心。1927 年 8 月 1 日，南昌起义打响了武装反抗国民党反动派的第一枪。馆内陈列以史料为主，参观时请保持安静。",
-      "reviewed_by": "内容组·审稿人A",
-      "reviewed_at": "2026-12-21"
-    },
-    {
-      "id": "dc_flag_guide",
-      "zone_id": "zone_dignity_bayi_square",
-      "title": "升旗观礼须知",
-      "body": "升旗观礼在周末早晨进行。观礼期间请站立或缓慢行走，不骑乘载具，不进行小游戏。仪式结束后可继续查看广场史料。",
-      "reviewed_by": "内容组·审稿人A",
-      "reviewed_at": "2026-12-21"
-    }
-  ],
-  "shop": [
-    {
-      "item_id": "vh_ebike_personal",
-      "kind": "vehicle",
-      "price": 600,
-      "currency": "HCC",
-      "name": "小电驴"
-    },
-    {
-      "item_id": "vh_hongcheng_car",
-      "kind": "vehicle",
-      "price": 1200,
-      "currency": "HCC",
-      "name": "洪城小卡"
-    },
-    {
-      "item_id": "apt_2802",
-      "kind": "apartment",
-      "price": 1500,
-      "currency": "HCC",
-      "name": "高层江景房 2802 室"
-    }
-  ],
-  "titles": [
-    {
-      "id": "title_new_resident",
-      "name": "新居民",
-      "unlock": "register"
-    },
-    {
-      "id": "title_new_nanchang",
-      "name": "新南昌人",
-      "unlock": "stamps:6"
-    }
-  ],
-  "economy": {
-    "currency": "HCC",
-    "max_balance": 999999,
-    "quest_rewards": {
-      "q_downstairs": 10,
-      "q_breakfast": 10,
-      "q_metro": 20,
-      "q_first_stamp": 30
-    },
-    "stamp_reward": 20,
-    "minigame": {
-      "mg_breakfast": {
-        "duration_s": 30,
-        "reward_bands": [
-          [
-            90,
-            15
-          ],
-          [
-            75,
-            10
-          ],
-          [
-            60,
-            6
-          ],
-          [
-            0,
-            3
-          ]
-        ],
-        "daily_rewarded_rounds": 5
-      },
-      "mg_stall": {
-        "duration_s": 25,
-        "reward_bands": [
-          [
-            90,
-            20
-          ],
-          [
-            75,
-            15
-          ],
-          [
-            60,
-            10
-          ],
-          [
-            0,
-            5
-          ]
-        ],
-        "daily_rewarded_rounds": 5
-      }
-    },
-    "fountain_daily": {
-      "reward": 10,
-      "radius_m": 80,
-      "min_stay_s": 30
-    },
-    "alumni_checkin_reward": 5
+  {
+   "id": "lm_bayi_square",
+   "name": "八一广场",
+   "side": "east",
+   "level": "L2",
+   "pos": {
+    "x": 6301.7,
+    "z": 3194.6
+   },
+   "radius_m": 110,
+   "interaction": "flag",
+   "poi_text": "英雄城的中心广场与纪念塔。庄重区，只做观礼与史料讲解。",
+   "tags": [
+    "地标",
+    "庄重区",
+    "事件"
+   ]
   },
-  "early_stalls": [
-    {
-      "id": "stall_wanshougong",
-      "name": "万寿宫过早摊",
-      "pos": {
-        "x": 4662.8,
-        "z": 3213.5
-      },
-      "voice_id": "voice_breakfast_01"
-    },
-    {
-      "id": "stall_hamajie",
-      "name": "蛤蟆街过早摊",
-      "pos": {
-        "x": 4779.9,
-        "z": 1879.2
-      },
-      "voice_id": "voice_breakfast_02"
-    },
-    {
-      "id": "stall_dashiyuan",
-      "name": "大士院过早摊",
-      "pos": {
-        "x": 4552.6,
-        "z": 1928.1
-      },
-      "voice_id": "voice_breakfast_03"
-    }
-  ],
-  "night_markets": [
-    {
-      "id": "nm_hamajie",
-      "name": "蛤蟆街夜市",
-      "street_id": "street_hamajie",
-      "pos": {
-        "x": 4718.2,
-        "z": 1893.2
-      },
-      "voice_id": "voice_breakfast_05",
-      "intro": "天一擦黑，蛤蟆街的摊位就支起来了。20:00 至 23:00 是夜市热点时段，摆摊卖小吃收益 ×1.5。"
-    },
-    {
-      "id": "nm_yangzixiang",
-      "name": "羊子巷夜市",
-      "street_id": "street_yangzixiang",
-      "pos": {
-        "x": 5829.9,
-        "z": 3223.8
-      },
-      "voice_id": "voice_breakfast_01",
-      "intro": "居民巷里的深夜食堂，拌粉、瓦罐汤和白糖糕都能摆。20:00 至 23:00 是夜市热点时段，摆摊卖小吃收益 ×1.5。"
-    }
-  ],
-  "extra_pois": [
-    {
-      "id": "poi_bike_apt",
-      "name": "公寓租车点",
-      "kind": "service",
-      "pos": {
-        "x": 2048.5,
-        "z": 2246.1
-      },
-      "poi_text": "楼下就能取共享电单车。"
-    },
-    {
-      "id": "poi_bike_qiushui",
-      "name": "秋水广场租车点",
-      "kind": "service",
-      "pos": {
-        "x": 2097.3,
-        "z": 2279.5
-      },
-      "poi_text": "广场南侧的共享电单车停放点。"
-    },
-    {
-      "id": "poi_bike_tengwangge",
-      "name": "滕王阁租车点",
-      "kind": "service",
-      "pos": {
-        "x": 4019.0,
-        "z": 2490.8
-      },
-      "poi_text": "登阁前把车停在这里。"
-    },
-    {
-      "id": "poi_visitor_wanshougong",
-      "name": "万寿宫游客服务点",
-      "kind": "service",
-      "pos": {
-        "x": 4662.8,
-        "z": 3146.8
-      },
-      "poi_text": "领取街区导览图，问路就找这里。"
-    },
-    {
-      "id": "poi_visitor_tengwangge",
-      "name": "滕王阁游客服务点",
-      "kind": "service",
-      "pos": {
-        "x": 4155.6,
-        "z": 2457.4
-      },
-      "poi_text": "登楼咨询与明信片领取。"
-    },
-    {
-      "id": "poi_view_west",
-      "name": "西岸江滩观景台",
-      "kind": "view",
-      "pos": {
-        "x": 2194.9,
-        "z": 1768.0
-      },
-      "poi_text": "看东岸滕王阁与老城天际线的好位置。"
-    },
-    {
-      "id": "poi_view_star",
-      "name": "南昌之星观景台",
-      "kind": "view",
-      "pos": {
-        "x": 1121.8,
-        "z": 5215.0
-      },
-      "poi_text": "仰看摩天轮与赣江夜景。"
-    },
-    {
-      "id": "poi_book_redvalley",
-      "name": "红谷滩城市书房",
-      "kind": "culture",
-      "pos": {
-        "x": 1560.8,
-        "z": 2101.6
-      },
-      "poi_text": "江边的城市书房，周末有读书会。"
-    },
-    {
-      "id": "poi_book_oldtown",
-      "name": "老城城市书房",
-      "kind": "culture",
-      "pos": {
-        "x": 5267.6,
-        "z": 2991.1
-      },
-      "poi_text": "老街里的书房，安静地坐一会儿。"
-    },
-    {
-      "id": "poi_walk_west",
-      "name": "西岸江滩步道",
-      "kind": "nature",
-      "pos": {
-        "x": 1833.9,
-        "z": 2768.8
-      },
-      "poi_text": "沿赣江西岸的步道，傍晚风很舒服。"
-    },
-    {
-      "id": "poi_walk_east",
-      "name": "东岸江滩步道",
-      "kind": "nature",
-      "pos": {
-        "x": 4097.1,
-        "z": 2768.8
-      },
-      "poi_text": "从滕王阁一路向南的江边步道。"
-    },
-    {
-      "id": "poi_market_ximazhuang",
-      "name": "系马桩早市",
-      "kind": "market",
-      "pos": {
-        "x": 5755.4,
-        "z": 3991.9
-      },
-      "poi_text": "清早的菜市场，烟火气十足。"
-    },
-    {
-      "id": "poi_market_dashiyuan",
-      "name": "大士院早市",
-      "kind": "market",
-      "pos": {
-        "x": 4438.5,
-        "z": 1923.7
-      },
-      "poi_text": "老城人的早饭从这条街开始。"
-    }
-  ],
-  "cruises": [
-    {
-      "id": "cruise_tengwangge",
-      "name": "滕王阁号游船",
-      "intro": "从滕王阁码头登船，沿赣江主航道看一江两岸。每日首航有洪城币奖励。",
-      "daily_reward": 10,
-      "min_complete_after_s": 15,
-      "docks": [
-        {
-          "id": "dock_tengwangge",
-          "name": "滕王阁码头",
-          "pos": {
-            "x": 3948.0,
-            "z": 2396.0
-          },
-          "landmark_id": "lm_tengwangge",
-          "voice_id": "voice_cruise_01"
-        },
-        {
-          "id": "dock_qiushui",
-          "name": "秋水广场码头",
-          "pos": {
-            "x": 2290.0,
-            "z": 2240.0
-          },
-          "landmark_id": "lm_qiushui_square",
-          "voice_id": "voice_cruise_03"
-        },
-        {
-          "id": "dock_nc_star",
-          "name": "南昌之星码头",
-          "pos": {
-            "x": 1165.0,
-            "z": 5175.0
-          },
-          "landmark_id": "lm_nc_star",
-          "voice_id": "voice_cruise_04"
-        }
-      ],
-      "segments": [
-        {
-          "from": "dock_tengwangge",
-          "to": "dock_qiushui",
-          "duration_s": 28,
-          "audio_id": "voice_cruise_02",
-          "subtitle": "滕王阁号驶离码头，前方是八一大桥与秋水广场。"
-        },
-        {
-          "from": "dock_qiushui",
-          "to": "dock_tengwangge",
-          "duration_s": 28,
-          "audio_id": "voice_cruise_02",
-          "subtitle": "从秋水广场返回滕王阁，落霞与孤鹜齐飞。"
-        },
-        {
-          "from": "dock_qiushui",
-          "to": "dock_nc_star",
-          "duration_s": 34,
-          "audio_id": "voice_cruise_04",
-          "subtitle": "沿江向南，前方是南昌之星摩天轮。"
-        },
-        {
-          "from": "dock_nc_star",
-          "to": "dock_qiushui",
-          "duration_s": 34,
-          "audio_id": "voice_cruise_03",
-          "subtitle": "从南昌之星返回秋水广场，喷泉就在左前方。"
-        },
-        {
-          "from": "dock_tengwangge",
-          "to": "dock_nc_star",
-          "duration_s": 52,
-          "audio_id": "voice_cruise_02",
-          "subtitle": "滕王阁号直达南昌之星，一路看尽赣江两岸。"
-        },
-        {
-          "from": "dock_nc_star",
-          "to": "dock_tengwangge",
-          "duration_s": 52,
-          "audio_id": "voice_cruise_01",
-          "subtitle": "南昌之星返航滕王阁，请坐稳扶好。"
-        }
-      ]
-    }
-  ],
-  "attribution": {
-    "osm": "地图数据来自 OpenStreetMap 贡献者",
-    "disclaimer": "网上南昌为本地文化互动项目，地图与位置为示意，非精确比例。"
+  {
+   "id": "lm_bayi_memorial",
+   "name": "八一起义纪念馆",
+   "side": "east",
+   "level": "L2",
+   "pos": {
+    "x": 4840.4,
+    "z": 3096.8
+   },
+   "radius_m": 50,
+   "interaction": "museum",
+   "poi_text": "原江西大旅社旧址，八一起义总指挥部。庄重区，提供史料卡片。",
+   "tags": [
+    "地标",
+    "庄重区",
+    "史料"
+   ]
   },
-  "position_source": "OpenStreetMap (ODbL) 2026-12-21 anchors + schematic offsets",
-  "voice_audio_note": "当前音频为普通话 TTS 占位（macOS say 生成），上线前由本地母语者录制并替换同名文件。",
-  "tourism_passes": [
-    {
-      "id": "pass_ganjiang",
-      "name": "赣江一江两岸套票",
-      "intro": "含滕王阁号游船立减券与夜市小吃券，适合第一次进城的居民。",
-      "price": 30,
-      "coupons": [
-        "coupon_cruise_5",
-        "coupon_night_5"
-      ]
-    },
-    {
-      "id": "pass_oldtown",
-      "name": "老城烟火套票",
-      "intro": "含过早摊拌粉券与万寿宫茶饮券，沿着老城街巷慢慢逛。",
-      "price": 20,
-      "coupons": [
-        "coupon_breakfast_3",
-        "coupon_wanshou_3"
-      ]
-    }
+  {
+   "id": "lm_nc_star",
+   "name": "南昌之星",
+   "side": "west",
+   "level": "L2",
+   "pos": {
+    "x": 1056.5,
+    "z": 5170.6
+   },
+   "radius_m": 35,
+   "interaction": "ferris",
+   "poi_text": "赣江西岸的摩天轮，高 160 米。按 E 登轮，看一江两岸灯光。",
+   "tags": [
+    "地标",
+    "观景"
+   ]
+  },
+  {
+   "id": "lm_wanshougong",
+   "name": "万寿宫街区",
+   "side": "east",
+   "level": "L1",
+   "pos": {
+    "x": 4581.9,
+    "z": 3173.5
+   },
+   "radius_m": 60,
+   "poi_text": "老城的烟火街区，白糖糕、藜蒿炒腊肉与拌粉都在这一带。",
+   "tags": [
+    "地标",
+    "街区",
+    "美食"
+   ]
+  },
+  {
+   "id": "lm_shengjinta",
+   "name": "绳金塔",
+   "side": "east",
+   "level": "L1",
+   "pos": {
+    "x": 5848.1,
+    "z": 4629.0
+   },
+   "radius_m": 35,
+   "poi_text": "始建于唐天祐年间的古塔，老城的地标之一。",
+   "tags": [
+    "地标",
+    "历史"
+   ]
+  },
+  {
+   "id": "lm_greenland_303",
+   "name": "绿地 303 双子塔",
+   "side": "west",
+   "level": "L1",
+   "pos": {
+    "x": 1473.0,
+    "z": 1790.2
+   },
+   "radius_m": 30,
+   "poi_text": "红谷滩 CBD 的双子塔，夜里亮灯后是西岸最好认的天际线。",
+   "tags": [
+    "地标",
+    "天际线"
+   ]
+  },
+  {
+   "id": "lm_jx_museum",
+   "name": "江西省博物馆",
+   "side": "west",
+   "level": "L1",
+   "pos": {
+    "x": 3923.4,
+    "z": 2832.1
+   },
+   "radius_m": 45,
+   "poi_text": "红谷滩的省博物馆，看江西历史与海昏侯文物介绍。",
+   "tags": [
+    "地标",
+    "文化"
+   ]
+  },
+  {
+   "id": "lm_jx_art_museum",
+   "name": "江西省美术馆",
+   "side": "east",
+   "level": "L1",
+   "pos": {
+    "x": 6127.1,
+    "z": 3188.0
+   },
+   "radius_m": 30,
+   "poi_text": "八一广场西侧的美术馆，常设江西主题展览。",
+   "tags": [
+    "地标",
+    "文化"
+   ]
+  },
+  {
+   "id": "lm_youmin_temple",
+   "name": "佑民寺",
+   "side": "east",
+   "level": "L1",
+   "pos": {
+    "x": 5567.1,
+    "z": 2250.6
+   },
+   "radius_m": 25,
+   "poi_text": "南昌老城的千年古寺，闹市里的一处清静。",
+   "tags": [
+    "地标",
+    "历史"
+   ]
+  },
+  {
+   "id": "lm_zhongshan_arcade",
+   "name": "中山路骑楼",
+   "side": "east",
+   "level": "L1",
+   "pos": {
+    "x": 5196.4,
+    "z": 3033.4
+   },
+   "radius_m": 30,
+   "poi_text": "老城中山路的骑楼街，逛街、吃白糖糕的起点。",
+   "tags": [
+    "地标",
+    "街区"
+   ]
+  }
+ ],
+ "crossings": [
+  {
+   "id": "br_bayidaqiao",
+   "name": "八一大桥",
+   "kind": "bridge",
+   "stamp_id": "stamp_bridge_bayi",
+   "trigger": {
+    "x1": 3085.5,
+    "z1": 1148.6,
+    "x2": 4762.3,
+    "z2": 1644.6,
+    "half_width": 32.0
+   }
+  },
+  {
+   "id": "br_nanchangdaqiao",
+   "name": "南昌大桥",
+   "kind": "bridge",
+   "stamp_id": "stamp_bridge_nanchang",
+   "trigger": {
+    "x1": 1304.2,
+    "z1": 4654.6,
+    "x2": 3328.4,
+    "z2": 5162.8,
+    "half_width": 34.0
+   }
+  },
+  {
+   "id": "br_chaoyangdaqiao",
+   "name": "朝阳大桥",
+   "kind": "bridge",
+   "stamp_id": "stamp_bridge_chaoyang",
+   "trigger": {
+    "x1": 538.5,
+    "z1": 6414.8,
+    "x2": 2015.4,
+    "z2": 6985.3,
+    "half_width": 28.0
+   }
+  },
+  {
+   "id": "br_honggu_tunnel",
+   "name": "红谷隧道",
+   "kind": "tunnel",
+   "stamp_id": "stamp_bridge_honggu",
+   "trigger": {
+    "x1": 1135.5,
+    "z1": 2887.7,
+    "x2": 3741.0,
+    "z2": 3245.8,
+    "half_width": 20.0
+   }
+  }
+ ],
+ "stamps": [
+  {
+   "id": "stamp_bridge_bayi",
+   "name": "八一大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "骑行或驾车通过八一大桥触发区。",
+   "unlocked_in_mvp": true
+  },
+  {
+   "id": "stamp_bridge_nanchang",
+   "name": "南昌大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "通过南昌大桥触发区。",
+   "unlocked_in_mvp": true
+  },
+  {
+   "id": "stamp_bridge_chaoyang",
+   "name": "朝阳大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "通过朝阳大桥触发区。",
+   "unlocked_in_mvp": true
+  },
+  {
+   "id": "stamp_bridge_honggu",
+   "name": "红谷隧道",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "驾车通过红谷隧道触发区。",
+   "unlocked_in_mvp": true
+  },
+  {
+   "id": "stamp_tengwangge",
+   "name": "滕王阁",
+   "category": "landmark",
+   "grant": "poem",
+   "reward": 20,
+   "description": "完成滕王阁诗词任务后获得。",
+   "unlocked_in_mvp": true
+  },
+  {
+   "id": "stamp_qiushui",
+   "name": "秋水广场",
+   "category": "landmark",
+   "grant": "client",
+   "reward": 20,
+   "description": "在秋水广场看一次喷泉或首次抵达。",
+   "unlocked_in_mvp": true
+  },
+  {
+   "id": "stamp_bridge_yingxiong",
+   "name": "英雄大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "公测开放。",
+   "unlocked_in_mvp": false
+  },
+  {
+   "id": "stamp_bridge_ganjiang",
+   "name": "赣江大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "公测开放。",
+   "unlocked_in_mvp": false
+  },
+  {
+   "id": "stamp_bridge_hongzhou",
+   "name": "洪州大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "公测开放。",
+   "unlocked_in_mvp": false
+  },
+  {
+   "id": "stamp_bridge_longxing",
+   "name": "隆兴大桥",
+   "category": "crossing",
+   "grant": "client",
+   "reward": 20,
+   "description": "公测开放。",
+   "unlocked_in_mvp": false
+  }
+ ],
+ "metro": {
+  "lines": [
+   {
+    "id": "line1",
+    "name": "1 号线",
+    "color": "#c8402e"
+   },
+   {
+    "id": "line2",
+    "name": "2 号线",
+    "color": "#f2c14e"
+   }
   ],
-  "merchant_coupons": [
-    {
-      "id": "coupon_cruise_5",
-      "name": "游船立减券",
-      "merchant": "滕王阁号游船",
-      "reward": 5,
-      "intro": "凭券可在游船消费中抵扣，直接兑换 5 洪城币补贴。"
+  "stations": [
+   {
+    "id": "ms_qiushui",
+    "name": "秋水广场",
+    "line": "line1",
+    "pos": {
+     "x": 1928.5,
+     "z": 2377.3
     },
-    {
-      "id": "coupon_night_5",
-      "name": "夜市小吃券",
-      "merchant": "蛤蟆街夜市",
-      "reward": 5,
-      "intro": "夜市小吃抵扣券，兑换 5 洪城币。"
+    "rideable": true,
+    "intro": "过江段西端。从这里坐一站到滕王阁。"
+   },
+   {
+    "id": "ms_tengwangge",
+    "name": "滕王阁",
+    "line": "line1",
+    "pos": {
+     "x": 3697.1,
+     "z": 3245.8
     },
-    {
-      "id": "coupon_breakfast_3",
-      "name": "拌粉早餐券",
-      "merchant": "老城过早摊",
-      "reward": 3,
-      "intro": "过早摊拌粉抵扣券，兑换 3 洪城币。"
+    "rideable": true,
+    "intro": "过江段东端。出站即到滕王阁。"
+   },
+   {
+    "id": "ms_wanshougong",
+    "name": "万寿宫",
+    "line": "line1",
+    "pos": {
+     "x": 4486.3,
+     "z": 3053.4
     },
-    {
-      "id": "coupon_wanshou_3",
-      "name": "万寿宫茶饮券",
-      "merchant": "万寿宫街区",
-      "reward": 3,
-      "intro": "万寿宫街区茶饮抵扣券，兑换 3 洪城币。"
-    }
+    "rideable": false,
+    "intro": "1 号线老城段，出站就是万寿宫街区。"
+   },
+   {
+    "id": "ms_bayiguan",
+    "name": "八一馆",
+    "line": "line1",
+    "pos": {
+     "x": 5046.2,
+     "z": 2986.7
+    },
+    "rideable": false,
+    "intro": "1 号线老城段，邻近八一起义纪念馆。"
+   },
+   {
+    "id": "ms_bayi_square",
+    "name": "八一广场",
+    "line": "line1",
+    "pos": {
+     "x": 6195.3,
+     "z": 3076.8
+    },
+    "rideable": false,
+    "intro": "1 号线老城段，出站到八一广场。"
+   },
+   {
+    "id": "ms_ditiedasha",
+    "name": "地铁大厦",
+    "line": "line1",
+    "pos": {
+     "x": 1261.3,
+     "z": 2049.3
+    },
+    "rideable": false,
+    "intro": "1 号线红谷滩段。"
+   },
+   {
+    "id": "ms_nanchangzhan",
+    "name": "南昌站",
+    "line": "line2",
+    "pos": {
+     "x": 7956.1,
+     "z": 4367.7
+    },
+    "rideable": false,
+    "intro": "2 号线，老城东侧的火车站。"
+   }
   ],
-  "suburban_routes": [
-    {
-      "id": "suburban_haihunhou",
-      "name": "海昏侯国遗址专线",
-      "destination": "海昏侯国遗址博物馆",
-      "intro": "城北约 40 公里的西汉列侯遗址，看马蹄金与简牍。",
-      "eta": "城北约 40 km",
-      "reward": 15,
-      "question": {
-        "prompt": "海昏侯墓出土的最著名金器之一是？",
-        "options": [
-          "马蹄金",
-          "青铜大立人",
-          "三星堆面具"
-        ],
-        "answer_index": 0
-      }
-    },
-    {
-      "id": "suburban_meiling",
-      "name": "梅岭山风专线",
-      "destination": "梅岭国家森林公园",
-      "intro": "城西的山林步道，夏天避暑、秋天看云。",
-      "eta": "城西约 25 km",
-      "reward": 15,
-      "question": {
-        "prompt": "梅岭位于南昌的哪个方向？",
-        "options": [
-          "城西",
-          "城东",
-          "城南"
-        ],
-        "answer_index": 0
-      }
-    },
-    {
-      "id": "suburban_poyang",
-      "name": "鄱阳湖观鸟专线",
-      "destination": "鄱阳湖南矶湿地",
-      "intro": "秋冬候鸟季，白鹤与东方白鹳成群飞过湖面。",
-      "eta": "城东北约 50 km",
-      "reward": 15,
-      "question": {
-        "prompt": "鄱阳湖观鸟季主要在什么季节？",
-        "options": [
-          "秋冬",
-          "盛夏",
-          "初春"
-        ],
-        "answer_index": 0
-      }
-    }
+  "rideable_segments": [
+   {
+    "from": "ms_qiushui",
+    "to": "ms_tengwangge",
+    "duration_s": 30,
+    "audio_id": "voice_metro_01",
+    "subtitle": "下一站，滕王阁。列车过江，请站稳扶好。"
+   },
+   {
+    "from": "ms_tengwangge",
+    "to": "ms_qiushui",
+    "duration_s": 30,
+    "audio_id": "voice_metro_02",
+    "subtitle": "下一站，秋水广场。过江请站稳扶好。"
+   }
   ]
+ },
+ "streets": [
+  {
+   "id": "street_wanshougong",
+   "name": "万寿宫",
+   "pos": {
+    "x": 4581.9,
+    "z": 3173.5
+   },
+   "intro": "老城烟火气最足的街区，白糖糕与拌粉都能找到。",
+   "food_ids": [
+    "food_baitanggao",
+    "food_banfen",
+    "food_waguantang"
+   ]
+  },
+  {
+   "id": "street_zhongshanlu",
+   "name": "中山路",
+   "pos": {
+    "x": 5196.4,
+    "z": 3033.4
+   },
+   "intro": "骑楼老街，逛街的人从早到晚不断。",
+   "food_ids": [
+    "food_baitanggao"
+   ]
+  },
+  {
+   "id": "street_shengli",
+   "name": "胜利路",
+   "pos": {
+    "x": 4672.6,
+    "z": 2573.0
+   },
+   "intro": "老牌的步行街，巷子里的炒粉锅气十足。",
+   "food_ids": [
+    "food_chaofen"
+   ]
+  },
+  {
+   "id": "street_zhubaojie",
+   "name": "珠宝街",
+   "pos": {
+    "x": 4928.2,
+    "z": 3327.0
+   },
+   "intro": "窄窄一条街，藏着小吃摊和麻花铺。",
+   "food_ids": [
+    "food_mahua",
+    "food_dongmitang"
+   ]
+  },
+  {
+   "id": "street_chuanshanlu",
+   "name": "船山路",
+   "pos": {
+    "x": 5109.6,
+    "z": 3887.4
+   },
+   "intro": "夜里最热闹的夜宵街，藜蒿炒腊肉要趁热吃。",
+   "food_ids": [
+    "food_lihao",
+    "food_mifenzhengrou"
+   ]
+  },
+  {
+   "id": "street_yangzixiang",
+   "name": "羊子巷",
+   "pos": {
+    "x": 5813.9,
+    "z": 3235.8
+   },
+   "intro": "居民巷里的老味道，拌粉配瓦罐汤。",
+   "food_ids": [
+    "food_banfen",
+    "food_waguantang"
+   ]
+  },
+  {
+   "id": "street_hamajie",
+   "name": "蛤蟆街",
+   "pos": {
+    "x": 4730.2,
+    "z": 1879.2
+   },
+   "intro": "老城夜宵的招牌街，江湖菜馆一溜排开。",
+   "food_ids": [
+    "food_pangyutou",
+    "food_crab"
+   ]
+  },
+  {
+   "id": "street_dashiyuan",
+   "name": "大士院",
+   "pos": {
+    "x": 4389.7,
+    "z": 1879.2
+   },
+   "intro": "早市起得早，拌粉、白糖糕和瓦罐汤一样不少。",
+   "food_ids": [
+    "food_banfen",
+    "food_baitanggao",
+    "food_waguantang"
+   ]
+  }
+ ],
+ "foods": [
+  {
+   "id": "food_banfen",
+   "name": "南昌拌粉",
+   "pos": {
+    "x": 4594.6,
+    "z": 3213.5
+   },
+   "intro": "米粉拌上酱油、辣椒、萝卜干与葱花，南昌人的早餐头牌。"
+  },
+  {
+   "id": "food_waguantang",
+   "name": "瓦罐汤",
+   "pos": {
+    "x": 4545.8,
+    "z": 3224.7
+   },
+   "intro": "小瓦罐慢煨，肉饼汤和排骨汤最受欢迎，配拌粉刚好。"
+  },
+  {
+   "id": "food_baitanggao",
+   "name": "白糖糕",
+   "pos": {
+    "x": 5228.6,
+    "z": 3069.0
+   },
+   "intro": "糯米炸得外脆里软，滚一圈白糖，甜而不腻。"
+  },
+  {
+   "id": "food_chaofen",
+   "name": "南昌炒粉",
+   "pos": {
+    "x": 4643.3,
+    "z": 2613.1
+   },
+   "intro": "大火爆炒，锅气足，配一碗汤最舒服。"
+  },
+  {
+   "id": "food_lihao",
+   "name": "藜蒿炒腊肉",
+   "pos": {
+    "x": 5053.0,
+    "z": 3858.5
+   },
+   "intro": "鄱阳湖畔的藜蒿配腊肉，清香里带一点咸鲜。"
+  },
+  {
+   "id": "food_mifenzhengrou",
+   "name": "米粉蒸肉",
+   "pos": {
+    "x": 5014.0,
+    "z": 3902.9
+   },
+   "intro": "五花肉裹上米粉上锅蒸，软糯入味。"
+  },
+  {
+   "id": "food_mahua",
+   "name": "石头街麻花",
+   "pos": {
+    "x": 4955.5,
+    "z": 3302.5
+   },
+   "intro": "老字号麻花，酥脆香甜，适合带走当手信。"
+  },
+  {
+   "id": "food_dongmitang",
+   "name": "冻米糖",
+   "pos": {
+    "x": 4916.5,
+    "z": 3347.0
+   },
+   "intro": "米花与麦芽糖压成的传统点心，切块脆香。"
+  },
+  {
+   "id": "food_crab",
+   "name": "军山湖大闸蟹",
+   "pos": {
+    "x": 4799.4,
+    "z": 1901.4
+   },
+   "intro": "进贤军山湖的大闸蟹，秋天最肥。"
+  },
+  {
+   "id": "food_pangyutou",
+   "name": "鄱阳湖胖鱼头",
+   "pos": {
+    "x": 4701.9,
+    "z": 1868.1
+   },
+   "intro": "大鱼头炖汤或剁椒蒸，鲜辣下饭。"
+  }
+ ],
+ "uniforms": [
+  {
+   "id": "uniform_ncu",
+   "school_name": "南昌大学",
+   "palette": [
+    "#1c4e9c",
+    "#f2f6ff"
+   ],
+   "pattern": "stripe",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxnu",
+   "school_name": "江西师范大学",
+   "palette": [
+    "#0f7a6a",
+    "#f5fbf7"
+   ],
+   "pattern": "chevron",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxufe",
+   "school_name": "江西财经大学",
+   "palette": [
+    "#7a1f2b",
+    "#fdf3e7"
+   ],
+   "pattern": "grid",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_ecjtu",
+   "school_name": "华东交通大学",
+   "palette": [
+    "#2f4858",
+    "#f2c14e"
+   ],
+   "pattern": "band",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_nchu",
+   "school_name": "南昌航空大学",
+   "palette": [
+    "#2563a8",
+    "#e8eef7"
+   ],
+   "pattern": "wing",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxstnu",
+   "school_name": "江西科技师范大学",
+   "palette": [
+    "#c8402e",
+    "#fff4ec"
+   ],
+   "pattern": "dots",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxau",
+   "school_name": "江西农业大学",
+   "palette": [
+    "#2e7d32",
+    "#f4f8e8"
+   ],
+   "pattern": "leaf",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxutcm",
+   "school_name": "江西中医药大学",
+   "palette": [
+    "#6a4c93",
+    "#f7f2fb"
+   ],
+   "pattern": "grid",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_ecut",
+   "school_name": "东华理工大学",
+   "palette": [
+    "#1f5f8b",
+    "#f0f6fb"
+   ],
+   "pattern": "band",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_nit",
+   "school_name": "南昌工程学院",
+   "palette": [
+    "#0b6e99",
+    "#eef8fc"
+   ],
+   "pattern": "wave",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxut",
+   "school_name": "江西科技学院",
+   "palette": [
+    "#b23a48",
+    "#fff3f0"
+   ],
+   "pattern": "stripe",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_nut",
+   "school_name": "南昌理工学院",
+   "palette": [
+    "#1d4e89",
+    "#f2f6ff"
+   ],
+   "pattern": "chevron",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jift",
+   "school_name": "江西服装学院",
+   "palette": [
+    "#a23b72",
+    "#fdf1f7"
+   ],
+   "pattern": "dots",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_jxpc",
+   "school_name": "江西警察学院",
+   "palette": [
+    "#1b365d",
+    "#e8eef7"
+   ],
+   "pattern": "band",
+   "is_default_owned": true
+  },
+  {
+   "id": "uniform_ncmu",
+   "school_name": "南昌医学院",
+   "palette": [
+    "#00796b",
+    "#effaf7"
+   ],
+   "pattern": "wing",
+   "is_default_owned": true
+  }
+ ],
+ "voices": [
+  {
+   "id": "voice_metro_01",
+   "category": "metro",
+   "subtitle": "列车运行前方是滕王阁站。",
+   "meaning": "报站：下一站滕王阁。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_metro_01.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_metro_02",
+   "category": "metro",
+   "subtitle": "秋水广场到了，请从左侧车门下车。",
+   "meaning": "报站：秋水广场到了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_metro_02.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_metro_03",
+   "category": "metro",
+   "subtitle": "欢迎乘坐南昌地铁。",
+   "meaning": "欢迎乘坐。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_metro_03.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_metro_04",
+   "category": "metro",
+   "subtitle": "列车即将过江，请站稳扶好。",
+   "meaning": "过江提示。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_metro_04.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_metro_05",
+   "category": "metro",
+   "subtitle": "滕王阁到了，登楼的乘客请下车。",
+   "meaning": "报站：滕王阁到了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_metro_05.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_metro_06",
+   "category": "metro",
+   "subtitle": "秋水广场站到了，看喷泉的乘客请下车。",
+   "meaning": "报站：秋水广场到了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_metro_06.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_breakfast_01",
+   "category": "breakfast",
+   "subtitle": "恰粉咯，拌粉好咯！",
+   "meaning": "吃粉了，拌粉好了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_breakfast_01.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_breakfast_02",
+   "category": "breakfast",
+   "subtitle": "瓦罐汤煨得喷香。",
+   "meaning": "瓦罐汤很香。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_breakfast_02.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_breakfast_03",
+   "category": "breakfast",
+   "subtitle": "老板，来一碗拌粉一碗汤。",
+   "meaning": "点单。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_breakfast_03.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_breakfast_04",
+   "category": "breakfast",
+   "subtitle": "多加点辣椒。",
+   "meaning": "加辣。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_breakfast_04.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_breakfast_05",
+   "category": "breakfast",
+   "subtitle": "味道绝杀！",
+   "meaning": "味道极好。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_breakfast_05.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_breakfast_06",
+   "category": "breakfast",
+   "subtitle": "慢慢恰，莫急。",
+   "meaning": "慢慢吃，别急。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_breakfast_06.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_daily_01",
+   "category": "daily",
+   "subtitle": "回来啦，辛苦咯。",
+   "meaning": "回来了，辛苦了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_daily_01.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_daily_02",
+   "category": "daily",
+   "subtitle": "今朝天气蛮好。",
+   "meaning": "今天天气很好。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_daily_02.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_daily_03",
+   "category": "daily",
+   "subtitle": "去江边吹吹风。",
+   "meaning": "去江边散步。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_daily_03.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_daily_04",
+   "category": "daily",
+   "subtitle": "转角就到了。",
+   "meaning": "拐个弯就到了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_daily_04.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_event_01",
+   "category": "event",
+   "subtitle": "秋水广场喷泉要开始咯。",
+   "meaning": "喷泉快开始了。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_event_01.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_event_02",
+   "category": "event",
+   "subtitle": "落霞与孤鹜齐飞，秋水共长天一色。",
+   "meaning": "《滕王阁序》名句。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_event_02.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_event_03",
+   "category": "event",
+   "subtitle": "八一广场升旗，请肃立观礼。",
+   "meaning": "升旗观礼提示。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_event_03.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_event_04",
+   "category": "event",
+   "subtitle": "英雄城南昌，欢迎您。",
+   "meaning": "欢迎来到南昌。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_event_04.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_cruise_01",
+   "category": "cruise",
+   "subtitle": "滕王阁号游船启航，请坐稳扶好。",
+   "meaning": "游船启航提示。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_cruise_01.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_cruise_02",
+   "category": "cruise",
+   "subtitle": "滕王阁号驶过赣江，一江两岸尽收眼底。",
+   "meaning": "游船途经赣江主航道。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_cruise_02.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_cruise_03",
+   "category": "cruise",
+   "subtitle": "秋水广场到了，看喷泉的乘客请往左侧看。",
+   "meaning": "游船停靠秋水广场码头。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_cruise_03.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  },
+  {
+   "id": "voice_cruise_04",
+   "category": "cruise",
+   "subtitle": "南昌之星摩天轮到了，请带好随身物品。",
+   "meaning": "游船停靠南昌之星码头。",
+   "reviewed_by": "内容组",
+   "audio_url": "/voices/voice_cruise_04.m4a",
+   "audio_source": "tts-placeholder",
+   "audio_voice": "Tingting"
+  }
+ ],
+ "vehicles": [
+  {
+   "id": "vh_ebike_shared",
+   "name": "共享电单车",
+   "price": 0,
+   "max_speed_kmh": 25,
+   "kind": "ebike",
+   "is_default_owned": true
+  },
+  {
+   "id": "vh_ebike_personal",
+   "name": "小电驴",
+   "price": 600,
+   "max_speed_kmh": 30,
+   "kind": "ebike",
+   "is_default_owned": false
+  },
+  {
+   "id": "vh_hongcheng_car",
+   "name": "洪城小卡",
+   "price": 1200,
+   "max_speed_kmh": 45,
+   "kind": "car",
+   "is_default_owned": false
+  },
+  {
+   "id": "vh_ganjiang_bike",
+   "name": "赣江公路车",
+   "price": 400,
+   "max_speed_kmh": 28,
+   "kind": "bike",
+   "is_default_owned": false
+  }
+ ],
+ "apartments": [
+  {
+   "id": "apt_1802",
+   "name": "江景公寓 1802 室",
+   "price": 0,
+   "spawn": {
+    "x": 2029.0,
+    "z": 2212.8,
+    "yaw": 1.487
+   },
+   "is_default_owned": true,
+   "style": "classic",
+   "tagline": "原木暖调客厅 · 茶具与滕王阁字画 · 两层挑高窗景"
+  },
+  {
+   "id": "apt_2802",
+   "name": "高层江景房 2802 室",
+   "price": 1500,
+   "spawn": {
+    "x": 2029.0,
+    "z": 2212.8,
+    "yaw": 1.487
+   },
+   "is_default_owned": false,
+   "style": "suite",
+   "tagline": "28 层天际套房 · 胡桃木书墙与云石茶几 · 夜景江景与观星望远镜"
+  }
+ ],
+ "quests": [
+  {
+   "id": "q_downstairs",
+   "title": "下楼取车",
+   "description": "离开 1802 室，在楼下呼叫并跨上共享电单车。",
+   "reward": 10,
+   "order": 1,
+   "trigger": "client"
+  },
+  {
+   "id": "q_breakfast",
+   "title": "巷口过早",
+   "description": "找到任意一个过早摊，完成一局 30 秒的过早摊小游戏。",
+   "reward": 10,
+   "order": 2,
+   "trigger": "minigame"
+  },
+  {
+   "id": "q_metro",
+   "title": "坐地铁过江",
+   "description": "在秋水广场站与滕王阁站之间乘一次地铁。",
+   "reward": 20,
+   "order": 3,
+   "trigger": "metro"
+  },
+  {
+   "id": "q_first_stamp",
+   "title": "盖第一枚章",
+   "description": "获得任意一枚十桥护照印章。推荐去滕王阁完成诗词任务。",
+   "reward": 30,
+   "order": 4,
+   "trigger": "stamp"
+  },
+  {
+   "id": "q_fishing",
+   "title": "赣江夜钓",
+   "description": "到赣江边任意一处夜钓台（滕王阁 / 秋水广场 / 南昌之星），完成一局看漂提竿夜钓。",
+   "reward": 10,
+   "order": 5,
+   "trigger": "minigame:mg_fishing"
+  },
+  {
+   "id": "q_riddle",
+   "title": "绳金塔猜灯谜",
+   "description": "去绳金塔南侧广场的灯谜台，完成一局五题洪城灯谜。",
+   "reward": 10,
+   "order": 6,
+   "trigger": "minigame:mg_riddle"
+  }
+ ],
+ "landmark_tasks": [
+  {
+   "id": "task_tengwangge_poem",
+   "landmark_id": "lm_tengwangge",
+   "type": "poem",
+   "pass_correct": 2,
+   "stamp_id": "stamp_tengwangge",
+   "questions": [
+    {
+     "prompt": "《滕王阁序》中“落霞与孤鹜齐飞”的下一句是？",
+     "options": [
+      "秋水共长天一色",
+      "浊浪排空",
+      "风烟望五津",
+      "江山如此多娇"
+     ],
+     "answer_index": 0
+    },
+    {
+     "prompt": "滕王阁始建于哪个朝代？",
+     "options": [
+      "唐代",
+      "宋代",
+      "明代",
+      "清代"
+     ],
+     "answer_index": 0
+    },
+    {
+     "prompt": "现代滕王阁于哪一年重建落成？",
+     "options": [
+      "1989 年",
+      "1949 年",
+      "1978 年",
+      "2000 年"
+     ],
+     "answer_index": 0
+    }
+   ]
+  }
+ ],
+ "minigames": {
+  "mg_breakfast": {
+   "duration_s": 30,
+   "step_window_ms": 1500,
+   "soup_window_ms": 600,
+   "steps": [
+    "烫粉",
+    "落粉",
+    "加料",
+    "拌匀",
+    "出碗"
+   ],
+   "keys": [
+    "F",
+    "G",
+    "H",
+    "F",
+    "G"
+   ],
+   "ingredients": [
+    "酱油",
+    "辣椒",
+    "萝卜干",
+    "葱花",
+    "花生"
+   ],
+   "reward_bands": [
+    [
+     90,
+     15
+    ],
+    [
+     75,
+     10
+    ],
+    [
+     60,
+     6
+    ],
+    [
+     0,
+     3
+    ]
+   ],
+   "daily_rewarded_rounds": 5
+  },
+  "mg_stall": {
+   "duration_s": 25,
+   "customer_window_ms": 3500,
+   "foods": [
+    "food_banfen",
+    "food_waguantang",
+    "food_baitanggao",
+    "food_chaofen",
+    "food_lihao",
+    "food_mifenzhengrou"
+   ],
+   "reward_bands": [
+    [
+     90,
+     20
+    ],
+    [
+     75,
+     15
+    ],
+    [
+     60,
+     10
+    ],
+    [
+     0,
+     5
+    ]
+   ],
+   "daily_rewarded_rounds": 5,
+   "hotspot": {
+    "start": "20:00",
+    "end": "23:00",
+    "multiplier": 1.5
+   }
+  },
+  "mg_fishing": {
+   "duration_s": 30,
+   "attempts": 5,
+   "bite_window_ms": 1600,
+   "slot_ms": 5200,
+   "fish": [
+    {
+     "id": "fish_carp",
+     "name": "赣江鲤鱼",
+     "rarity": "普通",
+     "hint": "力道沉稳，咬钩干脆"
+    },
+    {
+     "id": "fish_crucian",
+     "name": "赣江鲫鱼",
+     "rarity": "普通",
+     "hint": "浮漂先轻点两下"
+    },
+    {
+     "id": "fish_bream",
+     "name": "赣江鳊鱼",
+     "rarity": "少见",
+     "hint": "喜欢贴着江岸游"
+    },
+    {
+     "id": "fish_culter",
+     "name": "翘嘴鲌",
+     "rarity": "少见",
+     "hint": "夜间追光，出手要快"
+    },
+    {
+     "id": "fish_mandarin",
+     "name": "赣江鳜鱼",
+     "rarity": "珍稀",
+     "hint": "老南昌说的“桂花鱼”"
+    }
+   ],
+   "reward_bands": [
+    [
+     90,
+     20
+    ],
+    [
+     75,
+     14
+    ],
+    [
+     60,
+     9
+    ],
+    [
+     0,
+     4
+    ]
+   ],
+   "daily_rewarded_rounds": 5,
+   "hotspot": {
+    "start": "19:00",
+    "end": "23:00",
+    "multiplier": 1.5
+   }
+  },
+  "mg_riddle": {
+   "duration_s": 45,
+   "riddle_count": 5,
+   "riddles": [
+    {
+     "id": "riddle_ice",
+     "prompt": "远看白光光，近看玻璃样，越冷越结实，越热越融化。",
+     "options": [
+      "镜子",
+      "冰",
+      "月光",
+      "白砂糖"
+     ],
+     "answer_index": 1,
+     "hint": "打一自然物"
+    },
+    {
+     "id": "riddle_table",
+     "prompt": "有面没有口，有脚没有手，虽有四只脚，自己不会走。",
+     "options": [
+      "桌子",
+      "窗子",
+      "书本",
+      "灯笼"
+     ],
+     "answer_index": 0,
+     "hint": "打一物"
+    },
+    {
+     "id": "riddle_firefly",
+     "prompt": "白天草里住，夜晚空中游，带着小灯笼，飞到西来飞到东。",
+     "options": [
+      "蜜蜂",
+      "蜻蜓",
+      "萤火虫",
+      "蝴蝶"
+     ],
+     "answer_index": 2,
+     "hint": "打一昆虫"
+    },
+    {
+     "id": "riddle_carrot",
+     "prompt": "红公鸡，绿尾巴，身体钻到地底下，又甜又脆营养大。",
+     "options": [
+      "辣椒",
+      "胡萝卜",
+      "番茄",
+      "红薯"
+     ],
+     "answer_index": 1,
+     "hint": "打一蔬菜"
+    },
+    {
+     "id": "riddle_pagoda",
+     "prompt": "七级浮屠镇南昌，八角飞檐挂金铃，塔下有座金绳殿，千年香火佑洪城。",
+     "options": [
+      "绳金塔",
+      "滕王阁",
+      "佑民寺",
+      "万寿宫"
+     ],
+     "answer_index": 0,
+     "hint": "打一南昌地标"
+    }
+   ],
+   "reward_bands": [
+    [
+     90,
+     18
+    ],
+    [
+     75,
+     14
+    ],
+    [
+     60,
+     10
+    ],
+    [
+     0,
+     5
+    ]
+   ],
+   "daily_rewarded_rounds": 5
+  }
+ },
+ "events": [
+  {
+   "id": "ev_fountain_daily",
+   "name": "秋水广场喷泉",
+   "kind": "fountain",
+   "days": [
+    "mon",
+    "tue",
+    "wed",
+    "thu",
+    "fri",
+    "sat",
+    "sun"
+   ],
+   "start": "19:30",
+   "duration_s": 600,
+   "landmark_id": "lm_qiushui_square",
+   "radius_m": 80,
+   "min_stay_s": 30,
+   "reward": 10,
+   "flag": "fountain_event_enabled"
+  },
+  {
+   "id": "ev_flag_weekend",
+   "name": "八一广场升旗观礼",
+   "kind": "flag",
+   "days": [
+    "sat",
+    "sun"
+   ],
+   "start": "08:00",
+   "duration_s": 1200,
+   "landmark_id": "lm_bayi_square",
+   "radius_m": 120,
+   "min_stay_s": 60,
+   "reward": 0,
+   "flag": "flag_ceremony_enabled"
+  },
+  {
+   "id": "ev_fireworks_sat",
+   "name": "秋水广场周末烟花",
+   "kind": "fireworks",
+   "days": [
+    "sat"
+   ],
+   "start": "20:30",
+   "duration_s": 300,
+   "landmark_id": "lm_qiushui_square",
+   "radius_m": 220,
+   "min_stay_s": 5,
+   "reward": 10,
+   "flag": "fireworks_enabled"
+  }
+ ],
+ "dignity_zones": [
+  {
+   "id": "zone_dignity_bayi_square",
+   "name": "八一广场庄重区",
+   "speed_limit_mps": 1.2,
+   "polygon": [
+    [
+     6106.6,
+     3347.0
+    ],
+    [
+     6496.8,
+     3347.0
+    ],
+    [
+     6496.8,
+     2968.9
+    ],
+    [
+     6106.6,
+     2968.9
+    ]
+   ]
+  },
+  {
+   "id": "zone_dignity_bayi_memorial",
+   "name": "八一起义纪念馆庄重区",
+   "speed_limit_mps": 1.2,
+   "polygon": [
+    [
+     4760.4,
+     3191.3
+    ],
+    [
+     4926.2,
+     3191.3
+    ],
+    [
+     4926.2,
+     2991.1
+    ],
+    [
+     4760.4,
+     2991.1
+    ]
+   ]
+  }
+ ],
+ "dignity_content": [
+  {
+   "id": "dc_bayi_square",
+   "zone_id": "zone_dignity_bayi_square",
+   "title": "八一广场与八一起义纪念塔",
+   "body": "八一广场是南昌的城市中心。纪念塔于 1977 年动工、1979 年落成，塔身正面镌刻“八一南昌起义纪念塔”。广场上的升旗仪式庄重肃穆，请在观礼区肃立观看。",
+   "reviewed_by": "内容组·审稿人A",
+   "reviewed_at": "2026-12-21"
+  },
+  {
+   "id": "dc_bayi_memorial",
+   "zone_id": "zone_dignity_bayi_memorial",
+   "title": "八一起义纪念馆",
+   "body": "纪念馆以原江西大旅社旧址为核心。1927 年 8 月 1 日，南昌起义打响了武装反抗国民党反动派的第一枪。馆内陈列以史料为主，参观时请保持安静。",
+   "reviewed_by": "内容组·审稿人A",
+   "reviewed_at": "2026-12-21"
+  },
+  {
+   "id": "dc_flag_guide",
+   "zone_id": "zone_dignity_bayi_square",
+   "title": "升旗观礼须知",
+   "body": "升旗观礼在周末早晨进行。观礼期间请站立或缓慢行走，不骑乘载具，不进行小游戏。仪式结束后可继续查看广场史料。",
+   "reviewed_by": "内容组·审稿人A",
+   "reviewed_at": "2026-12-21"
+  }
+ ],
+ "shop": [
+  {
+   "item_id": "vh_ebike_personal",
+   "kind": "vehicle",
+   "price": 600,
+   "currency": "HCC",
+   "name": "小电驴"
+  },
+  {
+   "item_id": "vh_hongcheng_car",
+   "kind": "vehicle",
+   "price": 1200,
+   "currency": "HCC",
+   "name": "洪城小卡"
+  },
+  {
+   "item_id": "vh_ganjiang_bike",
+   "kind": "vehicle",
+   "price": 400,
+   "currency": "HCC",
+   "name": "赣江公路车"
+  },
+  {
+   "item_id": "apt_2802",
+   "kind": "apartment",
+   "price": 1500,
+   "currency": "HCC",
+   "name": "高层江景房 2802 室"
+  },
+  {
+   "item_id": "decor_gramophone",
+   "kind": "decor",
+   "price": 180,
+   "currency": "HCC",
+   "name": "留声机",
+   "desc": "复古黄铜喇叭留声机，摆在客厅电视柜上。"
+  },
+  {
+   "item_id": "decor_porcelain",
+   "kind": "decor",
+   "price": 120,
+   "currency": "HCC",
+   "name": "青花瓷瓶",
+   "desc": "青花缠枝瓷瓶，插一枝早春桃花，立在落地窗台。"
+  },
+  {
+   "item_id": "decor_ink",
+   "kind": "decor",
+   "price": 160,
+   "currency": "HCC",
+   "name": "赣江烟雨挂画",
+   "desc": "水墨赣江、八一大桥与小舟，挂进两套公寓的客厅。"
+  }
+ ],
+ "titles": [
+  {
+   "id": "title_new_resident",
+   "name": "新居民",
+   "unlock": "register"
+  },
+  {
+   "id": "title_new_nanchang",
+   "name": "新南昌人",
+   "unlock": "stamps:6"
+  }
+ ],
+ "economy": {
+  "currency": "HCC",
+  "max_balance": 999999,
+  "quest_rewards": {
+   "q_downstairs": 10,
+   "q_breakfast": 10,
+   "q_metro": 20,
+   "q_first_stamp": 30,
+   "q_fishing": 10,
+   "q_riddle": 10
+  },
+  "stamp_reward": 20,
+  "minigame": {
+   "mg_breakfast": {
+    "duration_s": 30,
+    "reward_bands": [
+     [
+      90,
+      15
+     ],
+     [
+      75,
+      10
+     ],
+     [
+      60,
+      6
+     ],
+     [
+      0,
+      3
+     ]
+    ],
+    "daily_rewarded_rounds": 5
+   },
+   "mg_stall": {
+    "duration_s": 25,
+    "reward_bands": [
+     [
+      90,
+      20
+     ],
+     [
+      75,
+      15
+     ],
+     [
+      60,
+      10
+     ],
+     [
+      0,
+      5
+     ]
+    ],
+    "daily_rewarded_rounds": 5
+   },
+   "mg_fishing": {
+    "duration_s": 30,
+    "reward_bands": [
+     [
+      90,
+      20
+     ],
+     [
+      75,
+      14
+     ],
+     [
+      60,
+      9
+     ],
+     [
+      0,
+      4
+     ]
+    ],
+    "daily_rewarded_rounds": 5
+   },
+   "mg_riddle": {
+    "duration_s": 45,
+    "reward_bands": [
+     [
+      90,
+      18
+     ],
+     [
+      75,
+      14
+     ],
+     [
+      60,
+      10
+     ],
+     [
+      0,
+      5
+     ]
+    ],
+    "daily_rewarded_rounds": 5
+   }
+  },
+  "fountain_daily": {
+   "reward": 10,
+   "radius_m": 80,
+   "min_stay_s": 30
+  },
+  "alumni_checkin_reward": 5
+ },
+ "early_stalls": [
+  {
+   "id": "stall_wanshougong",
+   "name": "万寿宫过早摊",
+   "pos": {
+    "x": 4662.8,
+    "z": 3213.5
+   },
+   "voice_id": "voice_breakfast_01"
+  },
+  {
+   "id": "stall_hamajie",
+   "name": "蛤蟆街过早摊",
+   "pos": {
+    "x": 4779.9,
+    "z": 1879.2
+   },
+   "voice_id": "voice_breakfast_02"
+  },
+  {
+   "id": "stall_dashiyuan",
+   "name": "大士院过早摊",
+   "pos": {
+    "x": 4552.6,
+    "z": 1928.1
+   },
+   "voice_id": "voice_breakfast_03"
+  }
+ ],
+ "night_markets": [
+  {
+   "id": "nm_hamajie",
+   "name": "蛤蟆街夜市",
+   "street_id": "street_hamajie",
+   "pos": {
+    "x": 4718.2,
+    "z": 1893.2
+   },
+   "voice_id": "voice_breakfast_05",
+   "intro": "天一擦黑，蛤蟆街的摊位就支起来了。20:00 至 23:00 是夜市热点时段，摆摊卖小吃收益 ×1.5。"
+  },
+  {
+   "id": "nm_yangzixiang",
+   "name": "羊子巷夜市",
+   "street_id": "street_yangzixiang",
+   "pos": {
+    "x": 5829.9,
+    "z": 3223.8
+   },
+   "voice_id": "voice_breakfast_01",
+   "intro": "居民巷里的深夜食堂，拌粉、瓦罐汤和白糖糕都能摆。20:00 至 23:00 是夜市热点时段，摆摊卖小吃收益 ×1.5。"
+  }
+ ],
+ "fishing_spots": [
+  {
+   "id": "fish_tengwangge",
+   "name": "滕王阁夜钓台",
+   "pos": {
+    "x": 3932.0,
+    "z": 2396.0
+   },
+   "yaw": -1.1781,
+   "intro": "赣江东岸、滕王阁码头旁的木质钓台。入夜后对岸红谷滩灯火倒映江面，适合守鲤鱼与鳜鱼。"
+  },
+  {
+   "id": "fish_qiushui",
+   "name": "秋水广场夜钓台",
+   "pos": {
+    "x": 2304.1,
+    "z": 2256.9
+   },
+   "yaw": 0.7854,
+   "intro": "红谷滩秋水广场东侧江岸，正对滕王阁与周末烟花。夜晚江面开阔，翘嘴鲌常来追光。"
+  },
+  {
+   "id": "fish_ncstar",
+   "name": "南昌之星夜钓台",
+   "pos": {
+    "x": 1234.5,
+    "z": 5193.6
+   },
+   "yaw": 1.1781,
+   "intro": "南昌之星摩天轮下的江湾钓台。摩天轮灯光落在水面上，鲫鱼与鳊鱼常来光顾。"
+  }
+ ],
+ "riddle_spots": [
+  {
+   "id": "riddle_shengjinta",
+   "name": "绳金塔灯谜会",
+   "pos": {
+    "x": 5860.1,
+    "z": 4657.0
+   },
+   "yaw": 0,
+   "intro": "绳金塔南侧广场的灯谜台。入夜后红灯笼高挂，五道洪城灯谜等你来猜，每日前 5 局有洪城币。"
+  }
+ ],
+ "itinerary_stops": [
+  {
+   "id": "it_breakfast",
+   "time": "07:30",
+   "title": "巷口过早",
+   "place": "万寿宫过早摊",
+   "kind": "food",
+   "target": {
+    "x": 4662.8,
+    "z": 3213.5
+   },
+   "detail": "一碗南昌拌粉配瓦罐汤，开启在洪城的一天。",
+   "done": {
+    "type": "quest",
+    "id": "q_breakfast"
+   }
+  },
+  {
+   "id": "it_riddle",
+   "time": "09:00",
+   "title": "绳金塔猜灯谜",
+   "place": "绳金塔灯谜会",
+   "kind": "riddle",
+   "target": {
+    "x": 5860.1,
+    "z": 4662.0
+   },
+   "detail": "到绳金塔南侧广场的灯谜台，猜五道洪城灯谜。",
+   "done": {
+    "type": "quest",
+    "id": "q_riddle"
+   }
+  },
+  {
+   "id": "it_tengwangge",
+   "time": "10:30",
+   "title": "登滕王阁答诗",
+   "place": "滕王阁",
+   "kind": "landmark",
+   "target": {
+    "x": 4116.6,
+    "z": 2387.4
+   },
+   "detail": "登阁远眺赣江，答对诗词题，赢取滕王阁印章。",
+   "done": {
+    "type": "stamp",
+    "id": "stamp_tengwangge"
+   }
+  },
+  {
+   "id": "it_metro",
+   "time": "12:30",
+   "title": "坐地铁过江",
+   "place": "滕王阁站",
+   "kind": "metro",
+   "target": {
+    "x": 3697.1,
+    "z": 3245.8
+   },
+   "detail": "从滕王阁站乘车到秋水广场站，体验一分钟过江。",
+   "done": {
+    "type": "quest",
+    "id": "q_metro"
+   }
+  },
+  {
+   "id": "it_qiushui",
+   "time": "14:00",
+   "title": "秋水广场看江",
+   "place": "秋水广场",
+   "kind": "landmark",
+   "target": {
+    "x": 2209.5,
+    "z": 2195.0
+   },
+   "detail": "在喷泉池边吹江风，听音乐喷泉的预告；傍晚可等周末烟花。",
+   "done": {
+    "type": "stamp",
+    "id": "stamp_qiushui"
+   }
+  },
+  {
+   "id": "it_fishing",
+   "time": "17:30",
+   "title": "赣江夜钓",
+   "place": "秋水广场夜钓台",
+   "kind": "fishing",
+   "target": {
+    "x": 2300.6,
+    "z": 2253.4
+   },
+   "detail": "日落前到江边夜钓台抛五竿，看漂提竿，钓一尾赣江鱼。",
+   "done": {
+    "type": "quest",
+    "id": "q_fishing"
+   }
+  },
+  {
+   "id": "it_market",
+   "time": "19:30",
+   "title": "蛤蟆街支摊",
+   "place": "蛤蟆街夜市",
+   "kind": "market",
+   "target": {
+    "x": 4718.2,
+    "z": 1899.5
+   },
+   "detail": "晚上八点后热点开启，去蛤蟆街夜市支摊，收益 ×1.5。",
+   "done": {
+    "type": "best",
+    "id": "mg_stall"
+   }
+  },
+  {
+   "id": "it_star",
+   "time": "21:00",
+   "title": "南昌之星收尾",
+   "place": "南昌之星摩天轮",
+   "kind": "free",
+   "optional": true,
+   "target": {
+    "x": 1056.5,
+    "z": 5170.6
+   },
+   "detail": "乘上 160 米南昌之星摩天轮，或坐在江边看两岸灯火，为一天画上句号。"
+  }
+ ],
+ "extra_pois": [
+  {
+   "id": "poi_bike_apt",
+   "name": "公寓租车点",
+   "kind": "service",
+   "pos": {
+    "x": 2048.5,
+    "z": 2246.1
+   },
+   "poi_text": "楼下就能取共享电单车。"
+  },
+  {
+   "id": "poi_bike_qiushui",
+   "name": "秋水广场租车点",
+   "kind": "service",
+   "pos": {
+    "x": 2097.3,
+    "z": 2279.5
+   },
+   "poi_text": "广场南侧的共享电单车停放点。"
+  },
+  {
+   "id": "poi_bike_tengwangge",
+   "name": "滕王阁租车点",
+   "kind": "service",
+   "pos": {
+    "x": 4019.0,
+    "z": 2490.8
+   },
+   "poi_text": "登阁前把车停在这里。"
+  },
+  {
+   "id": "poi_visitor_wanshougong",
+   "name": "万寿宫游客服务点",
+   "kind": "service",
+   "pos": {
+    "x": 4662.8,
+    "z": 3146.8
+   },
+   "poi_text": "领取街区导览图，问路就找这里。"
+  },
+  {
+   "id": "poi_visitor_tengwangge",
+   "name": "滕王阁游客服务点",
+   "kind": "service",
+   "pos": {
+    "x": 4155.6,
+    "z": 2457.4
+   },
+   "poi_text": "登楼咨询与明信片领取。"
+  },
+  {
+   "id": "poi_view_west",
+   "name": "西岸江滩观景台",
+   "kind": "view",
+   "pos": {
+    "x": 2194.9,
+    "z": 1768.0
+   },
+   "poi_text": "看东岸滕王阁与老城天际线的好位置。"
+  },
+  {
+   "id": "poi_view_star",
+   "name": "南昌之星观景台",
+   "kind": "view",
+   "pos": {
+    "x": 1121.8,
+    "z": 5215.0
+   },
+   "poi_text": "仰看摩天轮与赣江夜景。"
+  },
+  {
+   "id": "poi_book_redvalley",
+   "name": "红谷滩城市书房",
+   "kind": "culture",
+   "pos": {
+    "x": 1560.8,
+    "z": 2101.6
+   },
+   "poi_text": "江边的城市书房，周末有读书会。"
+  },
+  {
+   "id": "poi_book_oldtown",
+   "name": "老城城市书房",
+   "kind": "culture",
+   "pos": {
+    "x": 5267.6,
+    "z": 2991.1
+   },
+   "poi_text": "老街里的书房，安静地坐一会儿。"
+  },
+  {
+   "id": "poi_walk_west",
+   "name": "西岸江滩步道",
+   "kind": "nature",
+   "pos": {
+    "x": 1833.9,
+    "z": 2768.8
+   },
+   "poi_text": "沿赣江西岸的步道，傍晚风很舒服。"
+  },
+  {
+   "id": "poi_walk_east",
+   "name": "东岸江滩步道",
+   "kind": "nature",
+   "pos": {
+    "x": 4097.1,
+    "z": 2768.8
+   },
+   "poi_text": "从滕王阁一路向南的江边步道。"
+  },
+  {
+   "id": "poi_market_ximazhuang",
+   "name": "系马桩早市",
+   "kind": "market",
+   "pos": {
+    "x": 5755.4,
+    "z": 3991.9
+   },
+   "poi_text": "清早的菜市场，烟火气十足。"
+  },
+  {
+   "id": "poi_market_dashiyuan",
+   "name": "大士院早市",
+   "kind": "market",
+   "pos": {
+    "x": 4438.5,
+    "z": 1923.7
+   },
+   "poi_text": "老城人的早饭从这条街开始。"
+  }
+ ],
+ "cruises": [
+  {
+   "id": "cruise_tengwangge",
+   "name": "滕王阁号游船",
+   "intro": "从滕王阁码头登船，沿赣江主航道看一江两岸。每日首航有洪城币奖励。",
+   "daily_reward": 10,
+   "min_complete_after_s": 15,
+   "docks": [
+    {
+     "id": "dock_tengwangge",
+     "name": "滕王阁码头",
+     "pos": {
+      "x": 3948.0,
+      "z": 2396.0
+     },
+     "landmark_id": "lm_tengwangge",
+     "voice_id": "voice_cruise_01"
+    },
+    {
+     "id": "dock_qiushui",
+     "name": "秋水广场码头",
+     "pos": {
+      "x": 2290.0,
+      "z": 2240.0
+     },
+     "landmark_id": "lm_qiushui_square",
+     "voice_id": "voice_cruise_03"
+    },
+    {
+     "id": "dock_nc_star",
+     "name": "南昌之星码头",
+     "pos": {
+      "x": 1165.0,
+      "z": 5175.0
+     },
+     "landmark_id": "lm_nc_star",
+     "voice_id": "voice_cruise_04"
+    }
+   ],
+   "segments": [
+    {
+     "from": "dock_tengwangge",
+     "to": "dock_qiushui",
+     "duration_s": 28,
+     "audio_id": "voice_cruise_02",
+     "subtitle": "滕王阁号驶离码头，前方是八一大桥与秋水广场。"
+    },
+    {
+     "from": "dock_qiushui",
+     "to": "dock_tengwangge",
+     "duration_s": 28,
+     "audio_id": "voice_cruise_02",
+     "subtitle": "从秋水广场返回滕王阁，落霞与孤鹜齐飞。"
+    },
+    {
+     "from": "dock_qiushui",
+     "to": "dock_nc_star",
+     "duration_s": 34,
+     "audio_id": "voice_cruise_04",
+     "subtitle": "沿江向南，前方是南昌之星摩天轮。"
+    },
+    {
+     "from": "dock_nc_star",
+     "to": "dock_qiushui",
+     "duration_s": 34,
+     "audio_id": "voice_cruise_03",
+     "subtitle": "从南昌之星返回秋水广场，喷泉就在左前方。"
+    },
+    {
+     "from": "dock_tengwangge",
+     "to": "dock_nc_star",
+     "duration_s": 52,
+     "audio_id": "voice_cruise_02",
+     "subtitle": "滕王阁号直达南昌之星，一路看尽赣江两岸。"
+    },
+    {
+     "from": "dock_nc_star",
+     "to": "dock_tengwangge",
+     "duration_s": 52,
+     "audio_id": "voice_cruise_01",
+     "subtitle": "南昌之星返航滕王阁，请坐稳扶好。"
+    }
+   ]
+  }
+ ],
+ "attribution": {
+  "osm": "地图数据来自 OpenStreetMap 贡献者",
+  "disclaimer": "网上南昌为本地文化互动项目，地图与位置为示意，非精确比例。"
+ },
+ "position_source": "OpenStreetMap (ODbL) 2026-12-21 anchors + schematic offsets",
+ "voice_audio_note": "当前音频为普通话 TTS 占位（macOS say 生成），上线前由本地母语者录制并替换同名文件。",
+ "tourism_passes": [
+  {
+   "id": "pass_ganjiang",
+   "name": "赣江一江两岸套票",
+   "intro": "含滕王阁号游船立减券与夜市小吃券，适合第一次进城的居民。",
+   "price": 30,
+   "coupons": [
+    "coupon_cruise_5",
+    "coupon_night_5"
+   ]
+  },
+  {
+   "id": "pass_oldtown",
+   "name": "老城烟火套票",
+   "intro": "含过早摊拌粉券与万寿宫茶饮券，沿着老城街巷慢慢逛。",
+   "price": 20,
+   "coupons": [
+    "coupon_breakfast_3",
+    "coupon_wanshou_3"
+   ]
+  }
+ ],
+ "merchant_coupons": [
+  {
+   "id": "coupon_cruise_5",
+   "name": "游船立减券",
+   "merchant": "滕王阁号游船",
+   "reward": 5,
+   "intro": "凭券可在游船消费中抵扣，直接兑换 5 洪城币补贴。"
+  },
+  {
+   "id": "coupon_night_5",
+   "name": "夜市小吃券",
+   "merchant": "蛤蟆街夜市",
+   "reward": 5,
+   "intro": "夜市小吃抵扣券，兑换 5 洪城币。"
+  },
+  {
+   "id": "coupon_breakfast_3",
+   "name": "拌粉早餐券",
+   "merchant": "老城过早摊",
+   "reward": 3,
+   "intro": "过早摊拌粉抵扣券，兑换 3 洪城币。"
+  },
+  {
+   "id": "coupon_wanshou_3",
+   "name": "万寿宫茶饮券",
+   "merchant": "万寿宫街区",
+   "reward": 3,
+   "intro": "万寿宫街区茶饮抵扣券，兑换 3 洪城币。"
+  }
+ ],
+ "suburban_routes": [
+  {
+   "id": "suburban_haihunhou",
+   "name": "海昏侯国遗址专线",
+   "destination": "海昏侯国遗址博物馆",
+   "intro": "城北约 40 公里的西汉列侯遗址，看马蹄金与简牍。",
+   "eta": "城北约 40 km",
+   "reward": 15,
+   "question": {
+    "prompt": "海昏侯墓出土的最著名金器之一是？",
+    "options": [
+     "马蹄金",
+     "青铜大立人",
+     "三星堆面具"
+    ],
+    "answer_index": 0
+   }
+  },
+  {
+   "id": "suburban_meiling",
+   "name": "梅岭山风专线",
+   "destination": "梅岭国家森林公园",
+   "intro": "城西的山林步道，夏天避暑、秋天看云。",
+   "eta": "城西约 25 km",
+   "reward": 15,
+   "question": {
+    "prompt": "梅岭位于南昌的哪个方向？",
+    "options": [
+     "城西",
+     "城东",
+     "城南"
+    ],
+    "answer_index": 0
+   }
+  },
+  {
+   "id": "suburban_poyang",
+   "name": "鄱阳湖观鸟专线",
+   "destination": "鄱阳湖南矶湿地",
+   "intro": "秋冬候鸟季，白鹤与东方白鹳成群飞过湖面。",
+   "eta": "城东北约 50 km",
+   "reward": 15,
+   "question": {
+    "prompt": "鄱阳湖观鸟季主要在什么季节？",
+    "options": [
+     "秋冬",
+     "盛夏",
+     "初春"
+    ],
+    "answer_index": 0
+   }
+  }
+ ]
 }

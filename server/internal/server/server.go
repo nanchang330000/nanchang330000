@@ -652,10 +652,38 @@ type SaveState struct {
 		Vehicles      []string `json:"vehicles"`
 		Uniforms      []string `json:"uniforms"`
 		Apartments    []string `json:"apartments"`
+		Decor         []string `json:"decor"`
+		Accessories   []string `json:"accessories"`
 		ActiveVehicle string   `json:"active_vehicle"`
 		ActiveUniform *string  `json:"active_uniform"`
 	} `json:"inventory"`
-	Settings map[string]any `json:"settings"`
+	Appearance   map[string]string `json:"appearance,omitempty"`
+	LastLocation *SaveLocation     `json:"lastLocation,omitempty"`
+	Settings     map[string]any    `json:"settings"`
+}
+
+type SaveLocation struct {
+	X   float64 `json:"x"`
+	Z   float64 `json:"z"`
+	Yaw float64 `json:"yaw"`
+}
+
+func validSaveLocation(loc *SaveLocation) bool {
+	if loc == nil {
+		return false
+	}
+	if math.IsNaN(loc.X) || math.IsNaN(loc.Z) || math.IsNaN(loc.Yaw) ||
+		math.IsInf(loc.X, 0) || math.IsInf(loc.Z, 0) || math.IsInf(loc.Yaw, 0) {
+		return false
+	}
+	return loc.X >= -1000 && loc.X <= 20000 && loc.Z >= -1000 && loc.Z <= 20000 && math.Abs(loc.Yaw) <= 100
+}
+
+func defaultAppearance() map[string]string {
+	return map[string]string{
+		"skin": "fair", "hairStyle": "short", "hairColor": "ink", "pants": "navy",
+		"headShape": "standard", "gender": "neutral", "height": "standard",
+	}
 }
 
 func (s *Server) defaultSaveState() SaveState {
@@ -667,6 +695,9 @@ func (s *Server) defaultSaveState() SaveState {
 	st.Inventory.Vehicles = s.content.DefaultVehicles()
 	st.Inventory.Uniforms = s.content.DefaultUniformIDs()
 	st.Inventory.Apartments = s.content.DefaultApartments()
+	st.Inventory.Decor = []string{}
+	st.Inventory.Accessories = []string{"pack"}
+	st.Appearance = defaultAppearance()
 	if len(st.Inventory.Vehicles) > 0 {
 		st.Inventory.ActiveVehicle = st.Inventory.Vehicles[0]
 	}
@@ -710,6 +741,39 @@ func (s *Server) sanitizeSaveState(current, incoming SaveState) (SaveState, erro
 		out.Inventory.ActiveVehicle = incoming.Inventory.ActiveVehicle
 	} else {
 		out.Inventory.ActiveVehicle = current.Inventory.ActiveVehicle
+	}
+	out.Inventory.Decor = current.Inventory.Decor
+	if out.Inventory.Decor == nil {
+		out.Inventory.Decor = []string{}
+	}
+	if incoming.Inventory.Accessories != nil {
+		out.Inventory.Accessories = sanitizePeerAccessories(incoming.Inventory.Accessories)
+	} else {
+		out.Inventory.Accessories = current.Inventory.Accessories
+	}
+	if out.Inventory.Accessories == nil {
+		out.Inventory.Accessories = []string{"pack"}
+	}
+	if incoming.Appearance != nil {
+		if clean := sanitizePeerAppearance(incoming.Appearance); len(clean) > 0 {
+			out.Appearance = clean
+		} else {
+			out.Appearance = current.Appearance
+		}
+	} else {
+		out.Appearance = current.Appearance
+	}
+	if out.Appearance == nil {
+		out.Appearance = defaultAppearance()
+	}
+	if incoming.LastLocation != nil {
+		if !validSaveLocation(incoming.LastLocation) {
+			return out, errors.New("invalid last_location")
+		}
+		loc := *incoming.LastLocation
+		out.LastLocation = &loc
+	} else {
+		out.LastLocation = current.LastLocation
 	}
 	if incoming.Inventory.ActiveUniform != nil {
 		if *incoming.Inventory.ActiveUniform != "" && !contains(current.Inventory.Uniforms, *incoming.Inventory.ActiveUniform) {

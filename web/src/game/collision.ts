@@ -52,14 +52,20 @@ export function waypointTarget(x: number, z: number, landmarks: Pick<Landmark, '
   return { x, z };
 }
 
-/** Static colliders for placed props: stalls, night markets, docks, station signs and the apartment block. */
-export function propColliders(content: Pick<ContentPack, 'early_stalls' | 'night_markets' | 'cruises' | 'metro' | 'apartments'>): Collider[] {
+/** Static colliders for placed props: stalls, night markets, fishing platforms, docks, station signs and the apartment block. */
+export function propColliders(content: Pick<ContentPack, 'early_stalls' | 'night_markets' | 'fishing_spots' | 'riddle_spots' | 'cruises' | 'metro' | 'apartments'>): Collider[] {
   const out: Collider[] = [];
   for (const stall of content.early_stalls ?? []) {
     out.push(B(stall.pos.x, stall.pos.z + 0.5, 4.8, 3.8, 3.4));
   }
   for (const market of content.night_markets ?? []) {
     out.push(B(market.pos.x + 1.6, market.pos.z, 8.4, 4.2, 3.6));
+  }
+  for (const spot of content.fishing_spots ?? []) {
+    out.push(B(spot.pos.x, spot.pos.z, 3.8, 3.0, 2.2, spot.yaw ?? 0));
+  }
+  for (const spot of content.riddle_spots ?? []) {
+    out.push(B(spot.pos.x, spot.pos.z, 4.9, 3.1, 2.2, spot.yaw ?? 0));
   }
   for (const cruise of content.cruises ?? []) {
     for (const dock of cruise.docks) {

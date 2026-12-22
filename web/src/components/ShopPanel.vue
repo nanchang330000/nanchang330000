@@ -7,6 +7,12 @@ import VehicleShowroom from './VehicleShowroom.vue';
 const store = useSessionStore();
 const emit = defineEmits<{ (e: 'close'): void; (e: 'enter-apartment', apartment: Apartment): void }>();
 const busy = ref('');
+const decorItems = computed(() => (store.content?.shop ?? []).filter((s) => s.kind === 'decor'));
+function vehicleDesc(kind?: string): string {
+  if (kind === 'car') return '原创小型车，街机手感';
+  if (kind === 'bike') return '人力公路车，轻快省道，发力踩踏';
+  return '电单车，穿街走巷最方便';
+}
 const selectedVehicleId = ref(store.activeVehicleId || store.content?.vehicles[0]?.id || '');
 const previewVehicle = computed(() => {
   const list = store.content?.vehicles ?? [];
@@ -16,7 +22,9 @@ const previewVehicle = computed(() => {
 function owned(itemId: string, kind: string): boolean {
   const inv = store.saveState?.inventory;
   if (!inv) return false;
-  return kind === 'vehicle' ? inv.vehicles.includes(itemId) : inv.apartments.includes(itemId);
+  if (kind === 'vehicle') return inv.vehicles.includes(itemId);
+  if (kind === 'apartment') return inv.apartments.includes(itemId);
+  return (inv.decor ?? []).includes(itemId);
 }
 
 async function buy(itemId: string): Promise<void> {
@@ -56,7 +64,7 @@ function enterApartment(apartment: Apartment): void {
       <div class="panel-head">
         <div>
           <h2>车库与公寓</h2>
-          <div class="sub">洪城币 {{ store.balance }} · 不卖数值，只换外观与载具</div>
+          <div class="sub">洪城币 {{ store.balance }} · 不卖数值，只换载具、住所与软装</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -71,7 +79,7 @@ function enterApartment(apartment: Apartment): void {
           <div class="garage-stage-meta">
             <div>
               <div class="garage-vehicle-name">{{ previewVehicle?.name }}</div>
-              <div class="muted garage-vehicle-desc">{{ previewVehicle?.kind === 'car' ? '原创小型车，街机手感' : '电单车，穿街走巷最方便' }}</div>
+              <div class="muted garage-vehicle-desc">{{ vehicleDesc(previewVehicle?.kind) }}</div>
             </div>
             <span class="chip">{{ previewVehicle?.max_speed_kmh }} km/h</span>
           </div>
@@ -88,7 +96,7 @@ function enterApartment(apartment: Apartment): void {
             >
               <div>
                 <div style="font-weight: 800">{{ v.name }} <span class="chip">{{ v.max_speed_kmh }} km/h</span></div>
-                <div class="muted" style="font-size: 12px">{{ v.kind === 'car' ? '原创小型车，街机手感' : '电单车，穿街走巷最方便' }}</div>
+                <div class="muted" style="font-size: 12px">{{ vehicleDesc(v.kind) }}</div>
               </div>
               <div class="garage-actions">
                 <template v-if="owned(v.id, 'vehicle')">
@@ -104,7 +112,7 @@ function enterApartment(apartment: Apartment): void {
             <div v-for="a in store.content?.apartments ?? []" :key="a.id" class="list-item">
               <div>
                 <div style="font-weight: 800">{{ a.name }}</div>
-                <div class="muted" style="font-size: 12px">可进入的第一人称江景房间，窗外是赣江与滕王阁</div>
+                <div class="muted" style="font-size: 12px">{{ a.tagline || '可进入的第一人称江景房间，窗外是赣江与滕王阁' }}</div>
               </div>
               <div class="garage-actions">
                 <template v-if="owned(a.id, 'apartment')">
@@ -116,7 +124,23 @@ function enterApartment(apartment: Apartment): void {
               </div>
             </div>
           </div>
-          <p class="hint" style="margin-top: 12px">按 G 打开车库；站在楼下按 E 也能直接回家。</p>
+          <h3>软装</h3>
+          <div class="list">
+            <div v-for="d in decorItems" :key="d.item_id" class="list-item">
+              <div>
+                <div style="font-weight: 800">{{ d.name }}</div>
+                <div class="muted" style="font-size: 12px">{{ d.desc || '买下后自动摆进两套公寓的客厅' }}</div>
+              </div>
+              <div class="garage-actions">
+                <template v-if="owned(d.item_id, 'decor')">
+                  <span class="chip jade">已拥有</span>
+                  <button class="btn ghost sm" @click="enterApartment(store.content!.apartments.find((a) => a.id === store.saveState?.home.apartment_id) || store.content!.apartments[0])">进屋查看</button>
+                </template>
+                <button v-else class="btn gold sm" :disabled="busy !== ''" @click="buy(d.item_id)">{{ d.price }} 洪城币购买</button>
+              </div>
+            </div>
+          </div>
+          <p class="hint" style="margin-top: 12px">按 G 打开车库；站在楼下按 E 也能直接回家；已购软装会同时摆进 1802 与 2802 室内。</p>
         </section>
       </div>
     </div>

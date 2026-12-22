@@ -14,10 +14,14 @@ import (
 )
 
 type guestProgress struct {
-	Balance   int      `json:"balance"`
-	Quests    []string `json:"quests"`
-	Stamps    []string `json:"stamps"`
-	BestScore int      `json:"best_score"`
+	Balance      int               `json:"balance"`
+	Quests       []string          `json:"quests"`
+	Stamps       []string          `json:"stamps"`
+	BestScore    int               `json:"best_score"`
+	GameBest     map[string]int    `json:"game_best,omitempty"`
+	Appearance   map[string]string `json:"appearance,omitempty"`
+	Accessories  []string          `json:"accessories,omitempty"`
+	LastLocation *SaveLocation     `json:"last_location,omitempty"`
 }
 
 type registerReq struct {
@@ -226,6 +230,41 @@ func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string
 	if gp.BestScore > 0 && gp.BestScore <= 100 {
 		_, _ = tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, 'mg_breakfast', $2)
 			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gp.BestScore)
+	}
+	for gid, score := range gp.GameBest {
+		if _, ok := s.content.Minigames[gid]; !ok || score <= 0 || score > 100 {
+			continue
+		}
+		_, _ = tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, $2, $3)
+			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gid, score)
+	}
+	// Guest look and last location are non-economic preferences; carry them into the new save.
+	var stateRaw []byte
+	if err := tx.QueryRow(ctx, `SELECT state FROM player_saves WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&stateRaw); err == nil {
+		var st SaveState
+		if json.Unmarshal(stateRaw, &st) == nil {
+			changed := false
+			if gp.Accessories != nil {
+				st.Inventory.Accessories = sanitizePeerAccessories(gp.Accessories)
+				changed = true
+			}
+			if len(gp.Appearance) > 0 {
+				if clean := sanitizePeerAppearance(gp.Appearance); len(clean) > 0 {
+					st.Appearance = clean
+					changed = true
+				}
+			}
+			if validSaveLocation(gp.LastLocation) {
+				loc := *gp.LastLocation
+				st.LastLocation = &loc
+				changed = true
+			}
+			if changed {
+				if raw, err := json.Marshal(st); err == nil {
+					_, _ = tx.Exec(ctx, `UPDATE player_saves SET state = $1 WHERE resident_id = $2`, raw, rid)
+				}
+			}
+		}
 	}
 	mvp := s.content.UnlockedMVPStampIDs()
 	var count int

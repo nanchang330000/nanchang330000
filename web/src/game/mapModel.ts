@@ -1,7 +1,7 @@
 import type { ContentPack, Manifest } from './contentTypes';
 import { spanX, spanZ } from './worldMath';
 
-export type MapFilter = 'all' | 'landmark' | 'street' | 'food' | 'metro' | 'market' | 'cruise' | 'bridge';
+export type MapFilter = 'all' | 'landmark' | 'street' | 'food' | 'metro' | 'market' | 'cruise' | 'fishing' | 'riddle' | 'bridge';
 export type MapPoiKind = Exclude<MapFilter, 'all'>;
 
 export interface MapPoi {
@@ -23,6 +23,8 @@ export const MAP_FILTERS: { id: MapFilter; label: string }[] = [
   { id: 'metro', label: '地铁' },
   { id: 'market', label: '夜市' },
   { id: 'cruise', label: '游船' },
+  { id: 'fishing', label: '夜钓' },
+  { id: 'riddle', label: '灯谜' },
   { id: 'bridge', label: '过江通道' },
 ];
 
@@ -33,6 +35,8 @@ export const POI_STYLE: Record<MapPoiKind, { color: string; label: string; glyph
   metro: { color: '#2f62c9', label: '地铁', glyph: 'M' },
   market: { color: '#8a4b1f', label: '夜市', glyph: '市' },
   cruise: { color: '#1f7a9a', label: '游船', glyph: '船' },
+  fishing: { color: '#2d7a6a', label: '夜钓', glyph: '钓' },
+  riddle: { color: '#a83a5a', label: '灯谜', glyph: '谜' },
   bridge: { color: '#8c1f14', label: '过江通道', glyph: '桥' },
 };
 
@@ -113,6 +117,22 @@ export function collectMapPois(content: ContentPack, filter: MapFilter = 'all', 
           x: d.pos.x, z: d.pos.z, desc: `${cr.name} · ${cr.intro}`, major: true,
         });
       }
+    }
+  }
+  if (want('fishing')) {
+    for (const s of content.fishing_spots ?? []) {
+      out.push({
+        id: s.id, name: s.name, kind: 'fishing', kindLabel: '夜钓',
+        x: s.pos.x, z: s.pos.z, desc: s.intro, major: false,
+      });
+    }
+  }
+  if (want('riddle')) {
+    for (const s of content.riddle_spots ?? []) {
+      out.push({
+        id: s.id, name: s.name, kind: 'riddle', kindLabel: '灯谜',
+        x: s.pos.x, z: s.pos.z, desc: s.intro, major: false,
+      });
     }
   }
   if (want('bridge')) {
@@ -210,6 +230,8 @@ export function labelPriority(p: Pick<MapPoi, 'kind' | 'major'>): number {
     case 'street': return 85;
     case 'market': return 80;
     case 'cruise': return 75;
+    case 'fishing': return 72;
+    case 'riddle': return 74;
     case 'bridge': return 65;
     case 'metro': return 45;
     default: return 35;

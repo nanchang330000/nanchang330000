@@ -215,6 +215,18 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 			totalReward += qReward
 		}
 	}
+	if gameID == "mg_fishing" {
+		if done, qReward, err := s.completeQuestTx(ctx, tx, rid, "q_fishing"); err == nil && done {
+			questCompleted = "q_fishing"
+			totalReward += qReward
+		}
+	}
+	if gameID == "mg_riddle" {
+		if done, qReward, err := s.completeQuestTx(ctx, tx, rid, "q_riddle"); err == nil && done {
+			questCompleted = "q_riddle"
+			totalReward += qReward
+		}
+	}
 	balance, err := s.walletBalanceTx(ctx, tx, rid)
 	if err != nil {
 		failErr(c, err)

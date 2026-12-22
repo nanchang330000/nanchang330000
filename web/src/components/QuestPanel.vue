@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { useSessionStore } from '../stores/session';
 
 const store = useSessionStore();
-const emit = defineEmits<{ (e: 'close'): void; (e: 'guide', id: string): void }>();
+const emit = defineEmits<{ (e: 'close'): void; (e: 'guide', id: string): void; (e: 'open-panel', panel: string): void }>();
 const quests = computed(() => [...(store.content?.quests ?? [])].sort((a, b) => a.order - b.order));
 const doneCount = computed(() => quests.value.filter((q) => store.quests.includes(q.id)).length);
 </script>
@@ -30,7 +30,10 @@ const doneCount = computed(() => quests.value.filter((q) => store.quests.include
           </span>
         </div>
       </div>
-      <p class="hint" style="margin-top: 12px">提示：点「带路」会在街面升起金色光柱并在小地图标记目标；靠近过早摊按 E 开始小游戏；在秋水广场站按 E 坐地铁过江；在滕王阁按 E 答诗词盖第一枚章。</p>
+      <div class="row between wrap" style="margin-top: 12px; gap: 8px">
+        <span class="hint" style="flex: 1; min-width: 200px">点「带路」会在街面升起金色光柱并在小地图标记目标；靠近过早摊、地铁站、滕王阁、夜钓台与绳金塔灯谜台按 E 体验。</span>
+        <button class="btn ghost sm" @click="emit('open-panel', 'itinerary')">查看南昌一日线</button>
+      </div>
     </div>
   </div>
 </template>

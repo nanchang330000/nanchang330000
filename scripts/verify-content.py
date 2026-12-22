@@ -21,7 +21,7 @@ def add_id(value, where):
 
 groups = ["landmarks", "crossings", "stamps", "streets", "foods", "uniforms", "voices",
           "vehicles", "apartments", "quests", "events", "dignity_zones", "dignity_content",
-          "early_stalls", "night_markets", "extra_pois", "titles", "tourism_passes", "merchant_coupons", "suburban_routes"]
+          "early_stalls", "night_markets", "riddle_spots", "itinerary_stops", "extra_pois", "titles", "tourism_passes", "merchant_coupons", "suburban_routes"]
 for g in groups:
     items = content.get(g)
     if not items:
@@ -89,6 +89,21 @@ for gid, mg in content.get("minigames", {}).items():
     for fid in mg.get("foods", []):
         if fid not in food_ids:
             errors.append(f"minigame {gid}: unknown food {fid}")
+    riddles = mg.get("riddles")
+    if riddles is not None:
+        if not isinstance(riddles, list) or len(riddles) < 3:
+            errors.append(f"minigame {gid}: needs at least 3 riddles")
+        seen_riddles = set()
+        for rd in riddles if isinstance(riddles, list) else []:
+            rid = rd.get("id")
+            if not rid or rid in seen_riddles:
+                errors.append(f"minigame {gid}: missing or duplicate riddle id {rid}")
+            seen_riddles.add(rid)
+            opts = rd.get("options") or []
+            if not rd.get("prompt") or len(opts) < 2 or not (0 <= rd.get("answer_index", -1) < len(opts)):
+                errors.append(f"minigame {gid}: invalid riddle {rid}")
+        if mg.get("riddle_count") and mg["riddle_count"] != len(riddles):
+            errors.append(f"minigame {gid}: riddle_count mismatch")
     hs = mg.get("hotspot")
     if hs:
         if not clock_re.match(str(hs.get("start", ""))) or not clock_re.match(str(hs.get("end", ""))):
@@ -100,6 +115,31 @@ for gid, mg in content.get("minigames", {}).items():
 for gid, mg in content.get("economy", {}).get("minigame", {}).items():
     if gid not in content.get("minigames", {}):
         errors.append(f"economy.minigame {gid}: no matching minigame")
+quest_ids = {q["id"] for q in content.get("quests", [])}
+minigame_ids = set(content.get("minigames", {}).keys())
+prev_time = ""
+for s in content.get("itinerary_stops", []):
+    if not clock_re.match(str(s.get("time", ""))):
+        errors.append(f"itinerary {s.get('id')}: invalid time {s.get('time')}")
+    if prev_time and str(s.get("time")) < prev_time:
+        errors.append(f"itinerary {s.get('id')}: time not ascending")
+    prev_time = str(s.get("time"))
+    tgt = s.get("target") or {}
+    if not isinstance(tgt.get("x"), (int, float)) or not isinstance(tgt.get("z"), (int, float)):
+        errors.append(f"itinerary {s.get('id')}: missing target coordinates")
+    if not s.get("title") or not s.get("place") or not s.get("detail"):
+        errors.append(f"itinerary {s.get('id')}: missing title/place/detail")
+    d = s.get("done")
+    if d:
+        dtype, did = d.get("type"), d.get("id")
+        if dtype == "quest" and did not in quest_ids:
+            errors.append(f"itinerary {s.get('id')}: unknown quest {did}")
+        elif dtype == "stamp" and did not in stamp_ids:
+            errors.append(f"itinerary {s.get('id')}: unknown stamp {did}")
+        elif dtype == "best" and did not in minigame_ids:
+            errors.append(f"itinerary {s.get('id')}: unknown minigame {did}")
+        elif dtype not in ("quest", "stamp", "best"):
+            errors.append(f"itinerary {s.get('id')}: unknown done type {dtype}")
 landmark_ids_all = {x["id"] for x in content["landmarks"]}
 coupon_ids = {c["id"] for c in content.get("merchant_coupons", [])}
 for cp in content.get("merchant_coupons", []):
@@ -141,6 +181,23 @@ for cr in content.get("cruises", []):
             errors.append(f"cruise {cr.get('id')}: unknown voice {seg.get('audio_id')}")
 if content.get("economy", {}).get("alumni_checkin_reward", 0) < 0:
     errors.append("economy.alumni_checkin_reward must be >= 0")
+for it in content.get("shop", []):
+    if it.get("kind") not in ("vehicle", "apartment", "decor"):
+        errors.append(f"shop item {it.get('item_id')}: unknown kind {it.get('kind')}")
+    if it.get("price", -1) < 0:
+        errors.append(f"shop item {it.get('item_id')}: negative price")
+for v in content.get("vehicles", []):
+    if v.get("kind") not in ("ebike", "car", "bike"):
+        errors.append(f"vehicle {v.get('id')}: unknown kind {v.get('kind')}")
+apt_styles = set()
+for a in content.get("apartments", []):
+    style = a.get("style")
+    if not style or not a.get("tagline"):
+        errors.append(f"apartment {a.get('id')}: needs style and tagline")
+    elif style in apt_styles:
+        errors.append(f"apartment {a.get('id')}: duplicate interior style {style}")
+    else:
+        apt_styles.add(style)
 
 poi_count = (len(content["landmarks"]) + len(content["metro"]["stations"]) + len(content["streets"])
              + len(content["foods"]) + len(content["early_stalls"]) + len(content["crossings"])

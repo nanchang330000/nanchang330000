@@ -97,6 +97,112 @@
 - 引擎：`Engine` 构造接收初始位置并在 `initPlayer()` 用 `isRestorableLocation()`（有限且 `canStand`，排除水域与越界，桥面允许）校验，合法则从上次位置与朝向继续并让首屏按该位置加载 3×3 核心瓦片，否则回退 `manifest.spawn`；每约 1.2 秒在位移超过 0.6 m 或朝向变化超过 0.2 rad 时调用 `onLocation` 上报；新增 `getPlayerLocation()` 供自动化读取。
 - 验证：`worldMath.test.ts` 新增落点校验测试（共 58 项）；无头 Chrome 实测传送到 (3900, 2550) 后 2.3 秒存档记录同步，刷新页面从 (3900, 2550) 恢复，注入越界坐标 (-50,-50) 后刷新回退到 (2029, 2212.8) 出生点，0 页面错误。
 
+## 联机外观与载具同步（2026-12-22）
+
+- 协议：`PeerState` 新增 `appearance`（七项外观 id）与 `accessories`（配饰 id 列表）；客户端 10 Hz 状态上报附带当前校服、外观、配饰与载具 id；`server/internal/server/presence.go` 用 `sanitizePeerAppearance`（白名单键 + 仅字母数字、长度 ≤16）与 `sanitizePeerAccessories`（仅 6 个已知配饰、去重、最多 6 个）清洗后随房间快照广播。
+- 远端渲染：`updatePeerVisuals` 为每个远端玩家建立 `root → avatarGroup + vehicle` 结构；外观/校服/配饰变化时重建角色，载具变化时重建 `buildVehicleModel` 并挂到根节点；骑行时远端角色以同一座高公式（`1.005 - 0.685 × heightScale`）坐进车座并播放坐姿，步行时恢复站立/行走，离开视野后完整释放几何与材质。
+- 验证：Go 单测新增 `TestSanitizePeerLook`（白名单、去重、空数组保留）通过；`vue-tsc`、58 项前端单测通过；本地重建 API 与网关后用两个真实注册账号双端登录同屏，A 端实拍显示 8 米外“小赣986”驾驶红色小卡、酒红马尾、古铜肤色、围巾与双肩包外观（截图 `/tmp/peer-view.png`），双端均显示「同屏可见 · 在线」，0 页面错误。
+
+## 赣江夜钓与夜钓榜（2026-12-22）
+
+- 内容与数据形状：`content/content.json` 新增 `fishing_spots`（滕王阁夜钓台、秋水广场夜钓台、南昌之星夜钓台；坐标经校验不在水域与 OSM 建筑内，`yaw` 指向水面）与 `minigames.mg_fishing`（30 秒、5 竿、5.2 秒竿位节奏、1.6 秒咬钩窗口、5 种赣江鱼、奖励档 90/75/60/0 → 20/14/9/4 洪城币、每日前 5 局、19:00–23:00 夜钓热点 ×1.5）及 `economy.minigame.mg_fishing`；`scripts/verify-content.py` 校验 `fishing_spots` id 唯一，不改变 60 POI 计数。
+- 玩法与纯逻辑：`web/src/game/fishing.ts` 集中实现提竿时机判定（≤0.3 秒完美 +16、≤0.8 秒不错 +12、咬钩窗口内上鱼 +8、5 条全中 +20，满分 100）、种子洗牌与确定性咬钩偏移，新增 `fishing.test.ts` 3 项测试。
+- 场景与碰撞：`landmarks.ts#buildFishingSpot` 以确定性几何生成木栈台、折叠凳、双竿、鱼护、保温箱、遮阳伞与暖灯；三处钓台按 `yaw` 朝水面放置并带青色标记与「夜钓」交互；`collision.ts` 为每处钓台注册同朝向碰撞盒，`collision.test.ts` 验证每处陆地接近点可站立、不被道具/建筑/树阻挡、钓台不与 OSM 建筑重叠，交互半径 9 米可从外部触发。
+- 界面与结算：`web/src/components/FishingPanel.vue` 用 Canvas 2D 实时绘制夜景江面（月亮倒影、水波、鱼影靠近、浮漂猛沉、中鱼水花与跃鱼，以及按钓点切换的滕王阁 / 绿地双子塔 / 南昌之星剪影），叠加抛竿进度、提竿时机条、评价横幅与热点状态；复用 `/minigame/sessions` 服务端结算、每日前 5 局奖励与热点倍率；结算展示鱼获清单、评级与最佳成绩，支持键盘 Space/Enter、点击水面与按钮提竿，错误态可重试。
+- 发现、任务与排行榜：地图 `mapModel.ts` 新增「夜钓」分类与 3 个钓点标记（小地图共用），`MobileGuide.vue` 同步列出；`content.json` 新增新手任务 `q_fishing`「赣江夜钓」（完成一局 +10 洪城币），服务端在 `mg_fishing` 结算事务内幂等完成该任务，游客本地结算同样完成，任务面板「带路」指向最近的钓台陆侧入口并弹出完成提示；`leaderboard.go` 新增 `fishing` 榜（`mg_fishing` 单局最高分，口径同拌粉榜），`LeaderboardPanel.vue` 新增「赣江夜钓榜」，`api/openapi.yaml` 更新说明；Go 单测新增 `TestContentPackFishing`。
+- 战报分享：`web/src/share/fishingCard.ts` 新增 1080×1440 夜钓战报画布（夜空星月、滕王阁/双子塔/南昌之星剪影、赣江倒影、钓竿浮漂与跃鱼，纸张信息卡显示钓点、夜钓人、评级徽章、得分、上鱼数、5 条鱼获评价与热点标签），`exportFishingCard()` 复用既有下载逻辑导出 `nanchang-fishing-<spotId>.png`；`FishingPanel.vue` 结算页新增「导出战报 PNG」按钮与成功/失败提示；新增 `fishingCard.test.ts` 3 项测试覆盖文件名安全化、摘要与热点文案。
+- 验证：`make world` 重建后 `world-build/content.json` 与 manifest 的 `content_version=0c31fb90ff43` 一致；`python3 -m unittest discover -s pipeline -p 'test_*.py'` 18 项通过；`vue-tsc --noEmit`、`npm run test -- --run` 79 项（含夜钓计分、灯谜、内容契约、室内变体、载具、软装与碰撞门禁）、`npm run build`、`node scripts/budget-check.mjs`、Go 单测均通过；`scripts/api_flow.py` 0 failures（含 `mg_fishing` 结算 88 分 → 基础 14 + 任务 10、热点时段 ×1.5、`fishing` 榜单与个人排名）；无头 Chrome 全流程实测：新注册账号传送到滕王阁夜钓台陆侧，HUD 出现「E 夜钓 · 滕王阁夜钓台」，按 E 打开面板并用 Space 连续 5 竿全部「完美提竿」，结算 100 分 / S 级 / 上鱼 5/5 / 洪城币 +30（20 基础 + 10 任务）/ 今日第 1 局，结算面板显示「任务完成：赣江夜钓 +10 洪城币」，「赣江夜钓榜」显示本人昵称与 100 分，0 页面异常；结算页点击「导出战报 PNG」经 CDP 下载得到 `nanchang-fishing-fish_tengwangge.png` 并目检战报排版完整（截图 `/tmp/fishing-3d.png`、`/tmp/fishing-bite.png`、`/tmp/fishing-result.png`、`/tmp/fishing-leaderboard.png`、`/tmp/fishing-result-share.png`）。
+
+## 第二套公寓与天际套房（2026-12-22）
+
+- 数据形状：`content.json` 两套公寓新增 `style` 与 `tagline`（`apt_1802` 为 `classic` 原木暖调客厅，`apt_2802` 为 `suite` 28 层天际套房），`scripts/verify-content.py` 新增门禁：每套公寓必须有 `style` 与 `tagline` 且室内风格不重复。
+- 场景：`web/src/game/interiorScene.ts` 新增 `interiorVariantFor()` 与 `buildSuiteInterior()`；2802 室内独立建模与 1802 明显区分：胡桃木地板、深蓝灰墙面与铂金压条、米白布艺沙发配铜橘/橄榄靠垫、云石圆茶几、胡桃木电视景墙、通顶书柜与暖灯带、窗边观星望远镜、石桌吧凳、落地灯、圆镜洗墙灯与整面夜景江景窗（月亮、星点、滕王阁/绿地双子塔/南昌之星灯火与江面倒影）。1802 保持原木暖调日景客厅不变。
+- 完整链路：`ShopPanel.vue` 列出两套公寓各自卖点文案并支持购买 / 设为住所 / 进入住所；`apartments.ts#resolveHomeApartment()` 供引擎在楼下按 E 时解析当前住所，修复购买 2802 后仍进入 1802 的问题；`ApartmentInterior.vue` 按公寓风格选择场景并显示 28 层夜景说明与卖点。
+- 验证：`vue-tsc --noEmit`、64 项前端单测（新增 `interiorScene.test.ts` 覆盖室内风格路由、当前住所解析与唯一风格门禁）、视觉回归 `render_world.py interior:apt_2802 interior:apt_1802` 两套室内非空且 variant 正确、`verify-content.py`、`make world` 重建与 `make up` 通过；无头 Chrome 实测：游客购买 2802（余额 2000→500，住所切换为 2802），楼下 HUD 提示同步为「查看住所 · 高层江景房 2802 室」，按 E 直接进入 28 层套房，车库面板两套文案与「当前住所」正确，点击「进入住所」可打开 1802 原木客厅，0 页面异常（截图 `/tmp/suite-interior.png`、`/tmp/classic-interior.png`、`/tmp/shop-apartments.png`）。
+
+## 第四辆载具：赣江公路车（2026-12-22）
+
+- 模型：`vehicleModels.ts` 新增 `bike` 分支与 `vh_ganjiang_bike` 蓝青配色，独立细管菱形车架、前后挡泥板、弯把与握把、车铃、水壶、链轮/链条/曲柄脚踏、后货架、红色尾灯与发光前灯，共 40 余个网格；骑行接触点（车座 -0.24/0.99、车把 0.43/1.16）与电单车一致，复用现有坐姿与高度补偿。
+- 数据与商店：`content.json` 新增 `vh_ganjiang_bike`（400 洪城币、28 km/h、`kind: "bike"`）与对应商店条目；`ShopPanel.vue` 为三类载具提供各自文案；`verify-content.py` 增加载具 `kind` 白名单门禁；`render_world.py` 的 `vehicle:` 预览可识别公路车。
+- 验证：`vue-tsc --noEmit`、65 项前端单测（载具测试新增公路车网格数、尺寸与专属配色断言）、`verify-content.py`、`render_world.py vehicle:vh_ganjiang_bike` 非空通过；无头 Chrome 实测：游客 1000 洪城币购买公路车后余额 600（首次叫车完成「下楼取车」+10 后为 610）且设为当前载具，展车厅显示公路车与文案，关闭面板后按 V 生成、E 上车、HUD 显示「下车 · 赣江公路车」、按 W 1.6 秒位移 12.4 米（约 28 km/h）且截图正常，0 页面异常（截图 `/tmp/bike-shop.png`、`/tmp/bike-ride.png`）。
+
+## 程序化音乐与环境声（2026-12-22）
+
+- 模块：`web/src/game/soundscape.ts` 新增独立 Web Audio 场景。音乐层在 D 大调五声音阶（D E F# A B）上循环 32 拍古筝感旋律（三角波基音 + 高八度泛音 + 0.36 秒反馈延迟），每 16 拍叠加 D/A/D 长音铺底；环境层为 420 Hz 低通褐噪声江风、55/82.5 Hz 城市底噪，并每约 8.5 秒一声三连鸟鸣、每 6 秒一阵带通扫频远处车流；所有调度由纯函数 `melodyNoteAt()` / `ambientCueAt()` 驱动，新增 `soundscape.test.ts` 3 项测试。
+- 与设置联动：`SettingsPanel.vue` 原有的「音乐」「环境声」开关从仅保存变为实时生效；`App.vue` 在首次 `pointerdown` / `keydown` 手势后（且 WebGL 场景已就绪、非 2D 移动页）启动，首次点击即满足浏览器自动播放策略；监听存档 `settings.music` / `settings.ambient` / `booted` 变化，`startSoundscape` / `updateSoundscape` 以 0.45 秒斜坡淡入淡出各层增益，全部关闭时静音但保留调度；页面卸载时清理定时器、停止节点并关闭 AudioContext；`window.__nc.getSoundscape()` 暴露自动化状态。
+- 验证：`vue-tsc --noEmit`、`npm run test -- --run`（71 项，含五声音阶、32 拍循环与鸟鸣/车流调度测试）通过；无头 Chrome 实测：加载完成未操作时 `running=false`，点击场景后 `running=true` 且 `contextState=running`，设置页关闭音乐 → `music=false` 并同步存档 `settings.music=false`，关闭环境声 → `ambient=false`，重新打开两者 → 恢复 `true`，0 页面异常（截图 `/tmp/soundscape-settings.png`）。
+
+## 公寓软装收藏（2026-12-22）
+
+- 数据与持久化：`content.json` 商店新增 3 件 `kind: "decor"` 软装：留声机（180 洪城币）、青花瓷瓶（120）、赣江烟雨挂画（160）；`SaveState.Inventory.decor` 存入游客 IndexedDB 与云端存档，服务端 `SaveState` 增加 `decor` 字段、`handlePurchase` 支持 decor 购买/去重，`sanitizeSaveState` 保持装饰所有权为服务端字段（客户端无法通过存档接口自增）；`verify-content.py` 增加商店 `kind` 白名单与负价格门禁。
+- 室内呈现：`interiorScene.ts` 新增 `appendDecor()` 与 `riverInkTexture()`，两套公寓共用同一套已购软装，并按房间布置：1802 留声机摆电视柜、青花瓷瓶插桃枝立于窗台、水墨《赣江烟雨》挂沙发上方左墙；2802 留声机摆电视景墙长柜、瓷瓶立夜景窗台、挂画挂左侧墙。留声机包含木质底座、黑胶唱片、红芯、黄铜唱臂、摇柄、黄铜喇叭；瓷瓶含青花釉带、团花与桃花枝；挂画 Canvas 绘制远山、江面、八一大桥、小舟、题字与朱印。
+- 商店与测试：`ShopPanel.vue` 新增「软装」分区，已购显示「已拥有」与「进屋查看」，购买后自动进入当前住所即可看到；`interiorScene.test.ts` 新增软装商品内容契约测试；Go 单测 `TestSanitizeSaveState` 新增客户端伪造 decor 被忽略的断言。
+- 验证：`vue-tsc --noEmit`、72 项前端单测、`verify-content.py`、Go 单测、`make world` 与本地 `make up` 通过；无头 Chrome 实测：游客 2000 洪城币依次购买三件软装后余额 1540、存档 `decor` 含三项，商店显示三件商品与 3 个「已拥有」，点击「进屋查看」进入 1802 并可从电视柜 / 窗台 / 左墙看到三件软装，直接打开 2802 同样显示三件软装，0 页面异常（截图 `/tmp/decor-shop.png`、`/tmp/decor-classic.png`、`/tmp/decor-classic-right.png`、`/tmp/decor-classic-left.png`、`/tmp/decor-suite.png`、`/tmp/decor-suite-right.png`、`/tmp/decor-suite-left.png`）。
+
+## 赣江江面生态（2026-12-22）
+
+- 模块：新增 `web/src/game/riverLife.ts`。根据 `manifest.water.river` 的实时水域横截面自动求解安全航线（`waterSpanAt` / `resolveRiverRoute` / `resolveBirdFlock`），保证船与江鸥始终留在赣江水面内；5 艘船（2 艘双帆帆船 + 3 艘带船夫、乌篷与船头暖灯的乌篷船）沿椭圆航线缓行并带轻微起伏与侧倾，3 群共 17 只江鸥沿江面不同高度盘旋振翅。
+- 引擎接入：`engine.ts` 在 `buildStaticWorld` 创建 `buildRiverLife(manifest)` 并加入场景，`update` 用累计时间驱动 `riverLife.update(elapsed)`，`dispose` 释放几何与材质；模型为低面数程序化几何，不依赖外部资源，船在江心与近岸 100 米外、江鸥高度 24–34 米，均为氛围装饰而非可达碰撞体。
+- 测试：新增 `riverLife.test.ts`，用真实 `world-build/manifest.json` 采样每条船 48 个时刻与每群江鸥 8 个时刻，断言全部位于水域内且高度/速度/相位合法；空水域清单优雅降级返回 `null`。
+- 验证：`vue-tsc --noEmit`、`npm run test -- --run`（74 项）通过；无头 Chrome 实拍出生点默认江景与秋水广场江岸近景，帆船、乌篷船与江鸥编队可见且随帧移动，0 页面异常（截图 `/tmp/river-spawn.png`、`/tmp/river-close.png`、`/tmp/river-close2.png`）。
+
+## 街坊行人与礼让碰撞（2026-12-22）
+
+- 模块：新增 `web/src/game/cityLife.ts`。7 位不同穿搭的街坊（红马甲大爷、校服学生、晨练阿姨、摄影游客、汉服游客、跑步青年、草帽背包客）分别沿出生点前场广场、秋水广场、滕王阁、万寿宫、南昌之星、八一广场 6 条 5.5–6 米无阻挡回环慢行；低面数程序化模型含头部/发型/帽子/背包/长袍、摆动四肢、步幅起伏与地面投影。
+- 行为与碰撞：行人由 `advanceWalkerAngle` / `walkerPoseOnLoop` 确定性推进，玩家靠近 1.65 米时停步、转身并收拢步态，不穿过玩家；`buildCityWalkers().collidersNear()` 输出半径 0.34 米动态圆形碰撞体，`engine.ts` 在 `nearbyColliders` 中并入玩家移动与 `settleCollision`，因此玩家也无法穿过街坊；`dispose` 释放共享几何与材质。
+- 测试：`cityLife.test.ts` 3 项测试验证相位/步速/暂停纯逻辑、7 位行人的移动与动态碰撞可阻挡 `resolveGroundMove`，并用真实 `world-build` 的 OSM 建筑、道具、地标、树与路灯校验全部回环 36 个采样点无重叠、不在水域。
+- 验证：`vue-tsc --noEmit`、`npm run test -- --run`（77 项）通过；无头 Chrome 实拍出生点前场两位街坊与秋水广场街坊慢行及 2.5 秒位移，0 页面异常（截图 `/tmp/walkers-spawn.png`、`/tmp/walkers-spawn2.png`、`/tmp/walkers-qiushui.png`）。
+
+## 绳金塔灯谜会（2026-12-22）
+
+- 内容与数据：`content.json` 新增 `mg_riddle`（45 秒、5 道南昌灯谜：自然/器物/昆虫/蔬菜/绳金塔地标，每题 4 选项 `answer_index`、提示与答案校验，奖励档 90/75/60/0 → 18/14/10/5 洪城币、每日前 5 局）与 `economy.minigame.mg_riddle`，并新增第 6 条新手任务 `q_riddle`「绳金塔猜灯谜」（首局 +10 洪城币，服务端结算事务与游客本地结算幂等完成，任务面板带路到灯谜台）；新增 `riddle_spots`（`riddle_shengjinta` 绳金塔灯谜会，坐标 `(5860.1, 4657.0)`，避开地标、OSM 建筑与主入口）；`verify-content.py` 增加灯谜结构/题量/id 唯一校验与 `riddle_spots` 分组。
+- 玩法与界面：`web/src/game/riddle.ts` 提供每题 20 分、满分 100 的计分纯函数与内容契约测试；`RiddlePanel.vue` 为 45 秒五题作答界面（SVG 夜景 + 绳金塔剪影 + 三盏摇摆红灯笼、计时条、进度点、2×2 选项与 1–4 键位、即时对错反馈与正确答案揭示、结算评级/洪城币/五题回顾/最佳成绩/每日次数），复用 `/minigame/sessions` 服务端结算与游客本地结算。
+- 场景与发现：`landmarks.ts#buildRiddleStand` 搭建木构灯谜台（四柱、黛瓦双坡顶、金脊、三盏暖光红灯笼、五张纸签灯谜、案台卷轴与地脚灯笼）；`engine.ts` 生成模型、金色标记与「猜灯谜」交互，`collision.ts` 注册 4.9×3.1 碰撞盒；`collision.test.ts` 校验接近点可站立、不与 OSM 重叠；地图与 `MobileGuide.vue` 新增「灯谜」分类，`mapModel.test.ts` 校验标记与「谜」字图标；`LeaderboardPanel.vue` 新增「灯谜榜」，`leaderboard.go` 新增 `riddle` 榜（`mg_riddle` 最佳成绩），`api_flow.py` 增加灯谜开局/满分结算 18 币/榜单检查。
+- 验证：`vue-tsc --noEmit`、79 项前端单测、Go 单测 `TestContentPackRiddle`、`verify-content.py`、`make world` 与本地 `make up` 通过；`scripts/api_flow.py` 0 failures（含 `mg_riddle` 开局、100 分 S 档 18 + 任务 10 = 28 洪城币、`q_riddle` 任务完成、`riddle` 榜单与个人排名）；无头 Chrome 实测：传送到绳金塔灯谜台前，HUD 显示「E 猜灯谜 · 绳金塔灯谜会」，按 E 打开面板并五题全对，结算 100 分 / S / 猜中 5/5 / 洪城币 +28（18 基础 + 10 任务）并显示任务完成提示，灯谜榜标签正常打开，0 页面异常（截图 `/tmp/riddle-3d.png`、`/tmp/riddle-intro.png`、`/tmp/riddle-playing.png`、`/tmp/riddle-result.png`、`/tmp/riddle-leaderboard.png`）。
+
+## 南昌一日线行程面板（2026-12-22）
+
+- 数据形状：`content.json` 新增 `itinerary_stops` 8 站（07:30 万寿宫过早摊 → 09:00 绳金塔灯谜会 → 10:30 滕王阁 → 12:30 滕王阁地铁站 → 14:00 秋水广场 → 17:30 秋水广场夜钓台 → 19:30 蛤蟆街夜市 → 21:00 南昌之星自由体验），每站含 `time/title/place/kind/target/detail` 与可选 `done: {type: quest|stamp|best, id}`；`verify-content.py` 校验时间格式与递增、坐标、文案与完成条件引用（任务/印章/小游戏 id 均存在），并把 `itinerary_stops` 加入 id 唯一分组。
+- 进度逻辑：新增 `web/src/game/itinerary.ts`，`isItineraryStopDone()` 根据任务、印章或小游戏最高分判断打卡状态，`itineraryProgress()` 计算必打卡进度与下一站；新增 `itinerary.test.ts` 2 项测试覆盖三类完成条件、8 站顺序/坐标/7 站必打卡与进度推进。
+- 界面与入口：新增 `ItineraryPanel.vue`：顶部渐变行程横幅（天际线剪影 + 环形进度 0/7）、下一站卡片与「带路去下一站」、8 站竖向时间线卡片（状态/类别标签、地点、贴士、单站带路）；从任务面板「查看南昌一日线」、设置快捷入口与手机 2D 导览「一日线」按钮均可打开（移动端分支独立挂载 `ItineraryPanel`），带路复用现有 `setWaypoint` 光柱与小地图虚线。
+- 验证：`vue-tsc --noEmit`、81 项前端单测、`verify-content.py`、本地 `make world` 与 `make up` 通过；无头 Chrome 实测：打开面板显示 8 站与 0/7、下一站 07:30；模拟完成 3 项任务 + 2 枚印章后进度实时变为 5/7、下一站切到 17:30 赣江夜钓；点击「带路去下一站」面板关闭并弹出秋水广场夜钓台带路提示；从任务面板按钮可再次打开，0 页面异常；390×844 触屏视口复核：2D 导览页正常显示 9 类 POI（含夜钓/灯谜）、4 个快捷入口（含「一日线」），无横向溢出，点击「一日线」在移动分支正确打开行程面板且排版自适应（截图 `/tmp/itinerary-intro.png`、`/tmp/itinerary-progress.png`、`/tmp/itinerary-waypoint.png`、`/tmp/mobile-guide.png`、`/tmp/mobile-itinerary.png`）。
+
+## 登录存档字段修复（2026-12-22）
+
+- 问题：`server/internal/server/server.go` 的 `SaveState` 只声明了车辆/校服/公寓/软装与设置，缺少客户端已写入的 `inventory.accessories`、`appearance` 与 `lastLocation`；登录用户每次 `/api/v1/save` 都会被服务端清洗掉这些字段，导致刷新后外观配饰回退、上次位置丢失。
+- 修复：`SaveState` 增加 `Inventory.Accessories`（默认 `["pack"]`）、`Appearance map[string]string`（默认与前端 `DEFAULT_APPEARANCE` 一致：fair/short/ink/navy/standard/neutral/standard）与 `LastLocation *SaveLocation {x,z,yaw}`；`sanitizeSaveState` 复用 `sanitizePeerAccessories`（仅 6 个已知配饰、去重、上限 6、保留空数组）与 `sanitizePeerAppearance`（白名单键 + 字母数字短值）清洗后保存；`lastLocation` 校验有限值且 `x/z ∈ [-1000, 20000]`、`|yaw| ≤ 100`；旧存档缺少字段时补默认值不丢数据。
+- 测试：Go 单测新增 `TestSaveStateAppearanceAndLocation` 覆盖默认外观/配饰、非法键过滤、配饰去重截断、空配饰保持空、位置持久化与 NaN/越界/异常 yaw 拒绝、旧存档默认回退；`TestSanitizeSaveState` 保持原所有权断言。
+- 验证：`go test ./...` 与 `make test-integration`（新增 `TestIntegrationNewContent`：登录存档外观/配饰/位置保留与清洗、非法位置 400、软装购买与防重复扣费、伪造软装忽略、`mg_riddle`/`mg_fishing` 首局任务奖励 28/30–40、两份新榜单个人排名与昵称入榜、游戏后 `/me` 仍保留外观与位置，`-race` 全绿）通过；无头 Chrome 实测：新注册登录账号通过 `updateSave` 写入选定外观（bronze/ponytail/wine/khaki/oval/girl/tall）、配饰（hat/glasses/pack/scarf）与位置 (3900, 2550, yaw 1.2)，`flushSave` 后 `/api/v1/me` 云端存档完整包含三项；刷新页面后角色仍为棕肤酒红马尾套装、配饰保留，位置恢复到 (3900, 2550) 附近，0 页面异常（截图 `/tmp/save-restored.png`）。
+
+## 公寓室内交互控制（2026-12-22）
+
+- 场景钩子：`interiorScene.ts` 扩展 `InteriorModel`，新增 `setLights(mode: bright|mood|off)` 与 `setTv(on)`；新增纯函数 `interiorLightLevels(variant, mode)` 统一计算 1802 原木客厅与 2802 天际套房各灯光（半球光/主光/暖光/落地灯/书墙灯带）亮度与发光材质开关，三档分别为 100% / 45% / 全关，关灯时吊灯、灯槽与落地灯泡同步熄灭；电视材质颜色开/关切换为亮屏或黑屏。
+- 界面：`ApartmentInterior.vue` 左下角新增玻璃拟态控制条「灯光 · 明亮/氛围/关灯」「电视 · 开/关」，点击不会触发拖拽环视；进入房间时应用当前状态，两套室内均支持；拥有留声机软装时额外出现「留声机 · 播放中/已停」按钮，切换存档 `settings.music` 并联动程序化音乐层与环境声播放。
+- 测试与验证：`interiorScene.test.ts` 新增灯光三档测试（82 项前端单测通过）；`vue-tsc --noEmit` 与本地 `make up` 通过；无头 Chrome 实测：1802 内依次切换明亮→氛围→关灯、电视开→关，2802 内切换氛围与关灯，按钮文案与画面亮度/电视屏幕同步变化；购买留声机后控制条出现「留声机 · 播放中/已停」，点击后存档 `settings.music` 与程序化声音 `running=true/music=false→true` 同步切换；0 页面异常（截图 `/tmp/interior-controls-bright.png`、`/tmp/interior-controls-mood.png`、`/tmp/interior-controls-off.png`、`/tmp/interior-controls-tv-off.png`、`/tmp/interior-suite-mood.png`、`/tmp/interior-suite-off.png`、`/tmp/interior-gramophone.png`）。
+
+## 游客注册合并增强（2026-12-22）
+
+- 问题：`mergeGuestTx` 只合并余额（上限 500）、任务、印章与旧版 `mg_breakfast` 最高分；游客玩过夜市/夜钓/灯谜并自定义外观与位置后注册，新玩法最高分、外观配饰与所在位置都会丢失。
+- 修复：`guestProgress` 协议新增 `game_best`（按内容包 `minigames` 白名单与 0–100 校验写入 `minigame_bests`）、`appearance` / `accessories`（复用 presence 清洗）与 `last_location`（复用 `validSaveLocation`）；`mergeGuestTx` 合并这些非经济字段到新账号存档；前端 `guestProgressForMerge()` 始终上报各小游戏最高分、当前外观/配饰与位置；`GuestProgress` 类型同步扩展。
+- 测试：新增集成测试 `TestIntegrationGuestMergeNewFields`（新游客合并 60 余额、q_riddle、mg_riddle 88 / mg_fishing 92 / mg_stall 70，非法 `mg_nope` 与越界早餐 120 被忽略，外观只留合法 7 键，配饰过滤 `jetpack`，位置 (3900,2550,1.2) 写入新账号存档，`/api/v1/me` 可读到合并成绩与任务）。
+- 验证：`vue-tsc --noEmit`、82 项前端单测、`make up` 重建通过；`make test-integration` 全量（含新合并测试与 `TestIntegrationNewContent`，`-race`）通过。
+
+## 联机残影修复（2026-12-22）
+
+- 问题：同一居民存在第二个 presence 连接（刷新残留/双开窗口）时，服务端把旧连接作为“另一个玩家”广播给新连接；客户端按 id 建立远端模型，于是新窗口里会看到自己旧位置的残影，移动后旧模型仍留在场景中。
+- 修复：`server/internal/server/presence.go` 新增 `Hub.replaceResident()`，新连接加入时移除并关闭同 rid 旧连接（WebSocket 4002 `replaced`）；`broadcastPeers` 跳过与当前连接相同 `rid` 的连接，并在 AOI 列表内按 `peer.ID` 去重。客户端 `presence.ts` 处理 4002 停止重连并上报 `replaced`，`App.vue` 显示「已在其他窗口连接」；`engine.ts` 的 `onPeers` 过滤本地居民自身 id 作为客户端兜底。
+- 测试：新增集成测试 `TestIntegrationPresenceReplacesOldConnection`（同账号两次建连，旧连接收到 4002；新连接上报状态后收到的 peers 快照绝不包含自己）。
+- 验证：`vue-tsc --noEmit`、82 项前端单测、`make test-integration` 全绿；本地 `make up` 后用同账号双标签页实拍复测，旧标签页显示「已在其他窗口连接」，移动标签页不再出现自身旧位置残影，且双账号仍能正常互相看到。
+
+## 桥梁、草坪与树木建模升级（2026-12-22）
+
+- 问题：四座过江通道只由 `buildBridgeDeck()` 画成一块 0.5 m 厚的灰/棕平板（红谷隧道也错误地铺了一整块跨江深色甲板）；行道树只有一种「树干 + 两个 Icosahedron」的积木，花箱每格一个球加一朵花，地标里的树也只有两层树冠。
+- 桥梁：新增 `web/src/game/bridges.ts` 的 `buildBridge()`，按真实原型程序化建模并按材质合并为 11–14 个网格（`userData.bridgeMeta` 记录 `kind/span/length/width/pylons/cables/piers/lamps`）：八一大桥为双 H 型索塔 + 48 根扇形斜拉索 + 红色横梁点缀；朝阳大桥为 A 字斜拉塔 + 48 根斜拉索 + 橙色横梁；南昌大桥为连续梁桥，含 6 组双柱桥墩、石栏立柱与 467 段栏杆；三座桥统一具备沥青路面、双黄线、车道分道线、人行道、路缘石、护栏与双臂路灯。红谷隧道不再渲染江面甲板，改为东西两端洞口门架（蓝色标识、暗色洞身、警示柱、翼墙、路灯、防撞护栏与引道车道线）。`engine.ts` 改为 `scene.add(buildBridge(bridge))`，删除 `landmarks.ts` 的旧 `buildBridgeDeck()`。
+- 绿化：新增 `web/src/game/greenery.ts`，在 12 处地标旁布置公园草坪（不规则椭圆轮廓 + 程序化斑驳草地与草叶/野花贴图 + 石质路缘 + 环形灌木 + 四组花境 + 观赏草丛），全部合并为 3 个静态网格；每块草坪配 1 棵公园树，经 `scatterTrees()` 并入瓦片树表，复用实例化渲染与圆形碰撞体，并保证不压水、不穿建筑/地标/道具、不阻塞地标入口可达路径。
+- 树木与花箱：`scenery.ts` 的 `makeTreeGeometries()` 提供香樟（板根树干、分叉枝干、7 团层次树冠）、水杉（通直树干 + 五层锥形枝叶与下垂枝）、桂花（紧凑树冠 + 12 簇金色花团）三种顶点色树种；`TreeSpot` 增加树种变体 `v`，`engine.ts` 按变体分组创建 `InstancedMesh`，画质切换与瓦片卸载同步处理全部变体。`residential.ts` 花箱改为带压顶石与角柱的石槽，灌木/花球加密并加入花茎与草丛；`landmarks.ts` 的 `tree()` 升级为分叉枝干 + 6 团多色树冠。
+- 测试与预览：新增 `bridges.test.ts`（4 项：结构分类与索/墩/灯数量、桥轴对齐与跨径、确定性/合并网格、真实 manifest 四桥）、`greenery.test.ts`（5 项：草坪与树种确定性、几何非空且有限、避水、避建筑/地标/道具、含公园树时 12 个地标入口仍可步行到达）、`scenery.test.ts`（2 项：三树种三角面/顶点色/确定性、街道树 + 公园树瓦片分桶）；`scripts/render_world.py` 新增 `bridge:` 与 `greenery:lawns` 预览模式并纳入 `all`（3 瓦片 + 12 地标 + 4 桥 + 1 绿化共 20 张）。
+- 验证：`vue-tsc --noEmit`、`npx vitest run` 93 项全绿、`npm run build`、`node scripts/budget-check.mjs` 通过；`python3 scripts/render_world.py --out /tmp/world-shots-all all` 20 张全部非空；`make up` 重建后在本地栈无头 Chrome 实拍：八一大桥 H 塔/斜拉索/车道/路灯与盖戳提示正常，朝阳大桥 A 字塔正常，南昌大桥桥面栏杆与车道正常，红谷隧道东洞口引道/门架/蓝色标牌正常，滕王阁与秋水广场草坪/花境/三树种正常，出生点新花箱与树木正常（截图 `/tmp/landscape-*.png`）。
+
 ## 模块对照
 
 | 方案模块 | 实现位置 | 验证方式 | 状态 |
@@ -106,7 +212,7 @@
 | F3 `world-runtime` | `web/src/game/engine.ts`、`landmarks.ts`、`scenery.ts`、`worldMath.ts`、`audio.ts`、`../stores/session.ts` | 支持 8.8×7.2 km 矩形世界、带朝向 OBB 建筑碰撞、按类合并道路几何、多段赣江水面、Web Audio 语音；GLTFLoader + DRACOLoader 加载 Draco GLB 瓦片并在失败时回退 JSON 实例化；画质三档加自动（像素比、雾距、行道树开关与帧率自适应）；地铁乘车期间暂时退出同屏房间；场景视觉升级（黄昏天空穹顶、暖光、带窗格与屋顶的立面纹理、行道树、动态水面、人物投影）；Playwright 40 项检查；24 项 Vitest 单测；体积门禁 | 完成（KTX2 与 Blender 地标见偏差 1） |
 | F4 `player` | `server/internal/server/player.go`、`server.go`（会话 / 密码 / 游客令牌 / 居民号 / 存档） | 集成测试：注册、游客合并、存档 409、封禁、解封、注销；UI 冒烟注册；居民号单测覆盖 1,000 个当日序号与 Luhn | 完成 |
 | F5 `gameplay` | `server/internal/server/gameplay.go`、`server.go`（钱包、任务、印章）、`web/src/stores/session.ts` | 集成测试：小游戏、地铁、印章、诗词、购买余额不足、回滚；UI 冒烟任务 1/4 | 完成 |
-| F6 `minigame` | `server/internal/server/minigame.go`、`web/src/components/MinigamePanel.vue`、`StallPanel.vue` | 奖励档边界单测 0/59/60/74/75/89/90/100；`hotspotActive`/`applyHotspot` 单测覆盖 19:59/20:00/22:59/23:00、跨零点与向下取整；集成测试 `mg_breakfast` S 档 25 币与重复提交 409，`mg_stall` 基础 20 币、热点时段 30 币且不完成 `q_breakfast`、未知玩法 400；步骤命中/失误与瓦罐汤起罐用 Web Audio 合成音效，结算播放对应摊位语音 | 完成 |
+| F6 `minigame` | `server/internal/server/minigame.go`、`web/src/components/MinigamePanel.vue`、`StallPanel.vue`、`FishingPanel.vue`、`web/src/game/fishing.ts` | 奖励档边界单测 0/59/60/74/75/89/90/100；赣江夜钓（`mg_fishing`）：5 竿看漂提竿（完美/不错/上鱼 16/12/8 分，全中 +20，满分 100），19:00–23:00 热点 ×1.5，三处 3D 夜钓台与碰撞/可达性门禁、夜钓榜与 Canvas 夜景面板；`hotspotActive`/`applyHotspot` 单测覆盖 19:59/20:00/22:59/23:00、跨零点与向下取整；集成测试 `mg_breakfast` S 档 25 币与重复提交 409，`mg_stall` 基础 20 币、热点时段 30 币且不完成 `q_breakfast`、未知玩法 400；步骤命中/失误与瓦罐汤起罐用 Web Audio 合成音效，结算播放对应摊位语音 | 完成 |
 | F7 `transit` | `server/internal/server/transit.go`、`cruise.go`、`web/src/components/MetroOverlay.vue`、`CruiseOverlay.vue`、`migrations/0002_cruise_alumni.sql` | 集成测试 15 秒内 409 `ride_too_short`、到站完成 `q_metro`；游船 `POST /cruises/rides` 校验码头航线、15 秒内 409、到岸返回下船码头与每日首航 +10 洪城币、重复结算幂等；乘车/乘船播放报站与讲解语音并保留字幕降级 | 完成 |
 | F8 `events` | `server/internal/server/events.go`、`engine.ts`、`EventCalendarPanel.vue`、`web/src/game/events.ts` | `eventWindow`、`nextEventStart`、`formatEventSchedule` 单测；`POST /events/{event_id}/attend` 统一处理喷泉与周末烟花（200/409，flag 活动 400）；城市活动日历面板列出三项活动与倒计时并可带路；周六 20:30 秋水广场周末烟花 3D 粒子、到场奖励与横幅；喷泉预告与升旗观礼语音 | 完成 |
 | F9 `share` | `web/src/share/cards.ts`、`ResidentCardPanel.vue`、`PassportPanel.vue` | `scripts/ui_smoke.py` 下载居民证 PNG 与明信片 PNG 并校验大小；`share_export` 落库 | 完成 |
@@ -153,7 +259,7 @@
 | 语音生成 | `python3 pipeline/make_voice_audio.py` | 24 条 m4a 写入 `web/public/voices/`，共约 516 KB（含 4 条游船讲解）；`/voices/voice_metro_01.m4a` 经网关返回 200 |
 | 单元测试（Go） | `go test ./...` | `internal/server` ok，含居民号 Luhn 与 1,000 序号、房间分配 `TestAssignRoom`、计分、白名单、敏感词、事件时间窗、游客令牌、密码、存档清洗、内容完整性 |
 | 单元测试（Web） | `npm run test -- --run` | 5 个文件 24 项通过（世界数学含旋转碰撞、事件窗口、周末烟花下一次开场与日程文案、分享图辅助、语音 URL 解析、热点时段窗口与倍率取整） |
-| 集成测试 | `make test-integration`（`-race -tags=integration`） | `TestIntegrationFullFlow` 与 `TestPresenceBots` 通过，无数据竞争（约 33 秒）；新增覆盖校服同步、母校打卡、`mg_stall` 奖励与热点倍率、三榜公开/个人排名、游船首航奖励与重复结算、烟花/flag 活动到场规则 |
+| 集成测试 | `make test-integration`（`-race -tags=integration`） | `TestIntegrationFullFlow`、`TestPresenceBots`、`TestIntegrationExtensions`、`TestIntegrationNewContent` 全部通过，无数据竞争；覆盖校服同步、母校打卡、`mg_stall`/`mg_fishing`/`mg_riddle` 奖励与热点倍率、各榜单公开/个人排名、游船首航、烟花/flag 活动、登录存档外观/配饰/位置、软装购买与服务端所有权 |
 | 一条龙校验 | `make verify`（tools 容器） | verify ok：内容校验（ids=132，含 2 处夜市、`mg_stall`、游船、烟花、15 套校服）、OpenAPI 45 路由、gofmt、go vet、go test、web 构建与测试、admin 构建、体积门禁 |
 | 体积门禁 | `scripts/budget-check.mjs` | 加入游船、活动日历、烟花与 15 套校服后：全量 JS gzip 364,772 / 5,242,880；首屏入口 JS gzip 245,930 / 1,572,864；首屏字节（入口 + world manifest）1,051,324 / 3,145,728；首屏请求 3 / 80 |
 | 压测（表 9b 场景，缩短时长） | `make load-api` / `load-auth` / `load-saves` / `load-room` / `load-reconnect` / `load-soak` | API 200 RPS：P99 26.8 ms、0 错误；登录 20 次/秒：P99 487.6 ms、0 错误；存档 100 次/秒：P99 57.2 ms、0 错误；1,000 CCU 60 秒：0 读错误、平均 15.7 个可见同伴、间隔 99.5 ms；2,000 CCU 30 秒：0 读错误、CPU 1.23 核、RSS 188 MB、goroutine 回到 16；重连风暴 300/300 用时 0.31 秒；50 CCU 30 分钟 soak：50/50 在线 1800 秒、0 读错误、间隔均值 99.5 ms、RSS 44 至 47 MB |

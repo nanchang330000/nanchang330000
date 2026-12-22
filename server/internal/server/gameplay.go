@@ -194,6 +194,8 @@ func (s *Server) handlePurchase(c *gin.Context) {
 			owned = contains(state.Inventory.Vehicles, item.ItemID)
 		case "apartment":
 			owned = contains(state.Inventory.Apartments, item.ItemID)
+		case "decor":
+			owned = contains(state.Inventory.Decor, item.ItemID)
 		}
 		if owned {
 			bal, _ := s.walletBalanceTx(ctx, tx, rid)
@@ -214,6 +216,8 @@ func (s *Server) handlePurchase(c *gin.Context) {
 		case "apartment":
 			state.Inventory.Apartments = append(state.Inventory.Apartments, item.ItemID)
 			state.Home.ApartmentID = item.ItemID
+		case "decor":
+			state.Inventory.Decor = append(state.Inventory.Decor, item.ItemID)
 		}
 		newRaw, _ := json.Marshal(state)
 		newRev := revision + 1

@@ -43,6 +43,7 @@ const keys = [
       <div class="row wrap" style="margin-bottom: 12px">
         <button class="btn ghost sm" @click="emit('open-panel', 'shop')">车库与公寓</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'quests')">任务</button>
+        <button class="btn ghost sm" @click="emit('open-panel', 'itinerary')">南昌一日线</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'passport')">十桥护照</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'leaderboard')">排行榜</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'mail')">信箱</button>
@@ -66,6 +67,7 @@ const keys = [
         <label class="check"><input v-model="local.ambient" type="checkbox" @change="apply" /><span>环境声</span></label>
         <label class="check"><input v-model="local.voice" type="checkbox" @change="apply" /><span>方言语音</span></label>
       </div>
+      <p class="hint" style="margin-top: 8px">音乐为程序化江南五声音阶古筝感旋律，环境声为江风、鸟鸣与远处车流；首次点击或按键后开始播放。</p>
       <h3>语音试听（{{ store.content?.voices.length ?? 0 }} 条）</h3>
       <div class="row wrap">
         <select v-model="previewId" class="voice-select">

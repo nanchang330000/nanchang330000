@@ -366,7 +366,7 @@ func TestIntegrationFullFlow(t *testing.T) {
 	// leaderboards: public board without auth, me ranks with session
 	r = env.call(t, anon, "GET", "/api/v1/leaderboards", nil, nil)
 	mustStatus(t, "leaderboards public", r, 200)
-	if r.body["bridges"] == nil || r.body["breakfast"] == nil || r.body["alumni"] == nil {
+	if r.body["bridges"] == nil || r.body["breakfast"] == nil || r.body["fishing"] == nil || r.body["riddle"] == nil || r.body["alumni"] == nil {
 		t.Errorf("leaderboards missing sections: %s", r.raw)
 	}
 	r = env.call(t, a, "GET", "/api/v1/leaderboards", nil, nil)

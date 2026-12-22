@@ -4,8 +4,8 @@ import { useSessionStore } from '../stores/session';
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'open-panel', panel: string): void }>();
 const store = useSessionStore();
-type TabId = 'bridges' | 'breakfast' | 'alumni' | 'league';
-type BoardTab = 'bridges' | 'breakfast' | 'alumni';
+type TabId = 'bridges' | 'breakfast' | 'fishing' | 'riddle' | 'alumni' | 'league';
+type BoardTab = 'bridges' | 'breakfast' | 'fishing' | 'riddle' | 'alumni';
 const tab = ref<TabId>('bridges');
 const loading = ref(false);
 const errorText = ref('');
@@ -13,6 +13,8 @@ const errorText = ref('');
 const tabs: { id: TabId; label: string }[] = [
   { id: 'bridges', label: '十桥打卡榜' },
   { id: 'breakfast', label: '拌粉速度榜' },
+  { id: 'fishing', label: '赣江夜钓榜' },
+  { id: 'riddle', label: '灯谜榜' },
   { id: 'alumni', label: '校友人气榜' },
   { id: 'league', label: '校园联赛' },
 ];
@@ -60,7 +62,7 @@ async function refresh(): Promise<void> {
 
 function unitText(value: number): string {
   if (tab.value === 'bridges') return `${value} / ${data.value?.bridges.total_stamps ?? 0} 枚`;
-  if (tab.value === 'breakfast') return `${value} 分`;
+  if (tab.value === 'breakfast' || tab.value === 'fishing' || tab.value === 'riddle') return `${value} 分`;
   return `${value} 位居民`;
 }
 
@@ -86,8 +88,8 @@ onMounted(refresh);
     <div class="panel card">
       <div class="panel-head">
         <div>
-          <h2>南昌三榜</h2>
-          <div class="sub">十桥打卡 · 拌粉速度 · 校友人气 · 校园联赛 · 按 L 打开</div>
+          <h2>南昌榜单</h2>
+          <div class="sub">十桥打卡 · 拌粉速度 · 赣江夜钓 · 绳金塔灯谜 · 校友人气 · 校园联赛 · 按 L 打开</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -105,6 +107,8 @@ onMounted(refresh);
       <p v-if="tab !== 'league'" class="hint" style="margin-top: 0">
         <template v-if="tab === 'bridges'">按已盖的过江通道印章数排名；同数时先集齐者在前。首版开放 4 枚，公测补齐十桥。</template>
         <template v-else-if="tab === 'breakfast'">按过早摊小游戏单局最高分排名；同分时更早取得成绩者在前。</template>
+        <template v-else-if="tab === 'fishing'">按赣江夜钓小游戏单局最高分排名；同分时更早取得成绩者在前。</template>
+        <template v-else-if="tab === 'riddle'">按绳金塔灯谜会小游戏单局最高分排名；同分时更早取得成绩者在前。</template>
         <template v-else>按当前选择的校服统计各校居民人数；在居民证里切换校服即可为母校加一票。</template>
       </p>
 
@@ -175,7 +179,7 @@ onMounted(refresh);
           <template v-else>
             <b>尚未上榜</b>
             <span class="hint">
-              {{ tab === 'bridges' ? '骑车或驾车通过任意一座过江通道即可盖章。' : tab === 'breakfast' ? '去万寿宫、蛤蟆街或大士院的过早摊玩一局。' : '打开居民证选择一套校服。' }}
+              {{ tab === 'bridges' ? '骑车或驾车通过任意一座过江通道即可盖章。' : tab === 'breakfast' ? '去万寿宫、蛤蟆街或大士院的过早摊玩一局。' : tab === 'fishing' ? '去赣江边的三处夜钓台抛一竿。' : tab === 'riddle' ? '去绳金塔南侧广场的灯谜台猜一局。' : '打开居民证选择一套校服。' }}
             </span>
           </template>
         </template>
@@ -190,7 +194,7 @@ onMounted(refresh);
       <div v-else-if="tab !== 'league' && data && board && board.entries.length === 0" class="lb-empty">
         <b>还没有人上榜</b>
         <span class="hint">
-          {{ tab === 'bridges' ? '去八一大桥、南昌大桥、朝阳大桥或红谷隧道盖下第一枚章。' : tab === 'breakfast' ? '去过早摊做一碗拌粉，抢下榜首。' : '在居民证里选择校服，成为母校的第一位在榜校友。' }}
+          {{ tab === 'bridges' ? '去八一大桥、南昌大桥、朝阳大桥或红谷隧道盖下第一枚章。' : tab === 'breakfast' ? '去过早摊做一碗拌粉，抢下榜首。' : tab === 'fishing' ? '去赣江夜钓台守一竿，抢下榜首。' : tab === 'riddle' ? '去绳金塔灯谜台猜五道洪城灯谜，抢下榜首。' : '在居民证里选择校服，成为母校的第一位在榜校友。' }}
         </span>
       </div>
       <div v-else-if="tab !== 'league' && data && board" class="lb-list">

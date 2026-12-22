@@ -110,7 +110,7 @@ paths:
         '409': {description: conflict}
   /api/v1/leaderboards:
     get:
-      summary: three public leaderboards (bridges, breakfast best score, alumni)
+      summary: public leaderboards (bridges, breakfast, night-fishing and riddle best score, alumni)
       security: [{}, {residentSessionCookie: []}]
       responses:
         '200': {description: ok}

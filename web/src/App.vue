@@ -15,6 +15,9 @@ import ShopPanel from './components/ShopPanel.vue';
 import ApartmentInterior from './components/ApartmentInterior.vue';
 import MinigamePanel from './components/MinigamePanel.vue';
 import StallPanel from './components/StallPanel.vue';
+import FishingPanel from './components/FishingPanel.vue';
+import RiddlePanel from './components/RiddlePanel.vue';
+import ItineraryPanel from './components/ItineraryPanel.vue';
 import LeaderboardPanel from './components/LeaderboardPanel.vue';
 import MobileGuide from './components/MobileGuide.vue';
 import CruiseOverlay from './components/CruiseOverlay.vue';
@@ -30,6 +33,7 @@ import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, nextEventStart } from './game/events';
 import { unlockAudio } from './game/audio';
+import { soundscapeStatus, startSoundscape, stopSoundscape, updateSoundscape } from './game/soundscape';
 
 const store = useSessionStore();
 const canvasEl = ref<HTMLCanvasElement | null>(null);
@@ -81,6 +85,7 @@ const presenceLabel = computed(() => {
     case 'connecting': return '同屏连接中…';
     case 'room_full': return '同屏人数已满';
     case 'banned': return '账号状态异常';
+    case 'replaced': return '已在其他窗口连接';
     case 'disconnected': return '同屏已断开，重连中…';
     default: return store.isLoggedIn ? '同屏未开启' : '登录后可见其他居民';
   }
@@ -124,6 +129,20 @@ function questTarget(questId: string): { x: number; z: number; name: string } | 
   if (questId === 'q_metro') {
     const st = nearest(c.metro.stations.filter((x) => x.rideable), (t) => t.pos);
     return st ? { x: st.pos.x, z: st.pos.z, name: st.name + '站' } : null;
+  }
+  if (questId === 'q_riddle') {
+    const spots = c.riddle_spots ?? [];
+    if (!spots.length) return null;
+    const spot = nearest(spots, (s) => s.pos)!;
+    return { x: spot.pos.x, z: spot.pos.z + 5, name: spot.name };
+  }
+  if (questId === 'q_fishing') {
+    const spots = c.fishing_spots ?? [];
+    if (!spots.length) return null;
+    const spot = nearest(spots, (s) => s.pos)!;
+    const lx = spot.pos.x - Math.sin(spot.yaw ?? 0) * 5;
+    const lz = spot.pos.z - Math.cos(spot.yaw ?? 0) * 5;
+    return { x: lx, z: lz, name: spot.name };
   }
   if (questId === 'q_first_stamp') {
     const lm = c.landmarks.find((l) => l.id === 'lm_tengwangge');
@@ -202,6 +221,23 @@ function checkWebGL2(): boolean {
   } catch { return false; }
 }
 
+let gestureSeen = false;
+function soundOptions(): { music: boolean; ambient: boolean } {
+  const st = store.saveState?.settings;
+  return { music: st?.music !== false, ambient: st?.ambient !== false };
+}
+function syncSoundscape(): void {
+  if (!gestureSeen || !booted.value || mobileBlocked.value || !webglSupported.value) return;
+  const opts = soundOptions();
+  if (opts.music || opts.ambient) startSoundscape(opts);
+  else updateSoundscape(opts);
+}
+function onFirstGesture(): void {
+  if (gestureSeen) return;
+  gestureSeen = true;
+  syncSoundscape();
+}
+
 function openPanel(panel: string, payload?: unknown): void {
   ui.payload = (payload as Record<string, unknown>) ?? null;
   ui.panel = panel;
@@ -220,6 +256,9 @@ watch(() => ui.panel, (p) => {
 
 watch(() => store.saveState?.settings.quality, (q) => {
   if (q && engine.value) engine.value.setQuality(String(q));
+});
+watch(() => [store.saveState?.settings.music, store.saveState?.settings.ambient, booted.value] as const, () => {
+  syncSoundscape();
 });
 
 function onMetroArrived(exit: { x: number; z: number }): void {
@@ -250,7 +289,7 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
   const target = e.target as HTMLElement | null;
   if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
   // minigame and metro handle their own Esc; panels close here
-  if (ui.panel === 'minigame' || ui.panel === 'metro') return;
+  if (ui.panel === 'minigame' || ui.panel === 'fishing' || ui.panel === 'riddle' || ui.panel === 'metro') return;
   closePanel();
 }
 
@@ -370,6 +409,7 @@ async function startEngine(): Promise<void> {
     setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
+    getSoundscape: () => soundscapeStatus(),
   };
   eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
   eng.start();
@@ -389,6 +429,8 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeyDownGlobal);
   window.addEventListener('pagehide', handleUnload);
   window.addEventListener('pointerdown', unlockAudio, { once: true });
+  window.addEventListener('pointerdown', onFirstGesture);
+  window.addEventListener('keydown', onFirstGesture);
   window.addEventListener('resize', onViewportResize);
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   await store.init();
@@ -406,6 +448,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDownGlobal);
   window.removeEventListener('pagehide', handleUnload);
   window.removeEventListener('resize', onViewportResize);
+  window.removeEventListener('pointerdown', onFirstGesture);
+  window.removeEventListener('keydown', onFirstGesture);
+  stopSoundscape();
   if (tickTimer) clearInterval(tickTimer);
   engine.value?.dispose();
   engine.value = null;
@@ -445,6 +490,7 @@ window.addEventListener('beforeunload', handleUnload);
     <PassportPanel v-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
     <ResidentCardPanel v-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
     <LeaderboardPanel v-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
+    <ItineraryPanel v-if="ui.panel === 'itinerary'" @close="closePanel" @waypoint="onCalendarWaypoint" />
     <AuthModal v-if="ui.panel === 'auth'" @close="closePanel" />
   </div>
 
@@ -638,7 +684,7 @@ window.addEventListener('beforeunload', handleUnload);
       <div v-if="ui.panel === 'map'" class="panel-layer">
         <MapPanel :player="ui.minimap" :waypoint="ui.waypoint" @waypoint="onMapWaypoint" @close="closePanel" />
       </div>
-      <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" @guide="(id: string) => guideToQuest(id, true)" />
+      <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" @guide="(id: string) => guideToQuest(id, true)" @open-panel="(p: string) => openPanel(p)" />
       <PassportPanel v-else-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ResidentCardPanel v-else-if="ui.panel === 'resident'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ShopPanel
@@ -654,6 +700,9 @@ window.addEventListener('beforeunload', handleUnload);
       <SettingsPanel v-else-if="ui.panel === 'settings'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
       <StallPanel v-else-if="ui.panel === 'stall'" :stall-name="infoPayload.marketName" :voice-id="infoPayload.marketVoiceId" @close="closePanel" />
+      <FishingPanel v-else-if="ui.panel === 'fishing'" :spot-name="(ui.payload as any)?.spot?.name" :spot-id="(ui.payload as any)?.spot?.id" @close="closePanel" />
+      <RiddlePanel v-else-if="ui.panel === 'riddle'" :spot-name="(ui.payload as any)?.spot?.name" @close="closePanel" />
+      <ItineraryPanel v-else-if="ui.panel === 'itinerary'" @close="closePanel" @waypoint="onCalendarWaypoint" />
       <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MailPanel v-else-if="ui.panel === 'mail'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <SocialPanel v-else-if="ui.panel === 'social'" @close="closePanel" @open-panel="(p) => openPanel(p)" />

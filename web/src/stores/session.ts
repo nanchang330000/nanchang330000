@@ -177,7 +177,7 @@ export const useSessionStore = defineStore('session', {
         tutorial: { step: 'q_downstairs', seen_hints: [] },
         home: { apartment_id: apartments[0] ?? 'apt_1802' },
         inventory: {
-          vehicles, uniforms, apartments,
+          vehicles, uniforms, apartments, decor: [],
           active_vehicle: vehicles[0] ?? 'vh_ebike_shared',
           active_uniform: null,
           accessories: ['pack'],
@@ -460,6 +460,14 @@ export const useSessionStore = defineStore('session', {
         const q = this.localCompleteQuest('q_breakfast');
         if (q) { reward += q.reward; questCompleted = 'q_breakfast'; }
       }
+      if (gameId === 'mg_fishing' && !guest.quests.includes('q_fishing')) {
+        const q = this.localCompleteQuest('q_fishing');
+        if (q) { reward += q.reward; questCompleted = 'q_fishing'; }
+      }
+      if (gameId === 'mg_riddle' && !guest.quests.includes('q_riddle')) {
+        const q = this.localCompleteQuest('q_riddle');
+        if (q) { reward += q.reward; questCompleted = 'q_riddle'; }
+      }
       this.track('minigame_end', {
         game_id: gameId, score, grade, reward: hs.reward, base_reward: base,
         hotspot_applied: hs.applied, round_index_today: roundIndex,
@@ -680,12 +688,15 @@ export const useSessionStore = defineStore('session', {
       }
       const guest = this.guest!;
       const inv = guest.save.inventory;
-      const owned = item.kind === 'vehicle' ? inv.vehicles.includes(itemId) : inv.apartments.includes(itemId);
+      const owned = item.kind === 'vehicle' ? inv.vehicles.includes(itemId)
+        : item.kind === 'apartment' ? inv.apartments.includes(itemId)
+        : (inv.decor ?? []).includes(itemId);
       if (!owned) {
         if (guest.balance < item.price) throw new Error('insufficient_funds');
         guest.balance -= item.price;
         if (item.kind === 'vehicle') { inv.vehicles.push(itemId); inv.active_vehicle = itemId; }
         if (item.kind === 'apartment') { inv.apartments.push(itemId); guest.save.home.apartment_id = itemId; }
+        if (item.kind === 'decor') { inv.decor = [...(inv.decor ?? []), itemId]; }
         this.track('shop_purchase', { item_id: itemId, price: item.price });
       }
       await this.persistGuest();
@@ -694,8 +705,14 @@ export const useSessionStore = defineStore('session', {
 
     guestProgressForMerge(): GuestProgress | undefined {
       if (!this.guest) return undefined;
-      if (this.guest.balance === 0 && this.guest.quests.length === 0 && this.guest.stamps.length === 0 && this.guest.bestScore === 0) return undefined;
-      return { balance: this.guest.balance, quests: this.guest.quests, stamps: this.guest.stamps, best_score: this.guest.bestScore };
+      const guest = this.guest;
+      return {
+        balance: guest.balance, quests: guest.quests, stamps: guest.stamps, best_score: guest.bestScore,
+        game_best: { ...(guest.gameBest ?? {}) },
+        appearance: { ...(guest.save.appearance ?? DEFAULT_APPEARANCE) } as Record<string, string>,
+        accessories: [...(guest.save.inventory.accessories ?? ['pack'])],
+        last_location: guest.save.lastLocation,
+      };
     },
 
     async register(payload: { username: string; password: string; nickname: string; inviteCode: string }): Promise<void> {

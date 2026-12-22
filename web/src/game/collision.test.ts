@@ -142,7 +142,7 @@ describe('prop collision contract', () => {
   const props = propColliders(content);
 
   it('stalls, night markets, docks, station signs and the apartment all have colliders', () => {
-    const minExpected = content.early_stalls.length + content.night_markets.length
+    const minExpected = content.early_stalls.length + content.night_markets.length + (content.fishing_spots?.length ?? 0) + (content.riddle_spots?.length ?? 0)
       + content.cruises!.reduce((n, c) => n + c.docks.length * 2, 0) + content.metro.stations.length + 1;
     expect(props.length).toBeGreaterThanOrEqual(minExpected);
     for (const stall of content.early_stalls) {
@@ -150,6 +150,20 @@ describe('prop collision contract', () => {
     }
     for (const market of content.night_markets) {
       expect(circleOverlaps(market.pos.x + 1.6, market.pos.z, 0.2, props), market.id).toBe(true);
+    }
+    for (const spot of content.fishing_spots ?? []) {
+      expect(circleOverlaps(spot.pos.x, spot.pos.z, 0.2, props), spot.id).toBe(true);
+      const landX = spot.pos.x - Math.sin(spot.yaw) * 4.5;
+      const landZ = spot.pos.z - Math.cos(spot.yaw) * 4.5;
+      const own = props.filter((c) => Math.hypot(c.x - spot.pos.x, c.z - spot.pos.z) < 12);
+      expect(circleOverlaps(landX, landZ, PLAYER_RADIUS, own), `${spot.id} land approach blocked`).toBe(false);
+    }
+    for (const spot of content.riddle_spots ?? []) {
+      expect(circleOverlaps(spot.pos.x, spot.pos.z, 0.2, props), spot.id).toBe(true);
+      const landX = spot.pos.x;
+      const landZ = spot.pos.z + 4.5;
+      const own = props.filter((c) => Math.hypot(c.x - spot.pos.x, c.z - spot.pos.z) < 12);
+      expect(circleOverlaps(landX, landZ, PLAYER_RADIUS, own), `${spot.id} approach blocked`).toBe(false);
     }
     for (const st of content.metro.stations) {
       expect(circleOverlaps(st.pos.x, st.pos.z, 0.1, props), st.id).toBe(true);
@@ -259,6 +273,36 @@ describe('shipped city map collision audit', () => {
       for (const b of allAround(market.pos.x, market.pos.z)) {
         if (obbOverlap(stall, b)) solids.push(`${market.id}: OSM building ${b.id} overlaps night market`);
       }
+    }
+    for (const spot of content.riddle_spots ?? []) {
+      const stand: OBB = { x: spot.pos.x, z: spot.pos.z, w: 4.9, d: 3.1, yaw: spot.yaw };
+      for (const b of allAround(spot.pos.x, spot.pos.z)) {
+        if (obbOverlap(stand, b)) solids.push(`${spot.id}: OSM building ${b.id} overlaps riddle stand`);
+      }
+      const landX = spot.pos.x;
+      const landZ = spot.pos.z + 5;
+      expect(canStand(landX, landZ, manifest), `${spot.id} land not standable`).toBe(true);
+      const blockers: Collider[] = [
+        ...nearTileBuildings(landX, landZ),
+        ...nearbyTrees(landX, landZ),
+        ...nearbyProps(landX, landZ).filter((c) => Math.hypot(c.x - spot.pos.x, c.z - spot.pos.z) > 4),
+      ];
+      expect(circleOverlaps(landX, landZ, PLAYER_RADIUS, blockers), `${spot.id} land approach blocked`).toBe(false);
+    }
+    for (const spot of content.fishing_spots ?? []) {
+      const deck: OBB = { x: spot.pos.x, z: spot.pos.z, w: 3.8, d: 3.0, yaw: spot.yaw };
+      for (const b of allAround(spot.pos.x, spot.pos.z)) {
+        if (obbOverlap(deck, b)) solids.push(`${spot.id}: OSM building ${b.id} overlaps fishing spot`);
+      }
+      const landX = spot.pos.x - Math.sin(spot.yaw) * 5;
+      const landZ = spot.pos.z - Math.cos(spot.yaw) * 5;
+      expect(canStand(landX, landZ, manifest), `${spot.id} land not standable`).toBe(true);
+      const blockers: Collider[] = [
+        ...nearTileBuildings(landX, landZ),
+        ...nearbyTrees(landX, landZ),
+        ...nearbyProps(landX, landZ).filter((c) => !(c.shape === 'box' && c.yaw !== undefined && Math.hypot(c.x - spot.pos.x, c.z - spot.pos.z) < 0.1)),
+      ];
+      expect(circleOverlaps(landX, landZ, PLAYER_RADIUS, blockers), `${spot.id} land approach blocked`).toBe(false);
     }
     expect(solids).toEqual([]);
 

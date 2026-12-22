@@ -40,15 +40,67 @@ func assignRoom(counts map[string]int, names []string, capacity int) (string, bo
 }
 
 type peerState struct {
-	ID       string  `json:"id"`
-	Nickname string  `json:"nickname"`
-	Uniform  *string `json:"uniform"`
-	Vehicle  *string `json:"vehicle"`
-	X        float64 `json:"x"`
-	Y        float64 `json:"y"`
-	Z        float64 `json:"z"`
-	Yaw      float64 `json:"yaw"`
-	Anim     string  `json:"anim"`
+	ID          string            `json:"id"`
+	Nickname    string            `json:"nickname"`
+	Uniform     *string           `json:"uniform"`
+	Vehicle     *string           `json:"vehicle"`
+	Appearance  map[string]string `json:"appearance,omitempty"`
+	Accessories []string          `json:"accessories"`
+	X           float64           `json:"x"`
+	Y           float64           `json:"y"`
+	Z           float64           `json:"z"`
+	Yaw         float64           `json:"yaw"`
+	Anim        string            `json:"anim"`
+}
+
+var peerAppearanceKeys = map[string]struct{}{
+	"skin": {}, "hairStyle": {}, "hairColor": {}, "pants": {},
+	"headShape": {}, "gender": {}, "height": {},
+}
+
+var peerAccessoryIDs = map[string]struct{}{
+	"hat": {}, "glasses": {}, "pack": {}, "mask": {}, "headphones": {}, "scarf": {},
+}
+
+// sanitizePeerAppearance keeps only known appearance slots with short ASCII ids.
+func sanitizePeerAppearance(in map[string]string) map[string]string {
+	out := make(map[string]string, len(peerAppearanceKeys))
+	for k, v := range in {
+		if _, ok := peerAppearanceKeys[k]; !ok || len(v) == 0 || len(v) > 16 {
+			continue
+		}
+		valid := true
+		for _, r := range v {
+			if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') {
+				valid = false
+				break
+			}
+		}
+		if valid {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// sanitizePeerAccessories keeps at most six known accessory ids.
+func sanitizePeerAccessories(in []string) []string {
+	out := make([]string, 0, len(peerAccessoryIDs))
+	seen := make(map[string]struct{}, len(in))
+	for _, id := range in {
+		if _, ok := peerAccessoryIDs[id]; !ok {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+		if len(out) >= len(peerAccessoryIDs) {
+			break
+		}
+	}
+	return out
 }
 
 type presenceClient struct {
@@ -116,6 +168,31 @@ func (h *Hub) subscribeKicks() {
 	defer pubsub.Close()
 	for msg := range pubsub.Channel() {
 		h.KickResident(msg.Payload)
+	}
+}
+
+// replaceResident closes any previous presence connection for the same resident,
+// so a refreshed or second tab cannot linger as a ghost copy of the player.
+func (h *Hub) replaceResident(rid string, except *presenceClient) {
+	h.mu.Lock()
+	var victims []*presenceClient
+	for _, room := range h.rooms {
+		for c := range room {
+			if c.rid == rid && c != except {
+				victims = append(victims, c)
+				delete(room, c)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range victims {
+		c.mu.Lock()
+		if !c.closed {
+			c.closed = true
+			close(c.send)
+		}
+		c.mu.Unlock()
+		c.closeFn(websocket.StatusCode(4002), "replaced")
 	}
 }
 
@@ -268,15 +345,20 @@ func (h *Hub) broadcastPeers() {
 			mx, mz := me.state.X, me.state.Z
 			me.mu.Unlock()
 			list := make([]nearby, 0, 16)
+			seen := make(map[string]struct{}, 16)
 			for _, other := range all {
-				if other == me {
+				if other == me || other.rid == me.rid {
 					continue
 				}
 				other.mu.Lock()
 				peer := other.state
 				other.mu.Unlock()
+				if _, dup := seen[peer.ID]; dup {
+					continue
+				}
 				d := math.Hypot(peer.X-mx, peer.Z-mz)
 				if d <= presenceAOI {
+					seen[peer.ID] = struct{}{}
 					list = append(list, nearby{dist: d, peer: peer})
 				}
 			}
@@ -338,6 +420,7 @@ func (s *Server) handlePresence(c *gin.Context) {
 		return
 	}
 	client.room = roomName
+	s.hub.replaceResident(rid, client)
 	s.hub.mu.Lock()
 	s.hub.rooms[roomName][client] = struct{}{}
 	peerCount := len(s.hub.rooms[roomName]) - 1
@@ -387,14 +470,16 @@ func (s *Server) handlePresence(c *gin.Context) {
 			return
 		}
 		var m struct {
-			T       string  `json:"t"`
-			X       float64 `json:"x"`
-			Y       float64 `json:"y"`
-			Z       float64 `json:"z"`
-			Yaw     float64 `json:"yaw"`
-			Anim    string  `json:"anim"`
-			Vehicle *string `json:"vehicle"`
-			Uniform *string `json:"uniform"`
+			T           string            `json:"t"`
+			X           float64           `json:"x"`
+			Y           float64           `json:"y"`
+			Z           float64           `json:"z"`
+			Yaw         float64           `json:"yaw"`
+			Anim        string            `json:"anim"`
+			Vehicle     *string           `json:"vehicle"`
+			Uniform     *string           `json:"uniform"`
+			Appearance  map[string]string `json:"appearance"`
+			Accessories []string          `json:"accessories"`
 		}
 		if json.Unmarshal(data, &m) != nil || m.T != "state" {
 			continue
@@ -425,6 +510,12 @@ func (s *Server) handlePresence(c *gin.Context) {
 			client.state.Uniform = m.Uniform
 		} else {
 			client.state.Uniform = client.uniform
+		}
+		if m.Appearance != nil {
+			client.state.Appearance = sanitizePeerAppearance(m.Appearance)
+		}
+		if m.Accessories != nil {
+			client.state.Accessories = sanitizePeerAccessories(m.Accessories)
 		}
 		client.hasState = true
 		client.mu.Unlock()

@@ -245,13 +245,13 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
     if (mini) {
       if (p.kind === 'bridge') return 0;
       if (p.kind === 'landmark') return p.major ? 2.9 : 2.1;
-      if (p.kind === 'market' || p.kind === 'cruise' || p.kind === 'street') return 2.2;
+      if (p.kind === 'market' || p.kind === 'cruise' || p.kind === 'fishing' || p.kind === 'riddle' || p.kind === 'street') return 2.2;
       if (p.kind === 'metro') return 1.8;
       return 1.4;
     }
     if (p.kind === 'landmark') return p.major ? 9.5 : 7.2;
     if (p.kind === 'street') return 8.6;
-    if (p.kind === 'market' || p.kind === 'cruise') return 8.2;
+    if (p.kind === 'market' || p.kind === 'cruise' || p.kind === 'fishing' || p.kind === 'riddle') return 8.2;
     if (p.kind === 'bridge') return 7.2;
     if (p.kind === 'metro') return 6.2;
     return 5.4;
@@ -281,7 +281,7 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
         if (it.p.kind === 'street') return filter === 'street' || zoom >= 1.35;
         if (labelPriority(it.p) >= 75) return true;
         if (it.p.major) return true;
-        return zoom >= 1.8 && it.p.kind === 'food';
+        return zoom >= 1.8 && (it.p.kind === 'food' || it.p.kind === 'fishing' || it.p.kind === 'riddle');
       })
       .sort((a, b) => {
         const selA = a.p.id === o.selectedId || a.p.id === o.hoverId ? 1000 : 0;

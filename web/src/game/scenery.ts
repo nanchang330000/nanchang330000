@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
 import { inWater, spanX, spanZ } from './worldMath';
+import { LAWN_TREES } from './greenery';
 
 // Warm palette shared with the HUD stylesheet: paper, ink, lime, jade, coral.
 export const BUILDING_TINTS = [
@@ -190,21 +191,131 @@ export function createWaterLook(): WaterLook {
   return { material, texture: tex };
 }
 
-/** Low-poly street tree: trunk plus two stacked canopies, vertex coloured. */
-export function makeTreeGeometry(): THREE.BufferGeometry {
-  const trunk = new THREE.CylinderGeometry(0.14, 0.2, 1.9, 5);
-  trunk.translate(0, 0.95, 0);
-  const lower = new THREE.IcosahedronGeometry(1.15, 0);
-  lower.scale(1, 0.86, 1);
-  lower.translate(0, 2.85, 0);
-  const upper = new THREE.IcosahedronGeometry(0.82, 0);
-  upper.scale(1, 0.9, 1);
-  upper.translate(0.28, 3.75, -0.18);
-  const parts = [trunk, lower, upper];
-  const colors = [new THREE.Color(0x6d5540), new THREE.Color(0x4f865c), new THREE.Color(0x63a06e)];
-  const merged = mergeColored(parts, colors);
-  parts.forEach((p) => p.dispose());
+function coloredTree(parts: { geo: THREE.BufferGeometry; color: number }[]): THREE.BufferGeometry {
+  const merged = mergeColored(parts.map((p) => p.geo), parts.map((p) => new THREE.Color(p.color)));
+  parts.forEach((p) => p.geo.dispose());
   return merged;
+}
+
+function branchGeo(radius: number, len: number, baseY: number, tilt: number, angle: number): THREE.BufferGeometry {
+  const geo = new THREE.CylinderGeometry(radius * 0.55, radius, len, 5);
+  geo.translate(0, len / 2, 0);
+  geo.rotateZ(tilt);
+  geo.rotateY(angle);
+  geo.translate(0, baseY, 0);
+  return geo;
+}
+
+/** Broad camphor tree: flared trunk, spreading branches and layered rounded canopy. */
+function makeCamphorTree(): THREE.BufferGeometry {
+  const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
+  const trunk = new THREE.CylinderGeometry(0.15, 0.26, 2.6, 7);
+  trunk.translate(0, 1.3, 0);
+  parts.push({ geo: trunk, color: 0x6a5038 });
+  const flare = new THREE.CylinderGeometry(0.25, 0.4, 0.42, 7);
+  flare.translate(0, 0.21, 0);
+  parts.push({ geo: flare, color: 0x5b4531 });
+  for (let i = 0; i < 3; i++) {
+    parts.push({ geo: branchGeo(0.085, 1.45, 1.85, 0.68, i * 2.1 + 0.35), color: 0x614a35 });
+  }
+  const blobs: [number, number, number, number, number, number, number, number][] = [
+    // r, detail, x, y, z, scaleX, scaleY, scaleZ
+    [1.65, 1, 0, 3.65, 0, 1.14, 0.9, 1.06],
+    [1.25, 1, -1.1, 3.35, 0.35, 1.06, 0.86, 1.0],
+    [1.25, 1, 1.02, 3.45, -0.32, 1.08, 0.86, 1.02],
+    [1.12, 0, 0.18, 4.55, -0.12, 1.08, 0.9, 1.02],
+    [1.0, 0, 0.28, 3.15, 1.02, 1.06, 0.86, 1.0],
+    [1.0, 0, -0.35, 3.45, -1.02, 1.05, 0.88, 1.0],
+    [0.78, 0, 0.95, 4.25, 0.55, 1.0, 0.9, 1.0],
+  ];
+  const tones = [0x3f7a4c, 0x4c8b57, 0x468153, 0x5b9b65, 0x54925d, 0x3b7348, 0x6aa873];
+  blobs.forEach(([r, detail, x, y, z, sx, sy, sz], i) => {
+    const geo = new THREE.IcosahedronGeometry(r, detail);
+    geo.scale(sx, sy, sz);
+    geo.translate(x, y, z);
+    parts.push({ geo, color: tones[i] });
+  });
+  return coloredTree(parts);
+}
+
+/** Tall metasequoia: straight trunk with stacked conical foliage tiers. */
+function makeMetasequoiaTree(): THREE.BufferGeometry {
+  const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
+  const trunk = new THREE.CylinderGeometry(0.09, 0.24, 5.4, 6);
+  trunk.translate(0, 2.7, 0);
+  parts.push({ geo: trunk, color: 0x6b533d });
+  const flare = new THREE.CylinderGeometry(0.22, 0.34, 0.38, 6);
+  flare.translate(0, 0.19, 0);
+  parts.push({ geo: flare, color: 0x5b4633 });
+  const tiers: [number, number, number, number, number][] = [
+    // radius, height, y centre, offset x, color
+    [1.38, 1.7, 2.35, 0.02, 0x356b46],
+    [1.16, 1.65, 3.25, -0.03, 0x3e7a4f],
+    [0.94, 1.55, 4.1, 0.03, 0x4a8758],
+    [0.72, 1.48, 4.9, -0.02, 0x589662],
+    [0.48, 1.3, 5.65, 0.01, 0x6aa673],
+  ];
+  tiers.forEach(([r, h, y, ox, color], i) => {
+    const geo = new THREE.ConeGeometry(r, h, 8);
+    geo.rotateY(i * 0.4);
+    geo.translate(ox, y, i % 2 ? 0.04 : -0.04);
+    parts.push({ geo, color });
+  });
+  // drooping lower boughs for a fuller silhouette
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI * 0.5 + 0.5;
+    const bough = new THREE.ConeGeometry(0.34, 0.9, 5);
+    bough.rotateZ(Math.PI * 0.5);
+    bough.rotateY(a);
+    bough.translate(Math.cos(a) * 0.9, 2.25 - (i % 2) * 0.12, Math.sin(a) * 0.9);
+    parts.push({ geo: bough, color: 0x336743 });
+  }
+  return coloredTree(parts);
+}
+
+/** Rounded osmanthus: dense canopy dotted with fragrant golden blossom clusters. */
+function makeOsmanthusTree(): THREE.BufferGeometry {
+  const parts: { geo: THREE.BufferGeometry; color: number }[] = [];
+  const trunk = new THREE.CylinderGeometry(0.13, 0.23, 1.95, 6);
+  trunk.translate(0, 0.98, 0);
+  parts.push({ geo: trunk, color: 0x66503b });
+  const flare = new THREE.CylinderGeometry(0.22, 0.34, 0.38, 6);
+  flare.translate(0, 0.19, 0);
+  parts.push({ geo: flare, color: 0x57432f });
+  for (let i = 0; i < 3; i++) {
+    parts.push({ geo: branchGeo(0.07, 1.05, 1.45, 0.6, i * 2.0 + 0.8), color: 0x5e4835 });
+  }
+  const blobs: [number, number, number, number, number, number, number, number][] = [
+    [1.5, 1, 0, 3.0, 0, 1.12, 0.94, 1.08],
+    [1.12, 1, -0.95, 2.72, 0.26, 1.04, 0.88, 1.0],
+    [1.05, 0, 0.92, 2.82, -0.24, 1.06, 0.88, 1.02],
+    [0.95, 0, 0.14, 3.82, -0.08, 1.05, 0.9, 1.02],
+    [0.85, 0, 0.2, 2.62, 0.92, 1.05, 0.86, 1.0],
+  ];
+  const tones = [0x3e7a4a, 0x4c8a56, 0x468153, 0x5c9a65, 0x4a8753];
+  blobs.forEach(([r, detail, x, y, z, sx, sy, sz], i) => {
+    const geo = new THREE.IcosahedronGeometry(r, detail);
+    geo.scale(sx, sy, sz);
+    geo.translate(x, y, z);
+    parts.push({ geo, color: tones[i] });
+  });
+  const blossoms: [number, number, number][] = [
+    [0.55, 3.35, 1.18], [-0.62, 3.12, 1.0], [1.1, 3.22, 0.35], [-1.15, 2.95, 0.35],
+    [0.45, 4.15, 0.85], [-0.35, 4.32, 0.42], [0.98, 3.85, -0.55], [-0.85, 3.55, -0.72],
+    [0.15, 3.5, -1.15], [0.35, 2.75, 1.25], [-0.25, 3.88, -0.95], [1.35, 2.9, -0.12],
+  ];
+  blossoms.forEach(([x, y, z], i) => {
+    const geo = new THREE.IcosahedronGeometry(0.115, 0);
+    geo.scale(1.15, 0.95, 1.15);
+    geo.translate(x, y, z);
+    parts.push({ geo, color: i % 3 === 0 ? 0xffdb7a : 0xf0be4c });
+  });
+  return coloredTree(parts);
+}
+
+/** Street and park trees: camphor, metasequoia and osmanthus, vertex coloured. */
+export function makeTreeGeometries(): THREE.BufferGeometry[] {
+  return [makeCamphorTree(), makeMetasequoiaTree(), makeOsmanthusTree()];
 }
 
 function mergeColored(geos: THREE.BufferGeometry[], colors: THREE.Color[]): THREE.BufferGeometry {
@@ -246,7 +357,7 @@ function mergeColored(geos: THREE.BufferGeometry[], colors: THREE.Color[]): THRE
   return out;
 }
 
-export interface TreeSpot { x: number; z: number; s: number; r: number }
+export interface TreeSpot { x: number; z: number; s: number; r: number; v?: number }
 
 /**
  * Scatter street trees along OSM roads, bucketed by 800 m tile, skipping
@@ -292,10 +403,26 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
         let list = out.get(key);
         if (!list) { list = []; out.set(key, list); }
         if (list.length >= 110) continue;
-        list.push({ x: Math.round(cx * 10) / 10, z: Math.round(cz * 10) / 10, s: 0.75 + h01(seq * 13) * 0.55, r: h01(seq * 17) * Math.PI * 2 });
+        list.push({
+          x: Math.round(cx * 10) / 10, z: Math.round(cz * 10) / 10,
+          s: 0.75 + h01(seq * 13) * 0.55, r: h01(seq * 17) * Math.PI * 2,
+          v: Math.floor(h01(seq * 19) * 3) % 3,
+        });
       }
       acc = (acc + len) % spacing;
     }
+  }
+  for (const spot of LAWN_TREES) {
+    if (spot.x < 6 || spot.z < 6 || spot.x > maxX - 6 || spot.z > maxZ - 6) continue;
+    if (inWater(spot.x, spot.z, manifest)) continue;
+    const col = Math.min(cols - 1, Math.max(0, Math.floor(spot.x / tile)));
+    const row = Math.min(rows - 1, Math.max(0, Math.floor(spot.z / tile)));
+    const key = `t_${col}_${row}`;
+    const list = out.get(key) ?? [];
+    if (list.length >= 130) continue;
+    if (list.some((t) => Math.hypot(t.x - spot.x, t.z - spot.z) < 2.4)) continue;
+    list.push({ x: spot.x, z: spot.z, s: spot.s, r: spot.r, v: spot.v });
+    out.set(key, list);
   }
   return out;
 }
