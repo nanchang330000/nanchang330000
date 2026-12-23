@@ -1237,7 +1237,8 @@ export class Engine {
 
   private async loadLanduse(): Promise<void> {
     try {
-      const resp = await fetch(`${import.meta.env.BASE_URL}world/landuse.json`, { cache: 'force-cache' });
+      const wv = encodeURIComponent(this.manifest.world_version || 'dev');
+      const resp = await fetch(`${import.meta.env.BASE_URL}world/landuse.json?v=${wv}`, { cache: 'force-cache' });
       if (!resp.ok || this.disposed) return;
       const doc = (await resp.json()) as LanduseDoc;
       if (this.disposed || !doc.areas || !doc.paths) return;
@@ -1724,9 +1725,10 @@ export class Engine {
     if (!info) return;
     this.loadingTiles.add(key);
     try {
+      const wv = encodeURIComponent(this.manifest.world_version || 'dev');
       const [res, glbRes] = await Promise.all([
-        fetch(`${import.meta.env.BASE_URL}world/${info.file}`, { cache: 'force-cache' }),
-        info.glb ? fetch(`${import.meta.env.BASE_URL}world/${info.glb}`, { cache: 'force-cache' }) : Promise.resolve(null),
+        fetch(`${import.meta.env.BASE_URL}world/${info.file}?v=${wv}`, { cache: 'force-cache' }),
+        info.glb ? fetch(`${import.meta.env.BASE_URL}world/${info.glb}?v=${wv}`, { cache: 'force-cache' }) : Promise.resolve(null),
       ]);
       if (!res.ok) throw new Error('tile ' + key);
       const doc = (await res.json()) as TileDoc;

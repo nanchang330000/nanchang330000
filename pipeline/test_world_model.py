@@ -495,6 +495,31 @@ class ContractGuardrailTests(unittest.TestCase):
         self.assertGreaterEqual(len(ring), 3)
         self.assertLessEqual(len(ring), wm.MAX_FOOT_VERTS)
 
+    def test_gable_ridge_cap_follows_ridge_axis(self):
+        for bw, bd in ((20.0, 8.0), (8.0, 20.0)):
+            mesh = glb_writer._Mesh()
+            b = {"x": 0.0, "z": 0.0, "w": bw, "d": bd, "h": 12.0, "yaw": 0.0}
+            glb_writer._emit_gable_roof(mesh, b, 9.5, 12.0, (0.2, 0.2, 0.2), (0.8, 0.8, 0.8))
+            xs = [mesh.s_pos[i] for i in range(0, len(mesh.s_pos), 3) if mesh.s_pos[i + 1] > 11.8]
+            zs = [mesh.s_pos[i + 2] for i in range(0, len(mesh.s_pos), 3) if mesh.s_pos[i + 1] > 11.8]
+            span_x = max(xs) - min(xs)
+            span_z = max(zs) - min(zs)
+            if bw >= bd:
+                self.assertGreater(span_x, 20.0)
+                self.assertLess(span_z, 1.0)
+            else:
+                self.assertGreater(span_z, 20.0)
+                self.assertLess(span_x, 1.0)
+
+    def test_box_normals_face_outward_when_rotated_pi(self):
+        mesh = glb_writer._Mesh()
+        mesh.box(0.0, 0.0, 0.0, 4.0, 2.0, 6.0, math.pi, (0.5, 0.5, 0.5))
+        for i in range(0, len(mesh.s_pos), 3):
+            px, py, pz = mesh.s_pos[i], mesh.s_pos[i + 1], mesh.s_pos[i + 2]
+            nx, ny, nz = mesh.s_nor[i], mesh.s_nor[i + 1], mesh.s_nor[i + 2]
+            dot = px * nx + (py - 1.0) * ny + pz * nz
+            self.assertGreater(dot, 0.0, f"inward normal at ({px},{py},{pz}) -> ({nx},{ny},{nz})")
+
 
 if __name__ == "__main__":
     unittest.main()

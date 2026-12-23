@@ -459,11 +459,11 @@ class _Mesh:
 
         y1 = y0 + sy
         top = top_color or _shade_lin(color, 1.08)
-        # sides with hints pointing outward
-        self.quad(w(-hx, y0, hz), w(hx, y0, hz), w(hx, y1, hz), w(-hx, y1, hz), color, (0, 0, 1))
-        self.quad(w(hx, y0, -hz), w(-hx, y0, -hz), w(-hx, y1, -hz), w(hx, y1, -hz), color, (0, 0, -1))
-        self.quad(w(hx, y0, hz), w(hx, y0, -hz), w(hx, y1, -hz), w(hx, y1, hz), color, (1, 0, 0))
-        self.quad(w(-hx, y0, -hz), w(-hx, y0, hz), w(-hx, y1, hz), w(-hx, y1, -hz), color, (-1, 0, 0))
+        # Rotate outward normal hints with the box so winding stays outward at any yaw.
+        self.quad(w(-hx, y0, hz), w(hx, y0, hz), w(hx, y1, hz), w(-hx, y1, hz), color, (s, 0, c))
+        self.quad(w(hx, y0, -hz), w(-hx, y0, -hz), w(-hx, y1, -hz), w(hx, y1, -hz), color, (-s, 0, -c))
+        self.quad(w(hx, y0, hz), w(hx, y0, -hz), w(hx, y1, -hz), w(hx, y1, hz), color, (c, 0, -s))
+        self.quad(w(-hx, y0, -hz), w(-hx, y0, hz), w(-hx, y1, hz), w(-hx, y1, -hz), color, (-c, 0, s))
         self.quad(w(-hx, y1, -hz), w(-hx, y1, hz), w(hx, y1, hz), w(hx, y1, -hz), top, (0, 1, 0))
 
     def prism(self, cx: float, y0: float, cz: float, radius: float, height: float,
@@ -637,6 +637,12 @@ def _obb_transform(b: dict):
 def _emit_gable_roof(mesh: _Mesh, b: dict, eave_y: float, ridge_y: float, roof_color, gable_color) -> None:
     w = _obb_transform(b)
     bw, bd = b["w"], b["d"]
+    yaw = b.get("yaw", 0.0)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+
+    def nrot(lx: float, ly: float, lz: float) -> tuple[float, float, float]:
+        return (lx * cy + lz * sy, ly, -lx * sy + lz * cy)
+
     along_x = bw >= bd
     half_along = (bw if along_x else bd) / 2.0 + 0.45
     half_cross = (bd if along_x else bw) / 2.0 + 0.45
@@ -652,18 +658,18 @@ def _emit_gable_roof(mesh: _Mesh, b: dict, eave_y: float, ridge_y: float, roof_c
     D = p(half_along, eave_y, -half_cross)
     R0 = p(-half_along, ridge_y, 0.0)
     R1 = p(half_along, ridge_y, 0.0)
-    n_cross = (0, 0.9, -1) if along_x else (-1, 0.9, 0)
-    n_cross2 = (0, 0.9, 1) if along_x else (1, 0.9, 0)
+    n_cross = nrot(0, 0.9, -1) if along_x else nrot(-1, 0.9, 0)
+    n_cross2 = nrot(0, 0.9, 1) if along_x else nrot(1, 0.9, 0)
     mesh.quad(A, D, R1, R0, roof_color, n_cross)
     mesh.quad(C, B, R0, R1, roof_color, n_cross2)
-    end0 = (-1, 0, 0) if along_x else (0, 0, -1)
-    end1 = (1, 0, 0) if along_x else (0, 0, 1)
+    end0 = nrot(-1, 0, 0) if along_x else nrot(0, 0, -1)
+    end1 = nrot(1, 0, 0) if along_x else nrot(0, 0, 1)
     mesh.tri(A, B, R0, gable_color, end0)
     mesh.tri(D, C, R1, gable_color, end1)
-    # ridge cap
+    # Ridge cap runs parallel to the ridge (along bw when along_x, else along bd).
     mesh.box((R0[0] + R1[0]) / 2, ridge_y - 0.12, (R0[2] + R1[2]) / 2,
-             0.35 if along_x else (bw + 0.9), 0.22, (bd + 0.9) if along_x else 0.35,
-             b.get("yaw", 0.0), _shade_lin(roof_color, 0.72))
+             (bw + 0.9) if along_x else 0.35, 0.22, 0.35 if along_x else (bd + 0.9),
+             yaw, _shade_lin(roof_color, 0.72))
 
 
 def _emit_hip_roof(mesh: _Mesh, ring, b: dict, eave_y: float, ridge_y: float, roof_color) -> None:
@@ -852,12 +858,18 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         return
 
     if roof == "gable":
-        roof_h = max(1.6, min(5.5, 0.34 * h))
+        cross = min(float(b["w"]), float(b["d"]))
+        roof_h = max(1.4, min(3.4, 0.22 * h, cross * 0.36))
         eave_y = h - roof_h
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
         idx = int(seed * 4) % 4
         roof_col = lin((58, 112, 88)) if style == "heritage" else lin(ROOF_TILE_COLORS[idx])
-        _emit_gable_roof(mesh, b, eave_y, h, roof_col, wall_color)
+        fill_ratio = abs(wm.signed_area(ring)) / max(0.1, float(b["w"]) * float(b["d"]))
+        # Fall back to a polygon-following hip roof when the footprint is skewed or non-rectangular.
+        if fill_ratio < 0.88 or len(ring) > 4:
+            _emit_hip_roof(mesh, ring, b, eave_y, h, roof_col)
+        else:
+            _emit_gable_roof(mesh, b, eave_y, h, roof_col, wall_color)
         _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
         return
     if roof == "hip":
