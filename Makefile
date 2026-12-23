@@ -3,7 +3,7 @@ COMPOSE := docker compose -f deploy/compose.yaml
 TEST_COMPOSE := docker compose -f deploy/compose.test.yaml
 TOOLS := $(COMPOSE) --profile tools run --rm -T tools
 
-.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content verify-models verify-world budget-check world blender-models images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
+.PHONY: help env up down reset dev logs smoke smoke-api ui-smoke test test-integration lint api verify verify-content verify-models verify-world verify-pwa budget-check world blender-models images deploy backup e2e e2e-3d load-mvp load-build load-api load-auth load-saves load-room load-soak load-reconnect load-static launch-publish images-oldbird deploy-oldbird
 
 help:
 	@echo "网上南昌 · 常用命令"
