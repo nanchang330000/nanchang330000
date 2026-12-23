@@ -1,3 +1,5 @@
+> **已归档（2026-12-23）**：本路线图记录 v2.0 视觉追赶阶段的快照（当时基线 `b500eab`），后续改动与当前发布状态见 [CHANGELOG-v2.md](../CHANGELOG-v2.md)。
+
 # 视觉与体验追赶路线图（对比「柳州 ONLINE」）
 
 本文件记录对标参考视频「柳州 ONLINE」的已落地基线与后续待办清单，方便中断后在新会话直接恢复推进。
@@ -10,18 +12,18 @@
 - 宣传片现状：`promo/output/nanchang-v1-promo.mp4` 仍为 `2026-12-22 09:21` 旧版画面
 
 已完成并验证项：
-- [x] `P0-1` 建筑夜景自发光亮窗 PNG 图集（[pipeline/glb_writer.py](../pipeline/glb_writer.py)、[pipeline/test_world_model.py](../pipeline/test_world_model.py)）
-- [x] `P0-2` 日/黄昏/夜预设、原位天空色更新、西山梅岭低模远景山体与阴影锚点量化（[web/src/game/atmosphere.ts](../web/src/game/atmosphere.ts)、[web/src/game/atmosphere.test.ts](../web/src/game/atmosphere.test.ts)）
+- [x] `P0-1` 建筑夜景自发光亮窗 PNG 图集（[pipeline/glb_writer.py](../../pipeline/glb_writer.py)、[pipeline/test_world_model.py](../../pipeline/test_world_model.py)）
+- [x] `P0-2` 日/黄昏/夜预设、原位天空色更新、西山梅岭低模远景山体与阴影锚点量化（[web/src/game/atmosphere.ts](../../web/src/game/atmosphere.ts)、[web/src/game/atmosphere.test.ts](../../web/src/game/atmosphere.test.ts)）
 - [x] `P0-3` 按需动态加载的 Bloom 后处理 `postFx.ts`（`4.54 kB` gzip，非低画质且黄昏/夜晚启用）
-- [x] `P0-4` 保留 12 处 Blender 地标 PBR 材质并由 `scene.environmentIntensity` 统一控光（[web/src/game/landmarkModels.ts](../web/src/game/landmarkModels.ts)）
+- [x] `P0-4` 保留 12 处 Blender 地标 PBR 材质并由 `scene.environmentIntensity` 统一控光（[web/src/game/landmarkModels.ts](../../web/src/game/landmarkModels.ts)）
 - [x] `P0-5` 跟随玩家的 `PCFSoftShadowMap`（1024×1024，±75 m，低画质与夜晚关闭）
-- [x] `P0-6` 青石都市与贴岸绿带分区底图（[web/src/game/scenery.ts](../web/src/game/scenery.ts)）
-- [x] `P0-7` 三座大桥夜间 LED 灯带与桥面/索塔夜间调色（[web/src/game/bridges.ts](../web/src/game/bridges.ts)）
+- [x] `P0-6` 青石都市与贴岸绿带分区底图（[web/src/game/scenery.ts](../../web/src/game/scenery.ts)）
+- [x] `P0-7` 三座大桥夜间 LED 灯带与桥面/索塔夜间调色（[web/src/game/bridges.ts](../../web/src/game/bridges.ts)）
 - [x] `P0-8` 五处核心地标暖金低仰角无阴影泛光（滕王阁 3 盏、绳金塔、绿地 303、八一广场、万寿宫）
-- [x] `P0-9` `1280px` 宽下隐藏 `.hud-keybar` 消除底栏「地图」按钮遮挡（[web/src/style.css](../web/src/style.css)）
-- [x] `P1-1` 主干道与三座跨江大桥确定性 NPC 双向车流（最多 92 辆，5 个 `InstancedMesh`，[web/src/game/traffic.ts](../web/src/game/traffic.ts)）
-- [x] `P1-2` 玩家载具渐隐透明车头灯锥、暖白 `SpotLight` 与红色尾灯（[web/src/game/engine.ts](../web/src/game/engine.ts)）
-- [x] `P1-3` `K` 键切换第一/第三人称视角与设置面板 `timeOfDay` 三档选择（[web/src/App.vue](../web/src/App.vue)、[web/src/components/SettingsPanel.vue](../web/src/components/SettingsPanel.vue)）
+- [x] `P0-9` `1280px` 宽下隐藏 `.hud-keybar` 消除底栏「地图」按钮遮挡（[web/src/style.css](../../web/src/style.css)）
+- [x] `P1-1` 主干道与三座跨江大桥确定性 NPC 双向车流（最多 92 辆，5 个 `InstancedMesh`，[web/src/game/traffic.ts](../../web/src/game/traffic.ts)）
+- [x] `P1-2` 玩家载具渐隐透明车头灯锥、暖白 `SpotLight` 与红色尾灯（[web/src/game/engine.ts](../../web/src/game/engine.ts)）
+- [x] `P1-3` `K` 键切换第一/第三人称视角与设置面板 `timeOfDay` 三档选择（[web/src/App.vue](../../web/src/App.vue)、[web/src/components/SettingsPanel.vue](../../web/src/components/SettingsPanel.vue)）
 
 ---
 
