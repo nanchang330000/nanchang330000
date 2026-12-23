@@ -358,7 +358,7 @@ function buildSiteLamp(p: SiteProp, mats: Record<string, THREE.Material>, glowMa
     add(new THREE.BoxGeometry(0.26, 0.06, 0.26), mats.gold, sx, 4.2, 0);
     const spr = new THREE.Sprite(glowMat);
     spr.position.set(sx, 3.98, 0);
-    spr.scale.set(2.6, 2.6, 1);
+    spr.scale.set(1.5, 1.5, 1);
     g.add(spr);
   }
   g.position.set(p.x, 0, p.z);
@@ -390,14 +390,26 @@ export function buildApartmentSite(spawn: { x: number; z: number; yaw: number })
   tower.group.position.set(spawn.x - 6, 0, spawn.z + 14);
   site.add(tower.group);
 
-  // paved forecourt between the tower and the street
+  // paved forecourt between the tower and the street, framed with stone kerbs
   const paveTex = pavingTexture();
   paveTex.repeat.set(38 / 6, 30 / 6);
   const paveMat = new THREE.MeshLambertMaterial({ map: paveTex });
   const plaza = new THREE.Mesh(new THREE.PlaneGeometry(38, 30), paveMat);
   plaza.rotation.x = -Math.PI / 2;
   plaza.position.set(spawn.x - 2, 0.012, spawn.z - 7);
+  plaza.receiveShadow = true;
   site.add(plaza);
+  const kerbMat = new THREE.MeshLambertMaterial({ color: 0xbcb29e });
+  const addKerb = (w: number, d: number, x: number, z: number): void => {
+    const k = new THREE.Mesh(new THREE.BoxGeometry(w, 0.09, d), kerbMat);
+    k.position.set(x, 0.025, z);
+    k.receiveShadow = true;
+    k.castShadow = true;
+    site.add(k);
+  };
+  addKerb(38.84, 0.42, spawn.x - 2, spawn.z - 22.21);
+  addKerb(0.42, 30.0, spawn.x - 21.21, spawn.z - 7);
+  addKerb(0.42, 30.0, spawn.x + 17.21, spawn.z - 7);
 
   const mats: Record<string, THREE.Material> = {
     stone: new THREE.MeshLambertMaterial({ color: 0xc9bea9 }),
@@ -414,7 +426,7 @@ export function buildApartmentSite(spawn: { x: number; z: number; yaw: number })
   };
   const glowTex = createLampGlowTexture();
   const glowMat = new THREE.SpriteMaterial({
-    map: glowTex, color: 0xffd58a, transparent: true, opacity: 0.85,
+    map: glowTex, color: 0xffd58a, transparent: true, opacity: 0.62,
     depthWrite: false, blending: THREE.AdditiveBlending,
   });
 

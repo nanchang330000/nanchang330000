@@ -1525,19 +1525,29 @@ function buildClassicInterior(floor: number, decor: string[] = []): InteriorMode
   shadeGlow.position.set(-3.3, 1.5, 0.9);
   group.add(shadeGlow);
 
-  // corner plant near the window
-  cyl(0.24, 0.19, 0.46, 0xb5673f, -3.55, 0.23, -2.75, 12);
-  cyl(0.055, 0.07, 1.05, 0x6b4c33, -3.55, 0.92, -2.75, 8);
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + 0.4;
-    const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), mat(i % 2 ? 0x4f865c : 0x5f9a6c));
-    geometries.push(leaf.geometry);
-    leaf.scale.set(0.45, 1.1, 0.9);
-    leaf.position.set(-3.55 + Math.cos(a) * 0.26, 1.52 + (i % 3) * 0.12, -2.75 + Math.sin(a) * 0.26);
-    leaf.rotation.z = Math.cos(a) * 0.5;
-    leaf.rotation.x = Math.sin(a) * 0.4;
-    group.add(leaf);
-  }
+  // corner plant near the window: terracotta pot, soil rim and layered leaf sprays
+  cyl(0.24, 0.19, 0.46, 0xb5673f, -3.55, 0.23, -2.75, 14);
+  cyl(0.255, 0.245, 0.055, 0xa25a34, -3.55, 0.46, -2.75, 14);
+  cyl(0.215, 0.215, 0.03, 0x4b3b2d, -3.55, 0.45, -2.75, 12);
+  cyl(0.05, 0.068, 1.05, 0x6b4c33, -3.55, 0.94, -2.75, 8);
+  const foliageTones = [0x3d7348, 0x4c8758, 0x5d9d68, 0x6bae72];
+  const crownNodes: [number, number, number, number][] = [
+    [0, 1.72, 0, 0.36],
+    [-0.26, 1.56, 0.12, 0.28],
+    [0.24, 1.6, -0.14, 0.28],
+    [0.08, 1.52, 0.24, 0.25],
+    [-0.14, 1.62, -0.22, 0.26],
+    [0.18, 1.84, 0.12, 0.22],
+    [-0.16, 1.8, -0.08, 0.23],
+  ];
+  crownNodes.forEach(([ox, oy, oz, r], i) => {
+    const cluster = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat(foliageTones[i % foliageTones.length]));
+    geometries.push(cluster.geometry);
+    cluster.scale.set(1.08, 0.84, 1.04);
+    cluster.position.set(-3.55 + ox, oy, -2.75 + oz);
+    cluster.rotation.y = i * 1.1;
+    group.add(cluster);
+  });
 
   appendDecor(group, geometries, materials, textures, mat, decor, 'classic');
 

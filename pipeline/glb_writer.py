@@ -39,10 +39,10 @@ STYLE_FLOOR_H = {
     "industrial": 5.0, "heritage": 4.6, "shopfront": 4.2,
 }
 WALL_BASE = {
-    "oldtown": (228, 216, 196), "stucco": (222, 220, 212), "residential": (218, 205, 184),
-    "highrise": (205, 187, 160), "glass": (88, 132, 158), "office_stone": (196, 186, 166),
-    "brick": (150, 92, 72), "public": (208, 198, 178), "industrial": (150, 158, 156),
-    "heritage": (150, 52, 40),
+    "oldtown": (228, 214, 192), "stucco": (220, 218, 210), "residential": (214, 200, 180),
+    "highrise": (194, 182, 164), "glass": (74, 108, 136), "office_stone": (182, 176, 166),
+    "brick": (142, 82, 62), "public": (204, 196, 180), "industrial": (136, 146, 150),
+    "heritage": (146, 48, 36),
 }
 ROOF_TILE_COLORS = [(74, 80, 86), (112, 68, 56), (72, 96, 112), (92, 94, 98)]
 
@@ -248,14 +248,16 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                     img.rect(x0 + 8, ly, x0 + cw - 8, ly + 1, (214, 176, 104))
         return
 
-    # generic punched-window facade
+    # generic punched-window facade with subtle floor-slab AO shadow bands
     for f in range(FLOORS_PER_CELL):
         y0 = oy + f * fh
-        slab = _shade(wall, 0.82)
+        slab = _shade(wall, 0.8)
+        img.rect(ox, y0, ox + CELL_PX, y0 + 3, _shade(wall, 0.86))
+        img.rect(ox, y0 + 3, ox + CELL_PX, y0 + 5, _shade(wall, 0.93))
         img.rect(ox, y0 + fh - 5, ox + CELL_PX, y0 + fh, slab)
-        img.rect(ox, y0 + fh - 7, ox + CELL_PX, y0 + fh - 5, _shade(wall, 1.12))
+        img.rect(ox, y0 + fh - 7, ox + CELL_PX, y0 + fh - 5, _shade(wall, 1.1))
         if cell in ("oldtown", "stucco"):
-            img.rect(ox, y0, ox + CELL_PX, y0 + 2, _shade(wall, 0.86))
+            img.rect(ox, y0, ox + CELL_PX, y0 + 2, _shade(wall, 0.82))
         for b in range(BAYS_PER_CELL):
             x0 = ox + b * cw
             r = _cell_rng(cell, bay=b, ix=0, iy=f)

@@ -1162,16 +1162,16 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
             swUv.push(0, s0 / 3, 0.04, s0 / 3, 0, s1 / 3, 0.04, s1 / 3);
             if (side > 0) swIdx.push(oa, oa + 2, oa + 1, oa + 1, oa + 2, oa + 3);
             else swIdx.push(oa, oa + 1, oa + 2, oa + 1, oa + 3, oa + 2);
-            // raised kerb top face
-            pushFramedQuad(kerbPos, kerbIdx, f1, f2, kLow, kHigh, 0.12);
+            // raised kerb top face (12 mm proud of sidewalk to avoid distant z-fighting)
+            pushFramedQuad(kerbPos, kerbIdx, f1, f2, kLow, kHigh, 0.13);
             // road-facing vertical kerb face (wound outward toward the carriageway)
             const a = kerbPos.length / 3;
             const lat = side * kIn;
             kerbPos.push(
               f1.x + f1.nx * lat, 0.02, f1.z + f1.nz * lat,
-              f1.x + f1.nx * lat, 0.12, f1.z + f1.nz * lat,
+              f1.x + f1.nx * lat, 0.13, f1.z + f1.nz * lat,
               f2.x + f2.nx * lat, 0.02, f2.z + f2.nz * lat,
-              f2.x + f2.nx * lat, 0.12, f2.z + f2.nz * lat,
+              f2.x + f2.nx * lat, 0.13, f2.z + f2.nz * lat,
             );
             if (side > 0) kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
             else kerbIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
@@ -1315,23 +1315,30 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   swGeo.setIndex(swIdx);
   swGeo.computeVertexNormals();
   const hasCanvas = typeof document !== 'undefined';
-  const sidewalk = new THREE.Mesh(swGeo, new THREE.MeshLambertMaterial({
+  const sidewalk = new THREE.Mesh(swGeo, new THREE.MeshStandardMaterial({
     color: hasCanvas ? 0xffffff : 0xd2c9b8,
     map: hasCanvas ? createSidewalkTexture() : null,
+    roughness: 0.9,
+    metalness: 0.02,
+    envMapIntensity: 0.24,
   }));
   const kerbGeo = new THREE.BufferGeometry();
   kerbGeo.setAttribute('position', new THREE.Float32BufferAttribute(kerbPos, 3));
   kerbGeo.setIndex(kerbIdx);
   kerbGeo.computeVertexNormals();
-  const curbs = new THREE.Mesh(kerbGeo, new THREE.MeshLambertMaterial({
+  const curbs = new THREE.Mesh(kerbGeo, new THREE.MeshStandardMaterial({
     color: 0xc6bca8, side: THREE.DoubleSide,
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 0.22,
   }));
   const mkGeo = new THREE.BufferGeometry();
   mkGeo.setAttribute('position', new THREE.Float32BufferAttribute(mark.pos, 3));
   mkGeo.setAttribute('color', new THREE.Float32BufferAttribute(mark.col, 3));
   mkGeo.setIndex(mark.idx);
-  const markings = new THREE.Mesh(mkGeo, new THREE.MeshBasicMaterial({
-    vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false,
+  mkGeo.computeVertexNormals();
+  const markings = new THREE.Mesh(mkGeo, new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false,
     polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
   }));
   sidewalk.matrixAutoUpdate = false;
