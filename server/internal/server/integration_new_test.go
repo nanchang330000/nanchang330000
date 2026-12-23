@@ -70,8 +70,8 @@ func TestIntegrationNewContent(t *testing.T) {
 	}
 	r = env.call(t, a, "POST", "/api/v1/shop/purchase", map[string]any{"item_id": "decor_gramophone"}, map[string]string{"Idempotency-Key": "decor1"})
 	mustStatus(t, "buy decor", r, 200)
-	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 820 {
-		t.Errorf("balance after decor purchase = %v want 820", bal)
+	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 1020 {
+		t.Errorf("balance after decor purchase = %v want 1020", bal)
 	}
 	save = r.body["save"].(map[string]any)
 	rev = int64(save["revision"].(float64))
@@ -82,7 +82,7 @@ func TestIntegrationNewContent(t *testing.T) {
 	}
 	r = env.call(t, a, "POST", "/api/v1/shop/purchase", map[string]any{"item_id": "decor_gramophone"}, map[string]string{"Idempotency-Key": "decor2"})
 	mustStatus(t, "buy decor duplicate", r, 200)
-	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 820 {
+	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 1020 {
 		t.Errorf("duplicate decor purchase charged: %v", bal)
 	}
 	// client cannot grant itself decor through the save endpoint
@@ -96,20 +96,20 @@ func TestIntegrationNewContent(t *testing.T) {
 		t.Errorf("forged decor accepted: %v", decor)
 	}
 
-	// riddle minigame completes q_riddle on first play: 18 base + 10 quest
+	// riddle minigame completes q_riddle on first play: 18 base + 30 quest
 	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_riddle"}, nil)
 	mustStatus(t, "riddle session", r, 200)
 	rsID := r.body["session_id"].(string)
 	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+rsID+"/submit", map[string]any{"score": 100, "steps": []any{}}, nil)
 	mustStatus(t, "riddle submit", r, 200)
-	if r.body["grade"] != "S" || r.body["base_reward"].(float64) != 18 || r.body["reward"].(float64) != 28 || r.body["quest_completed"] != "q_riddle" {
+	if r.body["grade"] != "S" || r.body["base_reward"].(float64) != 18 || r.body["reward"].(float64) != 48 || r.body["quest_completed"] != "q_riddle" {
 		t.Errorf("riddle submit unexpected: %s", r.raw)
 	}
 
-	// fishing minigame completes q_fishing on first play: 20 base (hotspot x1.5 19:00-23:00) + 10 quest
-	wantFishing := 30.0
+	// fishing minigame completes q_fishing on first play: 20 base (hotspot x1.5 19:00-23:00) + 30 quest
+	wantFishing := 50.0
 	if h := time.Now().In(cst).Hour(); h >= 19 && h < 23 {
-		wantFishing = 40
+		wantFishing = 60
 	}
 	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_fishing"}, nil)
 	mustStatus(t, "fishing session", r, 200)
@@ -189,8 +189,8 @@ func TestIntegrationGuestMergeNewFields(t *testing.T) {
 	if loc["x"].(float64) != 3900 || loc["z"].(float64) != 2550 || loc["yaw"].(float64) != 1.2 {
 		t.Errorf("merged location unexpected: %v", loc)
 	}
-	if bal := r.body["profile"].(map[string]any)["wallet"].(map[string]any)["balance"].(float64); bal != 60 {
-		t.Errorf("merged balance = %v want 60", bal)
+	if bal := r.body["profile"].(map[string]any)["wallet"].(map[string]any)["balance"].(float64); bal != 260 {
+		t.Errorf("merged balance = %v want 260", bal)
 	}
 	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
 	mustStatus(t, "me after merge", r, 200)
@@ -210,7 +210,7 @@ func TestIntegrationGuestMergeNewFields(t *testing.T) {
 	if got := strings.Join(toStrings(r.body["discoveries"].([]any)), ","); got != "lm_tengwangge" {
 		t.Errorf("merged discoveries = %q want lm_tengwangge", got)
 	}
-	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 60 {
+	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 260 {
 		t.Errorf("guest discovery merge changed balance: %v", bal)
 	}
 	// guest fish catches merge with clamped counts and validated quality
@@ -261,14 +261,14 @@ func TestIntegrationJournalDiscoveries(t *testing.T) {
 		r.body["reward"].(float64) != 5 || r.body["title_id"] != "title_new_resident" || r.body["title_changed"] != false {
 		t.Fatalf("first discovery unexpected: %s", r.raw)
 	}
-	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 5 {
-		t.Fatalf("balance after first discovery = %v want 5", bal)
+	if bal := r.body["wallet"].(map[string]any)["balance"].(float64); bal != 205 {
+		t.Fatalf("balance after first discovery = %v want 205", bal)
 	}
 	// A repeat under a different Idempotency-Key is a duplicate and pays nothing.
 	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": first}, map[string]string{"Idempotency-Key": "j2"})
 	mustStatus(t, "repeat discovery", r, 200)
 	if r.body["discovered"] != true || r.body["duplicate"] != true || r.body["reward"].(float64) != 0 ||
-		r.body["wallet"].(map[string]any)["balance"].(float64) != 5 {
+		r.body["wallet"].(map[string]any)["balance"].(float64) != 205 {
 		t.Fatalf("repeat discovery unexpected: %s", r.raw)
 	}
 	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": "lm_nope"}, map[string]string{"Idempotency-Key": "j3"})
@@ -294,7 +294,7 @@ func TestIntegrationJournalDiscoveries(t *testing.T) {
 	r = env.call(t, a, "POST", "/api/v1/journal/discoveries", map[string]any{"spot_id": catalog[20]}, map[string]string{"Idempotency-Key": "j4"})
 	mustStatus(t, "walker discovery", r, 200)
 	if r.body["title_id"] != "title_city_walker" || r.body["title_changed"] != true || r.body["reward"].(float64) != 5 ||
-		r.body["wallet"].(map[string]any)["balance"].(float64) != 10 {
+		r.body["wallet"].(map[string]any)["balance"].(float64) != 210 {
 		t.Fatalf("walker milestone unexpected: %s", r.raw)
 	}
 	// Seed all remaining spots except the last, then complete the catalog.

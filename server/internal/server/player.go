@@ -140,6 +140,12 @@ func (s *Server) handleRegister(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
+	if bonus := s.content.Economy.SignupBonus; bonus > 0 {
+		if _, err := s.grantCoinsTx(ctx, tx, accountID, bonus, "signup_bonus", "signup", accountID); err != nil {
+			failErr(c, err)
+			return
+		}
+	}
 	def := s.defaultSaveState()
 	stateRaw, _ := json.Marshal(def)
 	if _, err := tx.Exec(ctx, `INSERT INTO player_saves (resident_id, state, revision) VALUES ($1, $2, 1)`, accountID, stateRaw); err != nil {
