@@ -3,12 +3,18 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   clampMapCenter, collectMapPois, createMapTransform, distanceTo, formatDistance,
-  hitTestPoi, MAP_FILTERS, poiGlyph, sortPoisByDistance,
+  hitTestPoi, MAP_FILTERS, poiGlyph, resolveTeleportTarget, sortPoisByDistance,
 } from './mapModel';
+import { landmarkColliders } from './collision';
+import { canStand, circleOverlaps, inWater, isNearRoad, onCrossing } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
 function readContent(): ContentPack {
   return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../content/content.json'), 'utf8')) as ContentPack;
+}
+
+function readRealManifest(): Manifest {
+  return JSON.parse(fs.readFileSync(path.resolve(process.cwd(), '../world-build/manifest.json'), 'utf8')) as Manifest;
 }
 
 function flatManifest(): Manifest {
@@ -97,5 +103,67 @@ describe('map model', () => {
     const hit = hitTestPoi(pois, tf.sx(first.x) + 4, tf.sy(first.z) - 3, tf, 15);
     expect(hit?.id).toBe(first.id);
     expect(hitTestPoi(pois, 5, 5, tf, 10)).toBeNull();
+  });
+
+  const hasWorld = fs.existsSync(path.resolve(process.cwd(), '../world-build/manifest.json'));
+
+  describe.skipIf(!hasWorld)('resolveTeleportTarget with real world data', () => {
+    const manifest = hasWorld ? readRealManifest() : flatManifest();
+
+    it('lands every landmark near its approach, on standable ground outside landmark colliders', () => {
+      const pois = collectMapPois(content, 'landmark', manifest);
+      expect(pois.length).toBeGreaterThanOrEqual(12);
+      for (const poi of pois) {
+        const t = resolveTeleportTarget(poi, { manifest, content });
+        expect(Number.isFinite(t.x) && Number.isFinite(t.z), poi.id).toBe(true);
+        expect(Math.round(t.x * 10) / 10, poi.id).toBe(t.x);
+        expect(Math.round(t.z * 10) / 10, poi.id).toBe(t.z);
+        expect(canStand(t.x, t.z, manifest), poi.id).toBe(true);
+        const ownColliders = landmarkColliders(poi.id, poi.x, poi.z);
+        expect(circleOverlaps(t.x, t.z, 1.2, ownColliders), poi.id).toBe(false);
+        expect(distanceTo(t.x, t.z, { x: poi.x, z: poi.z }), poi.id).toBeLessThanOrEqual(100);
+      }
+    });
+
+    it('resolves every map POI to standable land and respects isBlocked predicates', () => {
+      const pois = collectMapPois(content, 'all', manifest);
+      expect(pois.length).toBeGreaterThan(40);
+      for (const poi of pois) {
+        const first = resolveTeleportTarget(poi, { manifest, content });
+        const blocked: { x: number; z: number }[] = [];
+        const t = resolveTeleportTarget(poi, {
+          manifest, content,
+          isBlocked: (x, z) => {
+            if (blocked.length < 5 && !blocked.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2)) {
+              blocked.push({ x, z });
+            }
+            return blocked.some((p) => Math.hypot(p.x - x, p.z - z) < 1.2);
+          },
+        });
+        expect(Number.isFinite(t.x) && Number.isFinite(t.z), poi.id).toBe(true);
+        expect(canStand(t.x, t.z, manifest), poi.id).toBe(true);
+        expect(blocked.length, poi.id).toBe(5);
+        expect(blocked.some((p) => Math.hypot(p.x - t.x, p.z - t.z) < 1.2), poi.id).toBe(false);
+        expect(Math.hypot(first.x - t.x, first.z - t.z), poi.id).toBeGreaterThan(1);
+      }
+    });
+
+    it('lands bridge POIs on dry land away from bridge decks, roads and water', () => {
+      const bridges = collectMapPois(content, 'bridge', manifest);
+      expect(bridges.length).toBeGreaterThanOrEqual(4);
+      for (const poi of bridges) {
+        const t = resolveTeleportTarget(poi, { manifest, content, player: { x: poi.x - 500, z: poi.z } });
+        expect(canStand(t.x, t.z, manifest), poi.id).toBe(true);
+        expect(inWater(t.x, t.z, manifest), poi.id).toBe(false);
+        expect(onCrossing(t.x, t.z, manifest), poi.id).toBe(false);
+        expect(isNearRoad(t.x, t.z, manifest, 1.5), poi.id).toBe(false);
+        const b = manifest.bridges.find((br) => br.id === poi.id)!;
+        const endDist = Math.min(
+          distanceTo(t.x, t.z, { x: b.x1, z: b.z1 }),
+          distanceTo(t.x, t.z, { x: b.x2, z: b.z2 }),
+        );
+        expect(endDist, poi.id).toBeLessThanOrEqual(400);
+      }
+    });
   });
 });

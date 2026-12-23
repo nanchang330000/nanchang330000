@@ -87,6 +87,7 @@ export const api = {
   alumniCheckin: (uniformId: string) => post<{ checked_in: boolean; duplicate: boolean; uniform_id: string; school_name: string; reward: number; wallet: { balance: number } }>('/alumni/checkins', { uniform_id: uniformId }, { 'Idempotency-Key': crypto.randomUUID() }),
   journalDiscover: (spotId: string) => post<{ discovered: boolean; duplicate: boolean; spot_id: string; reward: number; wallet: { balance: number }; title_id: string; title_changed: boolean }>('/journal/discoveries', { spot_id: spotId }, { 'Idempotency-Key': crypto.randomUUID() }),
   purchase: (itemId: string) => post<{ item_id: string; wallet: { balance: number }; save: { revision: number; state: SaveState } }>('/shop/purchase', { item_id: itemId }, { 'Idempotency-Key': crypto.randomUUID() }),
+  teleport: (poiId: string, x: number, z: number) => post<{ cost: number; wallet: { balance: number } }>('/teleport', { poi_id: poiId, x, z }, { 'Idempotency-Key': crypto.randomUUID() }),
   report: (target_player_id: string, reason: string, detail: string) => post<{ report_id: string; status: string }>('/reports', { target_player_id, reason, detail }),
   mails: () => request<{ mails: MailItem[] }>('/mail'),
   claimMail: (id: string) => post<{ mail_id: string; claimed: boolean; duplicate: boolean; reward: number; wallet: { balance: number } }>(`/mail/${id}/claim`),

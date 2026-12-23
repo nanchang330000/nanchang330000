@@ -13,8 +13,13 @@ import { collectJournalSpots, journalProgress } from '../game/journal';
 const props = defineProps<{
   player: { x: number; z: number; yaw: number };
   waypoint?: { x: number; z: number; label?: string; name?: string } | null;
+  teleporting?: boolean;
 }>();
-const emit = defineEmits<{ (e: 'close'): void; (e: 'waypoint', target: { x: number; z: number; name: string }): void }>();
+const emit = defineEmits<{
+  (e: 'close'): void;
+  (e: 'waypoint', target: { x: number; z: number; name: string }): void;
+  (e: 'teleport', poi: MapPoi): void;
+}>();
 
 const store = useSessionStore();
 const filter = ref<MapFilter>('all');
@@ -49,6 +54,7 @@ const filtersWithCounts = computed(() => MAP_FILTERS.map((t) => ({
   color: t.id === 'all' ? '#16181c' : POI_STYLE[t.id].color,
 })));
 const selectedPoi = computed(() => allPois.value.find((p) => p.id === selectedId.value) ?? null);
+const teleportCost = computed(() => store.content?.economy.teleport_cost ?? 10);
 const hoverPoi = computed(() => (hoverId.value ? allPois.value.find((p) => p.id === hoverId.value) ?? null : null));
 const hoverDistance = computed(() => (hoverPoi.value ? formatDistance(distanceTo(hoverPoi.value.x, hoverPoi.value.z, props.player)) : ''));
 const discoveredSet = computed(() => new Set(store.discoveries));
@@ -251,6 +257,10 @@ function navigateTo(p: MapPoi): void {
   emit('waypoint', { x: p.x, z: p.z, name: p.name });
 }
 
+function teleportTo(p: MapPoi): void {
+  emit('teleport', p);
+}
+
 watch(filter, () => {
   if (selectedId.value && !allPois.value.some((p) => p.id === selectedId.value)) selectedId.value = null;
   hoverId.value = null;
@@ -288,7 +298,7 @@ onBeforeUnmount(() => {
       <div class="panel-head">
         <div>
           <h2>南昌探索地图</h2>
-          <div class="sub">8.8 × 7.2 km 核心区 · 滚轮缩放 / 拖动平移 · 点标记选点 · 导航设为带路目标</div>
+          <div class="sub">8.8 × 7.2 km 核心区 · 滚轮缩放 / 拖动平移 · 点标记选点 · 导航设为带路目标 · 传送直达景点（每次 {{ teleportCost }} 洪城币）</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -362,11 +372,14 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="map-desc">{{ it.desc }}</span>
               </span>
-              <button type="button" class="btn ghost sm map-nav-btn" @click.stop="navigateTo(it)">导航</button>
+              <span class="map-row-actions">
+                <button type="button" class="btn gold sm map-nav-btn" :disabled="teleporting" @click.stop="teleportTo(it)">传送 {{ teleportCost }}币</button>
+                <button type="button" class="btn ghost sm map-nav-btn" @click.stop="navigateTo(it)">导航</button>
+              </span>
             </div>
             <p v-if="!pois.length" class="map-empty">这个分类暂时没有地点。</p>
           </div>
-          <div class="map-side-foot">共 {{ pois.length }} 个地点 · 按距你由近到远排序 · 洪城手记 已收录 {{ journalSummary.count }}/{{ journalSummary.total }}</div>
+          <div class="map-side-foot">洪城币 {{ store.balance }} · 共 {{ pois.length }} 个地点 · 按距你由近到远排序 · 洪城手记 已收录 {{ journalSummary.count }}/{{ journalSummary.total }}</div>
         </aside>
       </div>
     </div>
@@ -452,7 +465,8 @@ onBeforeUnmount(() => {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 .map-row.selected .map-desc { -webkit-line-clamp: 4; }
-.map-nav-btn { flex: none; align-self: center; min-height: 26px; padding: 3px 10px; font-size: 11px; }
+.map-row-actions { flex: none; align-self: center; display: flex; flex-direction: column; gap: 4px; }
+.map-nav-btn { flex: none; min-height: 26px; padding: 3px 10px; font-size: 11px; white-space: nowrap; }
 .map-empty { margin: 18px 0; text-align: center; color: var(--muted); font-size: 12.5px; }
 .map-side-foot { flex: none; font-size: 11px; color: var(--faint); padding: 0 2px; }
 @media (max-width: 860px) {

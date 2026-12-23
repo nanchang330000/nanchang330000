@@ -5,7 +5,7 @@ import { waypointTarget } from './game/collision';
 import type { Engine, MinimapState, PromptInfo, ScreenPeer } from './game/engine';
 import type { PlayControlMode } from './game/touchInput';
 import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/atmosphere';
-import type { DignityZone } from './game/contentTypes';
+import type { DignityZone, TileBuilding } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
 import MobileGuide from './components/MobileGuide.vue';
@@ -39,7 +39,8 @@ import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, nextEventStart } from './game/events';
 import { collectJournalSpots, journalProgress, journalReward, nearestUndiscovered } from './game/journal';
-import { formatDistance } from './game/mapModel';
+import { formatDistance, resolveTeleportTarget, type MapPoi } from './game/mapModel';
+import { circleOverlaps } from './game/worldMath';
 import { evaluateMeta } from './game/update';
 import { unlockAudio } from './game/audio';
 import { soundscapeStatus, startSoundscape, stopSoundscape, updateSoundscape } from './game/soundscape';
@@ -318,6 +319,65 @@ watch(() => [store.saveState?.settings.music, store.saveState?.settings.ambient,
 
 function onMetroArrived(exit: { x: number; z: number }): void {
   engine.value?.teleportTo(exit.x, exit.z);
+}
+
+const teleportTileBuildings = new Map<string, TileBuilding[]>();
+const teleporting = ref(false);
+
+async function onMapTeleport(poi: MapPoi): Promise<void> {
+  const eng = engine.value;
+  const manifest = store.manifest ? toRaw(store.manifest) : null;
+  const content = store.content ? toRaw(store.content) : null;
+  if (!eng || !manifest || !content) {
+    store.toast('地图尚未加载完成，请稍后再试', 'warn');
+    return;
+  }
+  if (teleporting.value) return;
+  const cost = content.economy.teleport_cost ?? 10;
+  if (store.balance < cost) {
+    store.toast(`洪城币不足，传送每次需 ${cost} 洪城币（去过早摊或盖章可赚取）`, 'warn');
+    return;
+  }
+  teleporting.value = true;
+  try {
+    const player = { x: ui.minimap.x, z: ui.minimap.z };
+    const isBlocked = (x: number, z: number, r: number): boolean => {
+      if (!eng.isSpotClear(x, z, r)) return true;
+      for (const list of teleportTileBuildings.values()) {
+        if (circleOverlaps(x, z, r, list, 0.13)) return true;
+      }
+      return false;
+    };
+    let target = resolveTeleportTarget(poi, { manifest, content, player, isBlocked });
+    // Building footprints from unloaded tiles only exist in the tile JSON; fetch the landing tile and re-resolve if needed.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const col = Math.floor(target.x / manifest.tile_size_m);
+      const row = Math.floor(target.z / manifest.tile_size_m);
+      const meta = manifest.tiles.find((t) => t.col === col && t.row === row);
+      if (!meta || teleportTileBuildings.has(meta.id)) break;
+      try {
+        const wv = encodeURIComponent(manifest.world_version || 'dev');
+        const res = await fetch(`${import.meta.env.BASE_URL}world/${meta.file}?v=${wv}`, { cache: 'force-cache' });
+        if (!res.ok) break;
+        const doc = (await res.json()) as { buildings?: TileBuilding[] };
+        teleportTileBuildings.set(meta.id, doc.buildings ?? []);
+      } catch {
+        break;
+      }
+      target = resolveTeleportTarget(poi, { manifest, content, player, isBlocked });
+    }
+    const paid = await store.payTeleport(poi.id, target.x, target.z);
+    clearWaypoint();
+    eng.teleportTo(target.x, target.z);
+    closePanel();
+    store.toast(`已传送至 ${poi.name}（花费 ${paid.cost} 洪城币）`, 'success');
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '';
+    if (msg.includes('insufficient')) store.toast(`洪城币不足，传送每次需 ${cost} 洪城币（去过早摊或盖章可赚取）`, 'warn');
+    else store.toast(msg || '传送失败，请稍后再试', 'warn');
+  } finally {
+    teleporting.value = false;
+  }
 }
 
 const activePeerMenu = computed(() => (ui.peerMenuId ? ui.peers.find((p) => p.id === ui.peerMenuId) ?? null : null));
@@ -1031,7 +1091,7 @@ function stopAerialTourFromTouch(): void {
 
       <!-- panels -->
       <div v-if="ui.panel === 'map'" class="panel-layer">
-        <MapPanel :player="ui.minimap" :waypoint="ui.waypoint" @waypoint="onMapWaypoint" @close="closePanel" />
+        <MapPanel :player="ui.minimap" :waypoint="ui.waypoint" :teleporting="teleporting" @waypoint="onMapWaypoint" @teleport="onMapTeleport" @close="closePanel" />
       </div>
       <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" @guide="(id: string) => guideToQuest(id, true)" @open-panel="(p: string) => openPanel(p)" />
       <PassportPanel v-else-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />

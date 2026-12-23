@@ -306,6 +306,7 @@ type Title struct {
 type Economy struct {
 	Currency     string         `json:"currency"`
 	MaxBalance   int            `json:"max_balance"`
+	TeleportCost int            `json:"teleport_cost"`
 	QuestRewards map[string]int `json:"quest_rewards"`
 	StampReward  int            `json:"stamp_reward"`
 	Minigame     map[string]struct {

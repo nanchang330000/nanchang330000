@@ -54,6 +54,7 @@ export interface Economy {
   currency: string; max_balance: number; quest_rewards: Record<string, number>; stamp_reward: number;
   minigame: Record<string, { duration_s: number; reward_bands: [number, number][]; daily_rewarded_rounds: number }>;
   alumni_checkin_reward?: number;
+  teleport_cost?: number;
   fountain_daily: { reward: number; radius_m: number; min_stay_s: number };
 }
 export interface JournalMilestone { count?: number; all?: boolean; title_id: string }

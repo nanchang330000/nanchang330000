@@ -2439,11 +2439,16 @@ export class Engine {
   }
 
   teleportTo(x: number, z: number, yaw?: number): void {
+    if (this.tour.active || this.tour.manualPhase !== -1) this.stopTour();
+    if (this.ferris.active) this.skipFerris();
+    if (this.riding) this.dismount(true);
+    this.followPeerId = null;
     this.pos.x = x;
     this.pos.z = z;
     this.jumpY = 0;
     this.velY = 0;
     this.settleCollision();
+    this.updateStreaming(performance.now(), true);
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
     if (typeof yaw === 'number' && Number.isFinite(yaw)) {
       this.camYaw = yaw;
@@ -2462,6 +2467,10 @@ export class Engine {
       this.camYaw = faceYaw;
       this.yaw = faceYaw;
     }
+  }
+
+  isSpotClear(x: number, z: number, radius: number): boolean {
+    return canStand(x, z, this.manifest) && !circleOverlaps(x, z, radius, this.nearbyColliders(x, z, false), 0.13);
   }
 
   setView(yaw: number, pitch?: number, dist?: number): void {
