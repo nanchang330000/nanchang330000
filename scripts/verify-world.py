@@ -35,7 +35,7 @@ WORLD = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "world-build"
 
 ALLOWED_STYLES = {
     "oldtown", "stucco", "residential", "highrise", "glass",
-    "office_stone", "brick", "public", "industrial", "heritage",
+    "office_stone", "brick", "public", "industrial", "heritage", "qilou",
 }
 ALLOWED_ROOFS = {"parapet", "cornice", "gable", "hip", "sawtooth", "mech", "crown"}
 

@@ -4,6 +4,7 @@ import { type BoxCollider, canStand, inWater, isNearRoad, spanX, spanZ } from '.
 import { scatterTrees } from './scenery';
 import { WALKER_LOOPS } from './cityLife';
 import { frameAt, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
+import { isElevatedRoad } from './viaducts';
 
 export interface LampSpot { x: number; z: number; yaw: number; s: number }
 
@@ -881,7 +882,8 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
   const network = roadNetwork(manifest);
   for (const edge of network.edges) {
     // Underground tunnels are excluded so they do not paint surface asphalt over plazas/parks.
-    if (edge.road.crossing_id || edge.cls === 'tunnel') continue;
+    // Elevated OSM bridge ways (layer >= 1) are drawn as raised decks in viaducts.ts.
+    if (edge.road.crossing_id || edge.cls === 'tunnel' || isElevatedRoad(edge.road)) continue;
     const cls = edge.cls;
     if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
     const frames = edge.frames;

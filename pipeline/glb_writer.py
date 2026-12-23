@@ -31,20 +31,53 @@ PARAPET_H = 0.9
 
 STYLE_CELL_ORDER = [
     "oldtown", "stucco", "residential", "highrise", "glass",
-    "office_stone", "brick", "public", "industrial", "heritage", "shopfront",
+    "office_stone", "brick", "public", "industrial", "heritage",
+    "qilou", "qilou_arcade", "shopfront",
 ]
 STYLE_FLOOR_H = {
     "oldtown": 3.2, "stucco": 3.2, "residential": 3.0, "highrise": 3.0,
     "glass": 4.0, "office_stone": 4.0, "brick": 3.2, "public": 3.8,
-    "industrial": 5.0, "heritage": 4.6, "shopfront": 4.2,
+    "industrial": 5.0, "heritage": 4.6, "qilou": 3.4, "shopfront": 4.2,
 }
 WALL_BASE = {
     "oldtown": (228, 214, 192), "stucco": (220, 218, 210), "residential": (214, 200, 180),
     "highrise": (194, 182, 164), "glass": (74, 108, 136), "office_stone": (182, 176, 166),
     "brick": (142, 82, 62), "public": (204, 196, 180), "industrial": (136, 146, 150),
-    "heritage": (146, 48, 36),
+    "heritage": (146, 48, 36), "qilou": (228, 216, 196), "qilou_arcade": (196, 180, 156),
 }
 ROOF_TILE_COLORS = [(74, 80, 86), (112, 68, 56), (72, 96, 112), (92, 94, 98)]
+# Palette multipliers applied on top of the per-building hash tint. They nudge
+# Honggutan glass cool-blue, east-bank offices warm stone, civic halls cream,
+# and qilou shophouses neutral plaster without needing more facade atlases.
+PALETTE_TINT = {
+    "default": (1.0, 1.0, 1.0),
+    "cbd_blue": (0.94, 0.99, 1.08),
+    "cbd_silver": (0.97, 1.0, 1.05),
+    "city_teal": (0.93, 1.0, 0.99),
+    "stone_warm": (1.02, 1.0, 0.95),
+    "old_warm": (1.02, 0.99, 0.94),
+    "res_warm": (1.01, 0.98, 0.94),
+    "civic": (1.04, 1.01, 0.94),
+    "campus": (1.01, 0.99, 0.95),
+    "mall": (1.03, 1.0, 0.95),
+    "hotel": (1.03, 0.99, 0.93),
+    "station": (0.99, 1.0, 0.99),
+    "industrial": (0.95, 0.97, 0.98),
+    "heritage": (1.0, 0.98, 0.94),
+    "qilou": (1.0, 1.0, 0.97),
+    "brick": (1.0, 0.98, 0.95),
+}
+PALETTE_ROOF = {
+    "cbd_blue": [(66, 82, 98), (72, 88, 104)],
+    "cbd_silver": [(86, 90, 96), (98, 100, 104)],
+    "city_teal": [(72, 88, 92)],
+    "qilou": [(76, 82, 86)],
+    "civic": [(98, 88, 78), (110, 100, 88)],
+    "mall": [(104, 100, 94)],
+    "campus": [(112, 68, 56), (92, 74, 62)],
+    "station": [(84, 92, 100)],
+    "hotel": [(90, 82, 74)],
+}
 
 
 def _srgb_to_linear(v: float) -> float:
@@ -245,6 +278,67 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                     img.rect(lx, y0 + 18, lx + 1, y0 + fh - 22, (214, 176, 104))
                 for ly in range(y0 + 26, y0 + fh - 22, 8):
                     img.rect(x0 + 8, ly, x0 + cw - 8, ly + 1, (214, 176, 104))
+        return
+
+    elif cell == "qilou":
+        # Upper storeys of arcade shophouses: cream plaster, dark timber posts,
+        # shutter-green window surrounds and a string course under each eave.
+        img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, wall)
+        for f in range(FLOORS_PER_CELL):
+            y0 = oy + f * fh
+            img.rect(ox, y0 + fh - 7, ox + CELL_PX, y0 + fh, _shade(wall, 0.78))
+            img.rect(ox, y0 + fh - 9, ox + CELL_PX, y0 + fh - 7, _shade(wall, 1.12))
+            for b in range(BAYS_PER_CELL + 1):
+                x = ox + b * cw
+                img.rect(x - 2, y0, x + 2, y0 + fh, (110, 74, 54))
+                img.rect(x - 1, y0, x, y0 + fh, (150, 104, 74))
+            for b in range(BAYS_PER_CELL):
+                x0 = ox + b * cw
+                r = _cell_rng(cell, bay=b, ix=0, iy=f)
+                wx, wy, ww, wh = x0 + 6, y0 + 12, cw - 12, fh - 36
+                img.rect(wx - 2, wy - 2, wx + ww + 2, wy + wh + 2, (120, 82, 58))
+                _window(img, wx, wy, ww, wh, cell, r, 0.5, em_img)
+                if r > 0.45:
+                    img.rect(wx - 5, wy, wx - 1, wy + wh, (92, 110, 92))
+                    img.rect(wx + ww + 1, wy, wx + ww + 5, wy + wh, (92, 110, 92))
+                img.rect(x0 + 4, wy + wh + 3, x0 + cw - 4, wy + wh + 5, (150, 120, 92))
+                if r > 0.68:
+                    img.rect(x0 + 9, wy + wh + 7, x0 + cw - 10, wy + wh + 16, (178, 178, 174))
+        return
+    elif cell == "qilou_arcade":
+        # Ground floor: four arched arcade bays over a covered walkway with a
+        # recessed, warmly lit shopfront and hanging red lanterns.
+        cw_ground = cw
+        img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, wall)
+        img.rect(ox, oy, ox + CELL_PX, oy + 16, (132, 118, 100))
+        img.rect(ox, oy + 16, ox + CELL_PX, oy + 22, (224, 212, 190))
+        img.rect(ox, oy + CELL_PX - 12, ox + CELL_PX, oy + CELL_PX, (112, 110, 104))
+        for b in range(BAYS_PER_CELL):
+            x0 = ox + b * cw_ground
+            img.rect(x0, oy + 22, x0 + 7, oy + CELL_PX, (220, 208, 186))
+            img.rect(x0, oy + 22, x0 + 2, oy + CELL_PX, (160, 146, 124))
+            img.rect(x0 + cw_ground - 7, oy + 22, x0 + cw_ground, oy + CELL_PX, (220, 208, 186))
+            ax0, ax1 = x0 + 8, x0 + cw_ground - 8
+            cx_arc = (ax0 + ax1) // 2
+            radius = max(2, (ax1 - ax0) // 2)
+            arch_top = oy + 44
+            for yy in range(arch_top - radius, arch_top):
+                dy = arch_top - yy
+                half = int(math.sqrt(max(0, radius * radius - dy * dy)))
+                img.rect(cx_arc - half, yy, cx_arc + half, yy + 1, (72, 62, 54))
+            img.rect(ax0, arch_top, ax1, oy + CELL_PX - 12, (72, 62, 54))
+            img.rect(ax0 + 4, arch_top + 20, ax1 - 4, oy + CELL_PX - 16, (126, 108, 84))
+            img.rect(ax0 + 6, arch_top + 26, ax1 - 6, oy + CELL_PX - 30, (160, 138, 102))
+            img.rect(cx_arc - 1, arch_top + 14, cx_arc + 1, oy + CELL_PX - 12, (48, 42, 38))
+            lantern = _cell_rng("qilou_arcade", bay=b, ix=0, iy=0) > 0.35
+            if lantern:
+                img.rect(cx_arc - 3, oy + 24, cx_arc + 3, oy + 34, (182, 52, 40))
+                img.rect(cx_arc - 1, oy + 22, cx_arc + 1, oy + 36, (226, 190, 96))
+            if em_img is not None:
+                em_img.rect(ax0 + 4, arch_top + 20, ax1 - 4, oy + CELL_PX - 16, (196, 154, 98))
+                em_img.rect(ax0 + 6, arch_top + 30, ax1 - 6, oy + CELL_PX - 34, (255, 214, 140))
+                if lantern:
+                    em_img.rect(cx_arc - 3, oy + 24, cx_arc + 3, oy + 34, (230, 110, 70))
         return
 
     # generic punched-window facade with subtle floor-slab AO shadow bands
@@ -513,8 +607,22 @@ def _tint_linear(b: dict, style: str) -> tuple[float, float, float]:
     m = 0.88 + 0.16 * r
     if style in ("glass", "office_stone", "public", "industrial"):
         cool = 0.96 + 0.08 * r
-        return (m * 0.94, m * 0.98, m * cool)
-    return (m, m * (0.97 + 0.04 * r), m * (0.90 + 0.10 * r))
+        tint = (m * 0.94, m * 0.98, m * cool)
+    else:
+        tint = (m, m * (0.97 + 0.04 * r), m * (0.90 + 0.10 * r))
+    pt = PALETTE_TINT.get(b.get("pal", "default"), (1.0, 1.0, 1.0))
+    return (min(1.0, tint[0] * pt[0]), min(1.0, tint[1] * pt[1]), min(1.0, tint[2] * pt[2]))
+
+
+def _roof_tile_color(b: dict, style: str, seed: float) -> tuple[int, int, int]:
+    if style == "heritage":
+        return (52, 114, 92)
+    if style == "qilou":
+        return (76, 82, 86)
+    choices = PALETTE_ROOF.get(b.get("pal", "default"))
+    if choices:
+        return choices[int(seed * len(choices)) % len(choices)]
+    return ROOF_TILE_COLORS[int(seed * 4) % 4]
 
 
 def _ring_of(b: dict) -> list[tuple[float, float]]:
@@ -539,7 +647,8 @@ def _emit_walls(mesh: _Mesh, ring, y0: float, y1: float, style: str, ground_shop
     fh = STYLE_FLOOR_H.get(style, 3.2)
     regions: list[tuple[float, float, int, float]] = []
     if ground_band and ground_shop and y0 <= 0.01 and y1 > GROUND_H + 1.2:
-        regions.append((0.0, GROUND_H, cell_of["shopfront"], GROUND_H))
+        ground_cell = cell_of.get("qilou_arcade", cell_of.get("shopfront")) if style == "qilou" else cell_of["shopfront"]
+        regions.append((0.0, GROUND_H, ground_cell, GROUND_H))
         regions.append((GROUND_H, y1, cell_of[style], 2.0 * fh))
     else:
         regions.append((y0, y1, cell_of[style], 2.0 * fh))
@@ -866,23 +975,24 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         roof_h = max(1.4, min(3.4, 0.22 * h, cross * 0.36))
         eave_y = h - roof_h
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
-        idx = int(seed * 4) % 4
-        roof_col = lin((58, 112, 88)) if style == "heritage" else lin(ROOF_TILE_COLORS[idx])
+        roof_col = lin(_roof_tile_color(b, style, seed))
         fill_ratio = abs(wm.signed_area(ring)) / max(0.1, float(b["w"]) * float(b["d"]))
         # Fall back to a polygon-following hip roof when the footprint is skewed or non-rectangular.
         if fill_ratio < 0.88 or len(ring) > 4:
             _emit_hip_roof(mesh, ring, b, eave_y, h, roof_col)
         else:
             _emit_gable_roof(mesh, b, eave_y, h, roof_col, wall_color)
-        _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
+        if style != "qilou":
+            _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
         return
     if roof == "hip":
         roof_h = max(1.6, min(5.0, 0.30 * h))
         eave_y = h - roof_h
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
-        roof_col = lin((52, 114, 92)) if style == "heritage" else lin(ROOF_TILE_COLORS[int(seed * 4) % 4])
+        roof_col = lin(_roof_tile_color(b, style, seed))
         _emit_hip_roof(mesh, ring, b, eave_y, h, roof_col)
-        _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
+        if style != "qilou":
+            _emit_entrance_canopy(mesh, ring, eave_y, ground_shop, seed)
         if style == "heritage":
             mx, mz = lw(0.0, 0.0, cx, cz)
             mesh.box(mx, h - 0.35, mz, max(1.2, b["w"] * 0.12), 0.55, max(1.2, b["d"] * 0.12), yaw, lin((214, 172, 74)))
@@ -1007,9 +1117,12 @@ def build_tile_glb(tile_id: str, buildings: list[dict]) -> tuple[bytes | None, d
         return None, stats
     styles_needed = set()
     for b in buildings:
-        styles_needed.add(b.get("style", "oldtown"))
-        if b.get("ground"):
+        style = b.get("style", "oldtown")
+        styles_needed.add(style)
+        if b.get("ground") or style == "qilou":
             styles_needed.add("shopfront")
+        if style == "qilou":
+            styles_needed.add("qilou_arcade")
     png, em_png, cell_of, atlas_cols, atlas_rows = facade_atlases_png(sorted(styles_needed))
     stats["texture_bytes"] = len(png) + len(em_png)
     mesh = _Mesh()
