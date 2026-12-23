@@ -223,6 +223,7 @@ export class Engine {
 
   private interactables: Interactable[] = [];
   private nearest: Interactable | null = null;
+  private lastPromptKey = '';
   private journalSpots: JournalSpot[] = [];
   private journalAt = 0;
   private journalPending = new Set<string>();
@@ -1559,6 +1560,7 @@ export class Engine {
   // ---------- input ----------
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.defaultPrevented) return;
     const target = e.target as HTMLElement | null;
     if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
     if (!this.inputEnabled) return;
@@ -2853,18 +2855,21 @@ export class Engine {
       });
     }
 
-    // nearest interactable prompt
-    const prevPromptId = this.nearest?.id ?? '';
-    const prevPromptTitle = this.nearest?.title ?? '';
+    // nearest interactable prompt (same priority as onInteractKey so UI never lies)
     const near = this.findNearest();
-    const promptChanged = (near?.id ?? '') !== prevPromptId || (near?.title ?? '') !== prevPromptTitle;
     this.nearest = near;
-    if (promptChanged) {
-      this.cb.onPrompt((() => {
-        if (this.riding) return { title: this.currentVehicleName(), action: '下车' };
-        if (!near) return null;
-        return { title: near.title, action: near.action };
-      })());
+    const mountNear = !this.riding && this.tryMountNearVehicle();
+    const prompt: PromptInfo | null = this.riding
+      ? { title: this.currentVehicleName(), action: '下车' }
+      : mountNear
+        ? { title: this.currentVehicleName(), action: '跨上' }
+        : near
+          ? { title: near.title, action: near.action }
+          : null;
+    const promptKey = prompt ? `${prompt.action}:${prompt.title}` : '';
+    if (promptKey !== this.lastPromptKey) {
+      this.lastPromptKey = promptKey;
+      this.cb.onPrompt(prompt);
     }
 
     if (this.blockedByPanel) {
@@ -2967,7 +2972,7 @@ export class Engine {
       if (len > 0) { wx /= len; wz /= len; }
 
       const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-      const maxSpeed = this.riding ? this.currentVehicleSpeed() * (shift ? 1.2 : 1) : (shift ? 4.5 : 1.8);
+      const maxSpeed = this.riding ? this.currentVehicleSpeed() * (shift ? 1.25 : 1) : (shift ? 7.8 : 3.8);
       const zone = this.dignityActiveZone();
       const targetSpeed = len > 0 ? (zone ? Math.min(maxSpeed, zone.speed_limit_mps) : maxSpeed) : 0;
       const accelRate = this.riding ? (len > 0 ? 5.5 : 6.5) : 14;

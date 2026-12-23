@@ -93,12 +93,11 @@ const keys = [
       <h3>语音试听（{{ store.content?.voices.length ?? 0 }} 条）</h3>
       <div class="row wrap">
         <select v-model="previewId" class="voice-select">
-          <option v-for="v in store.content?.voices ?? []" :key="v.id" :value="v.id">{{ v.id }} · {{ v.subtitle }}</option>
+          <option v-for="v in store.content?.voices ?? []" :key="v.id" :value="v.id">{{ v.subtitle }}</option>
         </select>
         <button class="btn ghost sm" @click="previewVoice">播放</button>
         <span class="hint">{{ previewStatus }}</span>
       </div>
-      <p class="hint" v-if="store.content?.voice_audio_note">{{ store.content.voice_audio_note }}</p>
       <h3>键位（{{ keys.length }} 组）</h3>
       <div class="keys-grid">
         <div v-for="k in keys" :key="k[0]" class="key-item">

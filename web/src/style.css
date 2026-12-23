@@ -1054,31 +1054,29 @@ button.list-item { width: 100%; text-align: left; }
   .brand-lockup { padding: 5px 10px 5px 5px; gap: 7px; border-radius: var(--r-md); }
   .brand-seal { width: 28px; height: 28px; font-size: 15px; border-radius: 8px; }
   .brand-cn { font-size: 14px; }
-  .minimap-wrap { width: 132px !important; max-width: 132px; padding: 4px; border-radius: var(--r-lg); }
-  .minimap-wrap canvas.mini-map-canvas { width: 122px !important; height: 122px !important; }
-  .minimap-wrap::after { right: 8px; bottom: 8px; font-size: 8px; padding: 1px 6px; }
-  .compass { right: 8px; top: 8px; width: 20px; height: 20px; font-size: 9px; }
-  .hud-quickbar { gap: 4px; max-width: 138px; }
-  .quick-pill { height: 26px; padding: 0 7px; font-size: 11px; gap: 4px; }
-  .quick-pill svg { width: 12px; height: 12px; }
+  .minimap-wrap { width: 112px !important; max-width: 112px; padding: 3px; border-radius: var(--r-md); }
+  .minimap-wrap canvas.mini-map-canvas { width: 104px !important; height: 104px !important; }
+  .minimap-wrap::after { right: 6px; bottom: 6px; font-size: 7.5px; padding: 1px 5px; }
+  .compass { right: 6px; top: 6px; width: 18px; height: 18px; font-size: 8px; }
+  .hud-quickbar { gap: 3px; max-width: 120px; }
+  .quick-pill { height: 24px; padding: 0 6px; font-size: 10.5px; gap: 3px; }
+  .quick-pill svg { width: 11px; height: 11px; }
   .quick-pill kbd { display: none; }
-  .hud-topright { right: 10px; top: 10px; width: min(192px, calc(100vw - 166px)); gap: 6px; }
+  .hud-topright { right: 10px; top: 10px; width: min(170px, calc(100vw - 140px)); gap: 5px; }
   .hud-topright .card {
-  background: rgba(255, 253, 248, .85); border-color: rgba(255, 253, 248, .65);
-  backdrop-filter: blur(10px);
-}
-.quest-card { padding: 9px 10px; }
-  .quest-card .q-top { flex-wrap: wrap; gap: 4px; }
-  .quest-card .label { white-space: nowrap; font-size: 11px; }
+    background: rgba(255, 253, 248, .85); border-color: rgba(255, 253, 248, .65);
+    backdrop-filter: blur(10px);
+  }
+  .quest-card { padding: 7px 9px; }
+  .quest-card .q-top { flex-wrap: wrap; gap: 3px; }
+  .quest-card .label { white-space: nowrap; font-size: 10.5px; }
   .quest-card .q-desc, .quest-card .q-reward, .quest-card .q-actions .hint { display: none; }
-  .quest-card .q-title { font-size: 13px; margin: 4px 0 6px; }
-  .quest-card .q-go { padding: 4px 10px; font-size: 11.5px; }
-  .wallet-card { padding: 7px 10px; }
-  .wallet-card .v { font-size: 15px; }
-  .calendar-card { padding: 7px 9px; gap: 7px; }
-  .calendar-card svg { width: 13px; height: 13px; padding: 4px; }
-  .calendar-card .cal-text b { font-size: 11px; }
-  .calendar-card .cal-text small { font-size: 9.5px; }
+  .quest-card .q-title { font-size: 12.5px; margin: 3px 0 5px; }
+  .quest-card .q-go { padding: 3px 9px; font-size: 11px; }
+  .wallet-card { padding: 6px 9px; }
+  .wallet-card .v { font-size: 14px; }
+  /* Hide secondary event countdown card on narrow phones so the viewport stays open. */
+  .calendar-card { display: none; }
   .hud-topcenter { top: auto; bottom: 112px; max-width: calc(100vw - 24px); }
   .hud-prompt { bottom: 68px; max-width: calc(100vw - 24px); }
   .prompt-box { font-size: 12px; padding: 7px 13px 7px 8px; white-space: nowrap; }
