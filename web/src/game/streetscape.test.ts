@@ -29,8 +29,9 @@ function flatManifest(): Manifest {
 }
 
 describe('street lamps', () => {
-  it('scatters deterministic lamps on both sides of an arterial and skips tunnels and narrow local roads', () => {
+  it('scatters deterministic lamps on both sides of an arterial and skips tunnels, bridges and narrow local roads', () => {
     const manifest = flatManifest();
+    manifest.roads.push({ class: 'bridge', width: 14, points: [[200, 600], [1000, 600]] });
     const a = scatterLamps(manifest);
     const b = scatterLamps(manifest);
     expect(a).toEqual(b);
@@ -38,7 +39,7 @@ describe('street lamps', () => {
     expect(spots.length).toBeGreaterThan(8);
     expect(spots.some((s) => s.z < 1200)).toBe(true);
     expect(spots.some((s) => s.z > 1200)).toBe(true);
-    // tunnel runs along z=200 and the narrow local road along x=1200 must not get lamps
+    // tunnel (z=200), bridge (z=600) and narrow local road (x=1200) must not get lamps
     expect(spots.every((s) => s.z > 1100)).toBe(true);
     expect(spots.every((s) => Math.abs(s.x - 1200) > 4 || Math.abs(s.z - 1200) < 4)).toBe(true);
     // every arm must extend toward the arterial centreline at z = 1200
@@ -113,10 +114,12 @@ describe('ship world streetscape', () => {
     expect(allFinite(sw.array, sw.count * 3)).toBe(true);
     expect(allFinite(mk.array, mk.count * 3)).toBe(true);
     expect(allFinite(kb.array, kb.count * 3)).toBe(true);
-    // raised kerbs stay above the carriageway, markings float just above it
+    // raised kerbs and sidewalks stay above the carriageway, markings float just above it
     surfaces.curbs.geometry.computeBoundingBox();
+    surfaces.sidewalk.geometry.computeBoundingBox();
     surfaces.markings.geometry.computeBoundingBox();
     expect(surfaces.curbs.geometry.boundingBox!.max.y).toBeGreaterThan(0.1);
+    expect(surfaces.sidewalk.geometry.boundingBox!.max.y).toBeCloseTo(0.118, 3);
     expect(surfaces.markings.geometry.boundingBox!.min.y).toBeGreaterThan(0.05);
     expect(surfaces.sidewalk.matrixAutoUpdate).toBe(false);
     expect(surfaces.curbs.matrixAutoUpdate).toBe(false);
@@ -126,7 +129,8 @@ describe('ship world streetscape', () => {
   it.skipIf(!hasWorld)('lays every road ribbon with upward normals and world-scaled UVs', () => {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
     const ribbons = buildRoadRibbons(manifest);
-    expect(Object.keys(ribbons).sort()).toEqual(['arterial', 'bridge', 'local', 'tunnel']);
+    // Underground tunnels are intentionally omitted so they do not render over plazas/parks.
+    expect(Object.keys(ribbons).sort()).toEqual(['arterial', 'bridge', 'local']);
     let totalTris = 0;
     for (const [cls, geo] of Object.entries(ribbons)) {
       expect(geo.attributes.uv, cls).toBeTruthy();
@@ -205,6 +209,18 @@ describe('road junctions', () => {
       expect(ok, `unexpected marking color ${rgb.join(',')} at vertex ${i}`).toBe(true);
     }
     expect(col.count).toBeGreaterThan(100);
+  });
+
+  it('draws white lane dividers without yellow centrelines on one-way carriageways', () => {
+    const manifest = flatManifest();
+    manifest.roads = [{ class: 'arterial', width: 10.5, oneway: true, points: [[0, 0], [200, 0]] }];
+    const surfaces = buildRoadSurfaces(manifest);
+    const col = surfaces.markings.geometry.attributes.color;
+    expect(col.count).toBeGreaterThan(40);
+    for (let i = 0; i < col.count; i++) {
+      expect(Math.abs(col.getX(i) - 0.95)).toBeLessThan(0.01);
+      expect(Math.abs(col.getZ(i) - 0.87)).toBeLessThan(0.01);
+    }
   });
 
   it('places zebra crossings outside wider crossing roads and limits stop lines to approaching lanes', () => {

@@ -120,11 +120,11 @@ def approx_area_m2(ring: list[tuple[float, float]]) -> float:
     return abs(s) / 2.0
 
 
-def stitch_rings(members: list[dict]) -> list[list[tuple[float, float]]]:
-    """Join multipolygon member ways (role outer or empty) into closed rings."""
+def stitch_rings(members: list[dict], roles: tuple[str, ...] = ("outer", "", None)) -> list[list[tuple[float, float]]]:
+    """Join multipolygon member ways matching `roles` into closed rings."""
     pending: list[list[tuple[float, float]]] = []
     for m in members:
-        if m.get("type") != "way" or m.get("role") not in ("outer", "", None):
+        if m.get("type") != "way" or m.get("role") not in roles:
             continue
         geom = m.get("geometry") or []
         pts = [(p["lon"], p["lat"]) for p in geom if p and "lon" in p and "lat" in p]
@@ -221,14 +221,30 @@ def fetch_roads() -> list[dict]:
         pts = [[r5(p["lon"]), r5(p["lat"])] for p in (el.get("geometry") or []) if p and "lon" in p and "lat" in p]
         if len(pts) < 2:
             continue
-        out.append({
+        entry = {
             "id": el["id"],
             "class": tags.get("highway", "residential"),
             "name": tags.get("name", ""),
             "bridge": tags.get("bridge") == "yes",
             "tunnel": tags.get("tunnel") == "yes",
             "pts": pts,
-        })
+        }
+        oneway = str(tags.get("oneway", "")).strip().lower()
+        if oneway in ("yes", "1", "true", "-1", "no", "0", "false"):
+            entry["oneway"] = oneway
+        lanes = _num(tags.get("lanes"), 16.0)
+        if lanes is not None:
+            entry["lanes"] = int(lanes)
+        layer = tags.get("layer")
+        if layer is not None:
+            try:
+                entry["layer"] = int(str(layer).strip())
+            except ValueError:
+                pass
+        width_m = _num(tags.get("width"), 80.0)
+        if width_m is not None:
+            entry["width"] = width_m
+        out.append(entry)
     return out
 
 
@@ -247,13 +263,16 @@ def fetch_water() -> list[dict]:
         water = tags.get("water", "")
         kind = "river" if (water == "river" or tags.get("waterway") == "riverbank") else (water or "water")
         rings: list[list[tuple[float, float]]] = []
+        holes: list[list[tuple[float, float]]] = []
         if el["type"] == "way":
             geom = el.get("geometry") or []
             pts = [(p["lon"], p["lat"]) for p in geom if p and "lon" in p and "lat" in p]
             if len(pts) >= 4 and pts[0] == pts[-1]:
                 rings.append(pts)
         elif el["type"] == "relation":
-            rings = stitch_rings(el.get("members") or [])
+            members = el.get("members") or []
+            rings = stitch_rings(members, roles=("outer", "", None))
+            holes = stitch_rings(members, roles=("inner",))
         for ring in rings:
             clipped = clip_ring(ring, west, south, east, north)
             if len(clipped) < 4:
@@ -263,10 +282,18 @@ def fetch_water() -> list[dict]:
                 continue
             if kind == "river" and area < 5000:
                 continue
-            polygons.append({
+            entry = {
                 "kind": kind, "name": name,
                 "ring": [[r5(lon), r5(lat)] for lon, lat in clipped],
-            })
+            }
+            clipped_holes = []
+            for hr in holes:
+                ch = clip_ring(hr, west, south, east, north)
+                if len(ch) >= 4 and approx_area_m2(ch) >= 200:
+                    clipped_holes.append([[r5(lon), r5(lat)] for lon, lat in ch])
+            if clipped_holes:
+                entry["holes"] = clipped_holes
+            polygons.append(entry)
     polygons.sort(key=lambda p: (p["kind"] != "river", -approx_area_m2([(c[0], c[1]) for c in p["ring"]])))
     return polygons
 

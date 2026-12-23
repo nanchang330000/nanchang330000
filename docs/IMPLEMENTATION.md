@@ -2,7 +2,7 @@
 
 本文件汇总各模块的实现位置、与产品方案的偏差、验证记录及待办。方案原文见 [docs/product/README.md](product/README.md)，v2.0 版本变更见 [CHANGELOG-v2.md](CHANGELOG-v2.md)，2026-12-22 逐项开发流水已归档至 [archive/IMPLEMENTATION-LOG.md](archive/IMPLEMENTATION-LOG.md)，压测详情见 [load/README.md](load/README.md)。
 
-> 当前世界包快照（`world-build/manifest.json`）：`world_version=fcf0c3c0e65e`、`content_version=e28736c82014`，8,394 栋建筑（剔除 652 栋压路重叠建筑）、2,123 条道路、89 个 Draco 压缩 GLB 瓦片（6,493,332 字节，总三角面 1,383,494，单瓦片最高 47,393 / 150,000）。
+> 当前世界包快照（`world-build/manifest.json`）：`world_version=c2cf4b364595`、`content_version=e28736c82014`，8,407 栋建筑（剔除 599 栋压路/地面桥面道路建筑、跨江桥面与隧道口重叠、2 栋河道中心建筑、3 栋非建筑壳及 27 栋粗轮廓重叠父体，并去重 1 个重复湖泊）、2,123 条道路（含 368 条单向双幅主干道）、89 个 Draco 压缩 GLB 瓦片（6,417,580 字节，总三角面 1,357,331，单瓦片最高 47,365 / 150,000）。
 
 ## 模块对照
 

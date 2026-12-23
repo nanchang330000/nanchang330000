@@ -65,8 +65,11 @@ GENERATED_AT = "2026-12-21T16:30:00+08:00"
 ROAD_STYLE = {
     "motorway": ("arterial", 18.0), "trunk": ("arterial", 18.0), "primary": ("arterial", 14.0),
     "secondary": ("arterial", 10.5), "tertiary": ("local", 8.0), "residential": ("local", 6.0),
-    "unclassified": ("local", 6.0), "motorway_link": ("local", 5.5), "trunk_link": ("local", 5.5),
-    "primary_link": ("local", 5.5), "secondary_link": ("local", 5.5),
+    "unclassified": ("local", 6.0), "motorway_link": ("local", 7.0), "trunk_link": ("local", 7.0),
+    "primary_link": ("local", 7.0), "secondary_link": ("local", 7.0),
+}
+ONEWAY_CARRIAGEWAY_WIDTH = {
+    "motorway": 10.5, "trunk": 10.5, "primary": 8.5, "secondary": 7.0,
 }
 HEIGHT_BY_TYPE = {
     "apartments": (18.0, 16.0), "residential": (9.0, 9.0), "commercial": (14.0, 18.0),
@@ -166,6 +169,93 @@ def load_prop_exclusion_shapes(content: dict, margin: float = 1.0) -> list[tuple
     return out
 
 
+def load_crossing_exclusion_shapes(content: dict, margin: float = 1.0) -> list[tuple[str, list[dict]]]:
+    """World-space footprints from the shared crossing geometry contract in world_model."""
+    out: list[tuple[str, list[dict]]] = []
+    for cid, cx, cz, u_min, u_max, half_w, yaw in wm.crossing_exclusion_zones(content.get("crossings", []), margin=margin):
+        lu = (u_min + u_max) / 2.0
+        cos, sin = math.cos(yaw), math.sin(yaw)
+        out.append((cid, [{
+            "kind": "box",
+            "x": cx + lu * cos,
+            "z": cz - lu * sin,
+            "w": u_max - u_min,
+            "d": half_w * 2.0,
+            "yaw": yaw,
+        }]))
+    return out
+
+
+def dedupe_water_polygons(polygons: list[dict]) -> tuple[list[dict], int]:
+    """Drop duplicate water polygons with identical rounded vertex count and bbox."""
+    seen: set[tuple] = set()
+    kept: list[dict] = []
+    removed = 0
+    for p in polygons:
+        ring = p.get("ring") or p.get("polygon") or []
+        if not ring:
+            continue
+        xs = [c[0] for c in ring]
+        zs = [c[1] for c in ring]
+        key = (p.get("kind") == "river", len(ring), round(min(xs), 4), round(min(zs), 4),
+               round(max(xs), 4), round(max(zs), 4))
+        if key in seen:
+            removed += 1
+            continue
+        seen.add(key)
+        kept.append(p)
+    return kept, removed
+
+
+def drop_coarse_parent_buildings(candidates: list[dict]) -> tuple[list[dict], int]:
+    """Remove coarse parent outlines enclosing >=2 smaller child buildings unless podium+tower.
+
+    Preserves legitimate Honggutan podiums (<=25 m) beneath significantly taller towers.
+    """
+    if len(candidates) < 3:
+        return candidates, 0
+    cell = 80.0
+    grid: dict[tuple[int, int], list[int]] = {}
+    areas = [wm.polygon_area(c["ring"]) for c in candidates]
+    bboxes = [
+        (min(x for x, _ in c["ring"]), max(x for x, _ in c["ring"]),
+         min(z for _, z in c["ring"]), max(z for _, z in c["ring"]))
+        for c in candidates
+    ]
+    for idx, (x0, x1, z0, z1) in enumerate(bboxes):
+        for gx in range(int(x0 // cell), int(x1 // cell) + 1):
+            for gz in range(int(z0 // cell), int(z1 // cell) + 1):
+                grid.setdefault((gx, gz), []).append(idx)
+
+    drop: set[int] = set()
+    for i, parent in enumerate(candidates):
+        pa = areas[i]
+        if pa < 200.0:
+            continue
+        x0, x1, z0, z1 = bboxes[i]
+        nearby: set[int] = set()
+        for gx in range(int(x0 // cell), int(x1 // cell) + 1):
+            for gz in range(int(z0 // cell), int(z1 // cell) + 1):
+                nearby.update(grid.get((gx, gz), ()))
+        sim_children = 0
+        taller_children = 0
+        for j in nearby:
+            if j == i:
+                continue
+            ca = areas[j]
+            if ca >= pa * 0.75:
+                continue
+            child = candidates[j]
+            if wm.point_in_ring(child["cx"], child["cz"], parent["ring"]):
+                if parent["spec"].h <= 32.0 and child["spec"].h >= max(parent["spec"].h * 1.6, parent["spec"].h + 10.0):
+                    taller_children += 1
+                else:
+                    sim_children += 1
+        if sim_children >= 2 and taller_children == 0:
+            drop.add(i)
+    return [c for i, c in enumerate(candidates) if i not in drop], len(drop)
+
+
 def load_landmark_shapes(content: dict, margin: float = 1.0) -> list[tuple[str, list[dict]]]:
     """World-space landmark solids (from the shared collision table) used to keep OSM buildings out."""
     table_path = ROOT / "content" / "landmark_colliders.json"
@@ -208,14 +298,84 @@ def _point_to_seg_dist(px: float, pz: float, x1: float, z1: float, x2: float, z2
     return math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz))
 
 
-def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cell: float = 40.0):
-    """Surface road corridors as drawn in the manifest (points clamped to the world bounds)."""
+def detect_dual_carriageways(roads_raw: list[dict], crossing_names: set[str]) -> set[int]:
+    """Identify parallel opposite-direction same-name arterial carriageways when OSM oneway tags are absent."""
+    by_key: dict[tuple[str, str], list[tuple[int, list[tuple[float, float]], tuple[float, float], tuple[float, float]]]] = {}
+    for idx, r in enumerate(roads_raw):
+        if r.get("oneway") is not None or r.get("bridge") or r.get("tunnel"):
+            continue
+        name = (r.get("name") or "").strip()
+        if not name or name in crossing_names or name.endswith("辅路"):
+            continue
+        hw = r.get("class", "residential")
+        if hw not in ONEWAY_CARRIAGEWAY_WIDTH:
+            continue
+        pts_raw = r.get("pts") or []
+        if len(pts_raw) < 2:
+            continue
+        pts = [to_world(lon, lat) for lon, lat in pts_raw]
+        dx = pts[-1][0] - pts[0][0]
+        dz = pts[-1][1] - pts[0][1]
+        length = math.hypot(dx, dz)
+        if length < 8.0:
+            continue
+        mid = pts[len(pts) // 2]
+        by_key.setdefault((name, hw), []).append((idx, pts, mid, (dx / length, dz / length)))
+    dual: set[int] = set()
+    for items in by_key.values():
+        if len(items) < 2:
+            continue
+        for i in range(len(items)):
+            ia, _pa, ma, da = items[i]
+            for j in range(i + 1, len(items)):
+                ib, pb, _mb, db = items[j]
+                if da[0] * db[0] + da[1] * db[1] > -0.94:
+                    continue
+                md = min(_point_to_seg_dist(ma[0], ma[1], pb[k][0], pb[k][1], pb[k + 1][0], pb[k + 1][1])
+                         for k in range(len(pb) - 1))
+                if 3.0 < md < 28.0:
+                    dual.add(ia)
+                    dual.add(ib)
+    return dual
+
+
+def resolve_road_spec(r: dict, is_dual: bool) -> tuple[str, float, bool, bool]:
+    """Return (class, width_m, oneway, reverse_pts) preserving real road widths on bridges/tunnels."""
+    hw = r.get("class", "residential")
+    cls, width = ROAD_STYLE.get(hw, ("local", 6.0))
+    raw_ow = r.get("oneway")
+    reverse_pts = False
+    if raw_ow in ("yes", "1", "true", True):
+        oneway = True
+    elif raw_ow == "-1":
+        oneway = True
+        reverse_pts = True
+    elif raw_ow in ("no", "0", "false", False):
+        oneway = False
+    else:
+        oneway = is_dual
+    if oneway and hw in ONEWAY_CARRIAGEWAY_WIDTH:
+        width = ONEWAY_CARRIAGEWAY_WIDTH[hw]
+    name = (r.get("name") or "").strip()
+    if "匝道" in name or name.endswith("辅路"):
+        width = min(width, 7.0)
+    if r.get("bridge"):
+        cls = "bridge"
+    elif r.get("tunnel"):
+        cls = "tunnel"
+    return cls, width, oneway, reverse_pts
+
+
+def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cell: float = 40.0,
+                            dual_carriageways: set[int] | None = None):
+    """Surface road corridors as drawn in the manifest (includes ground-rendered OSM bridges, excludes tunnels)."""
+    dual = dual_carriageways if dual_carriageways is not None else detect_dual_carriageways(roads_raw, crossing_names)
     segs: list[tuple[float, float, float, float, float]] = []
     grid: dict[tuple[int, int], list[int]] = {}
-    for r in roads_raw:
-        if r.get("name", "") in crossing_names or r.get("bridge") or r.get("tunnel"):
+    for idx, r in enumerate(roads_raw):
+        if r.get("name", "") in crossing_names or r.get("tunnel"):
             continue
-        _cls, width = ROAD_STYLE.get(r.get("class", "residential"), ("local", 6.0))
+        _cls, width, _oneway, _rev = resolve_road_spec(r, idx in dual)
         hw = width / 2.0
         pts = []
         for lon, lat in r["pts"]:
@@ -268,10 +428,10 @@ def ring_hits_surface_road(ring_w: list[tuple[float, float]], road_grid, pad: fl
 
 
 def is_underground_or_bridge_shell(b: dict, cx: float, cz: float, ring_w: list[tuple[float, float]], road_grid) -> bool:
-    """Filter OSM non-building shells extruded across streets: footbridges and underground metro station boxes."""
-    btype = b.get("type", "")
-    if btype == "bridge":
+    """Filter OSM non-building shells extruded across streets: footbridges, boardwalks and underground metro boxes."""
+    if wm.is_non_building(b):
         return True
+    btype = b.get("type", "")
     if btype == "train_station":
         if point_on_surface_road(cx, cz, road_grid):
             return True
@@ -287,9 +447,14 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     meta = json.loads((DATA_DIR / "osm_meta.json").read_text(encoding="utf-8"))
 
     crossing_names = {c["name"] for c in content["crossings"]}
-    road_grid = build_surface_road_grid(roads_doc["roads"], crossing_names)
+    dual_carriageways = detect_dual_carriageways(roads_doc["roads"], crossing_names)
+    road_grid = build_surface_road_grid(roads_doc["roads"], crossing_names, dual_carriageways=dual_carriageways)
 
-    landmark_shapes = load_landmark_shapes(content, margin=1.0) + load_prop_exclusion_shapes(content, margin=1.0)
+    landmark_shapes = (
+        load_landmark_shapes(content, margin=1.0)
+        + load_prop_exclusion_shapes(content, margin=1.0)
+        + load_crossing_exclusion_shapes(content, margin=1.0)
+    )
     exclusions: list[tuple[float, float, float]] = []
     for lm in content["landmarks"]:
         # positive circle keeps larger reserved plazas clear (square/plazas use radius_m*0.8)
@@ -305,14 +470,30 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     spawn = content["apartments"][0]["spawn"]
     exclusions.append((spawn["x"], spawn["z"], 24.0))
 
+    deduped_water_raw, dup_water_removed = dedupe_water_polygons(water_doc["polygons"])
+    river_polys: list[list[list[float]]] = []
+    lakes: list[dict] = []
+    for p in deduped_water_raw:
+        if p["kind"] == "reservoir":
+            continue  # fountain basin and small garden reservoirs are not blocking water
+        pts = [to_world(lon, lat) for lon, lat in p["ring"]]
+        pts = clip_polygon(pts, 0.0, 0.0, SPAN_X, SPAN_Z)
+        if len(pts) < 3 or polygon_area(pts) < 1200.0:
+            continue
+        poly = [[round(x, 1), round(z, 1)] for x, z in pts]
+        if p["kind"] == "river":
+            river_polys.append(poly)
+        else:
+            lakes.append({"name": p.get("name", ""), "kind": p.get("kind", "water"), "polygon": poly})
+    river_polys.sort(key=lambda poly: -polygon_area([(x, z) for x, z in poly]))
+    river_rings = [([(x, z) for x, z in rp], min(x for x, _ in rp), max(x for x, _ in rp),
+                    min(z for _, z in rp), max(z for _, z in rp)) for rp in river_polys]
+
     tiles: dict[str, list[dict]] = {f"t_{c}_{r}": [] for c in range(GRID_COLS) for r in range(GRID_ROWS)}
-    kept = 0
     road_rejected = 0
-    model_counts = {
-        "footprint_polygons": 0, "obb_fallbacks": 0, "pitched_roofs": 0, "towers": 0,
-        "ground_shopfronts": 0, "rectangular": 0,
-        "styles": {}, "roofs": {}, "height_sources": {}, "kinds": {},
-    }
+    river_rejected = 0
+    non_building_rejected = 0
+    candidates: list[dict] = []
     for b in buildings_doc["buildings"]:
         ring_w = [to_world(lon, lat) for lon, lat in b["ring"]]
         ring_w = clip_polygon(ring_w, 2.0, 2.0, SPAN_X - 2.0, SPAN_Z - 2.0)
@@ -328,6 +509,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         if w < 3.0 or d < 3.0:
             continue
         if is_underground_or_bridge_shell(b, cx, cz, ring_w, road_grid):
+            if wm.is_non_building(b):
+                non_building_rejected += 1
             continue
         # Keep the real footprint polygon. If OSM's ring is degenerate,
         # self-intersecting or too noisy, fall back to the OBB rectangle.
@@ -338,6 +521,10 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         foot = [(round(x, 1), round(z, 1)) for x, z in ring]
         if ring_hits_surface_road(foot, road_grid):
             road_rejected += 1
+            continue
+        if any(x0 <= cx <= x1 and z0 <= cz <= z1 and wm.point_in_ring(cx, cz, rp)
+               for rp, x0, x1, z0, z1 in river_rings):
+            river_rejected += 1
             continue
         skip = False
         building_obb = (cx, cz, w, d, yaw)
@@ -353,6 +540,24 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         if skip:
             continue
         spec = wm.model_building(b, ring, polygon_area(ring), cx, cz, w, d, yaw)
+        candidates.append({
+            "spec": spec, "ring": ring, "foot": foot, "used_obb": used_obb,
+            "cx": cx, "cz": cz, "w": w, "d": d, "yaw": yaw,
+        })
+
+    candidates, coarse_parents_removed = drop_coarse_parent_buildings(candidates)
+    kept = 0
+    model_counts = {
+        "footprint_polygons": 0, "obb_fallbacks": 0, "pitched_roofs": 0, "towers": 0,
+        "ground_shopfronts": 0, "rectangular": 0,
+        "styles": {}, "roofs": {}, "height_sources": {}, "kinds": {},
+    }
+    for cand in candidates:
+        spec = cand["spec"]
+        ring = cand["ring"]
+        foot = cand["foot"]
+        cx, cz, w, d, yaw = cand["cx"], cand["cz"], cand["w"], cand["d"], cand["yaw"]
+        used_obb = cand["used_obb"]
         col = min(GRID_COLS - 1, max(0, int(cx // TILE_SIZE)))
         row = min(GRID_ROWS - 1, max(0, int(cz // TILE_SIZE)))
         rec = {
@@ -362,6 +567,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             "floors": spec.floors, "style": spec.style, "roof": spec.roof,
             "foot": [[x, z] for x, z in foot],
         }
+        if spec.h_src in ("height", "levels"):
+            rec["hsrc"] = spec.h_src
         if spec.ground_shop:
             rec["ground"] = True
         if spec.tower:
@@ -384,17 +591,14 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             model_counts[bucket][value] = model_counts[bucket].get(value, 0) + 1
 
     roads: list[dict] = []
-    for r in roads_doc["roads"]:
+    oneway_count = 0
+    for idx, r in enumerate(roads_doc["roads"]):
         name = r.get("name", "")
         if name in crossing_names:
             continue  # replaced by the explicit crossing triggers below
-        cls, width = ROAD_STYLE.get(r.get("class", "residential"), ("local", 6.0))
-        if r.get("bridge"):
-            cls, width = "bridge", 8.0
-        elif r.get("tunnel"):
-            cls, width = "tunnel", 8.0
+        cls, width, oneway, reverse_pts = resolve_road_spec(r, idx in dual_carriageways)
         pts = []
-        for lon, lat in r["pts"]:
+        for lon, lat in (reversed(r["pts"]) if reverse_pts else r["pts"]):
             x, z = to_world(lon, lat)
             pts.append([round(min(max(x, 0.0), SPAN_X), 1), round(min(max(z, 0.0), SPAN_Z), 1)])
         if len(pts) < 2:
@@ -402,7 +606,11 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         length = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
         if length < 8.0:
             continue
-        roads.append({"class": cls, "width": width, "name": name, "points": pts})
+        entry = {"class": cls, "width": width, "name": name, "points": pts}
+        if oneway:
+            entry["oneway"] = True
+            oneway_count += 1
+        roads.append(entry)
     for c in content["crossings"]:
         t = c["trigger"]
         roads.append({
@@ -413,25 +621,13 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             "points": [[t["x1"], t["z1"]], [t["x2"], t["z2"]]],
         })
 
-    river_polys: list[list[list[float]]] = []
-    lakes: list[dict] = []
-    for p in water_doc["polygons"]:
-        if p["kind"] == "reservoir":
-            continue  # fountain basin and small garden reservoirs are not blocking water
-        pts = [to_world(lon, lat) for lon, lat in p["ring"]]
-        pts = clip_polygon(pts, 0.0, 0.0, SPAN_X, SPAN_Z)
-        if len(pts) < 3 or polygon_area(pts) < 1200.0:
-            continue
-        poly = [[round(x, 1), round(z, 1)] for x, z in pts]
-        if p["kind"] == "river":
-            river_polys.append(poly)
-        else:
-            lakes.append({"name": p.get("name", ""), "kind": p.get("kind", "water"), "polygon": poly})
-    river_polys.sort(key=lambda poly: -polygon_area([(x, z) for x, z in poly]))
     water = {"river": {"name": "赣江", "polygons": river_polys}, "lakes": lakes}
     stats = {"buildings": kept, "road_segments": len(roads), "water_bodies": len(river_polys) + len(lakes),
              "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(buildings_doc["buildings"]),
              "osm_roads": len(roads_doc["roads"]), "road_overlaps_removed": road_rejected,
+             "river_overlaps_removed": river_rejected, "non_buildings_removed": non_building_rejected,
+             "coarse_parents_removed": coarse_parents_removed, "duplicate_water_removed": dup_water_removed,
+             "oneway_roads": oneway_count,
              "osm_fetched_at": meta.get("fetched_at")}
     return tiles, roads, water, stats, model_counts
 
@@ -802,6 +998,7 @@ def main() -> int:
         "tiles": manifest_tiles,
         "roads": roads,
         "water": water,
+        "crossing_geometry": wm.crossing_geometry_spec(),
         "bridges": [
             {"id": c["id"], "name": c["name"], "kind": c["kind"], "stamp_id": c["stamp_id"], **c["trigger"]}
             for c in content["crossings"]

@@ -320,6 +320,133 @@ class RoadOverlapTests(unittest.TestCase):
         self.assertFalse(bw.ring_hits_surface_road(off_road, road_grid))
         self.assertFalse(bw.ring_hits_surface_road(far_away, road_grid))
 
+    def test_crossing_exclusion_blocks_bridge_deck_and_tunnel_portals(self):
+        import build_world as bw
+        content = {
+            "crossings": [
+                {
+                    "id": "br_test",
+                    "kind": "bridge",
+                    "trigger": {"x1": 100.0, "z1": 100.0, "x2": 300.0, "z2": 100.0, "half_width": 20.0},
+                },
+                {
+                    "id": "tn_test",
+                    "kind": "tunnel",
+                    "trigger": {"x1": 100.0, "z1": 500.0, "x2": 500.0, "z2": 500.0, "half_width": 20.0},
+                },
+            ]
+        }
+        shapes = dict(bw.load_crossing_exclusion_shapes(content, margin=1.0))
+        # On bridge deck and on the 40 m approach extension.
+        self.assertTrue(bw.landmark_shape_hit((200.0, 118.0, 10.0, 10.0, 0.0), shapes["br_test"]))
+        self.assertTrue(bw.landmark_shape_hit((330.0, 100.0, 10.0, 10.0, 0.0), shapes["br_test"]))
+        # Clear of bridge deck.
+        self.assertFalse(bw.landmark_shape_hit((200.0, 140.0, 10.0, 10.0, 0.0), shapes["br_test"]))
+        # On tunnel portal ramp (outside x2 by 30 m), but underground middle stays allowed.
+        self.assertTrue(bw.landmark_shape_hit((530.0, 500.0, 10.0, 10.0, 0.0), shapes["tn_test"]))
+        self.assertFalse(bw.landmark_shape_hit((300.0, 500.0, 10.0, 10.0, 0.0), shapes["tn_test"]))
+
+    def test_surface_road_grid_includes_osm_bridge_roads(self):
+        import build_world as bw
+        roads = [
+            {"class": "primary", "name": "test_bridge", "bridge": True,
+             "pts": [(bw.LON0, bw.LAT0), (bw.LON0 + 0.005, bw.LAT0)]},
+            {"class": "primary", "name": "test_tunnel", "tunnel": True,
+             "pts": [(bw.LON0, bw.LAT0 - 0.005), (bw.LON0 + 0.005, bw.LAT0 - 0.005)]},
+        ]
+        segs, _grid, _cell = bw.build_surface_road_grid(roads, set())
+        self.assertEqual(len(segs), 1)
+        # Preserves real primary road width (14.0 m -> half 7.0 m) instead of forcing 8.0 m.
+        self.assertAlmostEqual(segs[0][4], 7.0)
+
+    def test_dual_carriageway_detection_and_explicit_oneway(self):
+        import build_world as bw
+        roads = [
+            {"class": "primary", "name": "测试大道", "pts": [(bw.LON0, bw.LAT0), (bw.LON0 + 0.004, bw.LAT0)]},
+            {"class": "primary", "name": "测试大道", "pts": [(bw.LON0 + 0.004, bw.LAT0 - 0.00012), (bw.LON0, bw.LAT0 - 0.00012)]},
+            {"class": "secondary", "name": "单行路", "oneway": "-1",
+             "pts": [(bw.LON0, bw.LAT0 - 0.002), (bw.LON0 + 0.003, bw.LAT0 - 0.002)]},
+            {"class": "primary", "name": "普通路", "pts": [(bw.LON0, bw.LAT0 - 0.004), (bw.LON0 + 0.003, bw.LAT0 - 0.004)]},
+        ]
+        dual = bw.detect_dual_carriageways(roads, set())
+        self.assertEqual(dual, {0, 1})
+        self.assertEqual(bw.resolve_road_spec(roads[0], True), ("arterial", 8.5, True, False))
+        self.assertEqual(bw.resolve_road_spec(roads[2], False), ("arterial", 7.0, True, True))
+        self.assertEqual(bw.resolve_road_spec(roads[3], False), ("arterial", 14.0, False, False))
+        ramp = {"class": "trunk", "name": "火车站东广场匝道", "bridge": True, "pts": roads[0]["pts"]}
+        self.assertEqual(bw.resolve_road_spec(ramp, False), ("bridge", 7.0, False, False))
+
+    def test_non_building_boardwalk_and_pavilion_classification(self):
+        self.assertTrue(wm.is_non_building({"type": "yes", "name": "亲水栈道"}))
+        self.assertFalse(wm.is_non_building({"type": "yes", "name": "牡丹亭"}))
+        for nm in ("牡丹亭", "赏荷亭", "西门连廊", "元碑亭", "杏花楼", "临江轩", "环漪楼"):
+            kind = wm.classify_kind("yes", nm, 120.0)
+            self.assertEqual(kind, "pavilion", nm)
+            h, _floors, src = wm.estimate_height({"id": 1, "name": nm}, kind, 120.0, 4000.0, 2000.0)
+            self.assertEqual(src, "estimate")
+            self.assertLessEqual(h, 8.5, nm)
+        # Residential tower containing "轩" must stay residential.
+        self.assertEqual(wm.classify_kind("yes", "苏宁檀悦云语轩1号楼", 400.0), "residential")
+
+    def test_large_malls_and_markets_stay_low_and_slenderness_capped(self):
+        for nm in ("万象天地", "王府井购物中心A馆", "有菜市集铁路二村菜场", "大润发"):
+            kind = wm.classify_kind("yes", nm, 15000.0)
+            h, _f, src = wm.estimate_height({"id": 2, "name": nm}, kind, 15000.0, 1500.0, 1500.0)
+            self.assertEqual(src, "estimate")
+            self.assertLessEqual(h, 30.0, nm)
+        # Thin estimated slab capped by MAX_ESTIMATED_SLENDERNESS.
+        h, _f, src = wm.estimate_height({"id": 395924021}, "apartments", 1300.0, 2500.0, 260.0, min_dim=8.9)
+        self.assertEqual(src, "estimate")
+        self.assertLessEqual(h, 8.9 * wm.MAX_ESTIMATED_SLENDERNESS + 0.01)
+        # Tiny construction shed stays low.
+        h, _f, _src = wm.estimate_height({"id": 1322058405}, "construction", 34.0, 5700.0, 3800.0, min_dim=5.6)
+        self.assertLessEqual(h, 12.0)
+        # Real OSM height tag is never overridden by the slenderness cap.
+        h, _f, src = wm.estimate_height({"id": 1020259279, "height": 31.0}, "yes", 72.0, 4800.0, 3000.0, min_dim=5.5)
+        self.assertEqual((h, src), (31.0, "height"))
+
+    def test_dedupe_water_and_drop_coarse_parents(self):
+        import build_world as bw
+        water, removed = bw.dedupe_water_polygons([
+            {"kind": "water", "name": "贤士湖", "ring": [[115.9, 28.69], [115.91, 28.69], [115.91, 28.70], [115.9, 28.69]]},
+            {"kind": "lake", "name": "", "ring": [[115.9, 28.69], [115.91, 28.69], [115.91, 28.70], [115.9, 28.69]]},
+        ])
+        self.assertEqual((len(water), removed), (1, 1))
+
+        def mk(bid, x, z, w, d, h):
+            ring = wm.obb_ring(x, z, w, d, 0.0)
+            return {
+                "spec": wm.BuildingSpec(bid, "residential", "residential", "parapet", h, 5, "estimate", False, False, False),
+                "ring": ring, "foot": ring, "used_obb": False, "cx": x, "cz": z, "w": w, "d": d, "yaw": 0.0,
+            }
+
+        # Coarse parent enclosing 2 same-height children -> parent dropped.
+        kept, dropped = bw.drop_coarse_parent_buildings([
+            mk(1, 100, 100, 40, 20, 18.0),
+            mk(2, 90, 100, 10, 10, 19.0),
+            mk(3, 110, 100, 10, 10, 17.5),
+        ])
+        self.assertEqual(dropped, 1)
+        self.assertEqual({c["spec"].id for c in kept}, {2, 3})
+
+        # Low podium enclosing 2 much taller towers -> all 3 kept.
+        kept2, dropped2 = bw.drop_coarse_parent_buildings([
+            mk(10, 200, 200, 60, 40, 14.0),
+            mk(11, 185, 200, 14, 14, 80.0),
+            mk(12, 215, 200, 14, 14, 90.0),
+        ])
+        self.assertEqual(dropped2, 0)
+        self.assertEqual(len(kept2), 3)
+
+    def test_fetch_osm_stitch_rings_supports_inner_roles(self):
+        import fetch_osm as fo
+        members = [
+            {"type": "way", "role": "outer", "geometry": [{"lon": 0, "lat": 0}, {"lon": 1, "lat": 0}, {"lon": 1, "lat": 1}, {"lon": 0, "lat": 0}]},
+            {"type": "way", "role": "inner", "geometry": [{"lon": 0.2, "lat": 0.2}, {"lon": 0.4, "lat": 0.2}, {"lon": 0.4, "lat": 0.4}, {"lon": 0.2, "lat": 0.2}]},
+        ]
+        self.assertEqual(len(fo.stitch_rings(members, roles=("outer", "", None))), 1)
+        self.assertEqual(len(fo.stitch_rings(members, roles=("inner",))), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
