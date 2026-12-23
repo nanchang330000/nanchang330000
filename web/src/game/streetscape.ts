@@ -1023,25 +1023,38 @@ function collectGeometricCrossings(manifest: Manifest): Map<number, ExtraBreak[]
 
 /**
  * Clip ground-road sidewalks, kerbs, and markings inside non-tunnel bridge decks
- * so raised ground sidewalks do not protrude above bridge asphalt at approaches.
+ * and tunnel approach ramps so raised ground sidewalks do not protrude into
+ * bridge asphalt or slice across tunnel mouths.
  */
 function collectBridgeDeckBreaks(manifest: Manifest): Map<number, ExtraBreak[]> {
   const out = new Map<number, ExtraBreak[]>();
-  const pad = manifest.crossing_geometry?.bridge_deck_length_pad ?? 80;
-  const decks = (manifest.bridges ?? []).filter((b) => b.kind !== 'tunnel').map((b) => {
+  const cg = manifest.crossing_geometry;
+  const pad = cg?.bridge_deck_length_pad ?? 80;
+  const rampLen = cg?.tunnel_ramp_length ?? 78;
+  const mouthInset = cg?.tunnel_mouth_inset ?? 7.5;
+  const mouthMin = cg?.tunnel_mouth_min_half ?? 9;
+  const rampPad = cg?.tunnel_ramp_wall_pad ?? 6.4;
+  type DeckBox = { cx: number; cz: number; cos: number; sin: number; uMin: number; uMax: number; halfW: number };
+  const decks: DeckBox[] = [];
+  for (const b of manifest.bridges ?? []) {
     const dx = b.x2 - b.x1;
     const dz = b.z2 - b.z1;
     const span = Math.hypot(dx, dz);
     const yaw = -Math.atan2(dz, dx);
-    return {
-      cx: (b.x1 + b.x2) / 2,
-      cz: (b.z1 + b.z2) / 2,
-      cos: Math.cos(yaw),
-      sin: Math.sin(yaw),
-      halfLen: (span + pad) / 2 + 0.5,
-      halfW: b.half_width + 0.5,
-    };
-  });
+    const cx = (b.x1 + b.x2) / 2;
+    const cz = (b.z1 + b.z2) / 2;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    if (b.kind === 'tunnel') {
+      const mouthHalf = Math.max(mouthMin, b.half_width - mouthInset);
+      const halfW = mouthHalf + rampPad / 2 + 0.5;
+      decks.push({ cx, cz, cos, sin, uMin: -span / 2 - rampLen - 0.5, uMax: -span / 2 + 2.5, halfW });
+      decks.push({ cx, cz, cos, sin, uMin: span / 2 - 2.5, uMax: span / 2 + rampLen + 0.5, halfW });
+    } else {
+      const hl = (span + pad) / 2 + 0.5;
+      decks.push({ cx, cz, cos, sin, uMin: -hl, uMax: hl, halfW: b.half_width + 0.5 });
+    }
+  }
   if (decks.length === 0) return out;
   const addBreak = (ri: number, s: number, half: number) => {
     let list = out.get(ri);
@@ -1071,7 +1084,7 @@ function collectBridgeDeckBreaks(manifest: Manifest): Map<number, ExtraBreak[]> 
           return true;
         };
         if (
-          clip(-du, u0 + dk.halfLen) && clip(du, dk.halfLen - u0) &&
+          clip(-du, u0 - dk.uMin) && clip(du, dk.uMax - u0) &&
           clip(-dv, v0 + dk.halfW) && clip(dv, dk.halfW - v0) && t1 > t0
         ) {
           const sa = s + t0 * segLen;

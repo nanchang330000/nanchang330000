@@ -509,8 +509,14 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         if w < 3.0 or d < 3.0:
             continue
         if is_underground_or_bridge_shell(b, cx, cz, ring_w, road_grid):
-            if wm.is_non_building(b):
-                non_building_rejected += 1
+            non_building_rejected += 1
+            continue
+        if b.get("name") in ("八一起义纪念塔",):
+            # Rendered procedurally inside lm_bayi_square; OSM copy sits offset south inside another footprint.
+            non_building_rejected += 1
+            continue
+        if wm.is_non_building(b):
+            non_building_rejected += 1
             continue
         # Keep the real footprint polygon. If OSM's ring is degenerate,
         # self-intersecting or too noisy, fall back to the OBB rectangle.
