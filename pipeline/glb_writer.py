@@ -181,11 +181,10 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
             for x in range(ox + off, ox + CELL_PX, 24):
                 img.rect(x, y, x + 1, y + 8, (176, 128, 104))
     elif cell == "glass":
-        # curtain wall grid: 4 bays x 2 floors, slight panel tone variation + realistic office floor bands at night
+        # curtain wall grid: 4 bays x 2 floors, slight panel tone variation + realistic scattered office lights at night
         for f in range(FLOORS_PER_CELL):
             y0 = oy + f * fh
-            floor_lit = _cell_rng(cell, bay=99, ix=3, iy=f) > 0.56
-            floor_cool = _cell_rng(cell, bay=98, ix=4, iy=f) > 0.42
+            floor_cool = _cell_rng(cell, bay=98, ix=4, iy=f) > 0.48
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
                 r = _cell_rng(cell, bay=b, ix=0, iy=f)
@@ -197,9 +196,9 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                 img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + fh - 10, panel)
                 img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + 14, _shade(panel, 1.22))
                 img.rect(x0 + 3, y0 + 14, x0 + cw // 2, y0 + fh - 12, _shade(panel, 1.12))
-                if em_img is not None and ((floor_lit and r > 0.18) or r > 0.68):
-                    glow = (206, 232, 255) if (floor_cool or r2 > 0.55) else (255, 214, 140)
-                    em_img.rect(x0 + 4, y0 + 6, x0 + cw - 4, y0 + fh - 14, glow)
+                if em_img is not None and r > 0.62:
+                    glow = (152, 188, 224) if (floor_cool or r2 > 0.55) else (232, 186, 112)
+                    em_img.rect(x0 + 5, y0 + 8, x0 + cw - 5, y0 + fh - 16, glow)
             # spandrel + slab band
             img.rect(ox, y0 + fh - 10, ox + CELL_PX, y0 + fh, _shade(wall, 0.62))
             img.rect(ox, y0 + fh - 11, ox + CELL_PX, y0 + fh - 9, _shade(wall, 0.42))

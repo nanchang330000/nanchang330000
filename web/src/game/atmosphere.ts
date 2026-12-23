@@ -115,7 +115,7 @@ export const ATMOSPHERE_PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     fillIntensity: 0.34,
     exposure: 1.12,
     envIntensity: 0.18,
-    buildingEmissive: 1.45,
+    buildingEmissive: 0.78,
     landmarkEmissive: 1.8,
     lampOpacity: 0.72,
     bridgeStripVisible: true,
@@ -253,6 +253,16 @@ function createCloudTexture(): THREE.CanvasTexture | null {
       ctx.restore();
     }
   }
+  // Fade top and bottom edges so the cloud cylinder never shows a hard seam against the sky dome.
+  ctx.globalCompositeOperation = 'destination-in';
+  const fade = ctx.createLinearGradient(0, 0, 0, h);
+  fade.addColorStop(0, 'rgba(0,0,0,0)');
+  fade.addColorStop(0.22, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.78, 'rgba(0,0,0,1)');
+  fade.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'source-over';
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -375,7 +385,7 @@ export function buildSkyDecor(): SkyDecor {
     } else {
       clouds.visible = true;
       cloudMat.color.setHex(0x283e63);
-      cloudMat.opacity = 0.14;
+      cloudMat.opacity = 0.06;
       stars.visible = true;
       starMat.opacity = 0.88;
       moon.visible = true;
