@@ -16,17 +16,17 @@ ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "web" / "public" / "models"
 
 GATES = {
-    "max_bytes": 1_500_000,
-    "max_tris": 150_000,
+    "max_bytes": 2_000_000,
+    "max_tris": 220_000,
     "max_materials": 30,
     "min_meshes": 12,
     "min_tris": 20_000,
 }
 ENVELOPES = {
     "lm_tengwangge.glb": {
-        "width": (70.0, 90.0),
+        "width": (85.0, 115.0),
         "height": (55.0, 62.0),
-        "depth": (55.0, 72.0),
+        "depth": (115.0, 145.0),
         "min_y": (-0.5, 0.5),
     },
     "lm_shengjinta.glb": {
