@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  :root {
+    --ink: #0b1015; --paper: #f4f0e6; --lime: #f2c14e; --jade: #39b8a3; --coral: #e0604a;
+    --serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --mono: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --ease: cubic-bezier(.23, 1, .32, 1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  body {
+    font-family: var(--sans); color: var(--paper); background: var(--ink); position: relative;
+    background-image:
+      radial-gradient(900px 620px at 78% 42%, rgba(28, 109, 124, .32), transparent 68%),
+      radial-gradient(800px 540px at 8% 100%, rgba(242, 193, 78, .12), transparent 65%),
+      linear-gradient(135deg, #0c131a 0%, #0b1015 60%, #0a0f14 100%);
+  }
+  .grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(244, 240, 230, .04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(244, 240, 230, .04) 1px, transparent 1px);
+    background-size: 88px 88px;
+    mask-image: radial-gradient(ellipse at 50% 50%, #000 35%, transparent 85%);
+  }
+  .header {
+    position: absolute; top: 54px; left: 84px; right: 84px; display: flex; justify-content: space-between; align-items: center; z-index: 5;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand .seal {
+    width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center;
+    border: 1px solid rgba(242, 193, 78, .5); background: rgba(242, 193, 78, .1); color: var(--lime); font: 900 19px/1 var(--serif);
+  }
+  .brand strong { display: block; font: 900 17px/1.1 var(--serif); letter-spacing: .14em; }
+  .brand small { display: block; margin-top: 3px; font: 700 12px/1 var(--mono); letter-spacing: .2em; color: rgba(244, 240, 230, .72); }
+  .tag { padding: 8px 16px; border-radius: 999px; border: 1px solid rgba(242, 193, 78, .45); background: rgba(242, 193, 78, .14); font: 700 12px/1 var(--mono); letter-spacing: .16em; color: var(--lime); }
+
+  .left { position: absolute; left: 96px; top: 184px; width: 610px; z-index: 4; }
+  .headline { margin: 0; font-family: var(--serif); font-weight: 900; font-size: 56px; line-height: 1.14; letter-spacing: .04em; color: #f9f5ea; }
+  .headline small { display: block; margin-top: 10px; font: 700 12.5px/1 var(--mono); letter-spacing: .24em; color: rgba(242, 193, 78, .88); }
+
+  .list { list-style: none; padding: 0; margin: 36px 0 0; display: flex; flex-direction: column; gap: 9px; }
+  .item {
+    display: flex; gap: 16px; align-items: flex-start; padding: 12px 16px 12px 18px; border-radius: 14px;
+    border: 1px solid transparent; color: rgba(244, 240, 230, .62); position: relative;
+    transition: color .3s ease, background-color .3s ease, border-color .3s ease, transform .35s var(--ease);
+  }
+  .item .num { flex: none; width: 26px; font: 700 12px/1.6 var(--mono); letter-spacing: .08em; color: rgba(244, 240, 230, .55); padding-top: 5px; }
+  .item b { display: block; font-family: var(--serif); font-size: 25px; line-height: 1.2; letter-spacing: .03em; }
+  .item span { display: block; margin-top: 4px; font-size: 14px; line-height: 1.5; color: rgba(244, 240, 230, .58); }
+  .item.active {
+    color: #f9f5ea; background: rgba(244, 240, 230, .09); border-color: rgba(242, 193, 78, .5);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .28); transform: translateX(6px);
+  }
+  .item.active .num { color: var(--lime); }
+  .item.active span { color: rgba(244, 240, 230, .78); }
+
+  .stage { position: absolute; right: 86px; top: 140px; width: 1060px; height: 800px; z-index: 3; }
+  .slide {
+    position: absolute; inset: 0; display: grid; place-items: center; opacity: 0;
+    transform: translateY(22px) scale(.96);
+    transition: opacity .3s ease, transform .45s var(--ease);
+  }
+  .slide.active { opacity: 1; transform: none; }
+  .panel-frame {
+    padding: 12px; border-radius: 22px; background: rgba(244, 240, 230, .07);
+    border: 1px solid rgba(244, 240, 230, .16); box-shadow: 0 34px 80px rgba(0, 0, 0, .52);
+    backdrop-filter: blur(4px);
+  }
+  .panel-frame img { display: block; max-width: 980px; max-height: 730px; width: auto; height: auto; border-radius: 14px; }
+
+  .foot {
+    position: absolute; left: 96px; right: 86px; bottom: 46px; display: flex; justify-content: space-between; align-items: center;
+    font: 700 12.5px/1.5 var(--mono); letter-spacing: .14em; color: rgba(244, 240, 230, .72); z-index: 4;
+  }
+  .dots { display: flex; gap: 8px; }
+  .dots i { width: 22px; height: 3px; border-radius: 3px; background: rgba(244, 240, 230, .16); transition: background-color .3s ease, width .3s ease; }
+  .dots i.on { background: var(--lime); width: 34px; }
+</style>
+</head>
+<body>
+  <div class="grid"></div>
+  <header class="header">
+    <div class="brand"><span class="seal">昌</span><span><strong>网上南昌</strong><small>NANCHANG ONLINE</small></span></div>
+    <div class="tag">第二版本 V2.0 · 更新亮点</div>
+  </header>
+
+  <section class="left">
+    <h2 class="headline">42 次迭代 · 全面焕新<small>NEW SYSTEMS &amp; POLISH</small></h2>
+    <ul class="list" id="list">
+      <li class="item"><span class="num">01</span><div><b>洪城手记 · 53 处寻访</b><span>走近自动收录，解锁「洪城活地图」称号</span></div></li>
+      <li class="item"><span class="num">02</span><div><b>赣江夜钓 · 12 鱼图鉴</b><span>3 钓台 9 钓位，每日鱼情轮换与本周周榜</span></div></li>
+      <li class="item"><span class="num">03</span><div><b>29 所校服 · 3D 试穿</b><span>肤色/发型/6 种配饰，实时拖动换装试穿</span></div></li>
+      <li class="item"><span class="num">04</span><div><b>全城 / 附近 150m 聊天</b><span>附近快捷菜单，加好友与双人真挂后座同乘</span></div></li>
+      <li class="item"><span class="num">05</span><div><b>7 天签到 · 每日委托</b><span>北京时间日切，阶梯奖励联动赛季积分</span></div></li>
+      <li class="item"><span class="num">06</span><div><b>10 辆载具 · 7 件软装</b><span>拌粉外卖电驴、熊猫 GT、赣江鱼缸与茶具</span></div></li>
+    </ul>
+  </section>
+
+  <section class="stage">
+    <div class="slide" data-i="0"><div class="panel-frame"><img src="__PANELS__/panel_journal.png" /></div></div>
+    <div class="slide" data-i="1"><div class="panel-frame"><img src="__PANELS__/panel_fishing.png" /></div></div>
+    <div class="slide" data-i="2"><div class="panel-frame"><img src="__PANELS__/panel_resident.png" /></div></div>
+    <div class="slide" data-i="3"><div class="panel-frame"><img src="__PANELS__/panel_chat.png" /></div></div>
+    <div class="slide" data-i="4"><div class="panel-frame"><img src="__PANELS__/panel_quests.png" /></div></div>
+    <div class="slide" data-i="5"><div class="panel-frame"><img src="__PANELS__/panel_shop.png" /></div></div>
+  </section>
+
+  <footer class="foot">
+    <span>网上南昌 · V2.0 · 首屏地标负载 2.11 MB → 270 KB</span>
+    <div class="dots" id="dots"></div>
+    <span>Redis 跨节点广播 · 维护模式 · 敏感词热更新</span>
+  </footer>
+
+<script>
+  const items = [...document.querySelectorAll('.item')];
+  const slides = [...document.querySelectorAll('.slide')];
+  const dotsWrap = document.getElementById('dots');
+  const dots = items.map(() => { const i = document.createElement('i'); dotsWrap.appendChild(i); return i; });
+  window.__setSlide = (i) => {
+    items.forEach((el, k) => el.classList.toggle('active', k === i));
+    slides.forEach((el, k) => el.classList.toggle('active', k === i));
+    dots.forEach((el, k) => el.classList.toggle('on', k === i));
+  };
+  window.__setSlide(0);
+</script>
+</body>
+</html>
