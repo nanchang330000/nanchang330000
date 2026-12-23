@@ -499,4 +499,24 @@ describe('shipped city map collision audit', () => {
     for (const e of content.extra_pois) checkBox(e.id, e.pos.x, e.pos.z, 0.4, 0.4, 0.4);
     expect(onRoad).toEqual([]);
   });
+
+  it('engine routes walking through resolveGroundMove and settles after teleport/skipFerris', () => {
+    const src = fs.readFileSync(path.resolve(process.cwd(), 'src/game/engine.ts'), 'utf8');
+    expect(src).toMatch(/resolveGroundMove\(\s*this\.pos\.x,\s*this\.pos\.z,/);
+    const bodyOf = (sig: string): string => {
+      const start = src.indexOf(sig);
+      expect(start, `missing ${sig}`).toBeGreaterThan(-1);
+      const brace = src.indexOf('{', start);
+      let depth = 1;
+      let i = brace + 1;
+      while (i < src.length && depth > 0) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}') depth--;
+        i++;
+      }
+      return src.slice(brace, i);
+    };
+    expect(bodyOf('teleportTo(x: number, z: number')).toContain('this.settleCollision()');
+    expect(bodyOf('skipFerris(): void')).toContain('this.settleCollision()');
+  });
 });
