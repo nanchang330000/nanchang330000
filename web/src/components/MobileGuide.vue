@@ -76,7 +76,10 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       </div>
       <span class="chip gold">手机 2D 导览</span>
     </header>
-    <p class="mg-lead">一座可以进去过日子的南昌。可以先用 2D 地图认路，也可以直接进入 3D 触控逛城。</p>
+    <div class="mg-hero">
+      <h1>一座可以进去过日子的南昌</h1>
+      <p>先用 2D 地图认路，也可以直接进入 3D 触控逛城。</p>
+    </div>
 
     <section class="card mg-map-card">
       <div v-if="store.manifest && store.content" class="mg-map-wrap">
@@ -115,9 +118,14 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
         </div>
       </template>
       <template v-else>
-        <b>游客模式</b>
-        <p class="hint" style="margin: 4px 0 8px">在手机上也能注册领取 15 位居民号，随时查看居民证与十桥护照。</p>
-        <button class="btn sm" @click="emit('open-panel', 'auth')">注册 / 登录领居民证</button>
+        <div class="mg-guest">
+          <span class="mg-guest-seal">游</span>
+          <div>
+            <b>游客模式</b>
+            <p class="hint">在手机上也能注册领取 15 位居民号，随时查看居民证与十桥护照。</p>
+          </div>
+        </div>
+        <button class="btn sm jade" @click="emit('open-panel', 'auth')">注册 / 登录领居民证</button>
       </template>
     </section>
 
@@ -127,11 +135,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       </div>
       <div class="list">
         <button v-for="p in pois" :key="p.id" class="list-item" :class="{ done: p.id === selectedId }" @click="selectedId = p.id">
-          <span style="text-align: left">
+          <span class="mg-poi-main">
             <b>{{ p.name }}</b>
-            <small class="muted" style="display: block; font-size: 12px; line-height: 1.45">{{ p.text }}</small>
+            <small>{{ p.text }}</small>
           </span>
-          <span class="mono muted" style="flex: none">{{ distText(p) }}</span>
+          <span class="mono mg-poi-dist">{{ distText(p) }}</span>
         </button>
       </div>
     </section>

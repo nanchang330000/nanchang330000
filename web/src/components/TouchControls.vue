@@ -577,31 +577,42 @@ onBeforeUnmount(() => {
   position: fixed;
   left: max(22px, env(safe-area-inset-left, 0px));
   bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-  width: 100px;
-  height: 100px;
+  width: 104px;
+  height: 104px;
   border-radius: 50%;
-  border: 1.5px dashed rgba(255, 253, 248, 0.45);
-  background: rgba(22, 24, 28, 0.16);
+  border: 1.5px solid rgba(255, 253, 248, 0.5);
+  background: radial-gradient(circle at 50% 40%, rgba(255, 253, 248, 0.16), rgba(22, 24, 28, 0.26) 72%);
+  box-shadow: inset 0 0 0 6px rgba(255, 253, 248, 0.06), 0 10px 24px rgba(0, 0, 0, 0.2);
+  backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
   pointer-events: none;
+}
+.joy-rest::before {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(255, 253, 248, 0.28);
 }
 .touch-root.is-dignity .joy-rest {
   border-color: rgba(111, 211, 184, 0.65);
 }
 .joy-rest-knob {
-  width: 42px;
-  height: 42px;
+  position: relative;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: rgba(255, 253, 248, 0.24);
-  border: 1px solid rgba(255, 253, 248, 0.42);
+  background: radial-gradient(circle at 36% 30%, rgba(255, 253, 248, 0.94), rgba(235, 228, 214, 0.62));
+  border: 1px solid rgba(255, 253, 248, 0.85);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.26), inset 0 -2px 4px rgba(22, 24, 28, 0.12);
   display: grid;
   place-items: center;
-  color: #fffdf8;
+  color: rgba(22, 24, 28, 0.62);
 }
 .joy-rest-knob svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 .joy-float {
@@ -611,16 +622,17 @@ onBeforeUnmount(() => {
   margin-left: -52px;
   margin-top: -52px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 253, 248, 0.55);
-  background: radial-gradient(circle, rgba(22, 24, 28, 0.08), rgba(22, 24, 28, 0.3));
-  backdrop-filter: blur(4px);
+  border: 1.5px solid rgba(255, 253, 248, 0.6);
+  background: radial-gradient(circle at 50% 42%, rgba(255, 253, 248, 0.14), rgba(22, 24, 28, 0.34) 72%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22), inset 0 0 0 5px rgba(255, 253, 248, 0.06);
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 .joy-float.is-sprint {
-  border-color: rgba(242, 193, 78, 0.92);
-  box-shadow: 0 0 18px rgba(242, 193, 78, 0.28);
+  border-color: rgba(242, 193, 78, 0.95);
+  box-shadow: 0 0 22px rgba(242, 193, 78, 0.34), inset 0 0 0 5px rgba(242, 193, 78, 0.12);
 }
 .touch-root.is-dignity .joy-float {
   border-color: rgba(111, 211, 184, 0.85);
@@ -637,12 +649,12 @@ onBeforeUnmount(() => {
   color: #6fd3b8;
 }
 .joy-knob {
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, rgba(255, 253, 248, 0.92), rgba(235, 228, 214, 0.68));
-  border: 1.5px solid rgba(22, 24, 28, 0.22);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+  background: radial-gradient(circle at 34% 28%, #fffdf8, #e9e1d2 72%);
+  border: 1.5px solid rgba(22, 24, 28, 0.2);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32), inset 0 -3px 6px rgba(22, 24, 28, 0.12), inset 0 2px 2px rgba(255, 255, 255, 0.85);
 }
 
 .touch-actions {
@@ -658,9 +670,9 @@ onBeforeUnmount(() => {
   position: absolute;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 253, 248, 0.42);
-  background: rgba(22, 24, 28, 0.46);
+  background: linear-gradient(180deg, rgba(32, 36, 42, 0.64), rgba(18, 20, 24, 0.5));
   color: #fffdf8;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -669,18 +681,20 @@ onBeforeUnmount(() => {
   padding: 0;
   pointer-events: auto;
   touch-action: none;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24);
-  transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  transition: transform 90ms ease, background-color 140ms ease, border-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
 }
 .t-btn svg {
   width: 20px;
   height: 20px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
 }
 .t-btn small {
   font-size: 9.5px;
   font-weight: 800;
   line-height: 1;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 .t-mini-mono {
   font: 800 12px/1 var(--mono, monospace);
@@ -688,6 +702,7 @@ onBeforeUnmount(() => {
 }
 .t-btn.active {
   transform: scale(0.92);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28), inset 0 2px 4px rgba(0, 0, 0, 0.2);
 }
 .t-btn.cancelled {
   opacity: 0.45;
@@ -708,20 +723,33 @@ onBeforeUnmount(() => {
 .t-main small {
   font-size: 10.5px;
 }
+.t-main {
+  border-width: 2px;
+}
 .t-main.kind-mount,
 .t-main.kind-boost {
-  background: rgba(242, 193, 78, 0.9);
-  border-color: rgba(22, 24, 28, 0.72);
+  background: linear-gradient(180deg, #f8d273, var(--lime, #f2c14e) 58%, #e2ae37);
+  border-color: rgba(22, 24, 28, 0.78);
   color: #16181c;
+  box-shadow: 0 10px 24px rgba(184, 137, 27, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 4px rgba(120, 80, 0, 0.18);
+}
+.t-main.kind-mount small,
+.t-main.kind-boost small {
+  text-shadow: none;
+}
+.t-main.kind-mount svg,
+.t-main.kind-boost svg {
+  filter: none;
 }
 .t-main.kind-interact {
-  background: rgba(15, 122, 106, 0.92);
-  border-color: rgba(255, 253, 248, 0.65);
+  background: linear-gradient(180deg, #1b9a86, var(--jade, #0f7a6a) 62%, #0b6457);
+  border-color: rgba(255, 253, 248, 0.78);
   color: #fffdf8;
+  box-shadow: 0 10px 24px rgba(8, 70, 60, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -2px 4px rgba(0, 30, 26, 0.25);
 }
 .t-main.kind-vehicle {
-  background: rgba(255, 253, 248, 0.28);
-  border-color: rgba(255, 253, 248, 0.56);
+  background: linear-gradient(180deg, rgba(255, 253, 248, 0.32), rgba(255, 253, 248, 0.16));
+  border-color: rgba(255, 253, 248, 0.62);
   color: #fffdf8;
 }
 
@@ -742,8 +770,9 @@ onBeforeUnmount(() => {
   bottom: 88px;
   width: 42px;
   height: 42px;
-  background: rgba(200, 64, 46, 0.8);
-  border-color: rgba(255, 253, 248, 0.55);
+  background: linear-gradient(180deg, #dc5a46, var(--coral, #c8402e) 62%, #a93525);
+  border-color: rgba(255, 253, 248, 0.6);
+  box-shadow: 0 8px 18px rgba(140, 40, 26, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.25);
 }
 .t-sat-view {
   right: 58px;
@@ -752,7 +781,7 @@ onBeforeUnmount(() => {
   height: 36px;
 }
 .t-brake {
-  background: rgba(22, 24, 28, 0.62);
+  background: linear-gradient(180deg, rgba(44, 48, 55, 0.82), rgba(22, 24, 28, 0.74));
 }
 
 .touch-tour-exit {
@@ -762,13 +791,14 @@ onBeforeUnmount(() => {
   min-height: 38px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 253, 248, 0.45);
-  background: rgba(22, 24, 28, 0.82);
+  border: 1px solid rgba(242, 193, 78, 0.42);
+  background: linear-gradient(180deg, rgba(42, 46, 53, 0.92), rgba(22, 24, 28, 0.92));
   color: #f2c14e;
   font-size: 13px;
   font-weight: 800;
   pointer-events: auto;
-  backdrop-filter: blur(8px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 @media (max-height: 500px) {
