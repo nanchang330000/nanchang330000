@@ -682,6 +682,62 @@ type retentionRow struct {
 	Rate     float64 `json:"d1_rate"`
 }
 
+type onboardingFunnel struct {
+	Registered              int      `json:"registered"`
+	FirstQuest              int      `json:"first_quest"`
+	FirstPlay               int      `json:"first_play"`
+	FirstPurchase           int      `json:"first_purchase"`
+	D1Returned              int      `json:"d1_returned"`
+	QuestRate               float64  `json:"quest_rate"`
+	PlayRate                float64  `json:"play_rate"`
+	PurchaseRate            float64  `json:"purchase_rate"`
+	D1Rate                  float64  `json:"d1_rate"`
+	FirstPurchaseMinutesP50 *float64 `json:"first_purchase_minutes_p50"`
+}
+
+func (s *Server) onboardingFunnelMetrics(ctx context.Context, from, rangeEnd time.Time) onboardingFunnel {
+	f := onboardingFunnel{}
+	_ = s.db.QueryRow(ctx, `WITH cohort AS (
+			SELECT resident_id, MIN(server_ts) AS registered_at
+			FROM analytics_events
+			WHERE name = 'register_complete' AND resident_id IS NOT NULL AND server_ts >= $1 AND server_ts < $2
+			GROUP BY resident_id
+		), steps AS (
+			SELECT c.resident_id,
+				EXISTS (SELECT 1 FROM analytics_events e WHERE e.resident_id = c.resident_id AND e.name = 'quest_completed' AND e.server_ts >= c.registered_at) AS first_quest,
+				EXISTS (SELECT 1 FROM analytics_events e WHERE e.resident_id = c.resident_id AND e.server_ts >= c.registered_at AND e.name IN ('minigame_end', 'stamp_granted', 'metro_ride_completed', 'cruise_completed', 'fountain_attended', 'event_attended', 'alumni_checkin', 'journal_discovered')) AS first_play,
+				EXISTS (SELECT 1 FROM analytics_events e WHERE e.resident_id = c.resident_id AND e.name = 'shop_purchase' AND e.server_ts >= c.registered_at) AS first_purchase,
+				EXISTS (SELECT 1 FROM analytics_events e WHERE e.resident_id = c.resident_id AND e.name = 'boot_ready' AND (e.server_ts AT TIME ZONE 'Asia/Shanghai')::date = (c.registered_at AT TIME ZONE 'Asia/Shanghai')::date + 1) AS d1_returned
+			FROM cohort c
+		)
+		SELECT count(*)::int,
+			count(*) FILTER (WHERE first_quest)::int,
+			count(*) FILTER (WHERE first_play)::int,
+			count(*) FILTER (WHERE first_purchase)::int,
+			count(*) FILTER (WHERE d1_returned)::int
+		FROM steps`, from, rangeEnd).Scan(&f.Registered, &f.FirstQuest, &f.FirstPlay, &f.FirstPurchase, &f.D1Returned)
+	if f.Registered > 0 {
+		f.QuestRate = float64(f.FirstQuest) / float64(f.Registered)
+		f.PlayRate = float64(f.FirstPlay) / float64(f.Registered)
+		f.PurchaseRate = float64(f.FirstPurchase) / float64(f.Registered)
+		f.D1Rate = float64(f.D1Returned) / float64(f.Registered)
+	}
+	_ = s.db.QueryRow(ctx, `WITH cohort AS (
+			SELECT resident_id, MIN(server_ts) AS registered_at
+			FROM analytics_events
+			WHERE name = 'register_complete' AND resident_id IS NOT NULL AND server_ts >= $1 AND server_ts < $2
+			GROUP BY resident_id
+		), first_purchase AS (
+			SELECT c.resident_id, c.registered_at, MIN(e.server_ts) AS purchased_at
+			FROM cohort c
+			JOIN analytics_events e ON e.resident_id = c.resident_id AND e.name = 'shop_purchase' AND e.server_ts >= c.registered_at
+			GROUP BY c.resident_id, c.registered_at
+		)
+		SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM (purchased_at - registered_at)) / 60)
+		FROM first_purchase`, from, rangeEnd).Scan(&f.FirstPurchaseMinutesP50)
+	return f
+}
+
 func (s *Server) handleAdminGates(c *gin.Context) {
 	ctx := c.Request.Context()
 	now := time.Now().In(cst)
@@ -757,6 +813,7 @@ func (s *Server) handleAdminGates(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"from": from.Format("2006-01-02"), "to": to.Format("2006-01-02"),
 		"registrations": registrations, "retention": retention,
+		"funnel":      s.onboardingFunnelMetrics(ctx, from, rangeEnd),
 		"load_ms_p50": loadP50, "load_ms_p90": loadP90,
 		"boot_players": bootPlayers, "sharers": sharers, "share_rate": shareRate,
 		"quest_completions": quests, "stamps_granted": stamps,

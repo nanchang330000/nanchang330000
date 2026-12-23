@@ -452,10 +452,10 @@ func TestContentPackFishing(t *testing.T) {
 		t.Errorf("mg_fishing rewards unexpected: %+v", g)
 	}
 	q, ok := p.Quest("q_fishing")
-	if !ok || q.Reward != 10 || q.Trigger != "minigame:mg_fishing" {
+	if !ok || q.Reward != 30 || q.Trigger != "minigame:mg_fishing" {
 		t.Errorf("q_fishing quest unexpected: %+v", q)
 	}
-	if p.Economy.QuestRewards["q_fishing"] != 10 {
+	if p.Economy.QuestRewards["q_fishing"] != 30 {
 		t.Errorf("q_fishing quest_rewards unexpected: %+v", p.Economy.QuestRewards)
 	}
 }
@@ -474,11 +474,28 @@ func TestContentPackRiddle(t *testing.T) {
 		t.Errorf("mg_riddle economy unexpected: %+v", eco)
 	}
 	q, ok := p.Quest("q_riddle")
-	if !ok || q.Reward != 10 || q.Trigger != "minigame:mg_riddle" {
+	if !ok || q.Reward != 30 || q.Trigger != "minigame:mg_riddle" {
 		t.Errorf("q_riddle quest unexpected: %+v", q)
 	}
-	if p.Economy.QuestRewards["q_riddle"] != 10 {
+	if p.Economy.QuestRewards["q_riddle"] != 30 {
 		t.Errorf("q_riddle quest_rewards unexpected: %+v", p.Economy.QuestRewards)
+	}
+}
+
+func TestOnboardingRewardsContent(t *testing.T) {
+	p := testPack(t)
+	total := 0
+	for _, q := range p.Quests {
+		if p.Economy.QuestRewards[q.ID] != q.Reward {
+			t.Errorf("quest %s reward %d != quest_rewards %d", q.ID, q.Reward, p.Economy.QuestRewards[q.ID])
+		}
+		total += q.Reward
+	}
+	if len(p.Quests) != 6 || total != 210 {
+		t.Errorf("quest rewards total = %d across %d quests, want 210 across 6", total, len(p.Quests))
+	}
+	if p.Economy.SignupBonus != 200 {
+		t.Errorf("signup_bonus = %d, want 200", p.Economy.SignupBonus)
 	}
 }
 

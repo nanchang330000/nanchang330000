@@ -1307,7 +1307,7 @@
    "id": "q_downstairs",
    "title": "下楼取车",
    "description": "离开 1802 室，在楼下呼叫并跨上共享电单车。",
-   "reward": 10,
+   "reward": 30,
    "order": 1,
    "trigger": "client"
   },
@@ -1315,7 +1315,7 @@
    "id": "q_breakfast",
    "title": "巷口过早",
    "description": "找到任意一个过早摊，完成一局 30 秒的过早摊小游戏。",
-   "reward": 10,
+   "reward": 30,
    "order": 2,
    "trigger": "minigame"
   },
@@ -1323,7 +1323,7 @@
    "id": "q_metro",
    "title": "坐地铁过江",
    "description": "在秋水广场站与滕王阁站之间乘一次地铁。",
-   "reward": 20,
+   "reward": 40,
    "order": 3,
    "trigger": "metro"
   },
@@ -1331,7 +1331,7 @@
    "id": "q_first_stamp",
    "title": "盖第一枚章",
    "description": "获得任意一枚十桥护照印章。推荐去滕王阁完成诗词任务。",
-   "reward": 30,
+   "reward": 50,
    "order": 4,
    "trigger": "stamp"
   },
@@ -1339,7 +1339,7 @@
    "id": "q_fishing",
    "title": "赣江夜钓",
    "description": "到赣江边任意一处夜钓台（滕王阁 / 秋水广场 / 南昌之星），完成一局看漂提竿夜钓。",
-   "reward": 10,
+   "reward": 30,
    "order": 5,
    "trigger": "minigame:mg_fishing"
   },
@@ -1347,7 +1347,7 @@
    "id": "q_riddle",
    "title": "绳金塔猜灯谜",
    "description": "去绳金塔南侧广场的灯谜台，完成一局五题洪城灯谜。",
-   "reward": 10,
+   "reward": 30,
    "order": 6,
    "trigger": "minigame:mg_riddle"
   }
@@ -2190,14 +2190,15 @@
  "economy": {
   "currency": "HCC",
   "max_balance": 999999,
+  "signup_bonus": 200,
   "teleport_cost": 10,
   "quest_rewards": {
-   "q_downstairs": 10,
-   "q_breakfast": 10,
-   "q_metro": 20,
-   "q_first_stamp": 30,
-   "q_fishing": 10,
-   "q_riddle": 10
+   "q_downstairs": 30,
+   "q_breakfast": 30,
+   "q_metro": 40,
+   "q_first_stamp": 50,
+   "q_fishing": 30,
+   "q_riddle": 30
   },
   "stamp_reward": 20,
   "minigame": {
