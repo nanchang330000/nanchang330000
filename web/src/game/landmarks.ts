@@ -537,16 +537,16 @@ function tengwanggeCore(): THREE.Group {
 
   // Two-level stone terrace (12 m high in reality; 9.5 m here to keep proportions).
   g.add(box(78, 4, 56, mat(STONE), 0, 0, 0));
-  g.add(box(74, 0.5, 52, mat(0xb7ae9b), 0, 3.6, 0));
-  g.add(box(66, 5.5, 46, mat(0xe4dccb), 0, 4, 0));
-  g.add(box(64, 0.4, 44, mat(0xc9c0ad), 0, 9.3, 0));
+  g.add(box(74, 0.5, 52, mat(0x878f8c), 0, 3.6, 0));
+  g.add(box(66, 5.5, 46, mat(0xb6bdb8), 0, 4, 0));
+  g.add(box(64, 0.4, 44, mat(0xa2a9a5), 0, 9.3, 0));
   railing(g, 63.4, 43.4, 9.5, 0, 0, 1.0, WHITE, 2.4);
   stairs(g, 16, 8, STONE, 0, 0, 4, 28, 1, 0.9);
-  stairs(g, 14, 11, 0xe4dccb, 0, 4, 9.5, 22, 1, 0.65);
+  stairs(g, 14, 11, 0xb6bdb8, 0, 4, 9.5, 22, 1, 0.65);
   // stone relief panels on the terrace walls
   for (const sx of [-1, 1]) {
     for (let i = -2; i <= 2; i++) {
-      g.add(box(5.0, 2.2, 0.26, mat(0xd5ccb9), sx * 33.2, 5.3, i * 8.4));
+      g.add(box(5.0, 2.2, 0.26, mat(0x8a9290), sx * 33.2, 5.3, i * 8.4));
     }
   }
 
@@ -689,7 +689,7 @@ function tengwanggeCore(): THREE.Group {
   // terrace lantern posts, side staircases and corner flagpoles
   for (const lx of [-28, -20, -12, 12, 20, 28]) {
     g.add(cyl(0.26, 0.34, 2.6, 8, mat(0xd9d0bd), lx, 9.5, 22.2));
-    g.add(box(0.8, 0.18, 0.8, mat(0xc9c0ad), lx, 12.0, 22.2));
+    g.add(box(0.8, 0.18, 0.8, mat(0xa2a9a5), lx, 12.0, 22.2));
     lantern(g, lx, 12.7, 22.2, 0.42);
   }
   for (const sx of [-1, 1]) {
@@ -754,7 +754,7 @@ function tengwanggeCore(): THREE.Group {
   g.add(box(68, 0.12, 62, mat(PAVE), 0, 0, 61));
   g.add(box(34, 0.12, 34, mat(PAVE), 47, 0, 17));
   g.add(box(5.2, 0.05, 62, mat(PAVE_DARK), 0, 0.12, 61));
-  g.add(box(1.1, 0.06, 62, mat(0xe4dccb), 0, 0.12, 61));
+  g.add(box(1.1, 0.06, 62, mat(0xb6bdb8), 0, 0.12, 61));
   for (const zz of [36, 44, 50, 62, 70, 78, 88]) g.add(box(30, 0.05, 1.6, mat(PAVE_DARK), 0, 0.12, zz));
   for (const sx of [-1, 1]) {
     g.add(box(1.4, 0.06, 62, mat(PAVE_DARK), sx * 33, 0.12, 61));
@@ -762,7 +762,7 @@ function tengwanggeCore(): THREE.Group {
   }
   g.add(box(34, 0.06, 1.4, mat(PAVE_DARK), 47, 0.12, 0.7));
   g.add(box(34, 0.06, 1.4, mat(PAVE_DARK), 47, 0.12, 33.3));
-  g.add(box(3.2, 0.05, 30, mat(0xe4dccb), 47, 0.12, 17));
+  g.add(box(3.2, 0.05, 30, mat(0xb6bdb8), 47, 0.12, 17));
   // paired side halls + covered corridors to the gate
   for (const sx of [-1, 1]) {
     const hx = sx * 26.5;
@@ -786,13 +786,13 @@ function tengwanggeCore(): THREE.Group {
     roofAt(11.8, 5.6, 1.55, cx, 5.15, 53, 0, ROOF, true);
   }
   // main gate (山门) at z=56: side rooms, open central portal, long glazed roof
-  g.add(box(38, 0.5, 8.4, mat(0xb7ae9b), 0, 0, 56));
-  g.add(box(36.6, 0.35, 7.6, mat(0xe4dccb), 0, 0.5, 56));
+  g.add(box(38, 0.5, 8.4, mat(0x878f8c), 0, 0, 56));
+  g.add(box(36.6, 0.35, 7.6, mat(0xb6bdb8), 0, 0.5, 56));
   for (const sx of [-1, 1]) {
     g.add(box(7.4, 5.5, 4.6, mat(WALL), sx * 6.8, 0.85, 56));
     for (const zf of [-1, 1]) {
       for (const px of [-1.8, 1.8]) {
-        g.add(box(2.4, 2.1, 0.14, mat(0xf0c878, { emissive: 0xe0a94a, emissiveIntensity: 0.9 }), sx * 6.8 + px, 2.2, 56 + zf * 2.34));
+        g.add(box(2.4, 2.1, 0.14, mat(0x7c4a2c, { emissive: 0xffb160, emissiveIntensity: 0.3 }), sx * 6.8 + px, 2.2, 56 + zf * 2.34));
         g.add(box(2.8, 0.18, 0.22, mat(0x7a2c20), sx * 6.8 + px, 2.1, 56 + zf * 2.4));
         g.add(box(2.8, 0.18, 0.22, mat(0x7a2c20), sx * 6.8 + px, 4.2, 56 + zf * 2.4));
       }
@@ -815,7 +815,7 @@ function tengwanggeCore(): THREE.Group {
   g.add(box(30, 0.14, 6.4, mat(PAVE), 0, 0.04, 83));
   for (const [px, ph] of [[-9, 9.6], [9, 9.6], [-15, 7.6], [15, 7.6]] as [number, number][]) {
     g.add(cyl(0.46, 0.55, ph, 8, mat(COL), px, 0, 83));
-    g.add(cyl(0.62, 0.7, 0.4, 8, mat(0xb7ae9b), px, 0, 83));
+    g.add(cyl(0.62, 0.7, 0.4, 8, mat(0x878f8c), px, 0, 83));
   }
   g.add(box(20.8, 0.55, 0.9, mat(COL), 0, 6.45, 83));
   g.add(box(20.2, 0.5, 0.78, mat(0x275c74), 0, 7.0, 83));
@@ -838,16 +838,16 @@ function tengwanggeCore(): THREE.Group {
   g.add(box(24, 0.12, 8, mat(PAVE), 60, 0, 17));
   for (const [lz, ch, cr] of [[24.6, 8.8, 0.46], [19.6, 10.2, 0.56], [14.4, 10.2, 0.56], [9.4, 8.8, 0.46]] as [number, number, number][]) {
     g.add(cyl(cr, cr * 1.1, ch, 10, mat(MARBLE), 60, 0, lz));
-    g.add(cyl(cr * 1.6, cr * 1.8, 0.55, 10, mat(0xb7ae9b), 60, 0, lz));
+    g.add(cyl(cr * 1.6, cr * 1.8, 0.55, 10, mat(0x878f8c), 60, 0, lz));
   }
   g.add(box(0.9, 0.6, 5.9, mat(MARBLE), 60, 7.45, 17));
-  g.add(box(0.96, 0.34, 5.2, mat(0xb7ae9b), 60, 7.58, 17));
+  g.add(box(0.96, 0.34, 5.2, mat(0x878f8c), 60, 7.58, 17));
   for (const sz of [-1, 1]) {
     g.add(box(0.82, 0.55, 5.4, mat(MARBLE), 60, 6.55, 17 + sz * 5.1));
-    g.add(box(0.88, 0.3, 4.8, mat(0xb7ae9b), 60, 6.68, 17 + sz * 5.1));
+    g.add(box(0.88, 0.3, 4.8, mat(0x878f8c), 60, 6.68, 17 + sz * 5.1));
   }
   for (const [rz, rw, rh, ry] of [[17, 8.0, 2.05, 8.2], [11.8, 4.8, 1.55, 7.35], [22.2, 4.8, 1.55, 7.35], [8.0, 4.0, 1.35, 6.55], [26.0, 4.0, 1.35, 6.55]] as [number, number, number, number][]) {
-    const r = hipRoof(rw, 3.9, rh, MARBLE, { cornerLift: 1.2, curve: 1.2, fasciaColor: 0xb7ae9b, ornaments: false });
+    const r = hipRoof(rw, 3.9, rh, MARBLE, { cornerLift: 1.2, curve: 1.2, fasciaColor: 0x878f8c, ornaments: false });
     r.rotation.y = Math.PI / 2;
     r.position.set(60, ry, rz);
     g.add(r);
@@ -857,7 +857,7 @@ function tengwanggeCore(): THREE.Group {
     g.add(box(0.3, 0.85, 3.3, mat(0x1f2c40), 60 + sx * 0.66, 7.08, 17));
   }
   // bronze horse on plinth
-  g.add(box(5.2, 0.5, 3.6, mat(0xb7ae9b), 49, 0, 17));
+  g.add(box(5.2, 0.5, 3.6, mat(0x878f8c), 49, 0, 17));
   g.add(box(4.0, 2.0, 2.4, mat(0xd9d0bd), 49, 0.5, 17));
   g.add(box(3.8, 0.18, 2.1, mat(MARBLE), 49, 2.5, 17));
   const hb = mat(BRONZE);
@@ -872,7 +872,7 @@ function tengwanggeCore(): THREE.Group {
   for (const sx of [-1, 1]) {
     for (const zz of [64, 74]) {
       const tx = sx * 22.5;
-      g.add(box(2.8, 0.8, 2.8, mat(0xb7ae9b), tx, 0, zz));
+      g.add(box(2.8, 0.8, 2.8, mat(0x878f8c), tx, 0, zz));
       g.add(cyl(0.16, 0.24, 3.0, 6, mat(0x7a2c20), tx, 0.8, zz));
       g.add(sphere(1.55, mat(0x3f6b3a), tx, 4.1, zz, 7, 5));
       g.add(sphere(1.1, mat(0x557d48), tx - sx * 0.8, 4.9, zz + 0.4, 7, 5));
@@ -884,7 +884,7 @@ function tengwanggeCore(): THREE.Group {
     }
   }
   // rear riverfront viewing deck
-  g.add(box(56, 2.2, 16, mat(0xb7ae9b), 0, 0, -36));
+  g.add(box(56, 2.2, 16, mat(0x878f8c), 0, 0, -36));
   g.add(box(53, 0.12, 13, mat(PAVE_DARK), 0, 2.2, -36));
   railing(g, 52, 12.6, 2.32, 0, -36, 0.95, WHITE, 2.4);
   return g;
@@ -896,7 +896,7 @@ function tengwangge(): THREE.Group {
   const A = Math.PI * 17 / 180;
   const WALL = 0x9b3528;
   const COL = 0x7e1e15;
-  const STONE = 0xcfc7b5;
+  const STONE = 0x9aa29e;
   const PAVE = 0xafa694;
   const ROOF = 0x2a6b52;
   const ROOF_DARK = 0x1b4335;
@@ -916,17 +916,17 @@ function tengwangge(): THREE.Group {
     const hg = new THREE.Group();
     hg.position.set(x, 0, z);
     hg.rotation.y = yaw;
-    hg.add(box(w + 2, 0.6, d + 2, mat(0xb7ae9b), 0, 0, 0));
+    hg.add(box(w + 2, 0.6, d + 2, mat(0x878f8c), 0, 0, 0));
     hg.add(box(w, h, d, mat(wall), 0, 0.6, 0));
     hg.add(box(w + 0.5, 0.42, d + 0.5, mat(0x2f6f7d), 0, 0.6 + h - 0.25, 0));
     for (const sx of [-1, 1]) {
-      hg.add(box(0.14, 0.6, d - 2.2, mat(0xa69e8d), sx * (w / 2 + 0.04), 0.6, 0));
+      hg.add(box(0.14, 0.6, d - 2.2, mat(0x757d7a), sx * (w / 2 + 0.04), 0.6, 0));
       hg.add(box(0.1, h - 1.0, d - 2.8, mat(0xdcd3c0), sx * (w / 2 + 0.07), 0.6 + 0.62, 0));
       hg.add(box(0.14, h * 0.34, d * 0.34, mat(0x4a1d16), sx * (w / 2 + 0.12), 0.6 + 0.62 + (h - 0.6) * 0.42, 0));
       hg.add(box(0.15, h * 0.30, d * 0.30, mat(0x34231e), sx * (w / 2 + 0.13), 0.6 + 0.62 + (h - 0.6) * 0.44, 0));
     }
     for (let i = -2; i <= 2; i++) {
-      hg.add(box(1.5, Math.min(2.2, h * 0.45), 0.16, mat(0xf0c878, { emissive: 0xe0a94a, emissiveIntensity: 0.6 }), i * (w / 5.6), 0.6 + h * 0.32, d / 2 + 0.09));
+      hg.add(box(1.5, Math.min(2.2, h * 0.45), 0.16, mat(0x7c4a2c, { emissive: 0xffb160, emissiveIntensity: 0.3 }), i * (w / 5.6), 0.6 + h * 0.32, d / 2 + 0.09));
     }
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       hg.add(cyl(0.28, 0.32, h, 8, mat(COL), sx * (w / 2 - 0.2), 0.6, sz * (d / 2 - 0.2)));
@@ -981,7 +981,7 @@ function tengwangge(): THREE.Group {
   // East stair approach (simplified as a stepped ramp).
   for (let i = 0; i < 16; i++) {
     const [sx0, sz0] = ap(33 + i * 1.35, 0);
-    const step = box(1.0, 0.28 + i * 0.16, i < 8 ? 17 : 13, mat(i % 2 ? STONE : 0xe4dccb), sx0, 0, sz0);
+    const step = box(1.0, 0.28 + i * 0.16, i < 8 ? 17 : 13, mat(i % 2 ? STONE : 0xb6bdb8), sx0, 0, sz0);
     step.rotation.y = -A;
     g.add(step);
   }
@@ -992,7 +992,7 @@ function tengwangge(): THREE.Group {
     const gg = new THREE.Group();
     gg.position.set(gx, 0, gz);
     gg.rotation.y = YAW;
-    gg.add(box(22, 0.5, 6.4, mat(0xb7ae9b), 0, 0, 0));
+    gg.add(box(22, 0.5, 6.4, mat(0x878f8c), 0, 0, 0));
     for (const sx of [-1, 1]) gg.add(box(7.2, 5.4, 4.6, mat(WALL), sx * 6.4, 0.5, 0));
     for (const sx of [-1, 1]) {
       gg.add(cyl(0.46, 0.5, 6.0, 8, mat(COL), sx * 2.85, 0.5, 2.1));
@@ -1030,7 +1030,7 @@ function tengwangge(): THREE.Group {
     sg.rotation.y = yaw;
     sg.add(box(8.2, 5.8, 7.4, mat(WALL), 0, 0, 0));
     sg.add(box(8.6, 0.46, 7.6, mat(0x275c74), 0, 5.5, 0));
-    sg.add(box(6.4, 1.7, 0.16, mat(0xf0c878, { emissive: 0xe0a94a, emissiveIntensity: 0.65 }), 0, 1.6, 3.78));
+    sg.add(box(6.4, 1.7, 0.16, mat(0x7c4a2c, { emissive: 0xffb160, emissiveIntensity: 0.3 }), 0, 1.6, 3.78));
     for (const gx of [-2.2, 0, 2.2]) sg.add(box(0.18, 2.6, 0.2, mat(0x4a1d16), gx, 1.2, 3.84));
     sg.add(box(9.8, 0.5, 8.8, mat(ROOF_DARK), 0, 5.9, 0));
     const r = hipRoof(10.2, 9.0, 1.8, ROOF, { cornerLift: 1.0, curve: 1.2, ridge: true, ridgeColor: GOLD, fasciaColor: ROOF_DARK, ornaments: false });
@@ -1069,14 +1069,14 @@ function tengwangge(): THREE.Group {
       sg.add(cyl(0.5, 0.58, ch, 10, mat(MARBLE), lx, 0, 0));
     }
     for (const [lx, rw, ry] of [[0, 8.4, 7.9], [-6.2, 4.8, 7.2], [6.2, 4.8, 7.2], [-10.2, 4.2, 6.4], [10.2, 4.2, 6.4]] as [number, number, number][]) {
-      const r = hipRoof(rw, 4.0, 1.9, MARBLE, { cornerLift: 1.15, curve: 1.2, fasciaColor: 0xb7ae9b, ornaments: false });
+      const r = hipRoof(rw, 4.0, 1.9, MARBLE, { cornerLift: 1.15, curve: 1.2, fasciaColor: 0x878f8c, ornaments: false });
       r.position.set(lx, ry, 0);
       sg.add(r);
     }
     g.add(sg);
     const hg = new THREE.Group();
     hg.position.set(23, 0, 121);
-    hg.add(box(5.2, 0.5, 3.6, mat(0xb7ae9b), 0, 0, 0));
+    hg.add(box(5.2, 0.5, 3.6, mat(0x878f8c), 0, 0, 0));
     hg.add(box(4.0, 2.0, 2.4, mat(0xd9d0bd), 0, 0.5, 0));
     hg.add(sphere(1.0, mat(BRONZE), 0, 4.0, 0, 8, 6));
     hg.add(sphere(0.45, mat(BRONZE), 1.7, 4.95, 0, 6, 5));
@@ -1110,10 +1110,10 @@ function tengwangge(): THREE.Group {
     const len = Math.hypot(x2 - x1, z2 - z1);
     const yaw = Math.atan2(x2 - x1, z2 - z1);
     const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
-    const base = box(3.35, 0.28, len + 0.35, mat(0xa69e8d), mx, 0.0, mz);
+    const base = box(3.35, 0.28, len + 0.35, mat(0x757d7a), mx, 0.0, mz);
     base.rotation.y = yaw;
     g.add(base);
-    const deck = box(3.0, 0.18, len + 0.25, mat(0xe4dccb), mx, 0.2, mz);
+    const deck = box(3.0, 0.18, len + 0.25, mat(0xb6bdb8), mx, 0.2, mz);
     deck.rotation.y = yaw;
     g.add(deck);
     const runner = box(1.55, 0.06, len + 0.2, mat(0x8f8778), mx, 0.39, mz);
@@ -1128,18 +1128,18 @@ function tengwangge(): THREE.Group {
       midRail.rotation.y = yaw;
       g.add(midRail);
       for (const t of [0, 0.5, 1]) {
-        g.add(box(0.24, 1.1, 0.24, mat(0xa69e8d), x1 + (x2 - x1) * t + ox, 0.32, z1 + (z2 - z1) * t + oz));
+        g.add(box(0.24, 1.1, 0.24, mat(0x757d7a), x1 + (x2 - x1) * t + ox, 0.32, z1 + (z2 - z1) * t + oz));
       }
     }
   }
   for (let i = 0; i < bridgePts.length; i++) {
     const [bx, bz] = bridgePts[i];
     const end = i === 0 || i === bridgePts.length - 1;
-    g.add(box(end ? 4.2 : 3.3, 0.24, end ? 4.2 : 3.3, mat(0xb7ae9b), bx, 0.06, bz));
+    g.add(box(end ? 4.2 : 3.3, 0.24, end ? 4.2 : 3.3, mat(0x878f8c), bx, 0.06, bz));
     if (end || i === 2 || i === 4 || i === 6 || i === 8) {
       for (const sx of [-1, 1]) {
         const lx = bx + sx * 1.5, lz = bz - (end && i === 0 ? 1.5 : 0) + (end && i === bridgePts.length - 1 ? 1.5 : 0);
-        g.add(cyl(0.2, 0.25, 1.5, 8, mat(0xa69e8d), lx, 0.2, lz));
+        g.add(cyl(0.2, 0.25, 1.5, 8, mat(0x757d7a), lx, 0.2, lz));
         g.add(box(0.3, 0.34, 0.3, mat(0xd63b2a, { emissive: 0xb5321e, emissiveIntensity: 0.7 }), lx, 1.72, lz));
       }
     }
@@ -1154,21 +1154,21 @@ function tengwangge(): THREE.Group {
     for (let i = 1; i < ring.length; i++) {
       const [x1, z1] = ring[i - 1], [x2, z2] = ring[i];
       const ln = Math.hypot(x2 - x1, z2 - z1);
-      const wall = box(0.42, 0.58, ln + 0.2, mat(0xa69e8d), (x1 + x2) / 2, 0.25, (z1 + z2) / 2);
+      const wall = box(0.42, 0.58, ln + 0.2, mat(0x757d7a), (x1 + x2) / 2, 0.25, (z1 + z2) / 2);
       wall.rotation.y = Math.atan2(x2 - x1, z2 - z1);
       g.add(wall);
     }
   }
   // Lakeside viewing terrace, garden trees and rockeries.
-  g.add(box(8.4, 0.28, 5.2, mat(0xb7ae9b), 50, 0.14, -63.6));
+  g.add(box(8.4, 0.28, 5.2, mat(0x878f8c), 50, 0.14, -63.6));
   for (const [tx, tz, sc] of [[-12, -84, 1], [-4, -112, 0.9], [4, -64, 0.9], [10, -128, 0.9], [48, -130, 0.9], [66, -122, 0.85], [3, -38, 0.9], [24, -58, 0.9], [14, -186, 0.9], [58, -168, 0.85], [88, -150, 0.8], [20, -230, 0.9], [56, -250, 0.9], [34, -300, 0.9], [96, -280, 0.8], [42, -340, 0.9], [62, -374, 0.9], [100, -360, 0.8], [88, -430, 0.8], [124, -440, 0.8], [-24, 34, 0.9], [-22, 68, 0.9], [104, 78, 0.9]] as [number, number, number][]) {
     g.add(cyl(0.16, 0.22, 2.4 * sc, 6, mat(0x7a2c20), tx, 0.2, tz));
     g.add(sphere(1.45 * sc, mat(0x3f6b3a), tx, 3.5 * sc, tz, 8, 6));
     g.add(sphere(0.95 * sc, mat(0x557d48), tx - 0.5 * sc, 4.2 * sc, tz + 0.3 * sc, 8, 6));
   }
   for (const [rx, rz, sc] of [[-11, -70, 1], [7, -124, 0.9], [60, -126, 0.9]] as [number, number, number][]) {
-    g.add(sphere(1.25 * sc, mat(0xa69e8d), rx, 1.05 * sc, rz, 8, 6));
-    g.add(sphere(0.9 * sc, mat(0xa69e8d), rx + 1.3 * sc, 0.8 * sc, rz + 0.4 * sc, 8, 6));
+    g.add(sphere(1.25 * sc, mat(0x757d7a), rx, 1.05 * sc, rz, 8, 6));
+    g.add(sphere(0.9 * sc, mat(0x757d7a), rx + 1.3 * sc, 0.8 * sc, rz + 0.4 * sc, 8, 6));
   }
   // North garden: 15 named/unnamed halls, pavilions and stages.
   hall(8, -106, 32, 15, 9.2, 3.4);
@@ -1189,7 +1189,7 @@ function tengwangge(): THREE.Group {
   // White moon-gate garden wall and flower beds along the northern walk.
   for (const [sx0, sw] of [[-2.0, 10.25], [12.15, 7.85]] as [number, number][]) {
     g.add(box(sw, 3.7, 0.42, mat(0xefe8da), sx0 + sw / 2, 0, -123));
-    g.add(box(sw, 0.42, 0.52, mat(0xb7ae9b), sx0 + sw / 2, 0, -123));
+    g.add(box(sw, 0.42, 0.52, mat(0x878f8c), sx0 + sw / 2, 0, -123));
     g.add(box(sw + 0.3, 0.22, 0.72, mat(ROOF_DARK), sx0 + sw / 2, 3.7, -123));
   }
   g.add(box(3.9, 0.75, 0.42, mat(0xefe8da), 10.2, 2.95, -123));
@@ -1209,7 +1209,7 @@ function tengwangge(): THREE.Group {
     const fg = new THREE.Group();
     fg.position.set(fx, 0, fz);
     fg.rotation.y = fyw;
-    fg.add(box(3.2, 0.34, 1.4, mat(0xb7ae9b), 0, 0, 0));
+    fg.add(box(3.2, 0.34, 1.4, mat(0x878f8c), 0, 0, 0));
     fg.add(box(2.84, 0.16, 1.08, mat(0x3f6b3a), 0, 0.34, 0));
     for (const k of [-1.1, -0.55, 0, 0.55, 1.1]) {
       fg.add(sphere(0.32, mat(0x557d48), k, 0.68, k % 0.55 === 0 ? 0.18 : -0.18, 6, 5));
@@ -1220,39 +1220,39 @@ function tengwangge(): THREE.Group {
   }
   // Stone lanterns, garden stele and stone table set along the northern walk.
   for (const [lx, lz] of [[3.2, -116.5], [17.8, -120.2], [35, -134.8], [46.5, -263.8], [86.5, -343.2], [83, -406.8], [68, -382.8], [58.5, -181.5]] as [number, number][]) {
-    g.add(box(0.62, 0.16, 0.62, mat(0xa69e8d), lx, 0, lz));
-    g.add(box(0.28, 1.13, 0.28, mat(0xb7ae9b), lx, 0.16, lz));
-    g.add(box(0.46, 0.36, 0.46, mat(0xe4dccb), lx, 1.43, lz));
-    g.add(box(0.86, 0.12, 0.86, mat(0xa69e8d), lx, 1.79, lz));
+    g.add(box(0.62, 0.16, 0.62, mat(0x757d7a), lx, 0, lz));
+    g.add(box(0.28, 1.13, 0.28, mat(0x878f8c), lx, 0.16, lz));
+    g.add(box(0.46, 0.36, 0.46, mat(0xb6bdb8), lx, 1.43, lz));
+    g.add(box(0.86, 0.12, 0.86, mat(0x757d7a), lx, 1.79, lz));
     g.add(sphere(0.13, mat(0xffdf9e, { emissive: 0xffc66b, emissiveIntensity: 0.8 }), lx, 2.0, lz, 5, 4));
   }
   {
-    g.add(box(2.2, 0.34, 1.0, mat(0xa69e8d), 32, 0, -134.5));
-    g.add(box(1.45, 1.55, 0.34, mat(0xb7ae9b), 32, 0.56, -134.5));
+    g.add(box(2.2, 0.34, 1.0, mat(0x757d7a), 32, 0, -134.5));
+    g.add(box(1.45, 1.55, 0.34, mat(0x878f8c), 32, 0.56, -134.5));
     g.add(box(1.05, 1.1, 0.08, mat(0x1f2c40), 32, 0.78, -134.28));
     g.add(box(1.85, 0.16, 0.7, mat(ROOF_DARK), 32, 2.11, -134.5));
   }
   {
-    g.add(cyl(0.22, 0.32, 0.58, 8, mat(0xb7ae9b), 38, 0.16, -170.5));
-    g.add(cyl(0.86, 0.86, 0.16, 10, mat(0xa69e8d), 38, 0.74, -170.5));
-    g.add(cyl(0.52, 0.52, 0.03, 10, mat(0xe4dccb), 38, 0.9, -170.5));
+    g.add(cyl(0.22, 0.32, 0.58, 8, mat(0x878f8c), 38, 0.16, -170.5));
+    g.add(cyl(0.86, 0.86, 0.16, 10, mat(0x757d7a), 38, 0.74, -170.5));
+    g.add(cyl(0.52, 0.52, 0.03, 10, mat(0xb6bdb8), 38, 0.9, -170.5));
     for (const [ox, oz] of [[1.35, 0], [-1.35, 0], [0, 1.35], [0, -1.35]] as [number, number][]) {
-      g.add(cyl(0.32, 0.38, 0.44, 8, mat(0xb7ae9b), 38 + ox, 0.22, -170.5 + oz));
-      g.add(cyl(0.38, 0.38, 0.12, 8, mat(0xe4dccb), 38 + ox, 0.66, -170.5 + oz));
+      g.add(cyl(0.32, 0.38, 0.44, 8, mat(0x878f8c), 38 + ox, 0.22, -170.5 + oz));
+      g.add(cyl(0.38, 0.38, 0.12, 8, mat(0xb6bdb8), 38 + ox, 0.66, -170.5 + oz));
     }
   }
   // Courtyard low walls, pond rocks, reeds and forecourt medallion.
   for (const sx of [-1, 1]) {
     const wx = 36.5 + sx * 5.3 * Math.cos(YAW);
     const wz = -144.8 - sx * 5.3 * Math.sin(YAW);
-    g.add(box(0.42, 0.34, 5.8, mat(0xa69e8d), wx, 0, wz).rotateY(YAW));
+    g.add(box(0.42, 0.34, 5.8, mat(0x757d7a), wx, 0, wz).rotateY(YAW));
     g.add(box(0.32, 1.24, 5.8, mat(0xdcd3c0), wx, 0.34, wz).rotateY(YAW));
     g.add(box(0.58, 0.16, 6.1, mat(ROOF_DARK), wx, 1.58, wz).rotateY(YAW));
   }
   for (const [bx, bz] of [[34.5, -57], [59.5, -4.8]] as [number, number][]) {
     for (let k = 0; k < 3; k++) {
       const rr = 0.62 - k * 0.22;
-      g.add(sphere(rr * 0.62, mat(0xa69e8d), bx + (k - 1) * 0.72, rr * 0.44, bz + (k % 2) * 0.5, 5, 4));
+      g.add(sphere(rr * 0.62, mat(0x757d7a), bx + (k - 1) * 0.72, rr * 0.44, bz + (k % 2) * 0.5, 5, 4));
     }
   }
   for (const [rx, rz] of [[12, -78.5], [33, -80], [54, -69.5], [62, -105], [33.5, -53.5], [62, -30], [37.5, -6], [0.5, 39.5], [7, 61], [27.5, 62]] as [number, number][]) {
@@ -1261,9 +1261,9 @@ function tengwangge(): THREE.Group {
     }
   }
   g.add(cyl(1.35, 1.35, 0.045, 14, mat(0x8f8778), 36.5, 0.075, -144.8));
-  g.add(cyl(0.78, 0.78, 0.05, 12, mat(0xe4dccb), 36.5, 0.085, -144.8));
+  g.add(cyl(0.78, 0.78, 0.05, 12, mat(0xb6bdb8), 36.5, 0.085, -144.8));
   // riverside embankment strip on the Ganjiang side
-  const bank = box(4, 1.2, 150, mat(0xb7ae9b), -45, 0, 30);
+  const bank = box(4, 1.2, 150, mat(0x878f8c), -45, 0, 30);
   bank.rotation.y = -A;
   g.add(bank);
   return g;

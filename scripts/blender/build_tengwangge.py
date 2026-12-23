@@ -65,10 +65,10 @@ def material(
     return mat
 
 
-MAT_STONE = material("stone_warm", 0xCFC7B5, roughness=0.9)
-MAT_STONE_LIGHT = material("stone_light", 0xE4DCCB, roughness=0.88)
-MAT_STONE_TRIM = material("stone_trim", 0xB7AE9B, roughness=0.9)
-MAT_STONE_DARK = material("stone_dark", 0xA69E8D, roughness=0.92)
+MAT_STONE = material("stone_warm", 0x9AA29E, roughness=0.9)
+MAT_STONE_LIGHT = material("stone_light", 0xB6BDB8, roughness=0.88)
+MAT_STONE_TRIM = material("stone_trim", 0x878F8C, roughness=0.9)
+MAT_STONE_DARK = material("stone_dark", 0x757D7A, roughness=0.92)
 MAT_WALL = material("wall_red", 0x9B3528, roughness=0.72)
 MAT_COLUMN = material("column_red", 0x7E1E15, roughness=0.48)
 MAT_LATTICE = material("lattice_dark", 0x4A1D16, roughness=0.7)
@@ -84,7 +84,7 @@ MAT_GOLD = material("gold", 0xF2C14E, roughness=0.32, metallic=0.45)
 MAT_BRONZE = material("bronze", 0x8A6A3A, roughness=0.45, metallic=0.55)
 MAT_PLAQUE = material("plaque_blue", 0x1F2C40, roughness=0.5)
 MAT_GLASS_DARK = material("window_dark", 0x34231E, roughness=0.35)
-MAT_GLASS_WARM = material("window_warm", 0xF0C878, roughness=0.45, emission=0xE0A94A, emission_strength=0.9)
+MAT_GLASS_WARM = material("window_warm", 0x7C4A2C, roughness=0.45, emission=0xFFB160, emission_strength=0.3)
 MAT_LANTERN = material("lantern_red", 0xD63B2A, roughness=0.55, emission=0xB5321E, emission_strength=0.9)
 MAT_LAMP_GLOW = material("lamp_glow", 0xFFDF9E, roughness=0.4, emission=0xFFC66B, emission_strength=1.2)
 MAT_FLAG = material("flag_red", 0xC8402E, roughness=0.72)
@@ -208,10 +208,13 @@ def add_local_mesh(mat: bpy.types.Material, local_verts, local_faces, x0: float,
 
 # ---------- curved roofs ----------
 
-def roof_pt(W: float, D: float, H: float, lift: float, curve: float, face: str, t: float, s: float) -> tuple[float, float, float]:
+GABLE_INSET = 0.34
+
+
+def roof_pt(W: float, D: float, H: float, lift: float, curve: float, face: str, t: float, s: float, gable: float = 0.0) -> tuple[float, float, float]:
     hw, hd = W / 2.0, D / 2.0
-    rl = max(0.05, hw - hd)
-    xh = hw + (rl - hw) * t
+    inset = min(hd * t, gable * hd) if gable > 0.0 else hd * t
+    xh = hw - inset
     y = H * (t ** curve) + lift * ((1.0 - t) ** 2) * (abs(s) ** 3)
     if face == "front":
         return (s * xh, y, -hd * (1.0 - t))
@@ -228,6 +231,7 @@ def hip_roof(
     lift: float = 1.8,
     curve: float = 1.18,
     yaw: float = 0.0,
+    gable: float = 0.0,
     ridges: bool = True,
     hip_ridges: bool = True,
     ornaments: bool = True,
@@ -245,18 +249,23 @@ def hip_roof(
     if swapped:
         W, D = D, W
         yaw += math.pi / 2.0
-    N, M = 9, 10
+    hw, hd = W / 2.0, D / 2.0
+    g_inset = gable * hd if gable > 0.0 else 0.0
+    t_side = min(1.0, gable) if gable > 0.0 else 1.0
+    rl_gable = max(0.05, hw - g_inset)
+    N, M = 7, 8
     faces_spec = ("front", "back", "left", "right")
     # smooth glazed roof sheets
     verts: list[tuple[float, float, float]] = []
     faces: list[tuple[int, ...]] = []
     for face in faces_spec:
         base = len(verts)
+        t_max = t_side if (gable > 0.0 and face in ("left", "right")) else 1.0
         for i in range(N + 1):
-            t = i / N
+            t = t_max * i / N
             for j in range(M + 1):
                 s = (j / M) * 2.0 - 1.0
-                verts.append(roof_pt(W, D, H, lift, curve, face, t, s))
+                verts.append(roof_pt(W, D, H, lift, curve, face, t, s, gable))
         for i in range(N):
             for j in range(M):
                 a = base + i * (M + 1) + j
@@ -275,7 +284,7 @@ def hip_roof(
         for i, (y_off, scale_out) in enumerate(((0.05, 1.0), (-0.35, 1.015))):
             for j in range(M + 1):
                 s = (j / M) * 2.0 - 1.0
-                p = roof_pt(W, D, H, lift, curve, face, 0.0, s)
+                p = roof_pt(W, D, H, lift, curve, face, 0.0, s, gable)
                 px, py, pz = p
                 fverts.append((px * scale_out, py + y_off, pz * scale_out))
         for j in range(M):
@@ -297,13 +306,21 @@ def hip_roof(
             if abs(s0) < 0.04 or abs(s0) > 0.97:
                 continue
             w_half = 0.055 if face in ("front", "back") else 0.075
+            t_lo, t_hi = 0.04, 0.93
+            if gable > 0.0:
+                if face in ("left", "right"):
+                    t_hi = min(t_hi, t_side - 0.02)
+                else:
+                    t_lo = max(t_lo, min(t_side, (hw - rl_gable / max(0.05, abs(s0))) / max(1e-6, hd)))
+            if t_hi - t_lo < 0.08:
+                continue
             rverts: list[tuple[float, float, float]] = []
             rfaces: list[tuple[int, ...]] = []
-            steps = 7
+            steps = 5
             for i in range(steps + 1):
-                t = 0.04 + (0.93 * i) / steps
+                t = t_lo + (t_hi - t_lo) * i / steps
                 for ds in (-w_half, w_half):
-                    p = roof_pt(W, D, H, lift, curve, face, t, s0 + ds)
+                    p = roof_pt(W, D, H, lift, curve, face, t, s0 + ds, gable)
                     px, py, pz = p
                     if face == "front":
                         pz -= 0.06
@@ -324,43 +341,44 @@ def hip_roof(
             add_local_mesh(light_mat, rverts, rfaces, x0, y0, z0, yaw, smooth=False)
 
     # main ridge
-    rl = max(0.0, W / 2.0 - D / 2.0)
+    rl = rl_gable if gable > 0.0 else max(0.0, hw - hd)
     if ridges:
         if rl > 0.3:
             p0 = xf_yaw((-rl, H + 0.16, 0.0), x0, y0, z0, yaw)
             p1 = xf_yaw((rl, H + 0.16, 0.0), x0, y0, z0, yaw)
-            beam(ridge_mat, p0, p1, 0.3, 8)
+            beam(ridge_mat, p0, p1, 0.3, 6)
             if finials:
                 for sx in (-1, 1):
                     pt = xf_yaw((sx * rl, H + 0.4, 0.0), x0, y0, z0, yaw)
-                    sphere(metal_mat, 0.34, pt[0], pt[1], pt[2], 2)
+                    sphere(metal_mat, 0.34, pt[0], pt[1], pt[2], 1)
         else:
             top = xf_yaw((0.0, H + 0.2, 0.0), x0, y0, z0, yaw)
-            sphere(metal_mat, 0.34, top[0], top[1], top[2], 2)
+            sphere(metal_mat, 0.34, top[0], top[1], top[2], 1)
 
     if hip_ridges:
+        t_top = t_side if gable > 0.0 else 1.0
         for sx in (-1, 1):
             for zf in (-1, 1):
                 pts = []
-                for i in range(6):
-                    t = 1.0 - i / 5.0
-                    p = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", t, sx)
+                for i in range(4):
+                    t = t_top * (1.0 - i / 3.0)
+                    p = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", t, sx, gable)
                     if i == 0:
                         p = (p[0], p[1] + 0.16, p[2])
                     pts.append(xf_yaw((p[0], p[1] + 0.12, p[2]), x0, y0, z0, yaw))
                 # upturned eave horn extending outward and upward
-                corner_local = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", 0.0, sx)
-                horn_local = (corner_local[0] + sx * 1.5, corner_local[1] + 1.4, corner_local[2] + zf * 1.1)
+                corner_local = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", 0.0, sx, gable)
+                horn_local = (corner_local[0] + sx * 0.95, corner_local[1] + 0.75, corner_local[2] + zf * 0.75)
                 pts.append(xf_yaw(horn_local, x0, y0, z0, yaw))
                 for i in range(len(pts) - 1):
-                    beam(light_mat, pts[i], pts[i + 1], 0.17, 6)
+                    beam(light_mat, pts[i], pts[i + 1], 0.17, 4)
                 tip = pts[-1]
                 sphere(metal_mat, 0.24, tip[0], tip[1] + 0.1, tip[2], 1)
                 # ridge beasts stepping down the hip near the eave
                 if ornaments and ornament_scale >= 0.8:
                     for step in range(3):
                         bt = 0.10 + step * 0.075
-                        bp = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", bt, sx)
+                        bp = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", bt, sx, gable)
                         bpw = xf_yaw((bp[0] * 0.985, bp[1] + 0.38, bp[2] * 1.005), x0, y0, z0, yaw)
                         sphere(dark_mat, 0.16, bpw[0], bpw[1], bpw[2], 1, 1.0, 0.9, 1.0)
                 # wind bell beneath the upturned corner
@@ -368,6 +386,42 @@ def hip_roof(
                     bell = xf_yaw((corner_local[0] + sx * 0.55, corner_local[1] - 0.1, corner_local[2] + zf * 0.4), x0, y0, z0, yaw)
                     cyl(metal_mat, 0.16, 0.28, 0.42, 6, bell[0], bell[1] - 0.8, bell[2])
                     sphere(metal_mat, 0.13, bell[0], bell[1] - 0.92, bell[2], 1)
+
+    if gable > 0.0:
+        # hip-and-gable (xieshan): red shan-hua gable walls with hanging fish and bargeboards
+        z_g = hd * (1.0 - t_side)
+        y_base = H * (t_side ** curve)
+        y_edge = y_base + lift * ((1.0 - t_side) ** 2)
+        samples = 6
+        for sx in (-1, 1):
+            gx = sx * (rl_gable + 0.015)
+            gverts: list[tuple[float, float, float]] = []
+            for i in range(samples + 1):
+                s = -1.0 + 2.0 * i / samples
+                zz = s * z_g
+                yy = y_base + lift * ((1.0 - t_side) ** 2) * (abs(s) ** 3)
+                gverts.append((gx, yy + 0.02, zz))
+            gverts.append((gx, H - 0.02, 0.0))
+            apex = len(gverts) - 1
+            gfaces = [(i, i + 1, apex) for i in range(samples)]
+            add_local_mesh(MAT_WALL, gverts, gfaces, x0, y0, z0, yaw)
+            for zf2 in (-1, 1):
+                e0 = xf_yaw((gx, y_edge + 0.08, zf2 * z_g), x0, y0, z0, yaw)
+                e1 = xf_yaw((gx, H + 0.16, 0.0), x0, y0, z0, yaw)
+                beam(light_mat, e0, e1, 0.15, 4)
+            b0 = xf_yaw((gx, y_edge + 0.1, -z_g), x0, y0, z0, yaw)
+            b1 = xf_yaw((gx, y_edge + 0.1, z_g), x0, y0, z0, yaw)
+            beam(ridge_mat, b0, b1, 0.17, 4)
+            lx = gx + sx * 0.08
+            leaf = [
+                (lx, H - 0.15, 0.0),
+                (lx + sx * 0.05, H - 0.65, 0.42),
+                (lx + sx * 0.05, H - 1.25, 0.3),
+                (lx + sx * 0.05, H - 1.62, 0.0),
+                (lx + sx * 0.05, H - 1.25, -0.3),
+                (lx + sx * 0.05, H - 0.65, -0.42),
+            ]
+            add_local_mesh(MAT_BALCONY, leaf, [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 5)], x0, y0, z0, yaw)
     return H
 
 
@@ -381,7 +435,7 @@ def chiwen(x: float, y: float, z: float, direction: float, scale: float) -> None
     ]
     for i in range(len(pts) - 1):
         beam(MAT_ROOF_DARK, pts[i], pts[i + 1], 0.26 * scale, 6)
-    sphere(MAT_ROOF_DARK, 0.42 * scale, x + direction * 0.32 * scale, y + 0.92 * scale, z, 2, 1.0, 1.15, 0.9)
+    sphere(MAT_ROOF_DARK, 0.42 * scale, x + direction * 0.32 * scale, y + 0.92 * scale, z, 1, 1.0, 1.15, 0.9)
     sphere(MAT_GOLD, 0.12 * scale, x + direction * 0.52 * scale, y + 1.0 * scale, z + 0.3 * scale, 1)
     sphere(MAT_GOLD, 0.12 * scale, x + direction * 0.52 * scale, y + 1.0 * scale, z - 0.3 * scale, 1)
     boxc(MAT_GOLD, 0.9 * scale, 0.24 * scale, 0.62, x, y + 0.1, z)
@@ -440,7 +494,10 @@ def gable_porch_roof(w: float, d: float, h: float, x0: float, y0: float, z0: flo
         sphere(MAT_GOLD, 0.2, x0, y0 + h + 1.02, z0 + zf * (d / 2.0 + 0.58), 1)
 
 
-def balustrade_rect(w: float, d: float, y: float, h: float = 0.98, x0: float = 0.0, z0: float = 0.0, skip_front: bool = False) -> None:
+def balustrade_rect(w: float, d: float, y: float, h: float = 0.98, x0: float = 0.0, z0: float = 0.0, skip_front: bool = False, wood: bool = False) -> None:
+    rail_mat = MAT_WOOD_RED if wood else MAT_WHITE
+    post_mat = MAT_COLUMN if wood else MAT_WHITE
+    cap_mat = MAT_WOOD_RED if wood else MAT_STONE_LIGHT
     # top and mid rails
     edges = [
         (x0 - w / 2, z0 - d / 2, x0 + w / 2, z0 - d / 2, True),
@@ -456,28 +513,29 @@ def balustrade_rect(w: float, d: float, y: float, h: float = 0.98, x0: float = 0
         cx, cz = (x_a + x_b) / 2, (z_a + z_b) / 2
         for ry, thick, deep in ((h - 0.1, 0.16, 0.26), (0.24, 0.14, 0.2)):
             if horizontal:
-                boxc(MAT_WHITE, length, thick, deep, cx, y + ry, cz)
+                boxc(rail_mat, length, thick, deep, cx, y + ry, cz)
             else:
-                boxc(MAT_WHITE, deep, thick, length, cx, y + ry, cz)
+                boxc(rail_mat, deep, thick, length, cx, y + ry, cz)
         posts = max(2, int(round(length / 2.5)) + 1)
         for i in range(posts):
             t = i / (posts - 1)
             px = x_a + (x_b - x_a) * t
             pz = z_a + (z_b - z_a) * t
-            box(MAT_WHITE, 0.28, h, 0.28, px, y, pz)
-            box(MAT_STONE_LIGHT, 0.38, 0.14, 0.38, px, y + h, pz)
-            sphere(MAT_GOLD, 0.1, px, y + h + 0.24, pz, 1)
+            box(post_mat, 0.28, h, 0.28, px, y, pz)
+            box(cap_mat, 0.38, 0.14, 0.38, px, y + h, pz)
+            if not wood:
+                sphere(MAT_GOLD, 0.1, px, y + h + 0.24, pz, 1)
         slats = max(3, int(round(length / 0.72)))
         for i in range(1, slats):
             t = i / slats
             px = x_a + (x_b - x_a) * t
             pz = z_a + (z_b - z_a) * t
             if horizontal:
-                box(MAT_WHITE, 0.13, h - 0.22, 0.16, px, y + 0.28, pz)
-                box(MAT_WHITE, 0.1, 0.1, 0.2, px, y + 0.72, pz)
+                box(rail_mat, 0.13, h - 0.22, 0.16, px, y + 0.28, pz)
+                box(rail_mat, 0.1, 0.1, 0.2, px, y + 0.72, pz)
             else:
-                box(MAT_WHITE, 0.16, h - 0.22, 0.13, px, y + 0.28, pz)
-                box(MAT_WHITE, 0.2, 0.1, 0.1, px, y + 0.72, pz)
+                box(rail_mat, 0.16, h - 0.22, 0.13, px, y + 0.28, pz)
+                box(rail_mat, 0.2, 0.1, 0.1, px, y + 0.72, pz)
 
 
 def stairs_with_cheeks(width: float, steps: int, base_y: float, top_y: float, z_edge: float, run: float, cheek_w: float = 0.55) -> None:
@@ -507,10 +565,10 @@ def stairs_with_cheeks(width: float, steps: int, base_y: float, top_y: float, z_
 
 
 def column(x: float, y: float, z: float, h: float, r: float = 0.42) -> None:
-    cyl(MAT_STONE_DARK, r * 1.55, r * 1.7, 0.34, 10, x, y, z)
-    cyl(MAT_STONE_LIGHT, r * 1.45, r * 1.5, 0.16, 10, x, y + 0.34, z)
-    cyl(MAT_COLUMN, r * 0.86, r, h - 0.5, 10, x, y + 0.5, z)
-    cyl(MAT_GOLD, r * 1.08, r * 1.02, 0.18, 10, x, y + h - 0.16, z)
+    cyl(MAT_STONE_DARK, r * 1.55, r * 1.7, 0.34, 8, x, y, z)
+    cyl(MAT_STONE_LIGHT, r * 1.45, r * 1.5, 0.16, 8, x, y + 0.34, z)
+    cyl(MAT_COLUMN, r * 0.86, r, h - 0.5, 8, x, y + 0.5, z)
+    cyl(MAT_GOLD, r * 1.08, r * 1.02, 0.18, 8, x, y + h - 0.16, z)
 
 
 def bracket_row(x0: float, z0: float, length: float, y: float, count: int, along_x: bool = True, outward: float = 1.0) -> None:
@@ -567,7 +625,7 @@ def tier(
             cx_bay = (x_a + x_b) / 2.0
             if bay_w < 0.5:
                 continue
-            lit = (bay + index) % 4 == 1
+            lit = (bay + index) % 5 == 2
             glass = MAT_GLASS_WARM if lit else MAT_GLASS_DARK
             box(glass, bay_w, screen_h, 0.12, cx_bay, screen_bottom, z_screen)
             box(MAT_WOOD_RED, bay_w + 0.2, 0.2, 0.22, cx_bay, screen_bottom - 0.02, z_screen + zf * 0.07)
@@ -603,30 +661,31 @@ def tier(
     bracket_row(0.0, -body_d / 2.0 - 0.62, body_w - 0.8, y + h + 0.16, max(6, int(body_w / 2.25)), True, -1.0)
     bracket_row(body_w / 2.0 + 0.62, 0.0, body_d - 0.8, y + h + 0.16, max(4, int(body_d / 2.4)), False, 1.0)
     bracket_row(-body_w / 2.0 - 0.62, 0.0, body_d - 0.8, y + h + 0.16, max(4, int(body_d / 2.4)), False, -1.0)
-    box(MAT_BALCONY, body_w + 3.9, 0.36, body_d + 3.9, 0.0, y + h - 0.3, 0.0)
-    balustrade_rect(body_w + 3.6, body_d + 3.6, y + h + 0.06, 0.94)
+    box(MAT_WOOD_RED, body_w + 3.9, 0.36, body_d + 3.9, 0.0, y + h - 0.3, 0.0)
+    balustrade_rect(body_w + 3.6, body_d + 3.6, y + h + 0.06, 0.94, wood=True)
 
     # lower skirt eave
     hip_roof(
         body_w + 5.0, body_d + 4.6, 1.15, 0.0, y + max(1.2, h * 0.1), 0.0,
-        lift=0.95, curve=1.22, ridges=False, hip_ridges=True, ornaments=True, finials=False,
+        lift=0.72, curve=1.22, ridges=False, hip_ridges=True, ornaments=True, finials=False,
         rib_front=0, rib_side=0, ornament_scale=0.6,
     )
     # main glazed roof
     roof_y = y + h + 0.78
     hip_roof(
         roof_w, roof_d, roof_h, 0.0, roof_y, 0.0,
-        lift=min(2.45, roof_h * 0.52), curve=1.2, ridges=True, hip_ridges=True, ornaments=True, finials=True,
+        lift=min(1.5, roof_h * 0.24), curve=1.24, gable=GABLE_INSET,
+        ridges=True, hip_ridges=True, ornaments=True, finials=False,
         rib_front=max(9, int(roof_w / 3.4)), rib_side=max(5, int(roof_d / 3.6)),
     )
     # ridge-end dragon-fish ornaments
-    rl = max(0.1, (roof_w - roof_d) / 2.0)
+    rl = max(0.1, roof_w / 2.0 - GABLE_INSET * roof_d / 2.0)
     for sx in (-1, 1):
-        chiwen(sx * rl, roof_y + roof_h - 0.1, 0.0, sx, 1.0 if index == 0 else 0.86 if index == 1 else 0.74)
+        chiwen(sx * rl, roof_y + roof_h - 0.1, 0.0, sx, 1.2 if index == 0 else 1.45 if index == 1 else 1.7)
     return roof_y + roof_h
 
 
-def lantern(x: float, y: float, z: float, r: float = 0.42, lod: int = 2) -> None:
+def lantern(x: float, y: float, z: float, r: float = 0.42, lod: int = 1) -> None:
     sphere(MAT_LANTERN, r, x, y, z, lod, 1.0, 1.1, 1.0)
     for k in range(3):
         a = k * math.pi / 3.0
@@ -765,10 +824,10 @@ def planter_tree(x: float, z: float, scale: float = 1.0) -> None:
     box(MAT_STONE_LIGHT, 2.3, 0.25, 2.3, x, 0.55, z)
     box(MAT_TREE, 2.0, 0.18, 2.0, x, 0.8, z)
     cyl(MAT_WOOD_RED, 0.16 * scale, 0.24 * scale, 3.0 * scale, 7, x, 0.85, z)
-    sphere(MAT_TREE, 1.55 * scale, x, 4.1 * scale, z, 2, 1.0, 0.82, 1.0)
-    sphere(MAT_TREE_LIGHT, 1.1 * scale, x - 0.8 * scale, 4.9 * scale, z + 0.4 * scale, 2, 1.0, 0.8, 1.0)
-    sphere(MAT_TREE_LIGHT, 0.95 * scale, x + 0.9 * scale, 4.7 * scale, z - 0.35 * scale, 2, 1.0, 0.82, 1.0)
-    sphere(MAT_TREE, 1.0 * scale, x + 0.1 * scale, 5.4 * scale, z + 0.1 * scale, 2, 1.0, 0.8, 1.0)
+    sphere(MAT_TREE, 1.55 * scale, x, 4.1 * scale, z, 1, 1.0, 0.82, 1.0)
+    sphere(MAT_TREE_LIGHT, 1.1 * scale, x - 0.8 * scale, 4.9 * scale, z + 0.4 * scale, 1, 1.0, 0.8, 1.0)
+    sphere(MAT_TREE_LIGHT, 0.95 * scale, x + 0.9 * scale, 4.7 * scale, z - 0.35 * scale, 1, 1.0, 0.82, 1.0)
+    sphere(MAT_TREE, 1.0 * scale, x + 0.1 * scale, 5.4 * scale, z + 0.1 * scale, 1, 1.0, 0.8, 1.0)
 
 
 def gate_house(z_pos: float) -> None:
@@ -1245,8 +1304,17 @@ def shop_module(w: float, d: float, variant: int = 0) -> None:
     braced = max(3, int(bw / 1.9))
     bracket_row(0.0, bd / 2 + 0.25, bw - 0.7, base_y + 4.84, braced, True, 1.0)
     bracket_row(0.0, -bd / 2 - 0.25, bw - 0.7, base_y + 4.84, braced, True, -1.0)
-    gear_roof(bw + 1.7, bd + 2.0, 1.75, 0.0, base_y + 5.32, 0.0, yaw=0.0,
-              rib_front=max(4, int(bw / 1.6)), rib_side=4, ornaments=False, finials=False)
+    roof_h = (1.55, 2.0, 2.45, 1.85, 2.2)[variant % 5]
+    gear_roof(bw + 1.7, bd + 2.0, roof_h, 0.0, base_y + 5.32, 0.0, yaw=0.0,
+              rib_front=max(4, int(bw / 1.6)), rib_side=4, ornaments=False, finials=False,
+              lift=min(1.5, roof_h * 0.55), curve=1.2,
+              gable=GABLE_INSET if variant in (1, 4) else 0.0,
+              roof_mat=MAT_ROOF_DARK if variant == 3 else MAT_ROOF)
+    if variant in (2, 4):
+        # projecting shopfront eave over the ground floor
+        hip_roof(bw * 0.66, 2.4, 0.95, 0.0, base_y + 3.12, bd / 2 + 0.5, yaw=0.0,
+                 lift=0.45, curve=1.2, rib_front=4, rib_side=0, ridges=False, hip_ridges=False,
+                 ornaments=False, finials=False)
     # hanging lanterns under the eaves
     lantern(-bw / 2 + 1.1, base_y + 3.95, bd / 2 + 0.55, 0.3)
     lantern(bw / 2 - 1.1, base_y + 3.95, bd / 2 + 0.55, 0.3)
@@ -1526,6 +1594,17 @@ def garden_moon_wall(cx: float, cz: float, width: float, gate_x: float, h: float
         box(MAT_GOLD, 0.26, 0.32, 0.06, gate_x + gx, 3.27, cz + 0.42)
 
 
+def garden_wing_wall(x: float, z: float, length: float, yaw: float = 0.0, h: float = 2.05) -> None:
+    """Low whitewashed wing wall with stone plinth and dark tile cap."""
+    box(MAT_STONE_DARK, length, 0.36, 0.46, x, 0.0, z, yaw)
+    box(MAT_WHITE, length, h - 0.36, 0.36, x, 0.36, z, yaw)
+    box(MAT_ROOF_DARK, length + 0.26, 0.22, 0.66, x, h, z, yaw)
+    for t in (-0.36, 0.0, 0.36):
+        bx, _, bz = xf_yaw((t * length, 0.0, 0.0), x, 0.0, z, yaw)
+        box(MAT_STONE_TRIM, 0.5, 0.5, 0.56, bx, 0.0, bz, yaw)
+    col_box(x, z, length, 0.55, h + 0.22, yaw)
+
+
 def stone_lantern(x: float, z: float, h: float = 1.65) -> None:
     box(MAT_STONE_DARK, 0.62, 0.16, 0.62, x, 0.0, z)
     box(MAT_STONE_TRIM, 0.28, h - 0.52, 0.28, x, 0.16, z)
@@ -1753,9 +1832,23 @@ def north_garden() -> None:
         (26.0, -134.0, 0.95), (68.0, -122.0, 0.85), (54.0, -70.0, 1.0), (3.0, -38.0, 0.9), (24.0, -58.0, 0.9),
         (-4.0, -46.0, 0.85), (10.0, -146.0, 0.9), (54.0, -150.0, 0.85),
         (34.0, -236.0, 0.9), (62.0, -250.0, 0.9), (18.0, -292.0, 0.9), (34.0, -300.0, 0.9),
-
+        (28.0, -125.0, 0.9), (68.0, -140.0, 0.88), (40.0, -158.0, 0.9), (86.0, -190.0, 0.9),
+        (52.0, -210.0, 0.88), (32.0, -230.0, 0.9), (90.0, -280.0, 0.9), (50.0, -320.0, 0.88),
+        (98.0, -355.0, 0.86), (46.0, -408.0, 0.9), (100.0, -420.0, 0.86), (30.0, -440.0, 0.9),
     ]:
         garden_tree(tx, tz, sc)
+    # low whitewashed wing walls framing the garden forecourts
+    for wx, wz, wlen, wyaw in [
+        (22.0, -119.0, 12.0, FRONT_YAW), (44.0, -134.0, 12.0, FRONT_YAW),
+        (78.0, -187.0, 11.0, FRONT_YAW), (88.0, -208.0, 12.0, FRONT_YAW),
+        (86.0, -270.0, 10.0, FRONT_YAW), (90.0, -330.0, 11.0, FRONT_YAW),
+        (62.0, -390.0, 12.0, FRONT_YAW), (96.0, -436.0, 10.0, FRONT_YAW),
+    ]:
+        garden_wing_wall(wx, wz, wlen, wyaw)
+    # extra flower beds between the halls
+    for fx, fz, fyw in [(22.0, -130.0, 0.1), (56.0, -166.0, -0.3), (78.0, -214.0, 0.2),
+                        (44.0, -250.0, 0.4), (56.0, -308.0, -0.2), (64.0, -400.0, 0.3)]:
+        flower_bed(fx, fz, 3.2, 1.4, fyw)
 
 
 def street_shops() -> None:
@@ -1834,10 +1927,9 @@ def plaza_and_core() -> None:
     box(MAT_PAVE_DARK, 60.0, 0.05, 1.2, x, 0.12, z, AXIS)
     # 89-step east stairs + bronze urns
     east_stairs()
-    for side in (-1, 1):
-        x, z = ap(57.0, side * 12.8)
-        bronze_urn(x, z, 0.12, 1.0)
-        col_circle(x, z, 1.3, 4.2)
+    # bronze "baguai" ding in front of the east porch, on the upper terrace
+    dx, dz = ap(20.6)
+    bronze_urn(dx, dz, 9.5, 0.72)
     # upper terrace front-edge balustrades flanking the stairs
     for side in (-1, 1):
         l0, l1 = 9.6, 23.0
@@ -1861,6 +1953,20 @@ def plaza_and_core() -> None:
             x, z = ap(s, side * 29.0)
             planter_tree(x, z, 0.9)
             col_box(x, z, 2.8, 2.8, 0.9, AXIS)
+    # tree-lined side walks of the plaza, with benches and low flower beds
+    for s in (60.0, 72.0, 84.0, 96.0, 108.0, 120.0):
+        for side in (-1, 1):
+            x, z = ap(s, side * 25.5)
+            planter_tree(x, z, 0.92)
+            col_box(x, z, 2.8, 2.8, 0.9, AXIS)
+    for s in (66.0, 90.0, 114.0):
+        for side in (-1, 1):
+            x, z = ap(s, side * 21.8)
+            stone_bench(x, z, AXIS)
+    for s in (62.0, 82.0, 102.0, 122.0):
+        for side in (-1, 1):
+            x, z = ap(s, side * 32.0)
+            flower_bed(x, z, 3.6, 1.5, AXIS)
     # Han Yu stele on the upper terrace east wall, north of the stairs
     x, z = ap(23.08, -13.2)
     box(MAT_MARBLE, 0.32, 1.55, 8.6, x, 5.35, z, AXIS)
@@ -1923,18 +2029,9 @@ def build() -> None:
     balustrade_rect(63.4, 43.4, 9.5, 1.0, skip_front=True)
 
     y0 = 9.5
-    t1 = tier(y0, 38.0, 22.0, 11.0, 50.0, 32.5, 4.8, 9, 0)
-    t2 = tier(t1 - 0.12, 31.0, 18.0, 9.0, 43.0, 27.5, 4.4, 7, 1)
-    t3 = tier(t2 - 0.12, 23.0, 13.5, 7.6, 34.0, 21.5, 4.2, 5, 2)
-
-    base = t3 - 0.25
-    cyl(MAT_RIDGE, 0.55, 0.95, 0.75, 10, 0.0, base, 0.0)
-    cyl(MAT_GOLD, 0.7, 0.7, 0.16, 10, 0.0, base + 0.75, 0.0)
-    sphere(MAT_GOLD, 1.0, 0.0, base + 1.75, 0.0, 2, 1.0, 0.95, 1.0)
-    cyl(MAT_GOLD, 0.44, 0.5, 0.22, 10, 0.0, base + 2.62, 0.0)
-    sphere(MAT_GOLD, 0.64, 0.0, base + 3.35, 0.0, 2, 1.0, 1.05, 1.0)
-    cyl(MAT_GOLD, 0.1, 0.25, 2.3, 6, 0.0, base + 3.85, 0.0)
-    sphere(MAT_GOLD, 0.22, 0.0, base + 6.2, 0.0, 2)
+    t1 = tier(y0, 38.0, 22.0, 9.8, 50.0, 32.5, 6.4, 9, 0)
+    t2 = tier(t1 - 0.12, 31.0, 18.0, 8.2, 43.0, 27.5, 5.8, 7, 1)
+    t3 = tier(t2 - 0.12, 23.0, 13.5, 6.8, 34.0, 21.5, 5.4, 5, 2)
 
     gy = t1 - 3.55
     gz = 12.8
@@ -1944,21 +2041,31 @@ def build() -> None:
     tri_outer_b = [(-5.2, gy, pz + 0.28), (5.2, gy, pz + 0.28), (0.0, gy + 3.5, pz + 0.28)]
     add_mesh(MAT_ROOF_DARK, tri_outer + tri_outer_b, [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)])
     tri_inner = [(-4.2, gy + 0.12, pz + 0.3), (4.2, gy + 0.12, pz + 0.3), (0.0, gy + 2.8, pz + 0.3)]
-    add_mesh(MAT_BALCONY, tri_inner, [(0, 1, 2)])
-    sphere(MAT_GOLD, 0.62, 0.0, gy + 1.35, pz + 0.42, 2, 1.0, 1.0, 0.3)
+    add_mesh(MAT_WALL, tri_inner, [(0, 1, 2)])
+    for sx in (-1, 1):
+        beam(MAT_ROOF_LIGHT, (sx * 4.2, gy + 0.12, pz + 0.36), (0.0, gy + 2.8, pz + 0.36), 0.12, 4)
+    leaf = [
+        (0.0, gy + 2.55, pz + 0.48),
+        (0.0, gy + 2.1, pz + 0.83),
+        (0.0, gy + 1.5, pz + 0.74),
+        (0.0, gy + 1.15, pz + 0.48),
+        (0.0, gy + 1.5, pz + 0.22),
+        (0.0, gy + 2.1, pz + 0.13),
+    ]
+    add_mesh(MAT_BALCONY, leaf, [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 5)])
     for sx in (-1, 1):
         beam(MAT_ROOF_LIGHT, (sx * 4.6, gy + 0.1, pz + 0.2), (sx * 5.9, gy + 0.75, pz + 0.8), 0.16, 5)
         sphere(MAT_GOLD, 0.16, sx * 5.95, gy + 0.82, pz + 0.82, 1)
     box(MAT_GOLD, 10.2, 0.28, 0.4, 0.0, gy - 0.12, pz + 0.2)
-    plaque_at(0.0, gy - 1.72, pz + 0.18, 3.6, 1.0, 3, sides=(1,))
+    plaque_at(0.0, gy - 1.72, pz + 0.18, 4.4, 1.05, 4, sides=(1,))
     box(MAT_COLUMN, 4.3, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
 
-    plaque(45.25, 6.3, 7.0, 1.9, 3)
-    plaque(33.0, 8.6, 5.6, 1.65, 4)
-    plaque(18.15, 10.6, 6.4, 1.85, 4)
+    plaque(45.45, 6.3, 7.0, 1.9, 3)
+    plaque(32.6, 8.6, 5.6, 1.65, 4)
+    plaque(16.95, 10.6, 6.4, 1.85, 4)
     for sx in (-13.0, -5.0, 5.0, 13.0):
         for zf in (1, -1):
-            lantern(sx, 20.3, zf * 13.8, 0.48)
+            lantern(sx, t1 - 7.4, zf * 13.8, 0.48)
     # corner flagpoles with red banners (upper terrace corners)
     for sx in (-1, 1):
         px, pz2 = sx * 31.2, 20.5
@@ -2070,7 +2177,7 @@ def build() -> None:
         "materials": len(mesh_objects),
         "verts": total_verts,
         "tris": total_tris,
-        "tiers_top_y": round(t3 + 6.2, 2),
+        "tiers_top_y": round(t3, 2),
         "shapes": len(COLLIDERS),
     }
     print("TENGWANGGE_LAYOUT", json.dumps(layout, ensure_ascii=False))
