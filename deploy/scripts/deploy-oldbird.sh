@@ -47,8 +47,6 @@ if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   (cd web && VITE_PUBLIC_BASE="$PUBLIC_BASE" npm run build)
   (cd admin && [[ -d node_modules ]] || npm ci --no-audit --no-fund)
   (cd admin && VITE_PUBLIC_BASE="$PUBLIC_BASE" npm run build)
-  grep -q "/nanchang330000/assets/" web/dist/index.html || { echo "web build is missing the /nanchang330000/ base" >&2; exit 1; }
-  grep -q "/nanchang330000/admin/assets/" admin/dist/index.html || { echo "admin build is missing the /nanchang330000/admin/ base" >&2; exit 1; }
 
   # 2. Cross-compile the Go API for linux/amd64 and wrap it in a scratch image.
   echo "[deploy] building API binary (linux/amd64)"
@@ -65,6 +63,11 @@ if [[ "${SKIP_BUILD:-0}" != "1" ]]; then
   docker buildx build --platform linux/amd64 --load \
     -f deploy/Dockerfile.api.scratch -t nanchang333000/api:local server/bin
 fi
+
+# Verify uploaded bundles always match PUBLIC_BASE (even when SKIP_BUILD=1).
+grep -q "${PUBLIC_BASE}assets/" web/dist/index.html || { echo "web build is missing ${PUBLIC_BASE}assets/ base" >&2; exit 1; }
+grep -q "${PUBLIC_BASE}admin/assets/" admin/dist/index.html || { echo "admin build is missing ${PUBLIC_BASE}admin/assets/ base" >&2; exit 1; }
+! grep -q "/nanchang333000/" web/dist/index.html admin/dist/index.html || { echo "dist contains stale /nanchang333000/ prefix" >&2; exit 1; }
 
 # 3. Sync runtime assets and deploy config to the server.
 echo "[deploy] syncing runtime assets and config"
