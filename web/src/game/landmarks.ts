@@ -1233,9 +1233,10 @@ function bayiSquare(): THREE.Group {
     planter.rotation.y = -a + Math.PI / 2;
     g.add(planter);
   }
-  // south entrance name stele
-  g.add(box(14, 2.6, 1.4, mat(0x4a4f55), 0, 0.4, 88));
+  // south entrance name stele (granite border on the square-facing back side too)
+  g.add(box(14, 2.6, 1.4, mat(0x6e6c66), 0, 0.4, 88));
   g.add(box(11.5, 1.6, 0.3, mat(0x27364a), 0, 1.1, 88.8));
+  g.add(box(11.5, 1.6, 0.24, mat(0x4b5158), 0, 1.1, 87.26));
   for (let i = -2; i <= 2; i++) g.add(box(1.25, 1.0, 0.34, mat(GOLD), i * 2.0, 1.4, 88.85));
   // two tall honour flags flanking the south approach
   for (const sx of [-1, 1]) {

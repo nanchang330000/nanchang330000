@@ -777,6 +777,9 @@ def _inward_point(ring, cx: float, cz: float, fx: float, fz: float) -> tuple[flo
 
 
 def _emit_entrance_canopy(mesh: _Mesh, ring, h: float, ground_shop: bool, seed: float) -> None:
+    # Only ground-floor shopfronts get protruding awnings; avoid floating canopies across residential windows.
+    if not ground_shop or h < 4.5:
+        return
     best_i, best_len = -1, 0.0
     for i in range(len(ring)):
         ax, az = ring[i]
@@ -784,16 +787,17 @@ def _emit_entrance_canopy(mesh: _Mesh, ring, h: float, ground_shop: bool, seed: 
         ln = math.hypot(bx - ax, bz - az)
         if ln > best_len:
             best_len, best_i = ln, i
-    if best_i >= 0 and h >= 4.5:
+    if best_i >= 0:
         ax, az = ring[best_i]
         bx, bz = ring[(best_i + 1) % len(ring)]
         dx, dz = bx - ax, bz - az
         ln = math.hypot(dx, dz)
-        nx, nz = -dz / ln, dx / ln
+        # Ensure normal points outward regardless of ring winding.
+        out_sign = 1.0 if wm.signed_area(ring) < 0 else -1.0
+        nx, nz = (-dz / ln) * out_sign, (dx / ln) * out_sign
         mx, mz = (ax + bx) / 2 + nx * 1.1, (az + bz) / 2 + nz * 1.1
-        canopy_y = GROUND_H if ground_shop else min(3.6, h * 0.45)
         accent = (176, 60, 48) if seed > 0.66 else (32, 116, 102) if seed > 0.33 else (54, 88, 126)
-        mesh.box(mx, canopy_y, mz, min(ln * 0.4, 9.0), 0.32, 2.2, math.atan2(-dz, dx), lin(accent))
+        mesh.box(mx, GROUND_H, mz, min(ln * 0.4, 9.0), 0.28, 2.2, math.atan2(-dz, dx), lin(accent))
 
 
 def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,

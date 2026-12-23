@@ -495,7 +495,8 @@ function buildBeamPiers(
     for (const side of [-1, 1]) {
       const z = side * roadW * 0.29;
       batch.cyl(1.05, 1.35, 5.2, 12, mats.structure, x, -3.05, z);
-      batch.cyl(1.25, 1.15, 0.7, 12, mats.parapet, x, -0.25, z);
+      // Keep pier cap cleanly below the structural deck slab (top y = -0.07 < 0.02) so it never pokes through asphalt.
+      batch.cyl(1.25, 1.15, 0.7, 12, mats.parapet, x, -0.42, z);
     }
     batch.box(3.1, 1.0, roadW * 0.76, mats.structure, x, -0.82, 0);
     batch.box(3.5, 0.35, roadW * 0.8, mats.parapet, x, -0.32, 0);
