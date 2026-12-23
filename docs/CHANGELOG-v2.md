@@ -1,5 +1,7 @@
 # 网上南昌 · v2.0 版本更新说明
 
+> 说明：本文件冻结 v2.0 发布快照（至 `0a39195`），文中的世界包数量与版本号均为当时数值。`0a39195` 之后的未发布增量见文末「八、v2.0 之后（未发布）」。
+
 > 发布范围：自 v1.0 发布（`47902c0`）至 `0a39195`，共 **47 次提交**、新增 **8 条数据库迁移**（`0008_journal` – `0015_social_perf_indexes`）。
 > 内容与世界包基准：`content/content.json`（60 POI、29 套高校校服、10 辆载具、7 件公寓软装、6 项城市活动）、`world-build/manifest.json`（`world_version: c2cf4b364595`，8,407 栋建筑、2,123 条道路、89 个 Draco 压缩 GLB 瓦片、约 6.42 MB）。
 
@@ -118,3 +120,16 @@ v2.0 把《网上南昌》从「可逛的 3D 原型」升级为「**真实建模
    - 封面：`promo/output/nanchang-v2-poster.jpg`
    - 分镜：`promo/output/nanchang-v2-storyboard.jpg`
    - 发布文案：`promo/output/nanchang-v2-publish-copy.md`
+
+---
+
+## 八、v2.0 之后（未发布）
+
+`0a39195` 之后至 2026-12-23 的改动（工作区含未提交改动）：
+
+- **高架与道路拓扑**：OSM 中 251 条 `bridge=yes` 且 `layer>=1` 的道路抬升为高架/立交（桥面、护栏、桥墩与接地匝道，总长 62.1 km，`web/src/game/viaducts.ts`）；道路节点、路口、斑马线与路缘缺口改由 `roadNetwork.ts` 统一推导，普通桥梁与跨江大桥的护栏/路缘在陆上道路接口处留出开口。
+- **车流与信号**：车流改为有向路网图（车道跟驰、路口转向），并在路口遵守 `trafficSignals.ts` 的红绿灯周期；上限仍为 92 辆。
+- **地图升级与付费传送**：小地图与探索地图重绘桥梁、POI 与已寻访样式；探索地图支持花费洪城币传送直达 POI（每次 10 币，服务端 `POST /api/v1/teleport`，`server/internal/server/teleport.go`）。
+- **触屏操控**：新增 `TouchControls.vue`（虚拟摇杆、动作键、紧凑停靠栏）；窄屏默认仍进入 2D 导览页，选择继续 3D 或 `?touch=1` 后启用触屏 3D 操控。
+- **视觉与修复**：夜景玻璃防过曝、天空接缝柔化、水面/PBR 与植被表现、山墙屋顶几何修复、Service Worker 瓦片缓存版本更新。
+- **当前世界包**：8,471 栋建筑、1,988 条道路段（含 251 条高架/立交）、89 个 Draco 压缩 GLB 瓦片（约 5.95 MB），详见 [IMPLEMENTATION.md](IMPLEMENTATION.md) 顶部快照。
