@@ -1,0 +1,407 @@
+import * as THREE from 'three';
+import type { Manifest, Road } from './contentTypes';
+import { frameAt, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
+import type { BoxCollider } from './worldMath';
+
+/**
+ * Elevated urban viaducts / interchanges.
+ *
+ * OSM ways tagged bridge=yes with a positive layer (1-3) are real raised
+ * structures (Nanchang's ring roads, Hongdu Ave viaduct, interchanges and
+ * bridge approaches). They are drawn as raised decks with fascia, parapets,
+ * piers and lane paint instead of flat ground ribbons; approaches taper back
+ * to grade where the way meets a ground-level road.
+ */
+export const VIADUCT = {
+  levelHeight: 5.6,
+  baseDeckY: 5.8,
+  deckThickness: 0.85,
+  barrierHeight: 0.9,
+  barrierThickness: 0.28,
+  pierSpacing: 30,
+  pierAlong: 1.6,
+  pierAcrossMin: 1.1,
+  pierAcrossMax: 2.2,
+  pierCapHeight: 0.75,
+  pierCapAlong: 1.4,
+  rampBase: 38,
+  rampPerLevel: 18,
+  uvScale: 10,
+} as const;
+
+export interface ViaductBuild {
+  deck: THREE.BufferGeometry;
+  structure: THREE.BufferGeometry;
+  markings: THREE.BufferGeometry | null;
+  colliders: BoxCollider[];
+  roads: number;
+  lengthM: number;
+}
+
+export function isElevatedRoad(road: Road): boolean {
+  return road.class === 'bridge' && !road.crossing_id && Math.round(road.layer ?? 0) >= 1;
+}
+
+export function viaductDeckY(layer: number): number {
+  return VIADUCT.baseDeckY + (Math.max(1, Math.round(layer)) - 1) * VIADUCT.levelHeight;
+}
+
+type RGB = [number, number, number];
+type SolidBuf = { pos: number[]; col: number[]; idx: number[] };
+type DeckBuf = { pos: number[]; idx: number[]; uv: number[] };
+
+const CONCRETE: RGB = [0.76, 0.74, 0.70];
+const CONCRETE_DARK: RGB = [0.63, 0.62, 0.59];
+const CAP: RGB = [0.84, 0.82, 0.78];
+const MARK_WHITE: RGB = [0.95, 0.93, 0.87];
+const MARK_YELLOW: RGB = [0.97, 0.79, 0.25];
+
+function keyOf(x: number, z: number): string {
+  return `${Math.round(x / 2)},${Math.round(z / 2)}`;
+}
+
+function miterNormals(f1: RoadFrame, f2: RoadFrame): [number, number, number, number] {
+  const dx = f2.x - f1.x;
+  const dz = f2.z - f1.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const ux = dx / len;
+  const uz = dz / len;
+  const keep = f1.tx * ux + f1.tz * uz > 0.15
+    && f2.tx * ux + f2.tz * uz > 0.15
+    && Math.hypot(f1.nx, f1.nz) > 0.5
+    && Math.hypot(f2.nx, f2.nz) > 0.5;
+  return keep
+    ? [f1.nx, f1.nz, f2.nx, f2.nz]
+    : [-uz, ux, -uz, ux];
+}
+
+function pushUpTri(pos: number[], idx: number[], a: number, b: number, c: number): void {
+  const ux = pos[b * 3] - pos[a * 3];
+  const uz = pos[b * 3 + 2] - pos[a * 3 + 2];
+  const vx = pos[c * 3] - pos[a * 3];
+  const vz = pos[c * 3 + 2] - pos[a * 3 + 2];
+  const y = uz * vx - ux * vz;
+  if (y < 0) idx.push(a, c, b);
+  else idx.push(a, b, c);
+}
+
+function pushRibbon(
+  pos: number[], idx: number[] | null, uv: number[] | null,
+  f1: RoadFrame, y1: number, f2: RoadFrame, y2: number,
+  latLow: number, latHigh: number, up: boolean,
+  col?: number[], color?: RGB,
+): void {
+  const dx = f2.x - f1.x;
+  const dz = f2.z - f1.z;
+  if (Math.hypot(dx, dz) < 0.05) return;
+  const [n1x, n1z, n2x, n2z] = miterNormals(f1, f2);
+  const a = pos.length / 3;
+  pos.push(
+    f1.x + n1x * latHigh, y1, f1.z + n1z * latHigh,
+    f1.x + n1x * latLow, y1, f1.z + n1z * latLow,
+    f2.x + n2x * latHigh, y2, f2.z + n2z * latHigh,
+    f2.x + n2x * latLow, y2, f2.z + n2z * latLow,
+  );
+  if (uv) {
+    const s = VIADUCT.uvScale;
+    uv.push(latHigh / s, f1.s / s, latLow / s, f1.s / s, latHigh / s, f2.s / s, latLow / s, f2.s / s);
+  }
+  if (col && color) {
+    for (let k = 0; k < 4; k++) col.push(color[0], color[1], color[2]);
+  }
+  if (!idx) return;
+  if (up) {
+    pushUpTri(pos, idx, a, a + 2, a + 1);
+    pushUpTri(pos, idx, a + 1, a + 2, a + 3);
+  } else {
+    idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+}
+
+function pushTri(buf: SolidBuf, p0: number[], p1: number[], p2: number[], color: RGB, hint?: RGB): void {
+  const ux = p1[0] - p0[0];
+  const uy = p1[1] - p0[1];
+  const uz = p1[2] - p0[2];
+  const vx = p2[0] - p0[0];
+  const vy = p2[1] - p0[1];
+  const vz = p2[2] - p0[2];
+  let nx = uy * vz - uz * vy;
+  let ny = uz * vx - ux * vz;
+  let nz = ux * vy - uy * vx;
+  const ln = Math.hypot(nx, ny, nz);
+  if (ln < 1e-8) return;
+  nx /= ln; ny /= ln; nz /= ln;
+  if (hint && nx * hint[0] + ny * hint[1] + nz * hint[2] < 0) {
+    [p1, p2] = [p2, p1];
+    nx = -nx; ny = -ny; nz = -nz;
+  }
+  const a = buf.pos.length / 3;
+  for (const p of [p0, p1, p2]) {
+    buf.pos.push(p[0], p[1], p[2]);
+    buf.col.push(color[0], color[1], color[2]);
+  }
+  buf.idx.push(a, a + 1, a + 2);
+}
+
+function pushSolidQuad(buf: SolidBuf, p0: number[], p1: number[], p2: number[], p3: number[], color: RGB, hint?: RGB): void {
+  pushTri(buf, p0, p1, p2, color, hint);
+  pushTri(buf, p0, p2, p3, color, hint);
+}
+
+/** Box with local +x following the road tangent (tx, tz). */
+function pushOrientedBox(
+  buf: SolidBuf, cx: number, cz: number, tx: number, tz: number,
+  halfAlong: number, halfAcross: number, y0: number, y1: number, color: RGB,
+): void {
+  const nx = -tz;
+  const nz = tx;
+  const pt = (la: number, ac: number, y: number): number[] => [
+    cx + tx * la + nx * ac, y, cz + tz * la + nz * ac,
+  ];
+  const a1 = pt(-halfAlong, -halfAcross, y0);
+  const b1 = pt(halfAlong, -halfAcross, y0);
+  const c1 = pt(halfAlong, halfAcross, y0);
+  const d1 = pt(-halfAlong, halfAcross, y0);
+  const a2 = pt(-halfAlong, -halfAcross, y1);
+  const b2 = pt(halfAlong, -halfAcross, y1);
+  const c2 = pt(halfAlong, halfAcross, y1);
+  const d2 = pt(-halfAlong, halfAcross, y1);
+  pushSolidQuad(buf, a1, b1, b2, a2, color, [-nx, 0, -nz]);
+  pushSolidQuad(buf, b1, c1, c2, b2, color, [tx, 0, tz]);
+  pushSolidQuad(buf, c1, d1, d2, c2, color, [nx, 0, nz]);
+  pushSolidQuad(buf, d1, a1, a2, d2, color, [-tx, 0, -tz]);
+  pushSolidQuad(buf, a2, b2, c2, d2, color, [0, 1, 0]);
+  pushSolidQuad(buf, a1, b1, c1, d1, color, [0, -1, 0]);
+}
+
+function pushMarkQuad(
+  buf: SolidBuf, f1: RoadFrame, y1: number, f2: RoadFrame, y2: number,
+  latCenter: number, width: number, color: RGB,
+): void {
+  const dx = f2.x - f1.x;
+  const dz = f2.z - f1.z;
+  if (Math.hypot(dx, dz) < 0.05) return;
+  const [n1x, n1z, n2x, n2z] = miterNormals(f1, f2);
+  const lo = latCenter - width / 2;
+  const hi = latCenter + width / 2;
+  const a = buf.pos.length / 3;
+  const pts: [number, number, number][] = [
+    [f1.x + n1x * hi, y1, f1.z + n1z * hi],
+    [f1.x + n1x * lo, y1, f1.z + n1z * lo],
+    [f2.x + n2x * hi, y2, f2.z + n2z * hi],
+    [f2.x + n2x * lo, y2, f2.z + n2z * lo],
+  ];
+  for (const p of pts) {
+    buf.pos.push(p[0], p[1], p[2]);
+    buf.col.push(color[0], color[1], color[2]);
+  }
+  pushUpTri(buf.pos, buf.idx, a, a + 2, a + 1);
+  pushUpTri(buf.pos, buf.idx, a + 1, a + 2, a + 3);
+}
+
+interface ElevationProfile {
+  frames: RoadFrame[];
+  ys: number[];
+  length: number;
+  startConnected: boolean;
+  endConnected: boolean;
+  ramp: number;
+  deckY: number;
+}
+
+function elevationAt(profile: ElevationProfile, s: number): number {
+  const { length, startConnected, endConnected, ramp, deckY } = profile;
+  const a = startConnected ? 1 : Math.max(0, Math.min(1, s / ramp));
+  const b = endConnected ? 1 : Math.max(0, Math.min(1, (length - s) / ramp));
+  return deckY * Math.min(a, b);
+}
+
+function sampleElevation(profile: ElevationProfile, s: number): number {
+  const f = profile.frames;
+  if (s <= f[0].s) return profile.ys[0];
+  const last = f[f.length - 1];
+  if (s >= last.s) return profile.ys[profile.ys.length - 1];
+  for (let i = 0; i < f.length - 1; i++) {
+    if (s <= f[i + 1].s) {
+      const span = Math.max(1e-6, f[i + 1].s - f[i].s);
+      const t = (s - f[i].s) / span;
+      return profile.ys[i] + (profile.ys[i + 1] - profile.ys[i]) * t;
+    }
+  }
+  return profile.ys[profile.ys.length - 1];
+}
+
+function buildProfile(edge: RoadEdge, endCount: Map<string, number>, spanX: number, spanZ: number): ElevationProfile {
+  const raw = edge.frames;
+  const length = raw[raw.length - 1].s;
+  const layer = Math.max(1, Math.round(edge.road.layer ?? 1));
+  const deckY = viaductDeckY(layer);
+  const first = raw[0];
+  const last = raw[raw.length - 1];
+  const atEdge = (x: number, z: number) => x < 1 || z < 1 || x > spanX - 1 || z > spanZ - 1;
+  const startConnected = (endCount.get(keyOf(first.x, first.z)) ?? 0) > 1 || atEdge(first.x, first.z);
+  const endConnected = (endCount.get(keyOf(last.x, last.z)) ?? 0) > 1 || atEdge(last.x, last.z);
+  const ramp = Math.min(length * 0.5, VIADUCT.rampBase + VIADUCT.rampPerLevel * layer);
+  // OSM ways can be a single long segment; resample so ramps and the flat
+  // deck top are represented instead of linearly collapsing to y=0 at both ends.
+  const stops = new Set<number>([0, length]);
+  const step = 12;
+  for (let s = step; s < length; s += step) stops.add(s);
+  if (!startConnected) stops.add(Math.min(ramp, length));
+  if (!endConnected) stops.add(Math.max(length - ramp, 0));
+  const keys = [...stops].filter((s) => s >= 0 && s <= length).sort((a, b) => a - b);
+  const frames = keys.map((s) => frameAt(raw, s));
+  const profile: ElevationProfile = { frames, ys: [], length, startConnected, endConnected, ramp, deckY };
+  profile.ys = frames.map((f) => elevationAt(profile, f.s));
+  return profile;
+}
+
+/**
+ * Build every raised viaduct deck in the manifest as three merged geometries
+ * (textured asphalt deck, vertex-coloured structure, lane paint) plus pier
+ * colliders, so the whole elevated network costs only a few draw calls.
+ */
+export function buildViaducts(manifest: Manifest): ViaductBuild | null {
+  const network = roadNetwork(manifest);
+  const elevated = network.edges.filter((e) => isElevatedRoad(e.road));
+  if (!elevated.length) return null;
+
+  const endCount = new Map<string, number>();
+  for (const edge of elevated) {
+    const f = edge.frames;
+    if (f.length < 2) continue;
+    for (const p of [f[0], f[f.length - 1]]) {
+      const k = keyOf(p.x, p.z);
+      endCount.set(k, (endCount.get(k) ?? 0) + 1);
+    }
+  }
+
+  const spanX = manifest.world_span_x_m ?? manifest.world_span_m;
+  const spanZ = manifest.world_span_z_m ?? manifest.world_span_m;
+  const deck: DeckBuf = { pos: [], idx: [], uv: [] };
+  const structure: SolidBuf = { pos: [], col: [], idx: [] };
+  const markings: SolidBuf = { pos: [], col: [], idx: [] };
+  const colliders: BoxCollider[] = [];
+  let lengthM = 0;
+
+  for (const edge of elevated) {
+    const road = edge.road;
+    if (edge.frames.length < 2) continue;
+    const profile = buildProfile(edge, endCount, spanX, spanZ);
+    const { frames, ys, length, deckY } = profile;
+    const hw = edge.halfWidth;
+    const t = VIADUCT.deckThickness;
+    const bh = VIADUCT.barrierHeight;
+    const bt = VIADUCT.barrierThickness;
+    lengthM += length;
+
+    for (let i = 0; i < frames.length - 1; i++) {
+      const f1 = frames[i];
+      const f2 = frames[i + 1];
+      const y1 = ys[i];
+      const y2 = ys[i + 1];
+      if (Math.hypot(f2.x - f1.x, f2.z - f1.z) < 0.05) continue;
+      const [n1x, n1z, n2x, n2z] = miterNormals(f1, f2);
+      // asphalt deck top
+      pushRibbon(deck.pos, deck.idx, deck.uv, f1, y1, f2, y2, -hw, hw, true);
+      // underside soffit (keep the colour attribute in step with position)
+      pushRibbon(structure.pos, structure.idx, null, f1, y1 - t, f2, y2 - t, -hw, hw, false, structure.col, CONCRETE_DARK);
+      for (const side of [-1, 1]) {
+        const latOuter = side * hw;
+        const latInner = side * (hw - bt);
+        const nx1 = n1x * side;
+        const nz1 = n1z * side;
+        const nx2 = n2x * side;
+        const nz2 = n2z * side;
+        const p1o = (y: number): number[] => [f1.x + nx1 * hw, y, f1.z + nz1 * hw];
+        const p2o = (y: number): number[] => [f2.x + nx2 * hw, y, f2.z + nz2 * hw];
+        const p1i = (y: number): number[] => [f1.x + n1x * latInner, y, f1.z + n1z * latInner];
+        const p2i = (y: number): number[] => [f2.x + n2x * latInner, y, f2.z + n2z * latInner];
+        // slab edge fascia below the deck
+        pushSolidQuad(structure, p1o(y1 - t), p2o(y2 - t), p2o(y2), p1o(y1), CONCRETE_DARK, [nx1, 0, nz1]);
+        // parapet outer / inner faces and top cap
+        pushSolidQuad(structure, p1o(y1), p2o(y2), p2o(y2 + bh), p1o(y1 + bh), CONCRETE, [nx1, 0, nz1]);
+        pushSolidQuad(structure, p1i(y1), p2i(y2), p2i(y2 + bh), p1i(y1 + bh), CONCRETE, [-nx1, 0, -nz1]);
+        pushSolidQuad(structure, p1i(y1 + bh), p2i(y2 + bh), p2o(y2 + bh), p1o(y1 + bh), CAP, [0, 1, 0]);
+      }
+    }
+
+    // lane paint: double yellow centre for two-way decks, white dashed dividers
+    const twoWay = !road.oneway;
+    if (road.width >= 9.5) {
+      if (twoWay && road.width >= 10.5) {
+        for (const lat of [-0.2, 0.2]) {
+          for (let i = 0; i < frames.length - 1; i++) {
+            const f1 = frames[i];
+            const f2 = frames[i + 1];
+            pushMarkQuad(markings, f1, ys[i] + 0.03, f2, ys[i + 1] + 0.03, lat, 0.14, MARK_YELLOW);
+          }
+        }
+      }
+      const dashOffsets: number[] = [];
+      if (twoWay && road.width >= 14) dashOffsets.push(-road.width / 4, road.width / 4);
+      else if (!twoWay && road.width >= 12) dashOffsets.push(-road.width / 4, road.width / 4);
+      else if (!twoWay && road.width >= 8) dashOffsets.push(0);
+      for (const lat of dashOffsets) {
+        for (let s = 0; s + 4 <= length; s += 10) {
+          const a = frameAt(frames, s);
+          const b = frameAt(frames, Math.min(length, s + 4));
+          pushMarkQuad(markings, a, sampleElevation(profile, s) + 0.03, b, sampleElevation(profile, Math.min(length, s + 4)) + 0.03, lat, 0.14, MARK_WHITE);
+        }
+      }
+    }
+
+    // piers under the flat (non-ramp) portion of the deck
+    const spacing = VIADUCT.pierSpacing;
+    const firstPier = profile.startConnected ? spacing * 0.5 : profile.ramp + spacing * 0.5;
+    const lastPier = profile.endConnected ? length - spacing * 0.5 : length - profile.ramp - spacing * 0.5;
+    for (let s = firstPier; s <= lastPier; s += spacing) {
+      const yTop = sampleElevation(profile, s);
+      const deckBottom = yTop - t;
+      if (deckBottom < 1.4) continue;
+      const f = frameAt(frames, s);
+      const capH = Math.min(VIADUCT.pierCapHeight, deckBottom - 0.4);
+      const capY0 = deckBottom - capH;
+      const across = Math.max(VIADUCT.pierAcrossMin, Math.min(VIADUCT.pierAcrossMax, hw * 0.24));
+      const colY1 = Math.max(0.4, capY0);
+      if (colY1 > 0.5) {
+        pushOrientedBox(structure, f.x, f.z, f.tx, f.tz, VIADUCT.pierAlong / 2, across / 2, 0, colY1, CONCRETE_DARK);
+      }
+      pushOrientedBox(structure, f.x, f.z, f.tx, f.tz, VIADUCT.pierCapAlong / 2, (hw + 0.7), capY0, deckBottom, CAP);
+      colliders.push({
+        x: f.x, z: f.z, w: VIADUCT.pierAlong, d: across * 2,
+        h: Math.max(1.0, colY1), yaw: Math.atan2(-f.tz, f.tx),
+      });
+    }
+  }
+
+  const deckGeo = new THREE.BufferGeometry();
+  deckGeo.setAttribute('position', new THREE.Float32BufferAttribute(deck.pos, 3));
+  deckGeo.setAttribute('uv', new THREE.Float32BufferAttribute(deck.uv, 2));
+  deckGeo.setIndex(deck.idx);
+  deckGeo.computeVertexNormals();
+
+  const structureGeo = new THREE.BufferGeometry();
+  structureGeo.setAttribute('position', new THREE.Float32BufferAttribute(structure.pos, 3));
+  structureGeo.setAttribute('color', new THREE.Float32BufferAttribute(structure.col, 3));
+  structureGeo.setIndex(structure.idx);
+  structureGeo.computeVertexNormals();
+
+  let markingsGeo: THREE.BufferGeometry | null = null;
+  if (markings.idx.length) {
+    markingsGeo = new THREE.BufferGeometry();
+    markingsGeo.setAttribute('position', new THREE.Float32BufferAttribute(markings.pos, 3));
+    markingsGeo.setAttribute('color', new THREE.Float32BufferAttribute(markings.col, 3));
+    markingsGeo.setIndex(markings.idx);
+    markingsGeo.computeVertexNormals();
+  }
+
+  return {
+    deck: deckGeo,
+    structure: structureGeo,
+    markings: markingsGeo,
+    colliders,
+    roads: elevated.length,
+    lengthM,
+  };
+}

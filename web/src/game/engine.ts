@@ -27,6 +27,7 @@ import {
 } from './streetscape';
 import { buildFirstPersonCockpit, buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
+import { buildViaducts } from './viaducts';
 import { heightScale, normalizeAppearance, type AvatarAppearance } from './appearance';
 import { buildApartmentSite } from './residential';
 import { resolveHomeApartment } from './apartments';
@@ -971,6 +972,27 @@ export class Engine {
         roadMesh.receiveShadow = true;
         this.scene.add(roadMesh);
       }
+    }
+
+    // raised viaducts and interchanges from OSM bridge=yes + layer tags
+    const viaducts = buildViaducts(this.manifest);
+    if (viaducts) {
+      const deckMesh = new THREE.Mesh(viaducts.deck, this.roadMats.bridge ?? this.roadMats.arterial);
+      deckMesh.receiveShadow = true;
+      const structureMat = new THREE.MeshStandardMaterial({
+        vertexColors: true, side: THREE.DoubleSide, roughness: 0.88, metalness: 0.03, envMapIntensity: 0.28,
+      });
+      const structureMesh = new THREE.Mesh(viaducts.structure, structureMat);
+      structureMesh.castShadow = true;
+      structureMesh.receiveShadow = true;
+      this.scene.add(deckMesh, structureMesh);
+      if (viaducts.markings) {
+        this.scene.add(new THREE.Mesh(viaducts.markings, new THREE.MeshLambertMaterial({
+          vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false,
+          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        })));
+      }
+      this.staticColliders.push(...viaducts.colliders);
     }
 
     // sidewalks, lane markings and street lamps give the streets a human scale

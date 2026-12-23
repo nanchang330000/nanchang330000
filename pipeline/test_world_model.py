@@ -439,6 +439,66 @@ class RoadOverlapTests(unittest.TestCase):
         h, _f, src = wm.estimate_height({"id": 1020259279, "height": 31.0}, "yes", 72.0, 4800.0, 3000.0, min_dim=5.5)
         self.assertEqual((h, src), (31.0, "height"))
 
+    def test_real_height_tag_accepts_303m_towers(self):
+        h, _floors, src = wm.estimate_height({"id": 11, "height": 303.0}, "commercial", 1600.0, 1400.0, 1800.0)
+        self.assertEqual((h, src), (303.0, "height"))
+
+    def test_morphology_keeps_east_bank_old_town_low_and_cbd_tall(self):
+        b = {"id": 21, "type": "yes", "name": "洪城大厦"}
+        west, _, _ = wm.estimate_height(b, "commercial", 900.0, 1500.0, 1600.0, min_dim=22.0)
+        east, _, _ = wm.estimate_height(b, "commercial", 900.0, 5000.0, 3200.0, min_dim=22.0)
+        self.assertGreaterEqual(west, 45.0)
+        self.assertLess(east, west + 25.0)  # east-bank tower is allowed but lower than CBD peers
+        mall, _, _ = wm.estimate_height({"id": 23, "name": "老城百货商场"}, "commercial", 6000.0, 5000.0, 3200.0)
+        self.assertLessEqual(mall, 28.0)
+        hotel, _, _ = wm.estimate_height({"id": 24, "name": "七天优品酒店"}, "hotel", 600.0, 4000.0, 4200.0)
+        self.assertLessEqual(hotel, 28.0)
+        tower, _, _ = wm.estimate_height({"id": 25, "name": "红谷金融大厦"}, "office", 900.0, 1500.0, 1600.0, min_dim=22.0)
+        self.assertGreaterEqual(tower, 60.0)
+
+    def test_curated_overrides_match_real_osm_buildings(self):
+        data = json.loads((ROOT / "pipeline" / "data" / "osm_buildings.json").read_text(encoding="utf-8"))
+        by_id = {int(b["id"]): b for b in data["buildings"]}
+        self.assertGreaterEqual(len(wm.BUILDING_OVERRIDES), 120)
+        for bid, ov in wm.BUILDING_OVERRIDES.items():
+            self.assertIn(bid, by_id, bid)
+            self.assertEqual(by_id[bid].get("name"), ov["name"], bid)
+            self.assertIn(ov["arch"], wm.ARCHETYPES, bid)
+
+    def test_overrides_fix_misclassified_landmarks_and_showrooms(self):
+        def spec(name, bid):
+            ring = wm.obb_ring(10.0, 10.0, 30.0, 20.0, 0.0)
+            return wm.model_building({"id": bid, "type": "yes", "name": name}, ring,
+                                     wm.polygon_area(ring), 10.0, 10.0, 30.0, 20.0, 0.0)
+        he_long = spec("贺龙指挥部", 1297687110)
+        self.assertEqual((he_long.kind, he_long.style, he_long.h), ("heritage", "brick", 10.0))
+        honda = spec("Honda", 1409279815)
+        self.assertEqual((honda.style, honda.h), ("industrial", 12.0))
+        old_town = spec("老城旧楼", 700)
+        self.assertNotEqual(old_town.style, "qilou")
+
+    def test_qilou_follows_real_zhongshan_and_shengli_frontages(self):
+        self.assertTrue(wm.in_qilou_corridor(5200.0, 2975.0))
+        self.assertTrue(wm.in_qilou_corridor(4570.0, 1980.0))
+        self.assertFalse(wm.in_qilou_corridor(4700.0, 1980.0))
+        ring = wm.obb_ring(5200.0, 2975.0, 16.0, 10.0, 0.0)
+        spec = wm.model_building({"id": 700, "type": "yes"}, ring, wm.polygon_area(ring),
+                                 5200.0, 2975.0, 16.0, 10.0, 0.0)
+        self.assertEqual((spec.style, spec.palette, spec.ground_shop), ("qilou", "qilou", True))
+        self.assertIn(spec.roof, ("gable", "hip", "parapet"))
+
+    def test_bridge_layers_survive_regularization_and_block_merging(self):
+        import build_world as bw
+        a = {"class": "trunk", "name": "测试高架", "bridge": True, "layer": 1,
+             "pts": [(bw.LON0, bw.LAT0), (bw.LON0 + 0.004, bw.LAT0)]}
+        b = {"class": "trunk", "name": "测试高架", "bridge": True, "layer": 2,
+             "pts": [(bw.LON0 + 0.004, bw.LAT0), (bw.LON0 + 0.008, bw.LAT0)]}
+        c = {"class": "trunk", "name": "无层桥", "bridge": True,
+             "pts": [(bw.LON0, bw.LAT0 - 0.002), (bw.LON0 + 0.004, bw.LAT0 - 0.002)]}
+        entries = bw.regularize_osm_roads([a, b, c], set(), set())
+        got = sorted(((e["name"], e.get("layer")) for e in entries), key=lambda x: (x[0], x[1] or 0))
+        self.assertEqual(got, [("无层桥", None), ("测试高架", 1), ("测试高架", 2)])
+
     def test_dedupe_water_and_drop_coarse_parents(self):
         import build_world as bw
         water, removed = bw.dedupe_water_polygons([

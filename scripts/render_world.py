@@ -8,7 +8,7 @@ headless Chromium WebGL2 context using three.js, and writes screenshots.
 Usage:
   python3 scripts/render_world.py --out /tmp/world-shots tile:t_5_4 tile:t_7_4
   python3 scripts/render_world.py --out /tmp/world-shots landmark:lm_tengwangge
-  python3 scripts/render_world.py --out /tmp/world-shots bridge:br_bayidaqiao greenery:lawns
+  python3 scripts/render_world.py --out /tmp/world-shots bridge:br_bayidaqiao greenery:lawns viaduct:demo
   python3 scripts/render_world.py --out /tmp/world-shots --focus 0,6 --radius 26 --el 24 --az 28 street:close
   python3 scripts/render_world.py --out /tmp/world-shots vehicle:vh_hongcheng_car interior:apt_1802 interior:apt_2802
   python3 scripts/render_world.py --out /tmp/world-shots site:apt_1802 --view street
@@ -171,6 +171,40 @@ try {
       lawns: 1, treeVariants: treeGeos.length,
       box: box.getSize(new THREE.Vector3()).toArray(),
     };
+  } else if (mode === 'viaduct') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    // synthetic raised roads preview: a layer-1 curve, a layer-2 crossing and a surface arterial
+    const demo = {
+      schema_version: 1, world_version: 't', content_version: 't', generated_at: '', source: 'preview',
+      tile_size_m: 800, grid: { cols: 1, rows: 1 }, world_span_m: 600,
+      world_span_x_m: 600, world_span_z_m: 600, budgets: {}, stats: {}, tiles: [],
+      roads: [
+        { class: 'bridge', layer: 1, width: 16, points: [[20, 300], [200, 290], [380, 260], [580, 240]] },
+        { class: 'bridge', layer: 2, width: 12, points: [[300, 40], [300, 560]] },
+        { class: 'bridge', width: 9, points: [[40, 420], [140, 420]] },
+        { class: 'arterial', width: 18, points: [[0, 120], [600, 120]] },
+        { class: 'local', width: 8, points: [[300, 0], [300, 600]] },
+      ],
+      water: { river: { name: 'x', polygons: [] }, lakes: [] }, bridges: [], landmarks: [], spawn: {}, allowed_ids: [], attribution: {},
+    };
+    const asphalt = mod.createAsphaltTexture();
+    const matColors = { arterial: 0x918a7e, local: 0x918a7e, bridge: 0x918a7e, tunnel: 0x5b554e };
+    for (const [cls, geo] of Object.entries(mod.buildRoadRibbons(demo))) {
+      target.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: matColors[cls], map: asphalt })));
+    }
+    const surfaces = mod.buildRoadSurfaces(demo);
+    target.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
+    const v = mod.buildViaducts(demo);
+    if (v) {
+      target.add(new THREE.Mesh(v.deck, new THREE.MeshLambertMaterial({ color: 0x918a7e, map: asphalt })));
+      target.add(new THREE.Mesh(v.structure, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+      if (v.markings) {
+        target.add(new THREE.Mesh(v.markings, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 })));
+      }
+      window.__stats.viaduct = { roads: v.roads, colliders: v.colliders.length, lengthM: Math.round(v.lengthM) };
+    }
+    box.setFromObject(target);
+    window.__stats.box = box.getSize(new THREE.Vector3()).toArray();
   } else if (mode === 'street') {
     const mod = await import('/__bundle/landmarks.mjs');
     // a small synthetic intersection to preview the engine's road, kerb and furniture layers
@@ -403,7 +437,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
     bundle = tmp / "landmarks.mjs"
-    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "greenery", "street") for s in shots):
+    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "greenery", "street", "viaduct") for s in shots):
         entry = tmp / "entry.ts"
         entry.write_text(
             f'export {{ buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry }} from {json.dumps(str(WEB / "src/game/streetscape.ts"))};\n'
@@ -415,6 +449,7 @@ def main() -> int:
             f'export {{ buildVehicleModel }} from {json.dumps(str(WEB / "src/game/vehicleModels.ts"))};\n'
             f'export {{ buildApartmentInterior, buildFirstPersonArms }} from {json.dumps(str(WEB / "src/game/interiorScene.ts"))};\n'
             f'export {{ buildApartmentSite }} from {json.dumps(str(WEB / "src/game/residential.ts"))};\n'
+            f'export {{ buildViaducts }} from {json.dumps(str(WEB / "src/game/viaducts.ts"))};\n'
         )
         subprocess.run(
             [str(ESBUILD), str(entry), "--bundle", "--format=esm",
@@ -441,15 +476,11 @@ def main() -> int:
             # bridges span 600-900 m; frame the deck and pylons instead of fitting the empty box corners
             params += f"&fx=0&fz=0&radius={300 if ident == 'br_honggu_tunnel' else 360}"
         queries.append((shot, mode, ident, params))
-    failed = 0
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
+    def run_node_helper() -> int:
         node = shutil.which("node") or ""
         helper = Path(__file__).with_name("cdp_shot.mjs")
         if not node:
             print("render_world: install python playwright or Node 22+ for the CDP helper", file=sys.stderr)
-            srv.shutdown()
             return 1
         argv = [node, str(helper), str(out)]
         for _shot, mode, ident, params in queries:
@@ -459,38 +490,53 @@ def main() -> int:
             print(r.stdout, end="")
         if r.stderr:
             print(r.stderr, file=sys.stderr, end="")
-        srv.shutdown()
         return r.returncode
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, args=[
-            "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader",
-        ])
-        page = browser.new_page(viewport={"width": 1280, "height": 800})
-        for _shot, mode, ident, params in queries:
-            page.goto(f"{base}/__viewer.html?{params}", wait_until="load", timeout=60000)
-            page.wait_for_function("() => window.__renderDone === true", timeout=60000)
-            err = page.evaluate("() => window.__renderError")
-            stats = page.evaluate("() => window.__stats")
-            spread = page.evaluate("""() => {
-              const c = document.getElementById('c');
-              const s = document.createElement('canvas'); s.width = 64; s.height = 40;
-              const x = s.getContext('2d'); x.drawImage(c, 0, 0, 64, 40);
-              const d = x.getImageData(0, 0, 64, 40).data;
-              let min = 1e9, max = -1e9;
-              for (let i = 0; i < d.length; i += 4) {
-                const v = d[i] + d[i + 1] * 3 + d[i + 2] * 7 + d[i + 3] * 11;
-                if (v < min) min = v; if (v > max) max = v;
-              }
-              return max - min;
-            }""")
-            blank = spread < 24
-            name = f"{mode}-{ident}.png"
-            page.screenshot(path=str(out / name))
-            status = "FAIL" if (err or blank) else "ok"
-            if err or blank:
-                failed += 1
-            print(f"{status} {name} blank={blank} {stats} {err[:300] if err else ''}")
-        browser.close()
+
+    failed = 0
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        sync_playwright = None
+    if sync_playwright is None:
+        code = run_node_helper()
+        srv.shutdown()
+        return code
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True, args=[
+                "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader",
+            ])
+            page = browser.new_page(viewport={"width": 1280, "height": 800})
+            for _shot, mode, ident, params in queries:
+                page.goto(f"{base}/__viewer.html?{params}", wait_until="load", timeout=60000)
+                page.wait_for_function("() => window.__renderDone === true", timeout=60000)
+                err = page.evaluate("() => window.__renderError")
+                stats = page.evaluate("() => window.__stats")
+                spread = page.evaluate("""() => {
+                  const c = document.getElementById('c');
+                  const s = document.createElement('canvas'); s.width = 64; s.height = 40;
+                  const x = s.getContext('2d'); x.drawImage(c, 0, 0, 64, 40);
+                  const d = x.getImageData(0, 0, 64, 40).data;
+                  let min = 1e9, max = -1e9;
+                  for (let i = 0; i < d.length; i += 4) {
+                    const v = d[i] + d[i + 1] * 3 + d[i + 2] * 7 + d[i + 3] * 11;
+                    if (v < min) min = v; if (v > max) max = v;
+                  }
+                  return max - min;
+                }""")
+                blank = spread < 24
+                name = f"{mode}-{ident}.png"
+                page.screenshot(path=str(out / name))
+                status = "FAIL" if (err or blank) else "ok"
+                if err or blank:
+                    failed += 1
+                print(f"{status} {name} blank={blank} {stats} {err[:300] if err else ''}")
+            browser.close()
+    except Exception as exc:  # playwright installed without a browser binary
+        print(f"render_world: playwright unavailable ({str(exc).splitlines()[0]}); falling back to Chrome CDP helper", file=sys.stderr)
+        code = run_node_helper()
+        srv.shutdown()
+        return code
     srv.shutdown()
     return 1 if failed else 0
 

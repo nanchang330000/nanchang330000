@@ -94,10 +94,10 @@ export interface TileBuilding {
   x: number; z: number; w: number; d: number; h: number; yaw?: number;
   /** Model metadata from pipeline/world_model.py (schema 2); GLB is the primary renderer. */
   id?: number; floors?: number; style?: string; roof?: string;
-  foot?: [number, number][]; ground?: boolean; tower?: boolean; spire?: boolean;
+  foot?: [number, number][]; ground?: boolean; tower?: boolean; spire?: boolean; pal?: string;
 }
 export interface TileDoc { id: string; col: number; row: number; buildings: TileBuilding[] }
-export interface Road { class: string; width: number; points: [number, number][]; crossing_id?: string; oneway?: boolean }
+export interface Road { class: string; width: number; points: [number, number][]; crossing_id?: string; oneway?: boolean; layer?: number }
 export interface Bridge { id: string; name: string; kind: string; stamp_id: string; x1: number; z1: number; x2: number; z2: number; half_width: number }
 export interface Manifest {
   schema_version: number; world_version: string; content_version: string; generated_at: string; source: string;

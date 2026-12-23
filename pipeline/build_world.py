@@ -500,11 +500,17 @@ def regularize_osm_roads(roads_raw: list[dict], crossing_names: set[str],
             continue
         cls, width, oneway, reverse_pts = resolve_road_spec(r, idx in dual_carriageways)
         raw_pts = [to_world(lon, lat) for lon, lat in (reversed(r["pts"]) if reverse_pts else r["pts"])]
+        layer = None
+        if cls == "bridge" and isinstance(r.get("layer"), int):
+            layer = int(r["layer"])
         for piece in clip_polyline_to_span(raw_pts):
             pts = _round_road_points(piece)
             if len(pts) < 2 or polyline_length(pts) < ROAD_MIN_LENGTH_M:
                 continue
-            entries.append({"class": cls, "width": width, "name": name, "points": pts, "oneway": oneway})
+            entry = {"class": cls, "width": width, "name": name, "points": pts, "oneway": oneway}
+            if layer is not None:
+                entry["layer"] = layer
+            entries.append(entry)
 
     buckets: dict[tuple[int, int], list[tuple[int, int]]] = {}
     for ei, e in enumerate(entries):
@@ -570,7 +576,8 @@ def merge_road_chains(entries: list[dict], max_bend_deg: float = 20.0) -> list[d
                 if j == i or not alive[j]:
                     continue
                 b = entries[j]
-                if b["class"] != a["class"] or abs(b["width"] - a["width"]) > 0.01 or b["oneway"] != a["oneway"]:
+                if (b["class"] != a["class"] or abs(b["width"] - a["width"]) > 0.01
+                        or b["oneway"] != a["oneway"] or b.get("layer") != a.get("layer")):
                     continue
                 cx, cz = b["points"][0]
                 dx, dz = b["points"][1]
@@ -756,8 +763,9 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         if is_underground_or_bridge_shell(b, cx, cz, ring_w, road_grid):
             non_building_rejected += 1
             continue
-        if b.get("name") in ("八一起义纪念塔",):
-            # Rendered procedurally inside lm_bayi_square; OSM copy sits offset south inside another footprint.
+        if b.get("name") in ("八一起义纪念塔", "南昌绿地·中央广场A1", "南昌绿地·中央广场A2"):
+            # Modeled inside lm_bayi_square / lm_greenland_303 Blender landmarks; the OSM
+            # copies (A1/A2 carry a 303 m tag) would duplicate the landmark twin towers.
             non_building_rejected += 1
             continue
         if wm.is_non_building(b):
@@ -826,6 +834,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             rec["tower"] = True
         if spec.spire:
             rec["spire"] = True
+        if spec.palette and spec.palette != "default":
+            rec["pal"] = spec.palette
         tiles[f"t_{col}_{row}"].append(rec)
         kept += 1
         model_counts["obb_fallbacks" if used_obb else "footprint_polygons"] += 1
@@ -848,6 +858,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         if e["oneway"]:
             entry["oneway"] = True
             oneway_count += 1
+        if e.get("layer") is not None:
+            entry["layer"] = e["layer"]
         roads.append(entry)
     for c in content["crossings"]:
         t = c["trigger"]
@@ -859,8 +871,13 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             "points": [[t["x1"], t["z1"]], [t["x2"], t["z2"]]],
         })
 
+    viaducts = [r for r in roads
+                if r.get("class") == "bridge" and not r.get("crossing_id") and int(r.get("layer", 0)) >= 1]
+    viaduct_length = sum(polyline_length(r["points"]) for r in viaducts)
     water = {"river": {"name": "赣江", "polygons": river_polys}, "lakes": lakes}
-    stats = {"buildings": kept, "road_segments": len(roads), "water_bodies": len(river_polys) + len(lakes),
+    stats = {"buildings": kept, "road_segments": len(roads),
+             "viaduct_roads": len(viaducts), "viaduct_length_m": round(viaduct_length, 1),
+             "water_bodies": len(river_polys) + len(lakes),
              "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(buildings_doc["buildings"]),
              "osm_roads": len(roads_doc["roads"]), "road_overlaps_removed": road_rejected,
              "river_overlaps_removed": river_rejected, "non_buildings_removed": non_building_rejected,

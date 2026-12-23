@@ -7,3 +7,4 @@
   - `python3 scripts/render_world.py --out /tmp/world-shots landmark:<id>`
   - `python3 scripts/render_world.py --out /tmp/world-shots --zoom 0.45 --el 28 --az 28 tile:t_5_4`
 - **数据与版权**：`pipeline/data/` 为 OpenStreetMap 数据（© OpenStreetMap contributors, ODbL）；重抓走 `python3 pipeline/fetch_osm.py`（常用命令见 `Makefile`）。
+- **本地试玩验收**：改动涉及世界包、三维场景或前端交互时，不能只跑单测或 `render_world.py`；必须 `make up` 启动本地栈，打开 `http://127.0.0.1:8088` 实际进入游戏试玩并截图核对关键区域（可用 `window.__nc.teleportTo / setView / startTour` 定位），同时确认控制台没有 WebGL/页面报错。

@@ -45,21 +45,69 @@ FLOOR_H_BY_KIND = {
 # cells in the per-tile facade atlas.
 FACADE_STYLES = (
     "oldtown", "stucco", "residential", "highrise", "glass",
-    "office_stone", "brick", "public", "industrial", "heritage",
+    "office_stone", "brick", "public", "industrial", "heritage", "qilou",
+)
+PALETTES = (
+    "default", "cbd_blue", "cbd_silver", "city_teal", "stone_warm",
+    "old_warm", "res_warm", "civic", "campus", "mall", "hotel",
+    "station", "industrial", "heritage", "qilou",
 )
 
-NAME_OFFICE = re.compile(r"大厦|中心|广场|国际|酒店|银行|写字楼|办公楼|大楼|商厦|宾馆|饭店|城")
+NAME_HOTEL = re.compile(r"酒店|宾馆|饭店|旅馆|招待所")
+NAME_HERITAGE = re.compile(
+    r"旧址|故居|纪念堂|纪念碑|纪念馆|文庙|书院|牌坊|会馆|教堂|清真寺|宗祠|祠堂|"
+    r"讲武堂|寺|庙|祠|宫|阁|塔"
+)
+NAME_HERITAGE_SKIP = re.compile(r"酒店|宾馆|饭店|旅馆|招待所|中心|大厦|大楼|广场|商城|市场|公寓|小区|花园|宿舍|塔楼")
+NAME_SPORTS = re.compile(r"体育场|体育馆|游泳馆|球场|运动场|体育中心|健身中心|综合体育馆")
+NAME_CIVIC = re.compile(
+    r"图书馆|博物馆|美术馆|展览馆|展览中心|文化馆|文化宫|剧院|影城|影院|科技馆|"
+    r"艺术中心|会议中心|大会堂|少年宫|青少年宫"
+)
+NAME_DORM = re.compile(r"学生宿舍|学生公寓|宿舍楼|宿舍")
+NAME_TEACHING = re.compile(
+    r"教学楼|教学大楼|实验楼|综合楼|教育大楼|教育书院|逸夫楼|艺术楼|化学楼|"
+    r"成教楼|培训楼|讲堂|双理楼|王字楼|先骕楼|银干培训楼"
+)
+NAME_MALL = re.compile(
+    r"万达广场|购物中心|购物广场|百货|商场|商城|市场|超市|大润发|天虹|王府井|银泰|"
+    r"万象城|万象天地|华润万家|家家乐|铜锣湾|联发广场|缤纷城|财富广场|灯饰广场|"
+    r"生活广场|旅生活广场|家居|建材城|商业城|国际广场"
+)
+NAME_AUTO = re.compile(
+    r"^(?:Honda|丰田|日产|本田|大众|奔驰|宝马|奥迪|比亚迪|吉利|别克|雪佛兰|福特|现代|起亚)$|"
+    r"汽车销售|汽车服务|4S店|4S|汽贸|车城|专卖店"
+)
+NAME_OFFICE = re.compile(r"大厦|中心|广场|国际|酒店|银行|写字楼|办公楼|大楼|商厦|宾馆|饭店|商城")
 NAME_RESIDENTIAL = re.compile(r"小区|花园|新村|公寓|苑|家园|住宅|\d+\s*栋|栋|单元|里\d|路\d+号")
 NAME_SCHOOL = re.compile(r"学校|小学|中学|幼儿园|大学|学院")
 NAME_HOSPITAL = re.compile(r"医院|卫生院|疾控|妇幼")
-NAME_HERITAGE = re.compile(r"寺|庙|祠|宫|阁|塔|故居|旧址|纪念馆|会馆")
 NAME_INDUSTRIAL = re.compile(r"厂房|车间|仓库|物流|工业园")
-NAME_STATION = re.compile(r"车站|火车站|客运站|地铁站")
+NAME_STATION = re.compile(r"车站|火车站|客运站|地铁站|汽车站|汽车总站|客运")
 NAME_PAGODA = re.compile(r"塔")
 NAME_TOWER = re.compile(r"大厦|国际|中心|广场|写字楼|办公楼|酒店|银行|大楼|商厦")
 NAME_NON_BUILDING = re.compile(r"栈道")
 NAME_PAVILION = re.compile(r"(?:亭|连廊|长廊|戏台|莲台|牌坊|大舞台|大门|墓)$|^(?:临江轩|环漪楼|闲云馆|杏花楼)$")
-NAME_LOW_COMMERCIAL = re.compile(r"菜场|菜市|市场|购物中心|超市|百货|大润发|家家乐|天虹|展演中心|展馆|博物馆|美术馆|图书馆|体育馆")
+NAME_LOW_COMMERCIAL = re.compile(
+    r"菜场|菜市|市场|购物中心|购物广场|超市|百货|大润发|家家乐|天虹|展演中心|展馆|"
+    r"博物馆|美术馆|图书馆|体育馆|万象城|万象天地|缤纷城|王府井|银泰|财富广场|灯饰广场|"
+    r"旅生活广场|生活广场|华润万家"
+)
+
+# Real Nanchang district anchors in world metres (x east, z south).
+# Honggutan CBD on the west bank holds the 100 m+ office towers; the east-bank
+# old town (Donghu/Xihu) is mostly 3-8 storey walk-ups and shophouses.
+WEST_CBD_X = (700.0, 2700.0)
+WEST_CBD_Z = (1100.0, 2700.0)
+# Qilou (arcade shophouse) street frontages: real OSM road centerlines for
+# Zhongshan Road (way 116599963) and Shengli Road (way 170950108), simplified to
+# 6 m tolerance. Only street-facing buildings within the corridor are converted.
+QILOU_STREETS = (
+    ((6169, 3004), (5852, 3007), (5736, 3057), (5685, 3068), (5478, 2993),
+     (5325, 2971), (5220, 2973), (4633, 3047), (4386, 3049), (4225, 3096)),  # 中山路
+    ((4590, 2115), (4527, 1643)),                                            # 胜利路
+)
+QILOU_HALF_WIDTH = 28.0
 
 
 def crossing_geometry_spec() -> dict[str, float]:
@@ -430,15 +478,217 @@ class BuildingSpec:
     ground_shop: bool
     tower: bool
     spire: bool
+    palette: str = "default"
+
+
+# Curated archetypes keep real architectural mixes out of ad-hoc if/else chains:
+# Honggutan glass/stone towers, east-bank offices, malls, civic halls, hospitals,
+# campuses, station sheds, sports halls, heritage compounds and auto showrooms.
+ARCHETYPES = {
+    "cbd_glass_tower": {"kind": "office", "style": "glass", "roof": "crown", "palette": "cbd_blue", "tower": True},
+    "cbd_stone_tower": {"kind": "office", "style": "office_stone", "roof": "crown", "palette": "cbd_silver", "tower": True},
+    "cbd_commercial_tower": {"kind": "commercial", "style": "glass", "roof": "mech", "palette": "cbd_blue", "tower": True},
+    "city_glass_tower": {"kind": "office", "style": "glass", "roof": "crown", "palette": "city_teal", "tower": True},
+    "city_office_tower": {"kind": "office", "style": "office_stone", "roof": "parapet", "palette": "stone_warm", "tower": True},
+    "office_mid": {"kind": "office", "style": "office_stone", "roof": "parapet", "palette": "stone_warm"},
+    "commercial_mid": {"kind": "commercial", "style": "office_stone", "roof": "parapet", "palette": "stone_warm"},
+    "mall_stone": {"kind": "commercial", "style": "office_stone", "roof": "cornice", "palette": "mall"},
+    "mall_brick": {"kind": "commercial", "style": "brick", "roof": "parapet", "palette": "mall"},
+    "hotel_tower": {"kind": "hotel", "style": "glass", "roof": "crown", "palette": "hotel", "tower": True},
+    "hotel_mid": {"kind": "hotel", "style": "office_stone", "roof": "parapet", "palette": "hotel"},
+    "government": {"kind": "government", "style": "office_stone", "roof": "cornice", "palette": "civic"},
+    "civic_hall": {"kind": "civic", "style": "public", "roof": "cornice", "palette": "civic"},
+    "civic_stone": {"kind": "civic", "style": "office_stone", "roof": "cornice", "palette": "civic"},
+    "hospital": {"kind": "hospital", "style": "public", "roof": "cornice", "palette": "civic"},
+    "station": {"kind": "train_station", "style": "public", "roof": "cornice", "palette": "station"},
+    "campus_public": {"kind": "school", "style": "public", "roof": "cornice", "palette": "campus"},
+    "campus_brick": {"kind": "school", "style": "brick", "roof": "parapet", "palette": "campus"},
+    "sports_hall": {"kind": "grandstand", "style": "public", "roof": "gable", "palette": "industrial", "ground_shop": False},
+    "auto_showroom": {"kind": "retail", "style": "industrial", "roof": "parapet", "palette": "industrial"},
+    "temple": {"kind": "heritage", "style": "heritage", "roof": "hip", "palette": "heritage"},
+    "heritage_brick": {"kind": "heritage", "style": "brick", "roof": "hip", "palette": "heritage"},
+}
+
+# Per-building overrides for real named buildings present in the OSM extract
+# (way id -> name + archetype). Each id/name pair was checked against
+# pipeline/data/osm_buildings.json; a mismatch is ignored at build time.
+# Heights are only pinned where OSM lacks height/levels and the true scale is
+# unambiguous (e.g. two-storey historic sites); otherwise OSM tags or the
+# morphology estimate below decide the height.
+BUILDING_OVERRIDES = {
+    301885642: {"name": '新地中心', "arch": "cbd_glass_tower"},
+    529592551: {"name": '江铃集团总部大楼', "arch": "cbd_glass_tower"},
+    529592552: {"name": '博能 金融中心', "arch": "cbd_glass_tower"},
+    529592554: {"name": '中国工商银行江西省分行', "arch": "cbd_glass_tower"},
+    230540783: {"name": '红谷大厦A座', "arch": "cbd_stone_tower"},
+    230540784: {"name": '红谷大厦B座', "arch": "cbd_stone_tower"},
+    239400354: {"name": '经济大楼', "arch": "city_glass_tower"},
+    1208009294: {"name": '江西教育传媒大厦', "arch": "cbd_glass_tower"},
+    395921245: {"name": '天使万悦汇', "arch": "cbd_commercial_tower"},
+    457653509: {"name": '南昌新华书店', "arch": "city_office_tower"},
+    1020203782: {"name": '新世达大厦', "arch": "city_office_tower"},
+    1020203777: {"name": '伟业大厦', "arch": "office_mid"},
+    1020203785: {"name": '象山天地', "arch": "commercial_mid"},
+    1020208093: {"name": '南昌市电子大厦', "arch": "office_mid"},
+    1020204990: {"name": '动壹基地', "arch": "commercial_mid"},
+    1390010017: {"name": '航信大厦', "arch": "cbd_glass_tower"},
+    1390010018: {"name": '招银大厦', "arch": "cbd_glass_tower"},
+    230541773: {"name": '国际金融中心', "arch": "cbd_glass_tower"},
+    222090860: {"name": '市委大楼', "arch": "government"},
+    222090877: {"name": '南昌市人大常委会', "arch": "government"},
+    222091065: {"name": '南昌市人民政府', "arch": "government"},
+    222090859: {"name": '原南昌市城市规划展示中心', "arch": "civic_stone"},
+    175177818: {"name": '江西省政府大楼', "arch": "government"},
+    392207656: {"name": '江西省财政厅', "arch": "government"},
+    395985226: {"name": '江西省教育厅', "arch": "government"},
+    1355883539: {"name": '江西省自然资源创新大厦', "arch": "government"},
+    614207992: {"name": '南昌市地税局', "arch": "government"},
+    230541135: {"name": '南昌国家税务局', "arch": "government"},
+    230819353: {"name": '南昌市人民检察院', "arch": "government"},
+    1311067003: {"name": '南昌市西湖区人民检察院', "arch": "government"},
+    1312027966: {"name": '南昌市西湖区人民法院', "arch": "government"},
+    395597193: {"name": '红谷滩区人民政府', "arch": "government"},
+    1413249505: {"name": '省外办大楼', "arch": "government"},
+    1424150048: {"name": '省环保厅', "arch": "government"},
+    1425027108: {"name": '江西省城镇发展服务中心', "arch": "government"},
+    1425027113: {"name": '江西省基础地理信息中心', "arch": "government"},
+    385958119: {"name": '江西省气候变化监测评估中心', "arch": "government"},
+    395922249: {"name": '南昌市公安消防支队', "arch": "government"},
+    1422688984: {"name": '南昌市东湖区城市管理行政执法局', "arch": "government"},
+    1371075334: {"name": '南昌市东湖区政务服务中心', "arch": "civic_stone"},
+    1432706385: {"name": '南昌市大桥管理处', "arch": "government"},
+    1418381852: {"name": '东湖区文化传承中心', "arch": "civic_hall"},
+    385957526: {"name": '江西省科技信息中心', "arch": "office_mid"},
+    170808825: {"name": '中国铁路南昌局集团有限公司', "arch": "office_mid"},
+    385963066: {"name": '江西省人民政府办公厅机关汽车队', "arch": "office_mid"},
+    170808681: {"name": '南昌铁路局', "arch": "office_mid"},
+    170808722: {"name": '南昌铁路局调度中心', "arch": "office_mid"},
+    1537651242: {"name": '南昌市客运培训大楼', "arch": "office_mid"},
+    228768006: {"name": '南昌市图书馆', "arch": "civic_stone", "h": 21.0},
+    1422339005: {"name": '南昌市图书馆新馆', "arch": "civic_stone", "h": 21.0},
+    392207181: {"name": '南昌市少年宫A楼', "arch": "civic_hall"},
+    395924305: {"name": '南昌市工人文化宫', "arch": "civic_hall"},
+    1418589768: {"name": '南昌市工人文化宫(象山北路)', "arch": "civic_hall"},
+    392194612: {"name": '新中原大剧院', "arch": "civic_stone", "h": 24.0},
+    1412530890: {"name": '滨江大会堂', "arch": "civic_stone", "h": 22.0},
+    444236629: {"name": '南昌站', "arch": "station"},
+    372203517: {"name": '南昌长途汽车总站(新)', "arch": "station"},
+    395923386: {"name": '南昌市洪都中医院 (红谷滩院区)', "arch": "hospital"},
+    1418589764: {"name": '南昌市第一医院眼科医院', "arch": "hospital"},
+    1416486937: {"name": '南昌康健生殖医院', "arch": "hospital"},
+    1426621818: {"name": '南昌德亚口腔医院(滕王阁院)', "arch": "hospital"},
+    1424630312: {"name": '南昌爱尔眼科医院(江西总院)', "arch": "hospital"},
+    385965167: {"name": '南柴医院', "arch": "hospital"},
+    1121690224: {"name": '住院部', "arch": "hospital"},
+    1371145874: {"name": '住院部', "arch": "hospital"},
+    1448560534: {"name": '门诊大楼', "arch": "hospital"},
+    228815938: {"name": '银泰百货', "arch": "mall_stone"},
+    879222739: {"name": '万寿宫商城', "arch": "mall_stone"},
+    879222741: {"name": '万寿宫商城', "arch": "mall_stone"},
+    879223608: {"name": '百盛B馆', "arch": "mall_stone"},
+    1020180912: {"name": '百盛购物中心(南昌店)', "arch": "mall_stone"},
+    1020178800: {"name": '天虹商场(中山路店)', "arch": "mall_stone"},
+    228809463: {"name": '南昌八一万达广场', "arch": "mall_stone"},
+    395619131: {"name": '南昌红谷滩万达广场', "arch": "mall_stone"},
+    395619931: {"name": '绿地缤纷城 南昌绿地购物中心', "arch": "mall_stone"},
+    395619926: {"name": '绿地缤纷城 百盛', "arch": "mall_stone"},
+    1359806808: {"name": '王府井购物中心A馆', "arch": "mall_stone"},
+    1409932248: {"name": '王府井购物中心B馆在建', "arch": "mall_stone"},
+    228809493: {"name": '洪客隆华特 财富广场（即将停业）', "arch": "mall_stone"},
+    1413241603: {"name": '沁庐·旅生活广场', "arch": "mall_stone"},
+    1339948855: {"name": '长申购物广场', "arch": "mall_stone"},
+    395700304: {"name": '亿丰 普菲特国际广场', "arch": "mall_stone"},
+    395583692: {"name": '喜盈门南昌灯饰广场', "arch": "mall_stone"},
+    392209486: {"name": '华润万家', "arch": "mall_brick"},
+    395700152: {"name": '天虹', "arch": "mall_stone"},
+    395588950: {"name": '江西省家电市场', "arch": "mall_brick"},
+    614208000: {"name": '滕王阁大酒店', "arch": "hotel_mid"},
+    228768032: {"name": '滕王阁旅客服务中心', "arch": "commercial_mid"},
+    222091069: {"name": '江西泰耐克大酒店', "arch": "hotel_mid"},
+    1384654953: {"name": '嘉莱特和平国际酒店', "arch": "hotel_tower"},
+    395924337: {"name": '嘉莱特精选酒店', "arch": "hotel_mid"},
+    395700321: {"name": '南昌香格里拉酒店', "arch": "hotel_tower"},
+    229136393: {"name": '南昌·格兰云天国际酒店', "arch": "hotel_tower"},
+    1416529906: {"name": '格林阳光假日酒店', "arch": "hotel_mid"},
+    1426657473: {"name": '美豪丽致酒店', "arch": "hotel_mid"},
+    1426235311: {"name": '全季酒店', "arch": "hotel_mid"},
+    1416529216: {"name": '白玉兰酒店(南昌八一广场人民公园地铁站店)', "arch": "hotel_mid"},
+    589361841: {"name": '七天优品酒店', "arch": "hotel_mid"},
+    1384654952: {"name": '万国大酒店', "arch": "hotel_mid"},
+    1349124566: {"name": '环湖宾馆', "arch": "hotel_mid"},
+    392194876: {"name": '鄱阳湖大酒店', "arch": "hotel_mid"},
+    1284650348: {"name": '爱德宾馆', "arch": "hotel_mid"},
+    676927827: {"name": '富瑞大酒店', "arch": "hotel_mid"},
+    502343822: {"name": '新东方大酒店', "arch": "hotel_mid"},
+    1426860324: {"name": '智雅酒店', "arch": "hotel_mid"},
+    1312027940: {"name": '林季酒店', "arch": "hotel_mid"},
+    392197185: {"name": '锦都皇冠酒店', "arch": "hotel_mid"},
+    853987874: {"name": '银龙酒店', "arch": "hotel_mid"},
+    174486078: {"name": '格林锦怡大酒店(南昌八一广场火车站店)', "arch": "hotel_mid"},
+    614207974: {"name": '鑫顺祥国际大酒店', "arch": "hotel_mid"},
+    651849518: {"name": '活力篮球场', "arch": "sports_hall", "h": 10.0},
+    1408789646: {"name": '体育馆', "arch": "sports_hall"},
+    571653320: {"name": '综合体育馆', "arch": "sports_hall"},
+    1409279815: {"name": 'Honda', "arch": "auto_showroom", "h": 12.0},
+    853987871: {"name": '东风日产', "arch": "auto_showroom", "h": 14.0},
+    853987872: {"name": '东风本田', "arch": "auto_showroom", "h": 12.0},
+    853987876: {"name": '比亚迪', "arch": "auto_showroom"},
+    395924980: {"name": '中国移动', "arch": "commercial_mid"},
+    482651028: {"name": '中国移动通信大厦', "arch": "office_mid"},
+    1293644298: {"name": '中国邮政', "arch": "office_mid"},
+    395924312: {"name": '中国电信办公楼', "arch": "office_mid"},
+    1502441588: {"name": '南昌市城市规划设计研究总院', "arch": "office_mid"},
+    476190169: {"name": '南昌市洪安服务总公司', "arch": "office_mid"},
+    1430758228: {"name": '桃花工业总公司', "arch": "office_mid"},
+    438456264: {"name": '南昌供销商业大楼', "arch": "office_mid"},
+    228809790: {"name": '江西工人报社', "arch": "office_mid"},
+    395924619: {"name": '江报传媒大厦', "arch": "office_mid"},
+    1190972424: {"name": '出版中心', "arch": "office_mid"},
+    225385755: {"name": '滕王阁', "arch": "temple"},
+    392196651: {"name": '南昌文庙-大成殿', "arch": "temple"},
+    384535358: {"name": '中央南昌飞机制造厂旧址(大礼堂)', "arch": "heritage_brick"},
+    1289551424: {"name": '明德邨中共中央东南分局旧址', "arch": "heritage_brick"},
+    1290000356: {"name": '讲武堂旧址', "arch": "heritage_brick"},
+    438453780: {"name": '叶挺指挥部旧址', "arch": "heritage_brick"},
+    1297687110: {"name": '贺龙指挥部', "arch": "heritage_brick", "h": 10.0},
+    1284650336: {"name": '圣类思医院舍旧址', "arch": "heritage_brick", "h": 14.0},
+    384535360: {"name": '综合教育大楼', "arch": "campus_public"},
+    384535554: {"name": '第一教学大楼', "arch": "campus_public"},
+    384535359: {"name": '第二教学大楼', "arch": "campus_public"},
+    384535350: {"name": '成教大楼', "arch": "campus_public"},
+    571653322: {"name": '逸夫楼', "arch": "campus_public"},
+    571741002: {"name": '田家炳教育书院', "arch": "campus_public"},
+    384535712: {"name": '重韶图书馆', "arch": "campus_public"},
+    384535716: {"name": '双理楼', "arch": "campus_public"},
+    384535720: {"name": '化学楼', "arch": "campus_brick"},
+    384538257: {"name": '新艺术楼', "arch": "campus_public"},
+    384535352: {"name": '指挥塔楼', "arch": "campus_brick"},
+}
+
+
+def _in_west_cbd(x: float, z: float) -> bool:
+    return WEST_CBD_X[0] <= x <= WEST_CBD_X[1] and WEST_CBD_Z[0] <= z <= WEST_CBD_Z[1]
+
+
+def in_qilou_corridor(x: float, z: float) -> bool:
+    for pts in QILOU_STREETS:
+        for i in range(len(pts) - 1):
+            if point_to_segment_distance(x, z, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]) <= QILOU_HALF_WIDTH:
+                return True
+    return False
 
 
 def _name_kind(type_: str, name: str) -> str | None:
     if not name:
         return None
+    if NAME_HOTEL.search(name):
+        return "hotel"
     if NAME_PAVILION.search(name):
         return "pavilion"
-    if NAME_LOW_COMMERCIAL.search(name):
-        return "commercial"
+    if NAME_DORM.search(name):
+        return "dormitory"
+    if NAME_TEACHING.search(name):
+        return "school"
     if NAME_RESIDENTIAL.search(name) and not NAME_TOWER.search(name):
         return "residential"
     if NAME_SCHOOL.search(name):
@@ -447,7 +697,15 @@ def _name_kind(type_: str, name: str) -> str | None:
         return "hospital"
     if NAME_STATION.search(name):
         return "train_station"
-    if NAME_HERITAGE.search(name):
+    if NAME_CIVIC.search(name):
+        return "civic"
+    if NAME_SPORTS.search(name):
+        return "grandstand"
+    if NAME_MALL.search(name) or NAME_LOW_COMMERCIAL.search(name):
+        return "commercial"
+    if NAME_AUTO.search(name):
+        return "commercial"
+    if NAME_HERITAGE.search(name) and not NAME_HERITAGE_SKIP.search(name):
         return "heritage"
     if NAME_INDUSTRIAL.search(name):
         return "industrial"
@@ -492,11 +750,12 @@ def floor_height(kind: str) -> float:
 def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
                     min_dim: float | None = None) -> tuple[float, int, str]:
     """Return (height_m, floors, source). Real OSM tags win; otherwise a
-    Nanchang morphology model (west-bank Honggutan towers vs east-bank old city).
+    Nanchang morphology model: Honggutan CBD towers, east-bank old-town
+    walk-ups and shophouses, and low-rise malls/civic halls.
     """
     fh = floor_height(kind)
     height = b.get("height")
-    if isinstance(height, (int, float)) and 3.0 <= height <= 300.0:
+    if isinstance(height, (int, float)) and 3.0 <= height <= 340.0:
         h = float(height)
         levels = b.get("levels")
         floors = int(levels) if isinstance(levels, (int, float)) and levels >= 1 else max(1, round(h / fh))
@@ -504,22 +763,24 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
     levels = b.get("levels")
     if isinstance(levels, (int, float)) and 1 <= levels <= 90:
         h = float(levels) * fh
-        return round(max(3.0, min(300.0, h)), 1), int(levels), "levels"
+        return round(max(3.0, min(340.0, h)), 1), int(levels), "levels"
 
     r = h01(f"b-{b.get('id')}")
     name = str(b.get("name", "") or "")
-    west_cbd = x < 3200.0 and z < 3200.0   # 红谷滩 CBD core
+    west_cbd = _in_west_cbd(x, z)
     west_bank = x < 3200.0
+    tall_ok = area <= 1800.0 and (min_dim is None or min_dim <= 40.0)
+    tower_name = bool(NAME_TOWER.search(name)) and not NAME_MALL.search(name)
 
     if kind == "apartments":
         if area < 170.0:
             h = 12.0 + 12.0 * r
         elif west_cbd:
-            h = 55.0 + 50.0 * r             # 18-33F residential towers
+            h = 55.0 + 50.0 * r             # 18-35F Honggutan residential towers
         elif west_bank:
-            h = 30.0 + 45.0 * r
+            h = 26.0 + 34.0 * r             # 9-20F
         else:
-            h = 18.0 + 32.0 * r
+            h = 18.0 + 26.0 * r             # 6-15F
     elif kind == "residential":
         if west_bank and area > 420.0 and r > 0.72:
             h = 42.0 + 36.0 * r
@@ -528,28 +789,46 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
         else:
             h = 14.0 + 10.0 * r             # 5-8F walk-ups
     elif kind == "commercial":
-        if NAME_LOW_COMMERCIAL.search(name):
-            h = 12.0 + 16.0 * r             # malls, wet markets, museums, exhibition halls
-        elif area > 5000.0 and not NAME_TOWER.search(name):
-            h = 16.0 + 14.0 * r             # large-footprint commercial podiums
-        elif (west_bank or area > 600.0) and r > 0.30:
-            h = (36.0 if west_cbd else 28.0) + 68.0 * r
+        if NAME_AUTO.search(name):
+            h = 8.0 + 6.0 * r
+        elif NAME_MALL.search(name) or NAME_LOW_COMMERCIAL.search(name):
+            h = (14.0 + 12.0 * r) if area > 5000.0 else (10.0 + 10.0 * r)
+        elif area > 5000.0:
+            h = 14.0 + 12.0 * r             # large-footprint podiums
+        elif west_cbd:
+            h = (50.0 + 90.0 * r) if (tall_ok and r > 0.25) else (14.0 + 16.0 * r)
+        elif west_bank:
+            h = (30.0 + 50.0 * r) if (tall_ok and tower_name and r > 0.45) else (12.0 + 18.0 * r)
+        else:
+            h = (28.0 + 52.0 * r) if (tall_ok and tower_name and r > 0.40) else (11.0 + 12.0 * r)
+    elif kind == "retail":
+        h = (14.0 + 10.0 * r) if area > 5000.0 else (9.0 + 10.0 * r)
+    elif kind == "office":
+        if west_cbd:
+            h = (60.0 + 100.0 * r) if tall_ok else (24.0 + 24.0 * r)
+        elif west_bank:
+            h = (36.0 + 64.0 * r) if tall_ok else (22.0 + 24.0 * r)
+        else:
+            h = (30.0 + 50.0 * r) if tall_ok else (18.0 + 22.0 * r)
+    elif kind == "hotel":
+        if area >= 4000.0:
+            h = 40.0 + 50.0 * r
+        elif area >= 1200.0:
+            h = 24.0 + 30.0 * r
         else:
             h = 12.0 + 16.0 * r
-    elif kind == "office":
-        h = (76.0 + 124.0 * r) if west_cbd else (36.0 + 74.0 * r)
-    elif kind == "hotel":
-        h = 36.0 + 56.0 * r
     elif kind in ("school", "university", "kindergarten"):
         h = 13.0 + 7.0 * r
     elif kind == "dormitory":
         h = 19.0 + 15.0 * r
     elif kind == "hospital":
-        h = 22.0 + 26.0 * r
+        h = 18.0 + 20.0 * r
     elif kind in ("train_station", "transportation"):
         h = 15.0 + 13.0 * r
     elif kind in ("government", "public", "civic"):
         h = 16.0 + 18.0 * r
+    elif kind == "grandstand":
+        h = 8.0 + 6.0 * r
     elif kind in ("industrial", "warehouse"):
         h = 8.0 + 6.0 * r
     elif kind == "shed":
@@ -579,25 +858,32 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
 
 def choose_style(kind: str, h: float, area: float, b: dict) -> str:
     r = h01(f"s-{b.get('id')}")
+    name = str(b.get("name", "") or "")
     if kind == "heritage":
         return "heritage"
     if kind in ("church", "pavilion"):
         return "heritage"
+    if kind in ("grandstand", "sports"):
+        return "public"
     if kind in ("industrial", "warehouse", "shed", "roof", "carport", "guardhouse"):
         return "industrial"
     if kind == "construction":
         return "stucco"
     if kind in ("school", "university", "kindergarten", "hospital", "train_station",
                 "transportation", "government", "public", "civic"):
+        if kind in ("school", "university") and r < 0.35:
+            return "brick"
         return "public"
     if kind == "dormitory":
         return "highrise" if h >= 36.0 else "residential"
     if kind in ("office", "hotel"):
         return "glass" if h >= 45.0 else "office_stone"
     if kind in ("commercial", "retail"):
-        if h >= 45.0:
+        if h >= 45.0 and area <= 1800.0:
             return "glass"
-        return "brick" if r < 0.28 else "office_stone"
+        if h >= 24.0 or (NAME_TOWER.search(name) and not NAME_MALL.search(name)):
+            return "office_stone"
+        return "brick" if r < 0.22 else "office_stone"
     if kind == "apartments":
         return "highrise" if h >= 36.0 else "residential"
     if kind in ("residential", "yes", "house"):
@@ -607,6 +893,59 @@ def choose_style(kind: str, h: float, area: float, b: dict) -> str:
             return "residential" if r < 0.72 else "oldtown"
         return ("oldtown", "stucco", "brick")[int(r * 3) % 3]
     return "residential"
+
+
+def choose_palette(kind: str, style: str, h: float, b: dict, x: float, z: float) -> str:
+    name = str(b.get("name", "") or "")
+    if style == "qilou":
+        return "qilou"
+    if kind == "heritage":
+        return "heritage"
+    if kind in ("commercial", "retail") and NAME_MALL.search(name):
+        return "mall"
+    if kind == "hotel":
+        return "hotel"
+    if kind in ("civic", "government", "public", "grandstand"):
+        return "civic"
+    if kind in ("school", "university", "kindergarten", "dormitory"):
+        return "campus"
+    if kind in ("train_station", "transportation"):
+        return "station"
+    if style == "glass":
+        return "cbd_blue" if x < 3200.0 else "city_teal"
+    if style == "office_stone":
+        return "cbd_silver" if x < 3200.0 else "stone_warm"
+    if style == "highrise":
+        return "res_warm"
+    if style == "public":
+        return "civic"
+    if style == "industrial":
+        return "industrial"
+    if style == "brick":
+        return "brick"
+    if style == "heritage":
+        return "heritage"
+    if style == "residential":
+        return "old_warm" if x >= 3200.0 else "res_warm"
+    if style in ("oldtown", "stucco"):
+        return "old_warm"
+    return "default"
+
+
+def is_qilou_candidate(kind: str, h: float, area: float, x: float, z: float, b: dict) -> bool:
+    """Low-rise arcade shophouses along the real Zhongshan Rd / Shengli Rd corridors."""
+    if kind not in ("commercial", "retail", "residential"):
+        return False
+    if h > 22.0 or area > 1600.0:
+        return False
+    if not in_qilou_corridor(x, z):
+        return False
+    name = str(b.get("name", "") or "")
+    if NAME_HOTEL.search(name) or NAME_MALL.search(name) or NAME_HERITAGE.search(name):
+        return False
+    if name and NAME_RESIDENTIAL.search(name):
+        return False
+    return True
 
 
 def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
@@ -620,6 +959,10 @@ def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
         return ("crown" if (style == "glass" or r < 0.5) else "mech"), spire
     if style == "highrise" and h >= 45.0:
         return "mech", (h >= 80.0 and r > 0.55)
+    if style == "qilou":
+        if rectish or _can_fan_roof(ring):
+            return ("gable" if rectish and r < 0.65 else "hip"), False
+        return "parapet", False
     if style == "heritage":
         return "hip", False
     if style == "industrial":
@@ -628,6 +971,8 @@ def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
         if rectish and r < 0.9:
             return "sawtooth", False
         return "parapet", False
+    if kind == "grandstand":
+        return ("gable" if rectish else "parapet"), False
     if tag in ("gabled", "gable", "hipped", "hip", "pyramidal", "onion", "dome", "conical"):
         if rectish and tag in ("gabled", "gable"):
             return "gable", False
@@ -685,20 +1030,51 @@ def model_building(b: dict, ring: list[tuple[float, float]], area: float,
                    cx: float, cz: float, w: float, d: float, yaw: float) -> BuildingSpec:
     name = str(b.get("name", "") or "")
     kind = classify_kind(str(b.get("type", "yes")), name, area)
+    ov = BUILDING_OVERRIDES.get(int(b.get("id", 0) or 0))
+    if ov and ov.get("name") and ov["name"] != name:
+        ov = None
+    arch = ARCHETYPES.get(ov.get("arch", ""), {}) if ov else {}
+    if arch:
+        kind = arch.get("kind", kind)
     h, floors, h_src = estimate_height(b, kind, area, cx, cz, min_dim=min(w, d))
-    style = choose_style(kind, h, area, b)
+    if ov and "h" in ov:
+        h = round(float(ov["h"]), 1)
+        h_src = "override"
+        floors = max(1, round(h / floor_height(kind)))
+    style = arch.get("style") or (ov or {}).get("style") or choose_style(kind, h, area, b)
+    if not ov and is_qilou_candidate(kind, h, area, cx, cz, b):
+        style = "qilou"
     rectish = _rectish(ring, w, d)
-    roof, spire = choose_roof(kind, style, h, area, rectish, b, ring)
+    roof_override = arch.get("roof") or (ov or {}).get("roof")
+    if roof_override:
+        roof = str(roof_override)
+        spire = bool(arch.get("spire", (ov or {}).get("spire", False)))
+    else:
+        roof, spire = choose_roof(kind, style, h, area, rectish, b, ring)
     if roof in ("gable", "sawtooth") and not rectish:
         roof = "hip" if _can_fan_roof(ring) else "parapet"
     if roof == "hip" and not rectish and not _can_fan_roof(ring):
         roof = "parapet"
     r = h01(f"g-{b.get('id')}")
-    ground_shop = (h >= 6.5 and style not in ("heritage", "industrial", "public")
-                   and (kind in ("commercial", "retail", "office", "hotel", "apartments")
-                        or r < 0.55))
-    tower = roof in ("crown", "mech") and h >= 40.0
+    if ov and "ground_shop" in ov:
+        ground_shop = bool(ov["ground_shop"])
+    elif "ground_shop" in arch:
+        ground_shop = bool(arch["ground_shop"])
+    elif style == "qilou":
+        ground_shop = True
+    else:
+        ground_shop = (h >= 6.5 and style not in ("heritage", "industrial", "public")
+                       and (kind in ("commercial", "retail", "office", "hotel", "apartments")
+                            or r < 0.55))
+    if "tower" in arch:
+        tower = bool(arch["tower"])
+    elif ov and "tower" in ov:
+        tower = bool(ov["tower"])
+    else:
+        tower = roof in ("crown", "mech") and h >= 40.0
+    palette = (arch.get("palette") or (ov or {}).get("palette")
+               or choose_palette(kind, style, h, b, cx, cz))
     return BuildingSpec(
         id=int(b.get("id", 0)), kind=kind, style=style, roof=roof, h=h, floors=floors,
-        h_src=h_src, ground_shop=ground_shop, tower=tower, spire=spire,
+        h_src=h_src, ground_shop=ground_shop, tower=tower, spire=spire, palette=palette,
     )
