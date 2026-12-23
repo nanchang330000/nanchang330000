@@ -51,7 +51,7 @@ export interface CruiseDock { id: string; name: string; pos: Pos; landmark_id: s
 export interface CruiseSegment { from: string; to: string; duration_s: number; audio_id: string; subtitle: string }
 export interface Cruise { id: string; name: string; intro: string; daily_reward: number; min_complete_after_s: number; docks: CruiseDock[]; segments: CruiseSegment[] }
 export interface Economy {
-  currency: string; max_balance: number; quest_rewards: Record<string, number>; stamp_reward: number;
+  currency: string; max_balance: number; signup_bonus?: number; quest_rewards: Record<string, number>; stamp_reward: number;
   minigame: Record<string, { duration_s: number; reward_bands: [number, number][]; daily_rewarded_rounds: number }>;
   alumni_checkin_reward?: number;
   teleport_cost?: number;

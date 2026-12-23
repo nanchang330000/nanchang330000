@@ -61,8 +61,8 @@ describe('night fishing content contract', () => {
     expect(cfg.hotspot).toEqual({ start: '19:00', end: '23:00', multiplier: 1.5 });
     expect(cfg.reward_bands[0]).toEqual([90, 20]);
     expect(content.fishing_spots?.length).toBe(3);
-    expect(content.quests.some((q) => q.id === 'q_fishing' && q.reward === 10)).toBe(true);
-    expect(content.economy.quest_rewards.q_fishing).toBe(10);
+    expect(content.quests.some((q) => q.id === 'q_fishing' && q.reward === 30)).toBe(true);
+    expect(content.economy.quest_rewards.q_fishing).toBe(30);
 
     const fishIds = new Set(cfg.fish!.map((f) => f.id));
     const rarityById = new Map(cfg.fish!.map((f) => [f.id, f.rarity]));

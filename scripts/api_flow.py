@@ -267,6 +267,7 @@ def main():
         check("admin invite revoke", st == 204, str(st))
     st, gates = admin.call("GET", "/admin/api/v1/metrics/gates")
     check("admin gates metrics", st == 200 and gates.get("registrations", 0) >= 1 and gates.get("load_ms_p50") is not None, str((st, gates)))
+    check("admin gates onboarding funnel", st == 200 and gates.get("funnel", {}).get("registered", 0) >= 1, str(gates.get("funnel")))
 
     st, logout = a.call("POST", "/api/v1/auth/logout")
     check("logout", st == 204, str(st))

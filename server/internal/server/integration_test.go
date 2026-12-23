@@ -206,8 +206,8 @@ func TestIntegrationFullFlow(t *testing.T) {
 	if len(rno) != 15 || !luhnValid(rno) {
 		t.Errorf("resident_no %q invalid", rno)
 	}
-	if bal := profile["wallet"].(map[string]any)["balance"].(float64); bal != 60 {
-		t.Errorf("guest merge balance = %v, want 60", bal)
+	if bal := profile["wallet"].(map[string]any)["balance"].(float64); bal != 260 {
+		t.Errorf("guest merge + signup balance = %v, want 260", bal)
 	}
 	stamps := fmt.Sprint(profile["stamps"])
 	if !strings.Contains(stamps, "stamp_qiushui") {
@@ -281,7 +281,7 @@ func TestIntegrationFullFlow(t *testing.T) {
 	sessionID := r.body["session_id"].(string)
 	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
 	mustStatus(t, "minigame submit", r, 200)
-	if r.body["grade"] != "S" || r.body["reward"].(float64) != 25 || r.body["quest_completed"] != "q_breakfast" {
+	if r.body["grade"] != "S" || r.body["reward"].(float64) != 45 || r.body["quest_completed"] != "q_breakfast" {
 		t.Errorf("minigame result unexpected: %s", r.raw)
 	}
 	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
@@ -352,7 +352,7 @@ func TestIntegrationFullFlow(t *testing.T) {
 	// stamps + poem
 	r = env.call(t, a, "POST", "/api/v1/stamps/stamp_bridge_bayi", map[string]any{"source": "crossing"}, map[string]string{"Idempotency-Key": "st1"})
 	mustStatus(t, "stamp", r, 200)
-	if r.body["granted"] != true || r.body["reward"].(float64) != 50 || r.body["quest_completed"] != "q_first_stamp" {
+	if r.body["granted"] != true || r.body["reward"].(float64) != 70 || r.body["quest_completed"] != "q_first_stamp" {
 		t.Errorf("stamp result unexpected: %s", r.raw)
 	}
 	r = env.call(t, a, "POST", "/api/v1/stamps/stamp_bridge_bayi", map[string]any{"source": "crossing"}, map[string]string{"Idempotency-Key": "st2"})
@@ -442,9 +442,9 @@ func TestIntegrationFullFlow(t *testing.T) {
 	r = env.call(t, a, "GET", "/api/v1/me", nil, nil)
 	mustStatus(t, "me", r, 200)
 	me := r.body
-	wantBalance := 190 + stallReward + fountainReward + fireworksReward
+	wantBalance := 450 + stallReward + fountainReward + fireworksReward
 	if bal := me["wallet"].(map[string]any)["balance"].(float64); bal != wantBalance {
-		t.Errorf("final balance = %v want %v (60+25+stall+20+10cruise+50+20+5checkin+events)", bal, wantBalance)
+		t.Errorf("final balance = %v want %v (200signup+60merge+45+stall+40+10cruise+70+20+5checkin+events)", bal, wantBalance)
 	}
 	if !strings.Contains(fmt.Sprint(me["alumni_checkins"]), "uniform_ncu") {
 		t.Errorf("me alumni_checkins missing uniform_ncu: %v", me["alumni_checkins"])
@@ -756,18 +756,18 @@ func TestIntegrationExtensions(t *testing.T) {
 	sessionID := r.body["session_id"].(string)
 	r = env.call(t, bob, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, map[string]string{"Idempotency-Key": "ext-mg-1"})
 	mustStatus(t, "minigame submit multiplied", r, 200)
-	// 12 (mail) + (15 minigame + 10 breakfast quest)*2 = 62
-	if got := r.body["wallet"].(map[string]any)["balance"].(float64); got != 62 {
-		t.Fatalf("wallet after doubled reward = %v want 62 (%s)", got, r.raw)
+	// 200 signup + 12 (mail) + (15 minigame + 30 breakfast quest)*2 = 302
+	if got := r.body["wallet"].(map[string]any)["balance"].(float64); got != 302 {
+		t.Fatalf("wallet after doubled reward = %v want 302 (%s)", got, r.raw)
 	}
-	// Season points are base rewards (25) and the seeded season should list bob.
+	// Season points are base rewards (45) and the seeded season should list bob.
 	r = env.call(t, bob, "GET", "/api/v1/league/current", nil, nil)
 	mustStatus(t, "league current", r, 200)
 	if r.body["season"] == nil {
 		t.Fatalf("seeded season missing: %s", r.raw)
 	}
 	me := r.body["me"].(map[string]any)
-	if me["points"].(float64) != 25 || me["rank"].(float64) < 1 {
+	if me["points"].(float64) != 45 || me["rank"].(float64) < 1 {
 		t.Fatalf("league me unexpected: %s", r.raw)
 	}
 	r = env.call(t, admin, "POST", "/admin/api/v1/seasons", map[string]any{"name": "测试春季联赛", "ends_at": time.Now().AddDate(0, 1, 0).Format(time.RFC3339)}, nil)
@@ -795,7 +795,7 @@ func TestIntegrationExtensions(t *testing.T) {
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/pass_ganjiang/purchase", nil, nil)
 	mustStatus(t, "buy pass", r, 200)
-	if r.body["wallet"].(map[string]any)["balance"].(float64) != 54 {
+	if r.body["wallet"].(map[string]any)["balance"].(float64) != 294 {
 		t.Fatalf("wallet after pass = %s", r.raw)
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/pass_ganjiang/purchase", nil, nil)
@@ -805,7 +805,7 @@ func TestIntegrationExtensions(t *testing.T) {
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)
 	mustStatus(t, "claim coupon", r, 200)
-	if r.body["reward"].(float64) != 5 || r.body["wallet"].(map[string]any)["balance"].(float64) != 59 {
+	if r.body["reward"].(float64) != 5 || r.body["wallet"].(map[string]any)["balance"].(float64) != 299 {
 		t.Fatalf("claim coupon unexpected: %s", r.raw)
 	}
 	r = env.call(t, bob, "POST", "/api/v1/passes/coupons/coupon_cruise_5/claim", nil, nil)
@@ -911,5 +911,93 @@ func TestIntegrationExtensions(t *testing.T) {
 	mustStatus(t, "alice overview after ride", r, 200)
 	if r.body["active_ride"] != nil {
 		t.Fatalf("ride should be ended: %s", r.raw)
+	}
+}
+
+func TestIntegrationSignupBonusOnce(t *testing.T) {
+	env := newTestEnv(t)
+	a := env.newClient(t)
+	r := env.register(t, a, "signup_bonus_01", "首登测试", "10.6.0.1", nil)
+	mustStatus(t, "register signup bonus", r, 201)
+	profile := r.body["profile"].(map[string]any)
+	if bal := profile["wallet"].(map[string]any)["balance"].(float64); bal != 200 {
+		t.Fatalf("signup balance = %v want 200", bal)
+	}
+	accountID := profile["account"].(map[string]any)["id"].(string)
+
+	r = env.call(t, a, "POST", "/api/v1/auth/logout", nil, nil)
+	mustStatus(t, "logout", r, 204)
+	r = env.call(t, a, "POST", "/api/v1/auth/login", map[string]any{"username": "signup_bonus_01", "password": "Test12345"}, nil)
+	mustStatus(t, "login signup bonus", r, 200)
+	if bal := r.body["profile"].(map[string]any)["wallet"].(map[string]any)["balance"].(float64); bal != 200 {
+		t.Fatalf("balance after login = %v want 200", bal)
+	}
+
+	var count, total int
+	if err := env.pool.QueryRow(env.ctx, `SELECT count(*), COALESCE(sum(delta), 0) FROM wallet_ledger WHERE resident_id = $1 AND reason = 'signup_bonus'`, accountID).Scan(&count, &total); err != nil {
+		t.Fatalf("query signup ledger: %v", err)
+	}
+	if count != 1 || total != 200 {
+		t.Fatalf("signup_bonus ledger count=%d total=%d, want 1 and 200", count, total)
+	}
+}
+
+func TestIntegrationAdminGatesFunnel(t *testing.T) {
+	env := newTestEnv(t)
+	a := env.newClient(t)
+	r := env.register(t, a, "funnel_01", "漏斗测试", "10.7.0.1", nil)
+	mustStatus(t, "register funnel", r, 201)
+	accountID := r.body["profile"].(map[string]any)["account"].(map[string]any)["id"].(string)
+
+	admin := env.newClient(t)
+	r = env.call(t, admin, "POST", "/admin/api/v1/auth/login", map[string]any{"username": "admin", "password": "Admin12345"}, nil)
+	mustStatus(t, "admin login", r, 200)
+
+	gates := func() map[string]any {
+		t.Helper()
+		r := env.call(t, admin, "GET", "/admin/api/v1/metrics/gates", nil, nil)
+		mustStatus(t, "gates funnel", r, 200)
+		f, ok := r.body["funnel"].(map[string]any)
+		if !ok {
+			t.Fatalf("gates missing funnel: %s", r.raw)
+		}
+		return f
+	}
+	f := gates()
+	if f["registered"].(float64) != 1 || f["first_quest"].(float64) != 0 || f["first_play"].(float64) != 0 || f["first_purchase"].(float64) != 0 || f["d1_returned"].(float64) != 0 {
+		t.Fatalf("funnel after register = %v", f)
+	}
+	if f["first_purchase_minutes_p50"] != nil {
+		t.Fatalf("funnel p50 after register = %v, want null", f["first_purchase_minutes_p50"])
+	}
+
+	r = env.call(t, a, "POST", "/api/v1/quests/q_downstairs/complete", nil, map[string]string{"Idempotency-Key": "funnel-q1"})
+	mustStatus(t, "funnel first quest", r, 200)
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions", map[string]any{"game_id": "mg_breakfast"}, nil)
+	mustStatus(t, "funnel minigame session", r, 200)
+	sessionID := r.body["session_id"].(string)
+	r = env.call(t, a, "POST", "/api/v1/minigame/sessions/"+sessionID+"/submit", map[string]any{"score": 95, "steps": []any{}}, nil)
+	mustStatus(t, "funnel minigame submit", r, 200)
+	r = env.call(t, a, "POST", "/api/v1/shop/purchase", map[string]any{"item_id": "decor_porcelain"}, map[string]string{"Idempotency-Key": "funnel-buy1"})
+	mustStatus(t, "funnel first purchase", r, 200)
+
+	f = gates()
+	if f["registered"].(float64) != 1 || f["first_quest"].(float64) != 1 || f["first_play"].(float64) != 1 || f["first_purchase"].(float64) != 1 || f["d1_returned"].(float64) != 0 {
+		t.Fatalf("funnel after actions = %v", f)
+	}
+	if f["quest_rate"].(float64) != 1 || f["play_rate"].(float64) != 1 || f["purchase_rate"].(float64) != 1 {
+		t.Fatalf("funnel rates after actions = %v", f)
+	}
+	p50, ok := f["first_purchase_minutes_p50"].(float64)
+	if !ok || p50 < 0 || p50 > 30 {
+		t.Fatalf("funnel first purchase p50 = %v, want 0..30 minutes", f["first_purchase_minutes_p50"])
+	}
+
+	if _, err := env.pool.Exec(env.ctx, `INSERT INTO analytics_events (event_id, name, resident_id, source, server_ts) VALUES ($1, 'boot_ready', $2, 'server', now() + interval '1 day')`, "funnel-d1", accountID); err != nil {
+		t.Fatalf("insert d1 boot_ready: %v", err)
+	}
+	f = gates()
+	if f["d1_returned"].(float64) != 1 || f["d1_rate"].(float64) != 1 {
+		t.Fatalf("funnel after d1 = %v", f)
 	}
 }

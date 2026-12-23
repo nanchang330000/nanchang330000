@@ -146,6 +146,17 @@ const questEntries = computed(() => {
   const max = Math.max(1, ...rows.map((r) => r.count));
   return rows.sort((a, b) => b.count - a.count).map((r) => ({ ...r, pct: Math.round((r.count / max) * 100) }));
 });
+const funnelSteps = computed(() => {
+  const f = gates.value?.funnel;
+  if (!f) return [];
+  return [
+    { label: '注册成功', count: Number(f.registered) || 0, rate: f.registered ? 1 : 0 },
+    { label: '完成首任务', count: Number(f.first_quest) || 0, rate: Number(f.quest_rate) || 0 },
+    { label: '完成首玩法', count: Number(f.first_play) || 0, rate: Number(f.play_rate) || 0 },
+    { label: '首次购买', count: Number(f.first_purchase) || 0, rate: Number(f.purchase_rate) || 0 },
+    { label: '次日回访', count: Number(f.d1_returned) || 0, rate: Number(f.d1_rate) || 0 },
+  ];
+});
 
 const REPORT_STATUSES = [
   { key: 'open', label: '待处理' },
@@ -1329,6 +1340,17 @@ onMounted(async () => {
                 <b class="gate-value">{{ gates.fountain_attended }}</b>
                 <span class="gate-target"><i class="dot jade"></i>每日 19:30 秋水广场</span>
               </div>
+            </div>
+
+            <div class="panel-card funnel-card">
+              <div class="card-head"><div><h3>新手转化漏斗</h3><p>统计区间内注册新号 · 首购 P50 {{ gates.funnel?.first_purchase_minutes_p50 != null ? Math.round(gates.funnel.first_purchase_minutes_p50) + ' 分钟' : '暂无' }}（目标 ≤ 30 分钟）</p></div></div>
+              <div v-if="funnelSteps.length && gates.funnel?.registered" class="quest-bars">
+                <div v-for="step in funnelSteps" :key="step.label" class="quest-row">
+                  <div class="quest-top"><span>{{ step.label }}</span><b class="mono">{{ step.count }} 人 · {{ pct(step.rate) }}</b></div>
+                  <div class="quest-track"><i :style="{ width: Math.max(4, Math.round(step.rate * 100)) + '%' }"></i></div>
+                </div>
+              </div>
+              <div v-else class="empty-state small"><div class="empty-mark">漏</div><b>暂无注册转化数据</b><span>有新的有效注册后，这里会显示五段转化率。</span></div>
             </div>
 
             <div class="overview-grid">
