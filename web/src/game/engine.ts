@@ -36,6 +36,7 @@ import { buildCityTraffic, type CityTraffic } from './traffic';
 import { buildTrafficSignalSystem, type TrafficSignalSystem } from './trafficSignals';
 import { paintLanduseTexture, scatterLanduseTrees, type LanduseDoc } from './landuse';
 import { buildInfillMeshes, generateInfillBuildings, type InfillBuilding } from './infill';
+import { angleDiff, resolveControlMode, TOUCH_CONSTANTS, ZERO_MOVE, type MoveInput, type PlayControlMode } from './touchInput';
 
 export interface Interactable {
   id: string;
@@ -72,6 +73,7 @@ export interface EngineCallbacks {
   onChatError?(code: string, message: string): void;
   onLocation?(loc: { x: number; z: number; yaw: number }): void;
   onTourChange?(active: boolean): void;
+  onControlMode?(mode: PlayControlMode): void;
 }
 
 interface TileVisual {
@@ -118,6 +120,13 @@ export class Engine {
   private keys = new Set<string>();
   private dragging = false;
   private pointerLocked = false;
+  private touchMove: MoveInput = { ...ZERO_MOVE };
+  private touchBoost = false;
+  private touchBrake = false;
+  private jumpBufferUntil = 0;
+  private lastLookInputAt = 0;
+  private lastControlMode: PlayControlMode | '' = '';
+  private lastCanvasPointerType = 'mouse';
 
   private manifest!: Manifest;
   private content!: ContentPack;
@@ -496,7 +505,74 @@ export class Engine {
 
   setInputEnabled(flag: boolean): void {
     this.inputEnabled = flag;
-    if (!flag) this.keys.clear();
+    if (!flag) {
+      this.keys.clear();
+      this.clearTouchInput();
+    }
+  }
+
+  setTouchMove(input: MoveInput): void {
+    this.touchMove = input;
+  }
+
+  setTouchBoost(active: boolean): void {
+    this.touchBoost = active;
+  }
+
+  setTouchBrake(active: boolean): void {
+    this.touchBrake = active;
+  }
+
+  orbitBy(dyaw: number, dpitch: number): void {
+    if (!this.inputEnabled) return;
+    this.camYaw -= dyaw;
+    this.camPitch = Math.max(0.06, Math.min(1.15, this.camPitch + dpitch));
+    this.lastLookInputAt = performance.now();
+  }
+
+  zoomBy(deltaDist: number): void {
+    if (!this.inputEnabled) return;
+    this.camDist = Math.max(3.5, Math.min(14, this.camDist + deltaDist));
+  }
+
+  recenterCamera(): void {
+    this.camYaw = this.yaw;
+    this.camPitch = 0.32;
+    this.lastLookInputAt = performance.now();
+  }
+
+  queueJump(): void {
+    if (!this.inputEnabled || this.riding) return;
+    this.jumpBufferUntil = performance.now() + TOUCH_CONSTANTS.JUMP_BUFFER_MS;
+  }
+
+  clearTouchInput(): void {
+    this.touchMove = { ...ZERO_MOVE };
+    this.touchBoost = false;
+    this.touchBrake = false;
+    this.jumpBufferUntil = 0;
+  }
+
+  getControlMode(): PlayControlMode {
+    return resolveControlMode({
+      panelOpen: this.blockedByPanel || !this.inputEnabled,
+      touring: this.tour.active,
+      ferris: this.ferris.active,
+      passenger: this.tandemRiding,
+      riding: this.riding,
+    });
+  }
+
+  isFirstPerson(): boolean {
+    return this.firstPerson;
+  }
+
+  isNearVehicle(): boolean {
+    return !this.riding && this.tryMountNearVehicle();
+  }
+
+  dismountVehicle(): void {
+    this.dismount(false);
   }
 
   refreshInputFocus(): void {
@@ -1590,7 +1666,7 @@ export class Engine {
   };
 
   private onKeyUp = (e: KeyboardEvent): void => { this.keys.delete(e.code); };
-  private onBlur = (): void => { this.keys.clear(); };
+  private onBlur = (): void => { this.keys.clear(); this.clearTouchInput(); };
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.inputEnabled) return;
     if (!this.pointerLocked && !this.dragging) return;
@@ -1598,7 +1674,9 @@ export class Engine {
     const dy = e.movementY ?? 0;
     this.camYaw -= dx * 0.0026;
     this.camPitch = Math.max(0.06, Math.min(1.15, this.camPitch + dy * 0.0022));
+    this.lastLookInputAt = performance.now();
   };
+  private onCanvasPointerDown = (e: PointerEvent): void => { this.lastCanvasPointerType = e.pointerType || 'mouse'; };
   private onMouseDown = (e: MouseEvent): void => { if (e.button === 0) this.dragging = true; };
   private onMouseUp = (): void => { this.dragging = false; };
   private onWheel = (e: WheelEvent): void => {
@@ -1628,7 +1706,7 @@ export class Engine {
       this.greeted = true;
       this.playVoiceById('voice_event_04');
     }
-    this.requestPointerLockSafe();
+    if (this.lastCanvasPointerType !== 'touch') this.requestPointerLockSafe();
   };
   private onResize = (): void => {
     const w = this.canvas.clientWidth || window.innerWidth;
@@ -1656,6 +1734,7 @@ export class Engine {
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
+    this.canvas.addEventListener('pointerdown', this.onCanvasPointerDown);
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: true });
     this.canvas.addEventListener('click', this.onCanvasClick);
@@ -1671,6 +1750,7 @@ export class Engine {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
+    this.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('click', this.onCanvasClick);
@@ -2804,7 +2884,15 @@ export class Engine {
       const s = Math.max(0.55, 1 - this.jumpY * 0.22);
       this.blob.scale.set(s, s, 1);
     }
+    const emitMode = (): void => {
+      const m = this.getControlMode();
+      if (m !== this.lastControlMode) {
+        this.lastControlMode = m;
+        this.cb.onControlMode?.(m);
+      }
+    };
     if (this.ferris.active) {
+      emitMode();
       this.updateFerris(now);
       if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.25;
       this.emitPeerLabels();
@@ -2812,10 +2900,12 @@ export class Engine {
     }
     if (this.tour.active) {
       const cancelMove = this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD')
-        || this.keys.has('ArrowUp') || this.keys.has('ArrowDown') || this.keys.has('ArrowLeft') || this.keys.has('ArrowRight');
+        || this.keys.has('ArrowUp') || this.keys.has('ArrowDown') || this.keys.has('ArrowLeft') || this.keys.has('ArrowRight')
+        || this.touchMove.magnitude > 0.15;
       if (cancelMove || this.keys.has('Escape')) {
         this.stopTour();
       } else {
+        emitMode();
         this.updateTour(now);
         if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.06;
         return;
@@ -2823,6 +2913,7 @@ export class Engine {
     }
 
     this.handleMovement(dt);
+    emitMode();
     this.updateShadowAnchor(this.pos.x, this.pos.z);
     this.updateStreaming(now);
     this.updatePresence(now);
@@ -2957,30 +3048,35 @@ export class Engine {
       const down = this.keys.has('KeyS') || this.keys.has('ArrowDown');
       const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
       const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
-      moving = up || down || left || right;
+      const kbdX = (right ? 1 : 0) - (left ? 1 : 0);
+      const kbdY = (up ? 1 : 0) - (down ? 1 : 0);
+      const kbdLen = Math.hypot(kbdX, kbdY);
+      const inX = kbdLen > 0 ? kbdX / kbdLen : this.touchMove.x;
+      const inY = kbdLen > 0 ? kbdY / kbdLen : this.touchMove.y;
+      const analog = kbdLen > 0 ? 1 : this.touchMove.magnitude;
+      moving = analog > 0.02;
       const fx = Math.sin(this.camYaw);
       const fz = Math.cos(this.camYaw);
       const rx = -Math.cos(this.camYaw);
       const rz = Math.sin(this.camYaw);
-      let wx = 0;
-      let wz = 0;
-      if (up) { wx += fx; wz += fz; }
-      if (down) { wx -= fx; wz -= fz; }
-      if (right) { wx += rx; wz += rz; }
-      if (left) { wx -= rx; wz -= rz; }
+      let wx = fx * inY + rx * inX;
+      let wz = fz * inY + rz * inX;
       const len = Math.hypot(wx, wz);
       if (len > 0) { wx /= len; wz /= len; }
 
       const shift = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-      const maxSpeed = this.riding ? this.currentVehicleSpeed() * (shift ? 1.25 : 1) : (shift ? 7.8 : 3.8);
+      const boost = shift || this.touchBoost;
+      const sprint = shift || this.touchMove.sprint;
+      const maxSpeed = this.riding ? this.currentVehicleSpeed() * (boost ? 1.25 : 1) : (sprint ? 7.8 : 3.8);
       const zone = this.dignityActiveZone();
-      const targetSpeed = len > 0 ? (zone ? Math.min(maxSpeed, zone.speed_limit_mps) : maxSpeed) : 0;
-      const accelRate = this.riding ? (len > 0 ? 5.5 : 6.5) : 14;
+      const braking = this.riding && this.touchBrake;
+      const targetSpeed = len > 0 && !braking ? (zone ? Math.min(maxSpeed, zone.speed_limit_mps) : maxSpeed) * analog : 0;
+      const accelRate = this.riding ? (braking ? 12 : (len > 0 ? 5.5 : 6.5)) : 14;
       this.curSpeed += (targetSpeed - this.curSpeed) * Math.min(1, accelRate * dt);
-      if (len === 0 && this.curSpeed < 0.05) this.curSpeed = 0;
+      if ((len === 0 || braking) && this.curSpeed < 0.05) this.curSpeed = 0;
       speed = this.curSpeed;
 
-      if (len > 0) {
+      if (len > 0 && !braking) {
         this.lastMoveDir.x = wx;
         this.lastMoveDir.z = wz;
       }
@@ -2993,11 +3089,9 @@ export class Engine {
         const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, walkFeetY);
         this.pos.x = moved.x;
         this.pos.z = moved.z;
-        if (len > 0) {
+        if (len > 0 && !braking) {
           const desiredYaw = Math.atan2(mx, mz);
-          let deltaYaw = desiredYaw - this.yaw;
-          while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
-          while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
+          const deltaYaw = angleDiff(desiredYaw, this.yaw);
           const turnRate = this.riding ? 10 : 16;
           this.yaw += deltaYaw * Math.min(1, turnRate * dt);
         }
@@ -3005,8 +3099,17 @@ export class Engine {
         this.settleCollision();
       }
 
-      // jump
-      if (!this.riding && this.keys.has('Space') && this.jumpY <= 0.001) this.velY = 5.2;
+      // GTA sightseeing recenter: when riding without recent manual look, ease camera behind heading.
+      if (this.riding && !braking && this.curSpeed > 0.4 && performance.now() - this.lastLookInputAt > TOUCH_CONSTANTS.RECENTER_DELAY_MS) {
+        this.camYaw += angleDiff(this.yaw, this.camYaw) * Math.min(1, 2.2 * dt);
+      }
+
+      // jump (with touch jump buffer)
+      const nowMs = performance.now();
+      if (!this.riding && this.jumpY <= 0.001 && (this.keys.has('Space') || nowMs < this.jumpBufferUntil)) {
+        this.velY = 5.2;
+        this.jumpBufferUntil = 0;
+      }
       if (this.jumpY > 0 || this.velY > 0) {
         this.velY -= 15 * dt;
         this.jumpY = Math.max(0, this.jumpY + this.velY * dt);

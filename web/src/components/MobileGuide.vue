@@ -76,7 +76,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       </div>
       <span class="chip gold">手机 2D 导览</span>
     </header>
-    <p class="mg-lead">一座可以进去过日子的南昌。手机上先用 2D 地图认认路，到了电脑再进 3D 城市慢慢逛。</p>
+    <p class="mg-lead">一座可以进去过日子的南昌。可以先用 2D 地图认路，也可以直接进入 3D 触控逛城。</p>
 
     <section class="card mg-map-card">
       <div v-if="store.manifest && store.content" class="mg-map-wrap">
@@ -138,8 +138,8 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
 
     <section class="card mg-desktop">
       <h3>想在 3D 城市里走一走？</h3>
-      <p class="hint">3D 城市按键盘鼠标设计，建议在电脑浏览器打开获得完整体验。也可以在手机上继续加载 3D 场景，但操作与帧率可能不理想。</p>
-      <button class="btn ghost sm" @click="emit('continue')">仍要继续 3D</button>
+      <p class="hint">已支持触控摇杆、划屏转视角与双指缩放。若设备性能有限，也可留在 2D 导览认路。</p>
+      <button class="btn gold sm" @click="emit('continue')">进入 3D 逛城（支持触控）</button>
     </section>
     <p class="hint mg-attr">{{ store.content?.attribution.osm }}<br />{{ store.content?.attribution.disclaimer }}</p>
   </div>
