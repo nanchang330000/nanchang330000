@@ -3,11 +3,13 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { useSessionStore } from './stores/session';
 import { waypointTarget } from './game/collision';
 import type { Engine, MinimapState, PromptInfo, ScreenPeer } from './game/engine';
+import type { PlayControlMode } from './game/touchInput';
 import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/atmosphere';
 import type { DignityZone } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
 import MobileGuide from './components/MobileGuide.vue';
+import TouchControls from './components/TouchControls.vue';
 import SplashScreen from './components/SplashScreen.vue';
 import MaintenanceScreen from './components/MaintenanceScreen.vue';
 const MapPanel = defineAsyncComponent(() => import('./components/MapPanel.vue'));
@@ -54,8 +56,13 @@ const bootPercent = computed(() => {
 });
 const mobileForced = ref(false);
 const viewportW = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
-const isCoarse = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-const mobileBlocked = computed(() => !mobileForced.value && isCoarse && viewportW.value < 900);
+const viewportH = ref(typeof window !== 'undefined' ? window.innerHeight : 800);
+const coarseMq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
+const touchQueryForced = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('touch') === '1';
+const isCoarse = ref(touchQueryForced || !!coarseMq?.matches);
+const mobileBlocked = computed(() => !mobileForced.value && isCoarse.value && viewportW.value < 900 && !touchQueryForced);
+const isCompactDock = computed(() => isCoarse.value || viewportW.value <= 520 || viewportH.value <= 500);
+const mobileMoreOpen = ref(false);
 const nowTick = ref(Date.now());
 const reportReason = ref('nickname');
 const reportDetail = ref('');
@@ -69,6 +76,7 @@ const ui = reactive({
   hudHidden: false,
   firstPerson: false,
   touring: false,
+  controlMode: 'on_foot' as PlayControlMode,
   prompt: null as PromptInfo | null,
   minimap: { x: 0, z: 0, yaw: 0 } as MinimapState,
   dignity: null as DignityZone | null,
@@ -281,6 +289,7 @@ function onFirstGesture(): void {
 }
 
 function openPanel(panel: string, payload?: unknown): void {
+  mobileMoreOpen.value = false;
   ui.payload = (payload as Record<string, unknown>) ?? null;
   ui.panel = panel;
   if (panel === 'chat') ui.chatUnread = 0;
@@ -518,6 +527,7 @@ async function startEngine(): Promise<void> {
     },
     onLocation: (loc) => { store.rememberLocation(loc.x, loc.z, loc.yaw); },
     onTourChange: (active) => { ui.touring = active; },
+    onControlMode: (mode) => { ui.controlMode = mode; },
     onWaypointReached: (label) => {
       ui.waypoint = null;
       store.toast('已到达 ' + label, 'success');
@@ -558,6 +568,9 @@ async function startEngine(): Promise<void> {
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
     getSoundscape: () => soundscapeStatus(),
+    getControlMode: () => eng.getControlMode(),
+    isNearVehicle: () => eng.isNearVehicle(),
+    isTouchUi: () => isCoarse.value,
   };
   eng.setQuality(String(store.saveState?.settings.quality ?? 'auto'));
   eng.setTimeOfDay(normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
@@ -620,6 +633,7 @@ onMounted(async () => {
   window.addEventListener('pointerdown', onFirstGesture);
   window.addEventListener('keydown', onFirstGesture);
   window.addEventListener('resize', onViewportResize);
+  coarseMq?.addEventListener?.('change', onCoarseChange);
   window.addEventListener('beforeunload', handleUnload);
   tickTimer = setInterval(() => { nowTick.value = Date.now(); }, 1000);
   await store.init();
@@ -638,6 +652,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeyDownGlobal);
   window.removeEventListener('pagehide', handleUnload);
   window.removeEventListener('resize', onViewportResize);
+  coarseMq?.removeEventListener?.('change', onCoarseChange);
   window.removeEventListener('pointerdown', onFirstGesture);
   window.removeEventListener('keydown', onFirstGesture);
   window.removeEventListener('beforeunload', handleUnload);
@@ -653,7 +668,18 @@ function handleUnload(): void {
   void store.persistLocationNow();
   void flush();
 }
-function onViewportResize(): void { viewportW.value = window.innerWidth; }
+function onViewportResize(): void {
+  viewportW.value = window.innerWidth;
+  viewportH.value = window.innerHeight;
+}
+function onCoarseChange(ev: MediaQueryListEvent): void {
+  isCoarse.value = touchQueryForced || ev.matches;
+}
+function stopAerialTourFromTouch(): void {
+  if (!engine.value) return;
+  engine.value.stopTour();
+  ui.touring = false;
+}
 </script>
 
 <template>
@@ -693,7 +719,18 @@ function onViewportResize(): void { viewportW.value = window.innerWidth; }
 
     <SplashScreen v-if="!booted" variant="booting" :progress="bootPercent" :tiles="bootProgress" />
 
-    <div v-if="booted" class="hud" :class="{ 'hidden-hud': ui.hudHidden }">
+    <div v-if="booted" class="hud" :class="{ 'hidden-hud': ui.hudHidden, 'touch-hud': isCoarse }">
+      <TouchControls
+        v-if="isCoarse"
+        :engine="engine"
+        :mode="ui.panel ? 'blocked' : ui.controlMode"
+        :prompt="ui.prompt"
+        :first-person="ui.firstPerson"
+        :dignity-active="!!ui.dignity"
+        :touring="ui.touring"
+        @toggle-view="toggleCameraView"
+        @stop-tour="stopAerialTourFromTouch"
+      />
       <!-- top-left brand + minimap -->
       <div class="hud-topleft">
         <div class="brand-lockup">
@@ -855,9 +892,55 @@ function onViewportResize(): void { viewportW.value = window.innerWidth; }
 
       <!-- interaction prompt -->
       <div v-if="ui.prompt && !ui.panel && !ui.touring" class="hud-prompt">
-        <div class="prompt-box">
+        <div v-if="isCoarse" class="prompt-pill">{{ ui.prompt.title }}</div>
+        <button v-else type="button" class="prompt-box" @click="engine?.onInteractKey()">
           <span class="keycap">E</span>
           <span>{{ ui.prompt.action }} · {{ ui.prompt.title }}</span>
+        </button>
+      </div>
+
+      <!-- mobile more drawer -->
+      <div v-if="isCompactDock && mobileMoreOpen && !ui.panel" class="mobile-more-backdrop" @click="mobileMoreOpen = false">
+        <div class="mobile-more-sheet card" @click.stop>
+          <div class="mobile-more-head">
+            <b>更多功能</b>
+            <button type="button" class="panel-close" aria-label="关闭" @click="mobileMoreOpen = false">×</button>
+          </div>
+          <div class="mobile-more-grid">
+            <button class="more-item" @click="openPanel('journal')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5Z"/><path d="M9 7.5h6M9 11h4"/></svg>
+              <span>手记</span>
+            </button>
+            <button class="more-item" @click="openPanel('passport')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 17a2 2 0 0 1 2-2h11"/><circle cx="12" cy="9" r="2.2"/></svg>
+              <span>护照</span>
+            </button>
+            <button class="more-item" @click="openPanel('leaderboard')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10M12 21V4M16 21v-7M4 21h16"/></svg>
+              <span>排行</span>
+            </button>
+            <button class="more-item" @click="openPanel('social')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.8 5.5-4.8s5 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.4.1 4.3 1.6 4.7 4.1"/></svg>
+              <span>社交</span>
+            </button>
+            <button class="more-item" style="position: relative" @click="openPanel('chat')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 3 13.5v-8Z"/><path d="M8 7.5h8M8 11h5"/></svg>
+              <span>频道</span>
+              <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
+            </button>
+            <button class="more-item" @click="openPanel('mail')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>
+              <span>信箱</span>
+            </button>
+            <button class="more-item gold" @click="openPanel('resident')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 14h3"/></svg>
+              <span>{{ store.isLoggedIn ? '居民证' : '登录' }}</span>
+            </button>
+            <button class="more-item" @click="openPanel('settings')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+              <span>设置</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -868,7 +951,26 @@ function onViewportResize(): void { viewportW.value = window.innerWidth; }
           <span v-else>游客模式 · <b>注册可领居民证</b></span>
         </div>
         <div class="bubble"><span class="presence-dot" :class="presenceDot"></span>{{ presenceLabel }}</div>
-        <nav class="dock" aria-label="主要功能">
+        <nav v-if="isCompactDock" class="dock dock-compact" aria-label="主要功能">
+          <button class="dock-btn" @click="openPanel('map')" title="地图">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+            <span>地图</span>
+          </button>
+          <button class="dock-btn" @click="openPanel('quests')" title="任务">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><path d="m3.5 6 1.4 1.4L7 5M3.5 12l1.4 1.4L7 11M3.5 18l1.4 1.4L7 17"/></svg>
+            <span>任务</span>
+          </button>
+          <button class="dock-btn" @click="openPanel('shop')" title="车库与公寓">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v3h2v-2h12v2h2v-3l-1.6-5.2A2 2 0 0 0 16.5 8h-9a2 2 0 0 0-1.9 1.8L4 15Z"/><circle cx="7.5" cy="15" r="1.3"/><circle cx="16.5" cy="15" r="1.3"/></svg>
+            <span>车库</span>
+          </button>
+          <button class="dock-cta" style="position: relative" data-testid="dock-more" @click="mobileMoreOpen = !mobileMoreOpen" title="更多">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18" cy="12" r="1.6" fill="currentColor"/></svg>
+            <span>更多</span>
+            <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
+          </button>
+        </nav>
+        <nav v-else class="dock" aria-label="主要功能">
           <button class="dock-btn" @click="openPanel('map')" title="地图">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
             <span>地图</span><kbd>M</kbd>
