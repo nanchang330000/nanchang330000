@@ -33,6 +33,7 @@ import { resolveHomeApartment } from './apartments';
 import { buildRiverLife, type RiverLife } from './riverLife';
 import { buildCityWalkers, type CityWalkers } from './cityLife';
 import { buildCityTraffic, type CityTraffic } from './traffic';
+import { buildTrafficSignalSystem, type TrafficSignalSystem } from './trafficSignals';
 import { paintLanduseTexture, scatterLanduseTrees, type LanduseDoc } from './landuse';
 import { buildInfillMeshes, generateInfillBuildings, type InfillBuilding } from './infill';
 
@@ -209,6 +210,7 @@ export class Engine {
   private riverLife: RiverLife | null = null;
   private cityWalkers: CityWalkers | null = null;
   private cityTraffic: CityTraffic | null = null;
+  private citySignals: TrafficSignalSystem | null = null;
   private activeVehicleKey = '';
   private moving = false;
   private curSpeed = 0;
@@ -431,6 +433,11 @@ export class Engine {
       this.scene.remove(this.cityTraffic.group);
       this.cityTraffic.dispose();
       this.cityTraffic = null;
+    }
+    if (this.citySignals) {
+      this.scene.remove(this.citySignals.group);
+      this.citySignals.dispose();
+      this.citySignals = null;
     }
     if (this.skyDecor) {
       this.scene.remove(this.skyDecor.group);
@@ -1119,7 +1126,9 @@ export class Engine {
     // neighbourhood walkers on landmark plazas
     this.cityWalkers = buildCityWalkers();
     this.scene.add(this.cityWalkers.group);
-    this.cityTraffic = buildCityTraffic(this.manifest, 92);
+    this.citySignals = buildTrafficSignalSystem(this.manifest);
+    if (this.citySignals) this.scene.add(this.citySignals.group);
+    this.cityTraffic = buildCityTraffic(this.manifest, 92, this.citySignals?.byNode);
     if (this.cityTraffic) this.scene.add(this.cityTraffic.group);
     void this.loadLanduse();
 
@@ -2242,6 +2251,7 @@ export class Engine {
     if (this.cityWalkers) out.push(...this.cityWalkers.collidersNear(x, z, 16));
     if (this.curbIndex) out.push(...this.curbIndex.query(x, z, 2.5));
     if (this.cityTraffic) out.push(...this.cityTraffic.collidersNear(x, z, 6));
+    if (this.citySignals) out.push(...this.citySignals.collidersNear(x, z, 6));
     if (includeVehicle && this.vehicleReady && !this.riding) {
       out.push(vehicleCollider(this.vehicleKind, this.vehiclePos.x, this.vehiclePos.z, 0.8));
     }
@@ -2700,6 +2710,7 @@ export class Engine {
     }
     this.riverLife?.update(this.elapsed);
     this.cityWalkers?.update(this.elapsed, this.pos);
+    this.citySignals?.update(this.elapsed);
     this.cityTraffic?.update(this.elapsed);
     if (this.avatarKey() !== this.lookKey) this.applyUniformColor();
     if ((this.store.activeVehicleId ?? '') !== this.activeVehicleKey) this.rebuildVehicleMesh();
