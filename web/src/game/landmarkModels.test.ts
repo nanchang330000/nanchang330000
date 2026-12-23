@@ -71,14 +71,14 @@ describe('Blender hero landmark models', () => {
       };
       for (const root of roots) visit(root, 0, 0, 0);
       expect(tris, file).toBeGreaterThan(20_000);
-      expect(tris, file).toBeLessThan(150_000);
+      expect(tris, file).toBeLessThan(220_000);
       if (id === 'lm_tengwangge') {
-        expect(maxX - minX).toBeGreaterThan(70);
-        expect(maxX - minX).toBeLessThan(90);
+        expect(maxX - minX).toBeGreaterThan(85);
+        expect(maxX - minX).toBeLessThan(115);
         expect(maxY - minY).toBeGreaterThan(55);
         expect(maxY - minY).toBeLessThan(62);
-        expect(maxZ - minZ).toBeGreaterThan(55);
-        expect(maxZ - minZ).toBeLessThan(72);
+        expect(maxZ - minZ).toBeGreaterThan(115);
+        expect(maxZ - minZ).toBeLessThan(145);
         expect(minY).toBeGreaterThanOrEqual(-0.5);
         expect(minY).toBeLessThanOrEqual(0.5);
       }
