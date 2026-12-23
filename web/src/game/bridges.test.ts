@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { buildBridge, bridgeColliders, type BridgeMeta } from './bridges';
+import { buildBridge, bridgeColliders, bridgeSideSpans, type BridgeMeta } from './bridges';
 import { circleOverlaps, resolveGroundMove, type Collider } from './worldMath';
 import type { Manifest } from './contentTypes';
 
@@ -197,9 +197,58 @@ describe('bridge solid colliders', () => {
   it('every bridge in the shipped manifest carries solid colliders', () => {
     if (!manifest || !hasWorld) return;
     for (const bridge of manifest.bridges) {
-      const cols = bridgeColliders([bridge]);
+      const cols = bridgeColliders([bridge], manifest.crossing_geometry, manifest);
       expect(cols.length, bridge.id).toBeGreaterThan(8);
       for (const c of cols) expect(c.h, bridge.id).toBeGreaterThan(0.9);
+    }
+  });
+
+  it('opens parapet gaps where landward roads cross bridge approaches while keeping river spans solid', () => {
+    if (!manifest || !hasWorld) return;
+    for (const bridge of manifest.bridges) {
+      if (bridge.kind === 'tunnel') continue;
+      const spans = bridgeSideSpans(bridge, manifest, manifest.crossing_geometry);
+      const cols = bridgeColliders([bridge], manifest.crossing_geometry, manifest);
+      const dx = bridge.x2 - bridge.x1;
+      const dz = bridge.z2 - bridge.z1;
+      const span = Math.hypot(dx, dz);
+      const len = span + (manifest.crossing_geometry?.bridge_deck_length_pad ?? 80);
+      const yaw = -Math.atan2(dz, dx);
+      const cx = (bridge.x1 + bridge.x2) / 2;
+      const cz = (bridge.z1 + bridge.z2) / 2;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      const toWorld = (lx: number, lz: number): [number, number] => [cx + lx * cos + lz * sin, cz - lx * sin + lz * cos];
+
+      // At least one landward road crossing opens a real gap on each shipped river bridge.
+      const totalGaps = (spans['-1'].length - 1) + (spans['1'].length - 1);
+      expect(totalGaps, bridge.id).toBeGreaterThan(0);
+
+      // Inside each gap, a player walks freely across the bridge edge with no parapet collider blocking them.
+      for (const side of [-1, 1] as const) {
+        const list = spans[side < 0 ? '-1' : '1'];
+        for (let i = 0; i < list.length - 1; i++) {
+          const midX = (list[i][1] + list[i + 1][0]) / 2;
+          if (list[i + 1][0] - list[i][1] < 4.0) continue;
+          const [wx, wz] = toWorld(midX, side * (bridge.half_width - 0.34));
+          expect(circleOverlaps(wx, wz, PLAYER, cols), `${bridge.id} side=${side} lx=${midX}`).toBe(false);
+        }
+      }
+
+      // Mid-river (lx=0) remains solidly fenced on both sides.
+      for (const side of [-1, 1] as const) {
+        const [wx, wz] = toWorld(0, side * (bridge.half_width - 0.34));
+        expect(circleOverlaps(wx, wz, PLAYER, cols), `${bridge.id} mid-river side=${side}`).toBe(true);
+      }
+
+      // Keep total solid span strictly within deck bounds.
+      for (const side of [-1, 1] as const) {
+        for (const [a, b] of spans[side < 0 ? '-1' : '1']) {
+          expect(a).toBeGreaterThanOrEqual(-len / 2 - 0.01);
+          expect(b).toBeLessThanOrEqual(len / 2 + 0.01);
+          expect(b).toBeGreaterThan(a);
+        }
+      }
     }
   });
 });
