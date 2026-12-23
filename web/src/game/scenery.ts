@@ -717,7 +717,8 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
       let d = spacing - acc;
       while (d <= len) {
         seq++;
-        const off = road.width / 2 + 2.6 + h01(seq * 7) * 1.2;
+        // Place tree pits outside the 2.6 m raised sidewalk so soil/grates stay flush and grounded.
+        const off = road.width / 2 + 3.45 + h01(seq * 7) * 0.6;
         const cx = x1 + ux * d + -uz * off * side;
         const cz = z1 + uz * d + ux * off * side;
         d += spacing;

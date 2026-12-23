@@ -79,10 +79,10 @@ export function scatterLamps(manifest: Manifest, content?: LampContent): Map<str
     return false;
   };
   for (const road of manifest.roads) {
-    if (road.crossing_id || road.class === 'tunnel') continue;
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') continue;
     const local = road.class === 'local';
     if (local && road.width < 8) continue;
-    const spacing = local ? 165 : 96;
+    const spacing = local ? 120 : 64;
     const pts = road.points;
     seq++;
     let toNext = spacing * (0.3 + 0.4 * h01(seq * 29));
@@ -227,7 +227,7 @@ export function scatterStreetProps(manifest: Manifest, content?: LampContent): M
       while (t + toNext <= len) {
         t += toNext;
         seq++;
-        const off = road.width / 2 + 1.05 + h01(seq * 7) * 0.15;
+        const off = road.width / 2 + 0.88 + h01(seq * 7) * 0.14;
         const nx = -uz * side;
         const nz = ux * side;
         const x = x1 + ux * t + nx * off;
@@ -771,8 +771,20 @@ interface LaneLayout {
 }
 
 /** Single source of truth for lateral lane offsets (positive = right-hand side of forward tangent). */
-function roadLaneLayout(width: number): LaneLayout {
+function roadLaneLayout(width: number, oneway = false): LaneLayout {
   const hw = width / 2;
+  if (oneway) {
+    if (width >= 10) {
+      const edgeOffset = hw - 0.35;
+      const div = edgeOffset / 3;
+      return { doubleYellow: false, edgeOffset, laneDividers: [div] };
+    }
+    if (width >= 7) {
+      const edgeOffset = hw - 0.35;
+      return { doubleYellow: false, edgeOffset, laneDividers: [0] };
+    }
+    return { doubleYellow: false, edgeOffset: width >= 5.5 ? hw - 0.3 : null, laneDividers: [] };
+  }
   if (width >= 16) {
     const edgeOffset = hw - 0.5;
     const innerEdge = 0.22;
@@ -903,7 +915,7 @@ interface Junction { x: number; z: number; roads: Set<number>; maxHalf: number }
 function collectJunctions(manifest: Manifest): Map<string, Junction> {
   const out = new Map<string, Junction>();
   manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge' || road.width < 8) return;
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge' || road.width < 5) return;
     for (const [x, z] of road.points) {
       const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
       let j = out.get(key);
@@ -1018,8 +1030,9 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
   const idx: Record<string, number[]> = {};
   const uv: Record<string, number[]> = {};
   for (const road of manifest.roads) {
-    if (road.crossing_id) continue;
-    const cls = road.class === 'bridge' || road.class === 'tunnel' || road.class === 'local' ? road.class : 'arterial';
+    // Underground tunnels are excluded so they do not paint surface asphalt over plazas/parks.
+    if (road.crossing_id || road.class === 'tunnel') continue;
+    const cls = road.class === 'bridge' || road.class === 'local' ? road.class : 'arterial';
     if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
     const frames = roadFrames(road.points);
     const hw = road.width / 2;
@@ -1120,30 +1133,38 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
     ];
     const skipped = (s: number): boolean => skipRanges.some(([a, b]) => s > a && s < b);
     if (!isBridge) {
-      // sidewalk strips outside the carriageway on both sides
+      // Raised sidewalk strips (y = 0.118, flush with kerb top) clipped at intersections
+      // so sidewalks never cross asphalt carriageways.
       for (const side of [-1, 1]) {
         const inner = hw + 0.02;
         const outer = hw + 2.6;
         const latLow = side > 0 ? inner : -outer;
         const latHigh = side > 0 ? outer : -inner;
-        for (let i = 0; i < frames.length - 1; i++) {
-          pushFramedQuad(swPos, swIdx, frames[i], frames[i + 1], latLow, latHigh, 0.022, swUv, 3);
-        }
-      }
-      // raised kerb strip plus its vertical face toward the road
-      for (const side of [-1, 1]) {
         const kIn = hw + 0.02;
         const kOut = hw + 0.22;
-        const latLow = side > 0 ? kIn : -kOut;
-        const latHigh = side > 0 ? kOut : -kIn;
+        const kLow = side > 0 ? kIn : -kOut;
+        const kHigh = side > 0 ? kOut : -kIn;
         for (let i = 0; i < frames.length - 1; i++) {
           for (const [s0, s1] of subtractRanges(frames[i].s, frames[i + 1].s, kerbSkip)) {
             if (s1 - s0 < 0.05) continue;
             const f1 = frameAt(frames, s0);
             const f2 = frameAt(frames, s1);
-            // top face
-            pushFramedQuad(kerbPos, kerbIdx, f1, f2, latLow, latHigh, 0.12);
-            // road-facing vertical face
+            pushFramedQuad(swPos, swIdx, f1, f2, latLow, latHigh, 0.118, swUv, 3);
+            // outer sidewalk vertical skirt down to ground so raised slabs stay grounded
+            const oLat = side * outer;
+            const oa = swPos.length / 3;
+            swPos.push(
+              f1.x + f1.nx * oLat, 0.0, f1.z + f1.nz * oLat,
+              f1.x + f1.nx * oLat, 0.118, f1.z + f1.nz * oLat,
+              f2.x + f2.nx * oLat, 0.0, f2.z + f2.nz * oLat,
+              f2.x + f2.nx * oLat, 0.118, f2.z + f2.nz * oLat,
+            );
+            swUv.push(0, s0 / 3, 0.04, s0 / 3, 0, s1 / 3, 0.04, s1 / 3);
+            if (side > 0) swIdx.push(oa, oa + 2, oa + 1, oa + 1, oa + 2, oa + 3);
+            else swIdx.push(oa, oa + 1, oa + 2, oa + 1, oa + 3, oa + 2);
+            // raised kerb top face
+            pushFramedQuad(kerbPos, kerbIdx, f1, f2, kLow, kHigh, 0.12);
+            // road-facing vertical kerb face (wound outward toward the carriageway)
             const a = kerbPos.length / 3;
             const lat = side * kIn;
             kerbPos.push(
@@ -1152,7 +1173,8 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
               f2.x + f2.nx * lat, 0.02, f2.z + f2.nz * lat,
               f2.x + f2.nx * lat, 0.12, f2.z + f2.nz * lat,
             );
-            kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            if (side > 0) kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+            else kerbIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
             // one solid low box per contiguous kerb run; local x runs along the tangent
             const mid = frameAt(frames, (s0 + s1) / 2);
             const curbLat = side * (hw + 0.12);
@@ -1172,42 +1194,53 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
     if (isBridge) return;
     if (road.class === 'local') {
       // Two-lane 8 m neighbourhood streets get a subtle dashed yellow centreline.
-      if (road.width >= 8) {
+      if (!road.oneway && road.width >= 8) {
         pushDashed(mark, frames, 0, 0.13, 3.0, 5.0, 0.068, MARK_YELLOW, 0, skipRanges);
       }
       return;
     }
-    if (road.width < 6) return;
+    if (road.width < 5.5) return;
     const y = 0.068;
     const y2 = 0.070;
     const y3 = 0.072;
-    const layout = roadLaneLayout(road.width);
+    const oneway = Boolean(road.oneway);
+    const layout = roadLaneLayout(road.width, oneway);
     // edge lines hugged close to the kerb
     if (layout.edgeOffset !== null) {
       for (const side of [-1, 1]) {
         pushSolidLine(mark, frames, side * layout.edgeOffset, road.width >= 16 ? 0.14 : 0.12, y, MARK_WHITE, skipRanges);
       }
     }
-    if (layout.doubleYellow) {
+    if (oneway) {
+      for (const div of layout.laneDividers) {
+        if (div === 0) {
+          pushDashed(mark, frames, 0, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+        } else {
+          for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+        }
+      }
+    } else if (layout.doubleYellow) {
       // double solid yellow centre line
       const halfGap = road.width >= 16 ? 0.16 : 0.14;
       for (const side of [-1, 1]) pushSolidLine(mark, frames, side * halfGap, 0.11, y2, MARK_YELLOW, skipRanges);
     } else {
       pushDashed(mark, frames, 0, 0.16, 4.0, 6.0, y2, MARK_YELLOW, 0, skipRanges);
     }
-    for (const div of layout.laneDividers) {
-      // lane dividers strictly between the yellow centre line and the white edge line
-      for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+    if (!oneway) {
+      for (const div of layout.laneDividers) {
+        // lane dividers strictly between the yellow centre line and the white edge line
+        for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+      }
     }
     // zebra crossings and approach-only stop lines placed outside the actual crossing carriageway
-    if (road.width >= 10) {
+    if (road.width >= 10 || (oneway && road.width >= 8.5)) {
       const seen = new Set<string>();
       const zebraHalf = (layout.edgeOffset ?? hw - 0.6) - 0.35;
       for (let i = 0; i < frames.length; i++) {
         const f = frames[i];
         const key = junctionKey(f.x, f.z);
         const jn = junctionMap.get(key);
-        if (!jn || jn.roads.size < 2 || seen.has(key)) continue;
+        if (!jn || jn.roads.size < 2 || jn.maxHalf < 4 || seen.has(key)) continue;
         seen.add(key);
         for (const j of [i - 1, i + 1]) {
           if (j < 0 || j >= frames.length) continue;
@@ -1228,15 +1261,25 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
             const lat = -zebraHalf + barPitch * (b + 0.5);
             pushColoredQuad(mark, cx, cz, ux, uz, 3.2, 0.45, lat, y3, MARK_WHITE);
           }
-          // stop line ONLY across the approaching half (cars driving inward along -u keep to their right, which is -lat relative to +u)
           const stopDist = crossDist + 3.0;
           const stopOuter = layout.edgeOffset ?? hw - 0.4;
-          const stopInner = 0.22;
-          const stopSpan = stopOuter - stopInner;
-          if (stopSpan > 0.5) {
-            pushColoredQuad(
-              mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, stopSpan, -(stopOuter + stopInner) / 2, y3, MARK_WHITE,
-            );
+          if (oneway) {
+            // One-way flow follows vertex order: only j === i - 1 is the approaching arm.
+            if (j === i - 1) {
+              const span = (stopOuter - 0.2) * 2;
+              if (span > 1.0) {
+                pushColoredQuad(mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, span, 0, y3, MARK_WHITE);
+              }
+            }
+          } else {
+            // stop line ONLY across the approaching half (cars driving inward along -u keep to their right, which is -lat relative to +u)
+            const stopInner = 0.22;
+            const stopSpan = stopOuter - stopInner;
+            if (stopSpan > 0.5) {
+              pushColoredQuad(
+                mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, stopSpan, -(stopOuter + stopInner) / 2, y3, MARK_WHITE,
+              );
+            }
           }
         }
       }

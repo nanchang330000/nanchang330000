@@ -19,6 +19,13 @@ describe('instanced NPC city traffic', () => {
     expect(a.some((c) => c.route.id === 'br_bayidaqiao')).toBe(true);
     expect(a.some((c) => c.route.id === 'br_chaoyangdaqiao')).toBe(true);
     expect(a.some((c) => c.route.id === 'br_nanchangdaqiao')).toBe(true);
+    // Bridge cars spread across multiple lanes instead of hugging only the innermost lane (<= 5.2 m).
+    const bridgeCars = a.filter((c) => c.route.isBridge);
+    expect(new Set(bridgeCars.map((c) => Math.round(c.laneOffset))).size).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...bridgeCars.map((c) => c.laneOffset))).toBeGreaterThan(10);
+    // One-way carriageways keep traffic flowing in a single direction (+1).
+    const onewayCars = a.filter((c) => c.route.oneway);
+    expect(onewayCars.every((c) => c.dir === 1)).toBe(true);
   });
 
   it('uses six instanced meshes with exposed glass cabins, advances cars, and toggles night lights', () => {

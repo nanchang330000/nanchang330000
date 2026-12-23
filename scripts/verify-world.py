@@ -55,6 +55,11 @@ GATES = {
     "min_glb_primitives": 2,
     "max_images_per_tile": 2,
     "max_road_overlaps": 0,
+    "max_crossing_overlaps": 0,
+    "max_river_center_overlaps": 0,
+    "max_duplicate_water_polygons": 0,
+    "max_slenderness_violations": 0,
+    "max_coarse_parent_overlaps": 0,
 }
 
 errors: list[str] = []
@@ -86,7 +91,7 @@ def build_surface_road_index(roads: list[dict], cell: float = 80.0):
     grid: dict[tuple[int, int], list[int]] = {}
     max_hw = 0.0
     for r in roads:
-        if r.get("crossing_id") or r.get("class") in ("bridge", "tunnel"):
+        if r.get("crossing_id") or r.get("class") == "tunnel":
             continue
         hw = float(r.get("width", 6.0)) / 2.0
         max_hw = max(max_hw, hw)
@@ -123,6 +128,21 @@ def footprint_overlaps_road(foot: list, road_index) -> bool:
     return wm.footprint_hits_road(ring, [segs[sid] for sid in sorted(ids)])
 
 
+def footprint_overlaps_crossing(foot: list, zones: list[tuple[str, float, float, float, float, float, float]]) -> str | None:
+    if len(foot) < 3:
+        return None
+    for cid, cx, cz, u_min, u_max, half_w, yaw in zones:
+        c, s = math.cos(yaw), math.sin(yaw)
+        local = []
+        for px, pz in foot:
+            rx, rz = float(px) - cx, float(pz) - cz
+            # Inverse of build_world._box_corners: local +x along bridge deck.
+            local.append((rx * c - rz * s, rx * s + rz * c))
+        if wm.ring_hits_rect(local, u_min, -half_w, u_max, half_w):
+            return cid
+    return None
+
+
 def main() -> int:
     if not WORLD.exists():
         print(f"verify-world: {WORLD} missing; run `make world`", file=sys.stderr)
@@ -157,6 +177,35 @@ def main() -> int:
     road_overlaps = 0
     road_overlap_examples: list[str] = []
     road_index = build_surface_road_index(manifest.get("roads", []))
+    crossing_overlaps = 0
+    crossing_overlap_examples: list[str] = []
+    crossing_zones = wm.crossing_exclusion_zones(manifest.get("bridges", []), manifest.get("crossing_geometry"))
+    river_rings = [
+        ([(float(p[0]), float(p[1])) for p in rp],
+         min(float(p[0]) for p in rp), max(float(p[0]) for p in rp),
+         min(float(p[1]) for p in rp), max(float(p[1]) for p in rp))
+        for rp in manifest.get("water", {}).get("river", {}).get("polygons", [])
+    ]
+    river_center_overlaps = 0
+    river_examples: list[str] = []
+    slenderness_violations = 0
+    slenderness_examples: list[str] = []
+    all_items: list[tuple[str, dict, list[tuple[float, float]], float]] = []
+
+    water_seen: set[tuple] = set()
+    dup_water = 0
+    for is_river, poly in (
+        [(True, rp) for rp in manifest.get("water", {}).get("river", {}).get("polygons", [])]
+        + [(False, lk.get("polygon", [])) for lk in manifest.get("water", {}).get("lakes", [])]
+    ):
+        if not poly:
+            continue
+        xs = [float(p[0]) for p in poly]
+        zs = [float(p[1]) for p in poly]
+        key = (is_river, len(poly), round(min(xs), 1), round(min(zs), 1), round(max(xs), 1), round(max(zs), 1))
+        if key in water_seen:
+            dup_water += 1
+        water_seen.add(key)
 
     for t in tiles:
         tid = t["id"]
@@ -202,6 +251,31 @@ def main() -> int:
                         road_overlaps += 1
                         if len(road_overlap_examples) < 5:
                             road_overlap_examples.append(f"{tid}:{item['id']}@({item['x']},{item['z']})")
+                    cid = footprint_overlaps_crossing(foot, crossing_zones)
+                    if cid is not None:
+                        crossing_overlaps += 1
+                        if len(crossing_overlap_examples) < 5:
+                            crossing_overlap_examples.append(f"{tid}:{item['id']}->{cid}@({item['x']},{item['z']})")
+                    cx_i, cz_i = float(item["x"]), float(item["z"])
+                    if any(x0 <= cx_i <= x1 and z0 <= cz_i <= z1 and wm.point_in_ring(cx_i, cz_i, rp)
+                           for rp, x0, x1, z0, z1 in river_rings):
+                        river_center_overlaps += 1
+                        if len(river_examples) < 5:
+                            river_examples.append(f"{tid}:{item['id']}@({item['x']},{item['z']})")
+                    mn_dim = min(float(item["w"]), float(item["d"]))
+                    if item.get("hsrc") not in ("height", "levels"):
+                        # Allow 0.05 m rounding on serialized w/d before applying the slenderness cap.
+                        mn_hi = mn_dim + 0.05
+                        ratio = float(item["h"]) / max(mn_hi, 0.1)
+                        bad_needle = (mn_dim < 7.0 and float(item["h"]) > round(max(10.0, mn_hi * 3.5), 1) + 0.05) or (
+                            mn_dim >= 7.0 and ratio > wm.MAX_ESTIMATED_SLENDERNESS + 0.05
+                        )
+                        if bad_needle:
+                            slenderness_violations += 1
+                            if len(slenderness_examples) < 5:
+                                slenderness_examples.append(f"{tid}:{item['id']}({item['w']}x{item['d']}xh={item['h']})")
+                    ring_t = [(float(p[0]), float(p[1])) for p in foot]
+                    all_items.append((tid, item, ring_t, abs(s) / 2.0))
                 style_seen[item["style"]] = style_seen.get(item["style"], 0) + 1
                 roof_seen[item["roof"]] = roof_seen.get(item["roof"], 0) + 1
                 if item["roof"] in ("gable", "hip"):
@@ -311,8 +385,58 @@ def main() -> int:
         fail(f"manifest stats.buildings {stats.get('buildings')} != tile total {total_buildings}")
     if not (stats.get("glb_tiles", 0) > 0):
         fail("no GLB tiles in manifest stats")
+    # Check coarse parent outlines enclosing >=2 smaller buildings (non-podium+tower).
+    coarse_cell = 80.0
+    coarse_grid: dict[tuple[int, int], list[int]] = {}
+    coarse_boxes = [
+        (min(x for x, _ in r), max(x for x, _ in r), min(z for _, z in r), max(z for _, z in r))
+        for _, _, r, _ in all_items
+    ]
+    for idx, (x0, x1, z0, z1) in enumerate(coarse_boxes):
+        for gx in range(int(x0 // coarse_cell), int(x1 // coarse_cell) + 1):
+            for gz in range(int(z0 // coarse_cell), int(z1 // coarse_cell) + 1):
+                coarse_grid.setdefault((gx, gz), []).append(idx)
+    coarse_overlaps = 0
+    coarse_examples: list[str] = []
+    for i, (tid, parent, pf, pa) in enumerate(all_items):
+        if pa < 200.0:
+            continue
+        x0, x1, z0, z1 = coarse_boxes[i]
+        nearby: set[int] = set()
+        for gx in range(int(x0 // coarse_cell), int(x1 // coarse_cell) + 1):
+            for gz in range(int(z0 // coarse_cell), int(z1 // coarse_cell) + 1):
+                nearby.update(coarse_grid.get((gx, gz), ()))
+        sim_children = 0
+        taller_children = 0
+        for j in nearby:
+            if j == i:
+                continue
+            _, child, _, ca = all_items[j]
+            if ca >= pa * 0.75:
+                continue
+            if wm.point_in_ring(float(child["x"]), float(child["z"]), pf):
+                ph, ch = float(parent["h"]), float(child["h"])
+                if ph <= 32.0 and ch >= max(ph * 1.6, ph + 10.0):
+                    taller_children += 1
+                else:
+                    sim_children += 1
+        if sim_children >= 2 and taller_children == 0:
+            coarse_overlaps += 1
+            if len(coarse_examples) < 5:
+                coarse_examples.append(f"{tid}:{parent['id']}({sim_children}ch)")
+
     if road_overlaps > g["max_road_overlaps"]:
         fail(f"buildings overlapping surface roads {road_overlaps} > {g['max_road_overlaps']}: {road_overlap_examples}")
+    if crossing_overlaps > g["max_crossing_overlaps"]:
+        fail(f"buildings overlapping bridge decks/tunnel portals {crossing_overlaps} > {g['max_crossing_overlaps']}: {crossing_overlap_examples}")
+    if river_center_overlaps > g["max_river_center_overlaps"]:
+        fail(f"buildings centered in Ganjiang river {river_center_overlaps} > {g['max_river_center_overlaps']}: {river_examples}")
+    if dup_water > g["max_duplicate_water_polygons"]:
+        fail(f"duplicate water polygons {dup_water} > {g['max_duplicate_water_polygons']}")
+    if slenderness_violations > g["max_slenderness_violations"]:
+        fail(f"estimated slender/needle buildings {slenderness_violations} > {g['max_slenderness_violations']}: {slenderness_examples}")
+    if coarse_overlaps > g["max_coarse_parent_overlaps"]:
+        fail(f"coarse parent building overlaps {coarse_overlaps} > {g['max_coarse_parent_overlaps']}: {coarse_examples}")
 
     if errors:
         for e in errors[:40]:
@@ -325,7 +449,9 @@ def main() -> int:
         f"pitched={pitched_ratio:.1%} towers={tower_ratio:.1%} styles={len(style_seen)} roofs={len(roof_seen)} "
         f"real_height_tags={real_h} tris/bldg={tpb:.1f} max_tile_tris={max_tile_tris}/{tile_max} "
         f"glb_tiles={stats.get('glb_tiles')} max_textures={max_images} height={height_min}..{height_max}m "
-        f"road_overlaps={road_overlaps}"
+        f"road_overlaps={road_overlaps} crossing_overlaps={crossing_overlaps} "
+        f"river_overlaps={river_center_overlaps} dup_water={dup_water} "
+        f"slender={slenderness_violations} coarse_parents={coarse_overlaps}"
     )
     return 0
 

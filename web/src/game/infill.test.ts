@@ -35,9 +35,10 @@ describe('procedural low-rise block infill', () => {
     for (const ib of a) {
       if (ib.h < 5.5 || ib.h > 19) issues.push(`height:${ib.h}`);
       if (inWater(ib.x, ib.z, manifest)) issues.push(`water:(${ib.x},${ib.z})`);
-      // Dense perimeter + interior samples must not touch any road corridor.
+      // Dense perimeter + interior samples must not touch any road corridor, bridge deck, or water polygon.
       const samples = infillFootprintSamples(ib.x, ib.z, ib.w, ib.d, ib.yaw ?? 0);
       if (samples.some(([qx, qz]) => isNearRoad(qx, qz, manifest, 0))) issues.push(`road:(${ib.x},${ib.z})`);
+      if (samples.some(([qx, qz]) => inWater(qx, qz, manifest))) issues.push(`water-edge:(${ib.x},${ib.z})`);
       if (Math.hypot(ib.x - spawn.x, ib.z - spawn.z) < 24) issues.push(`spawn:(${ib.x},${ib.z})`);
       // Verify the rendered box stays clear of every landmark approach point.
       for (const ap of approaches) {

@@ -161,34 +161,84 @@ export function buildShopfronts(buildings: TileBuilding[], index: RoadIndex): TH
     const reach = Math.hypot(bld.w, bld.d) * 0.5 + 26;
     const road = nearestRoad(index, bld.x, bld.z, reach);
     if (!road) continue;
-    const vx = road.x - bld.x;
-    const vz = road.z - bld.z;
-    const px = vx * ax[0] + vz * ax[1];
-    const pz = vx * az[0] + vz * az[1];
-    const absPx = Math.abs(px);
-    const absPz = Math.abs(pz);
-    // ray from the building centre toward the road exits the nearest facade first
-    const tx = absPx > 1e-6 ? (bld.w / 2) / absPx : Infinity;
-    const tz = absPz > 1e-6 ? (bld.d / 2) / absPz : Infinity;
-    const onXFace = tx <= tz;
-    const clearance = onXFace ? absPx - bld.w / 2 : absPz - bld.d / 2;
-    if (clearance > 20 || clearance < -2) continue;
-    let ns: [number, number];
-    let tangent: [number, number];
-    let faceLen: number;
-    let halfExtent: number;
-    if (onXFace) {
-      const sign = px >= 0 ? 1 : -1;
-      ns = [ax[0] * sign, ax[1] * sign];
-      tangent = az;
-      faceLen = bld.d;
-      halfExtent = bld.w / 2;
-    } else {
-      const sign = pz >= 0 ? 1 : -1;
-      ns = [az[0] * sign, az[1] * sign];
-      tangent = ax;
-      faceLen = bld.w;
-      halfExtent = bld.d / 2;
+    let ns: [number, number] | null = null;
+    let tangent: [number, number] = ax;
+    let faceLen = 0;
+    let faceX = bld.x;
+    let faceZ = bld.z;
+    let edgeClearance = 10;
+
+    // Prefer the real polygon facade facing the nearest road so L/U footprints never get floating signs.
+    if (bld.foot && bld.foot.length >= 3) {
+      let area2 = 0;
+      for (let i = 0; i < bld.foot.length; i++) {
+        const a = bld.foot[i];
+        const c = bld.foot[(i + 1) % bld.foot.length];
+        area2 += a[0] * c[1] - c[0] * a[1];
+      }
+      const nSign = area2 >= 0 ? 1 : -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < bld.foot.length; i++) {
+        const p1 = bld.foot[i];
+        const p2 = bld.foot[(i + 1) % bld.foot.length];
+        const ex = p2[0] - p1[0];
+        const ez = p2[1] - p1[1];
+        const elen = Math.hypot(ex, ez);
+        if (elen < 3.0) continue;
+        const mx = (p1[0] + p2[0]) / 2;
+        const mz = (p1[1] + p2[1]) / 2;
+        const roadNear = nearestRoad(index, mx, mz, 24) ?? road;
+        const rx = roadNear.x - mx;
+        const rz = roadNear.z - mz;
+        const rd = Math.hypot(rx, rz);
+        if (rd < 1e-4 || rd > 24) continue;
+        const nx = (nSign * ez) / elen;
+        const nz = (-nSign * ex) / elen;
+        const dot = (rx * nx + rz * nz) / rd;
+        if (dot <= 0.35) continue;
+        const clear = rd - roadNear.width / 2;
+        if (clear < -1.5 || clear > 20) continue;
+        if (rd < bestDist) {
+          bestDist = rd;
+          ns = [nx, nz];
+          tangent = [ex / elen, ez / elen];
+          faceLen = elen;
+          faceX = mx;
+          faceZ = mz;
+          edgeClearance = clear;
+        }
+      }
+    }
+
+    if (!ns) {
+      const vx = road.x - bld.x;
+      const vz = road.z - bld.z;
+      const px = vx * ax[0] + vz * ax[1];
+      const pz = vx * az[0] + vz * az[1];
+      const absPx = Math.abs(px);
+      const absPz = Math.abs(pz);
+      const tx = absPx > 1e-6 ? (bld.w / 2) / absPx : Infinity;
+      const tz = absPz > 1e-6 ? (bld.d / 2) / absPz : Infinity;
+      const onXFace = tx <= tz;
+      const clearance = onXFace ? absPx - bld.w / 2 : absPz - bld.d / 2;
+      if (clearance > 20 || clearance < -2) continue;
+      let halfExtent: number;
+      if (onXFace) {
+        const sign = px >= 0 ? 1 : -1;
+        ns = [ax[0] * sign, ax[1] * sign];
+        tangent = az;
+        faceLen = bld.d;
+        halfExtent = bld.w / 2;
+      } else {
+        const sign = pz >= 0 ? 1 : -1;
+        ns = [az[0] * sign, az[1] * sign];
+        tangent = ax;
+        faceLen = bld.w;
+        halfExtent = bld.d / 2;
+      }
+      faceX = bld.x + ns[0] * halfExtent;
+      faceZ = bld.z + ns[1] * halfExtent;
+      edgeClearance = clearance - road.width / 2;
     }
     const width = Math.min(faceLen * 0.66, 6.4);
     if (width < 2.0) continue;
@@ -198,11 +248,9 @@ export function buildShopfronts(buildings: TileBuilding[], index: RoadIndex): TH
     const r3 = h01(seed + 23);
     const style = SIGN_STYLES[Math.floor(r1 * SIGN_STYLES.length) % SIGN_STYLES.length];
     const boxYaw = Math.atan2(-tangent[1], tangent[0]);
-    const faceX = bld.x + ns[0] * halfExtent;
-    const faceZ = bld.z + ns[1] * halfExtent;
     const at = (normalOff: number, tangentOff: number): [number, number] => [
-      faceX + ns[0] * normalOff + tangent[0] * tangentOff,
-      faceZ + ns[1] * normalOff + tangent[1] * tangentOff,
+      faceX + ns![0] * normalOff + tangent[0] * tangentOff,
+      faceZ + ns![1] * normalOff + tangent[1] * tangentOff,
     ];
     const signY = Math.min(4.4, Math.max(2.8, bld.h * 0.34));
     const signH = 0.82 + r3 * 0.14;
@@ -217,13 +265,14 @@ export function buildShopfronts(buildings: TileBuilding[], index: RoadIndex): TH
       const [gx, gz] = at(0.29, off);
       b.box(gx, signY, gz, width * 0.085, signH * 0.34, 0.03, boxYaw, style[0]);
     }
-    // awning or lanterns
+    // awning (clamped so it stays clear of traffic) or lanterns
     if (r2 < 0.6) {
       const aw = AWNING_STYLES[Math.floor(r3 * AWNING_STYLES.length) % AWNING_STYLES.length];
       const awnY = signY - signH / 2 - 0.38;
-      const [ax1, az1] = at(0.74, 0);
-      b.box(ax1, awnY, az1, width * 0.94, 0.08, 1.2, boxYaw, aw[0]);
-      const [vx1, vz1] = at(1.3, 0);
+      const awnDepth = Math.min(1.2, Math.max(0.45, edgeClearance - 0.3));
+      const [ax1, az1] = at(0.14 + awnDepth / 2, 0);
+      b.box(ax1, awnY, az1, width * 0.94, 0.08, awnDepth, boxYaw, aw[0]);
+      const [vx1, vz1] = at(0.1 + awnDepth, 0);
       b.box(vx1, awnY - 0.16, vz1, width * 0.94, 0.24, 0.06, boxYaw, aw[1]);
     } else if (r2 > 0.78 && width >= 3.2) {
       const lanternY = signY - signH / 2 - 0.34;

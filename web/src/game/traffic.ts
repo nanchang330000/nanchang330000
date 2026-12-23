@@ -9,6 +9,7 @@ interface PolyRoute {
   totalLen: number;
   halfWidth: number;
   isBridge: boolean;
+  oneway: boolean;
 }
 
 export interface TrafficCar {
@@ -46,7 +47,7 @@ const CAR_COLORS = [
   0x2b6e5e, // teal
 ];
 
-function makeRoute(id: string, pts: [number, number][], halfWidth: number, isBridge: boolean): PolyRoute | null {
+function makeRoute(id: string, pts: [number, number][], halfWidth: number, isBridge: boolean, oneway = false): PolyRoute | null {
   if (pts.length < 2) return null;
   const cum: number[] = [0];
   let total = 0;
@@ -62,7 +63,7 @@ function makeRoute(id: string, pts: [number, number][], halfWidth: number, isBri
     cum.push(total);
   }
   if (total < 140) return null;
-  return { id, pts, cum, totalLen: total, halfWidth, isBridge };
+  return { id, pts, cum, totalLen: total, halfWidth, isBridge, oneway };
 }
 
 function sampleRoute(route: PolyRoute, s: number): { x: number; z: number; tx: number; tz: number } {
@@ -120,7 +121,7 @@ export function buildTrafficCars(manifest: Manifest, maxCars = 92): TrafficCar[]
     if (road.crossing_id || road.class !== 'arterial') continue;
     if (road.points.length < 2) continue;
     const pts = road.points.map(([x, z]) => [x, z] as [number, number]);
-    const r = makeRoute(`road_${ri}`, pts, road.width / 2, false);
+    const r = makeRoute(`road_${ri}`, pts, road.width / 2, false, Boolean(road.oneway));
     if (r) arterials.push(r);
   }
   arterials.sort((a, b) => b.totalLen - a.totalLen);
@@ -130,11 +131,23 @@ export function buildTrafficCars(manifest: Manifest, maxCars = 92): TrafficCar[]
   for (let ri = 0; ri < routes.length && cars.length < maxCars; ri++) {
     const route = routes[ri];
     const desired = route.isBridge ? 10 : route.totalLen > 520 ? 3 : 2;
-    const laneOffset = Math.max(2.0, Math.min(route.halfWidth * 0.44, route.isBridge ? 5.2 : 3.2));
+    const totalW = route.halfWidth * 2;
+    const bridgeRoadW = totalW - Math.min(4.4, totalW * 0.078) * 2 - 0.52;
+    const bridgeLanes = [bridgeRoadW * 0.085, bridgeRoadW * 0.255, bridgeRoadW * 0.415];
+    const onewayLanes = totalW >= 10
+      ? [-(route.halfWidth - 0.35) * 0.66, 0, (route.halfWidth - 0.35) * 0.66]
+      : totalW >= 7
+        ? [-(route.halfWidth - 0.35) * 0.5, (route.halfWidth - 0.35) * 0.5]
+        : [0];
     for (let k = 0; k < desired && cars.length < maxCars; k++) {
       const seed = hash2(ri * 37.3 + k * 11.7, route.totalLen * 0.13);
       const seed2 = hash2(k * 19.1 + 3.1, ri * 23.7 + 7.9);
-      const dir: 1 | -1 = k % 2 === 0 ? 1 : -1;
+      const dir: 1 | -1 = route.oneway ? 1 : (k % 2 === 0 ? 1 : -1);
+      const laneOffset = route.isBridge
+        ? bridgeLanes[Math.floor(seed2 * bridgeLanes.length) % bridgeLanes.length]
+        : route.oneway
+          ? onewayLanes[k % onewayLanes.length]
+          : Math.max(2.0, Math.min(route.halfWidth * 0.44, 3.2));
       const dist0 = ((k + seed * 0.4) / desired) * route.totalLen;
       const speed = (route.isBridge ? 15 : 11) + seed2 * 6;
       const color = CAR_COLORS[Math.floor(seed * CAR_COLORS.length) % CAR_COLORS.length];

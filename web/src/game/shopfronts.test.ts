@@ -56,7 +56,29 @@ describe('shopfront dressing', () => {
     const b = buildShopfronts(buildings, index)!;
     expect(Array.from(a.attributes.position.array)).toEqual(Array.from(b.attributes.position.array));
     expect(Array.from(a.attributes.color.array)).toEqual(Array.from(b.attributes.color.array));
-    expect(a.index!.count).toBe(b.index!.count);
+    expect(b.index!.count).toBe(a.index!.count);
+  });
+
+  it('mounts signs on the real polygon facade facing the road instead of the OBB face', () => {
+    const index = buildRoadIndex(flatManifest());
+    // L-shaped footprint recessed away from the road (z=900) on the left wing, flush at z=914 on the right.
+    const lShape: TileBuilding = {
+      id: 99, x: 600, z: 924, w: 30, d: 20, h: 15, yaw: 0, ground: true,
+      foot: [[585, 924], [600, 924], [600, 914], [615, 914], [615, 934], [585, 934]],
+    };
+    const geo = buildShopfronts([lShape], index);
+    expect(geo).not.toBeNull();
+    const pos = geo!.attributes.position;
+    let avgX = 0, minZ = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      avgX += pos.getX(i);
+      minZ = Math.min(minZ, pos.getZ(i));
+    }
+    avgX /= pos.count;
+    // Must hug the real right-wing front edge (x in 600..615, z ~ 914).
+    expect(avgX).toBeGreaterThan(600);
+    expect(minZ).toBeGreaterThan(912);
+    expect(minZ).toBeLessThan(914.5);
   });
 });
 

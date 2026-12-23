@@ -18,6 +18,15 @@ from dataclasses import dataclass
 MAX_FOOT_VERTS = 24
 SIMPLIFY_TOL_M = 0.35
 
+# Shared crossing deck/portal dimensions exported to manifest.json and read by
+# build_world.py, verify-world.py and web/src/game/bridges.ts.
+BRIDGE_DECK_LENGTH_PAD = 80.0
+TUNNEL_RAMP_LENGTH = 78.0
+TUNNEL_MOUTH_INSET = 7.5
+TUNNEL_MOUTH_MIN_HALF = 9.0
+TUNNEL_RAMP_WALL_PAD = 6.4
+MAX_ESTIMATED_SLENDERNESS = 8.0
+
 # One storey height per building kind (metres). Chinese residential storeys are
 # ~3.0 m; offices/commercial podium floors 4.0 m; station halls are far taller.
 FLOOR_H_BY_KIND = {
@@ -48,6 +57,78 @@ NAME_INDUSTRIAL = re.compile(r"厂房|车间|仓库|物流|工业园")
 NAME_STATION = re.compile(r"车站|火车站|客运站|地铁站")
 NAME_PAGODA = re.compile(r"塔")
 NAME_TOWER = re.compile(r"大厦|国际|中心|广场|写字楼|办公楼|酒店|银行|大楼|商厦")
+NAME_NON_BUILDING = re.compile(r"栈道")
+NAME_PAVILION = re.compile(r"(?:亭|连廊|长廊|戏台|莲台|牌坊|大舞台|大门|墓)$|^(?:临江轩|环漪楼|闲云馆|杏花楼)$")
+NAME_LOW_COMMERCIAL = re.compile(r"菜场|菜市|市场|购物中心|超市|百货|大润发|家家乐|天虹|展演中心|展馆|博物馆|美术馆|图书馆|体育馆")
+
+
+def crossing_geometry_spec() -> dict[str, float]:
+    """Single source of truth for rendered crossing deck and tunnel ramp dimensions."""
+    return {
+        "bridge_deck_length_pad": BRIDGE_DECK_LENGTH_PAD,
+        "tunnel_ramp_length": TUNNEL_RAMP_LENGTH,
+        "tunnel_mouth_inset": TUNNEL_MOUTH_INSET,
+        "tunnel_mouth_min_half": TUNNEL_MOUTH_MIN_HALF,
+        "tunnel_ramp_wall_pad": TUNNEL_RAMP_WALL_PAD,
+    }
+
+
+def crossing_exclusion_zones(bridges: list[dict], geom: dict | None = None,
+                             margin: float = 0.0) -> list[tuple[str, float, float, float, float, float, float]]:
+    """Oriented rects in each crossing's local frame: (id, cx, cz, u_min, u_max, half_w, yaw)."""
+    g = geom or crossing_geometry_spec()
+    deck_pad = float(g.get("bridge_deck_length_pad", BRIDGE_DECK_LENGTH_PAD))
+    ramp_len = float(g.get("tunnel_ramp_length", TUNNEL_RAMP_LENGTH))
+    mouth_inset = float(g.get("tunnel_mouth_inset", TUNNEL_MOUTH_INSET))
+    mouth_min = float(g.get("tunnel_mouth_min_half", TUNNEL_MOUTH_MIN_HALF))
+    ramp_pad = float(g.get("tunnel_ramp_wall_pad", TUNNEL_RAMP_WALL_PAD))
+    zones: list[tuple[str, float, float, float, float, float, float]] = []
+    for br in bridges:
+        t = br.get("trigger") or br
+        x1, z1, x2, z2 = float(t["x1"]), float(t["z1"]), float(t["x2"]), float(t["z2"])
+        dx, dz = x2 - x1, z2 - z1
+        span = math.hypot(dx, dz)
+        if span < 1.0:
+            continue
+        cx, cz = (x1 + x2) / 2.0, (z1 + z2) / 2.0
+        yaw = -math.atan2(dz, dx)
+        half_w = float(t["half_width"])
+        if br.get("kind") == "tunnel":
+            mouth_half = max(mouth_min, half_w - mouth_inset)
+            ramp_hw = mouth_half + ramp_pad / 2.0 + margin
+            zones.append((br["id"], cx, cz, -span / 2.0 - ramp_len - margin, -span / 2.0 + margin, ramp_hw, yaw))
+            zones.append((br["id"], cx, cz, span / 2.0 - margin, span / 2.0 + ramp_len + margin, ramp_hw, yaw))
+        else:
+            half_len = (span + deck_pad) / 2.0 + margin
+            zones.append((br["id"], cx, cz, -half_len, half_len, half_w + margin, yaw))
+    return zones
+
+
+def ring_hits_rect(ring: list[tuple[float, float]], x0: float, y0: float, x1: float, y1: float) -> bool:
+    """True when polygon `ring` overlaps axis-aligned rectangle [x0, x1] x [y0, y1]."""
+    if len(ring) < 3:
+        return False
+    if any(x0 <= px <= x1 and y0 <= py <= y1 for px, py in ring):
+        return True
+    corners = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+    if any(point_in_ring(cx, cy, ring) for cx, cy in corners):
+        return True
+    rect_edges = ((corners[i], corners[(i + 1) % 4]) for i in range(4))
+    n = len(ring)
+    ring_edges = [(ring[i], ring[(i + 1) % n]) for i in range(n)]
+    for (ax, ay), (bx, by) in rect_edges:
+        for (px, py), (qx, qy) in ring_edges:
+            if segments_intersect(ax, ay, bx, by, px, py, qx, qy):
+                return True
+    return False
+
+
+def is_non_building(b: dict) -> bool:
+    """Filter OSM structures tagged building=* that are not buildings (footbridges, boardwalks)."""
+    if (b.get("type") or "").lower() == "bridge":
+        return True
+    name = str(b.get("name", "") or "")
+    return bool(NAME_NON_BUILDING.search(name))
 
 
 def h01(key: str) -> float:
@@ -354,6 +435,10 @@ class BuildingSpec:
 def _name_kind(type_: str, name: str) -> str | None:
     if not name:
         return None
+    if NAME_PAVILION.search(name):
+        return "pavilion"
+    if NAME_LOW_COMMERCIAL.search(name):
+        return "commercial"
     if NAME_RESIDENTIAL.search(name) and not NAME_TOWER.search(name):
         return "residential"
     if NAME_SCHOOL.search(name):
@@ -373,6 +458,8 @@ def _name_kind(type_: str, name: str) -> str | None:
 
 def classify_kind(type_: str, name: str, area: float) -> str:
     t = (type_ or "yes").lower()
+    if name and NAME_PAVILION.search(name) and t in ("yes", "building", "", "pavilion", "roof"):
+        return "pavilion"
     if t in ("yes", "building", ""):
         hint = _name_kind(t, name)
         if hint:
@@ -402,7 +489,8 @@ def floor_height(kind: str) -> float:
     return FLOOR_H_BY_KIND.get(kind, 3.4)
 
 
-def estimate_height(b: dict, kind: str, area: float, x: float, z: float) -> tuple[float, int, str]:
+def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
+                    min_dim: float | None = None) -> tuple[float, int, str]:
     """Return (height_m, floors, source). Real OSM tags win; otherwise a
     Nanchang morphology model (west-bank Honggutan towers vs east-bank old city).
     """
@@ -419,6 +507,7 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float) -> tupl
         return round(max(3.0, min(300.0, h)), 1), int(levels), "levels"
 
     r = h01(f"b-{b.get('id')}")
+    name = str(b.get("name", "") or "")
     west_cbd = x < 3200.0 and z < 3200.0   # 红谷滩 CBD core
     west_bank = x < 3200.0
 
@@ -439,7 +528,11 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float) -> tupl
         else:
             h = 14.0 + 10.0 * r             # 5-8F walk-ups
     elif kind == "commercial":
-        if (west_bank or area > 600.0) and r > 0.30:
+        if NAME_LOW_COMMERCIAL.search(name):
+            h = 12.0 + 16.0 * r             # malls, wet markets, museums, exhibition halls
+        elif area > 5000.0 and not NAME_TOWER.search(name):
+            h = 16.0 + 14.0 * r             # large-footprint commercial podiums
+        elif (west_bank or area > 600.0) and r > 0.30:
             h = (36.0 if west_cbd else 28.0) + 68.0 * r
         else:
             h = 12.0 + 16.0 * r
@@ -462,18 +555,23 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float) -> tupl
     elif kind == "shed":
         h = 4.0 + 3.0 * r
     elif kind == "construction":
-        h = 10.0 + 26.0 * r
+        h = (6.0 + 6.0 * r) if area < 150.0 else (10.0 + 26.0 * r)
     elif kind == "church":
         h = 10.0 + 8.0 * r
     elif kind == "pavilion":
-        h = 7.0 + 4.0 * r
+        h = 4.5 + 3.5 * r
     elif kind == "heritage":
-        if NAME_PAGODA.search(b.get("name", "") or ""):
+        if NAME_PAGODA.search(name):
             h = 34.0 + 16.0 * r
         else:
             h = 9.0 + 8.0 * r
     else:
         h = 9.0 + 12.0 * r
+    if min_dim is not None and min_dim > 0.0:
+        if min_dim < 7.0:
+            h = min(h, max(10.0, min_dim * 3.5))
+        else:
+            h = min(h, min_dim * MAX_ESTIMATED_SLENDERNESS)
     h = max(3.2, min(220.0, h))
     floors = max(1, round(h / fh))
     return round(h, 1), floors, "estimate"
@@ -587,7 +685,7 @@ def model_building(b: dict, ring: list[tuple[float, float]], area: float,
                    cx: float, cz: float, w: float, d: float, yaw: float) -> BuildingSpec:
     name = str(b.get("name", "") or "")
     kind = classify_kind(str(b.get("type", "yes")), name, area)
-    h, floors, h_src = estimate_height(b, kind, area, cx, cz)
+    h, floors, h_src = estimate_height(b, kind, area, cx, cz, min_dim=min(w, d))
     style = choose_style(kind, h, area, b)
     rectish = _rectish(ring, w, d)
     roof, spire = choose_roof(kind, style, h, area, rectish, b, ring)

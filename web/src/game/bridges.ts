@@ -2,6 +2,22 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Collider } from './worldMath';
 
+export interface CrossingGeometry {
+  bridge_deck_length_pad: number;
+  tunnel_ramp_length: number;
+  tunnel_mouth_inset: number;
+  tunnel_mouth_min_half: number;
+  tunnel_ramp_wall_pad: number;
+}
+
+const DEFAULT_CROSSING_GEOMETRY: CrossingGeometry = {
+  bridge_deck_length_pad: 80,
+  tunnel_ramp_length: 78,
+  tunnel_mouth_inset: 7.5,
+  tunnel_mouth_min_half: 9,
+  tunnel_ramp_wall_pad: 6.4,
+};
+
 export interface BridgeDef {
   id: string;
   name: string;
@@ -187,10 +203,16 @@ function addDeck(
     batch.box(len, 0.13, sidewalkW, mats.sidewalk, 0, 0.065, z);
     batch.box(len, 0.17, curbW, mats.curb, 0, 0.075, side * (roadW / 2 + curbW / 2));
   }
-  // double yellow centre + white lane dividers
+  // double yellow centre + dashed white lane dividers
   for (const dz of [-0.22, 0.22]) batch.box(len, 0.022, 0.14, mats.yellow, 0, 0.09, dz);
   const laneOffsets = [-roadW * 0.34, -roadW * 0.17, roadW * 0.17, roadW * 0.34];
-  for (const z of laneOffsets) batch.box(len, 0.022, 0.11, mats.white, 0, 0.09, z);
+  const dashLen = 5.0;
+  const dashPitch = 12.0;
+  for (const z of laneOffsets) {
+    for (let x0 = -len / 2 + 6; x0 + dashLen <= len / 2 - 6; x0 += dashPitch) {
+      batch.box(dashLen, 0.022, 0.11, mats.white, x0 + dashLen / 2, 0.09, z);
+    }
+  }
   // edge lines
   for (const side of [-1, 1]) batch.box(len, 0.022, 0.16, mats.white, 0, 0.09, side * (roadW / 2 - 0.9));
 
@@ -323,26 +345,28 @@ function buildBeamPiers(batch: GeoBatch, mats: Record<string, THREE.Material>, l
 
 function buildTunnelPortals(
   batch: GeoBatch, mats: Record<string, THREE.Material>, span: number, totalW: number,
+  geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY,
 ): void {
   const halfSpan = span / 2;
   const halfW = totalW / 2;
-  const mouthHalf = Math.max(9, halfW - 7.5);
+  const mouthHalf = Math.max(geom.tunnel_mouth_min_half, halfW - geom.tunnel_mouth_inset);
+  const rampLen = geom.tunnel_ramp_length;
   for (const end of [-1, 1]) {
     const px = end * halfSpan;
     const out = end;
     // approach carriageway leading to each portal
-    const roadX = px + out * 39;
-    batch.box(78, 0.1, mouthHalf * 2 + 5, mats.asphalt, roadX, 0.01, 0);
+    const roadX = px + out * (rampLen / 2);
+    batch.box(rampLen, 0.1, mouthHalf * 2 + 5, mats.asphalt, roadX, 0.01, 0);
     // painted approach lanes and edge lines
-    for (const dz of [-0.2, 0.2]) batch.box(74, 0.02, 0.13, mats.yellow, roadX, 0.075, dz);
+    for (const dz of [-0.2, 0.2]) batch.box(rampLen - 4, 0.02, 0.13, mats.yellow, roadX, 0.075, dz);
     for (const side of [-1, 1]) {
-      batch.box(74, 0.02, 0.12, mats.white, roadX, 0.075, side * mouthHalf * 0.42);
-      batch.box(74, 0.02, 0.12, mats.white, roadX, 0.075, side * mouthHalf * 0.78);
+      batch.box(rampLen - 4, 0.02, 0.12, mats.white, roadX, 0.075, side * mouthHalf * 0.42);
+      batch.box(rampLen - 4, 0.02, 0.12, mats.white, roadX, 0.075, side * mouthHalf * 0.78);
       // concrete barrier walls with steel rail along the approach
       const zBar = side * (mouthHalf + 2.9);
-      batch.box(75, 0.72, 0.4, mats.concrete, px + out * 40.5, 0.36, zBar);
-      batch.box(75, 0.16, 0.5, mats.parapet, px + out * 40.5, 0.82, zBar);
-      batch.box(75, 0.14, 0.16, mats.rail, px + out * 40.5, 1.02, zBar);
+      batch.box(rampLen - 3, 0.72, 0.4, mats.concrete, px + out * (rampLen / 2 + 1.5), 0.36, zBar);
+      batch.box(rampLen - 3, 0.16, 0.5, mats.parapet, px + out * (rampLen / 2 + 1.5), 0.82, zBar);
+      batch.box(rampLen - 3, 0.14, 0.16, mats.rail, px + out * (rampLen / 2 + 1.5), 1.02, zBar);
       // portal side walls with stepped caps
       batch.box(4.2, 6.4, 3.2, mats.concrete, px, 3.2, side * (mouthHalf + 1.6));
       batch.box(4.6, 0.7, 3.8, mats.parapet, px, 0.35, side * (mouthHalf + 1.6));
@@ -431,11 +455,11 @@ function buildNightStrip(bridge: BridgeDef, meta: BridgeMeta, len: number, span:
 
 /** Detailed procedural bridge group, local +x along bridge, centred on the midpoint. */
 /** Render-space bridge frame shared by geometry and colliders: local +x along the deck. */
-function bridgeFrame(b: BridgeDef) {
+function bridgeFrame(b: BridgeDef, geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY) {
   const dx = b.x2 - b.x1;
   const dz = b.z2 - b.z1;
   const span = Math.hypot(dx, dz);
-  const len = span + 80;
+  const len = span + geom.bridge_deck_length_pad;
   const half = b.half_width;
   const yaw = -Math.atan2(dz, dx);
   const cx = (b.x1 + b.x2) / 2;
@@ -451,10 +475,10 @@ function bridgeFrame(b: BridgeDef) {
  * parapets/rails (too tall to jump), deck lamp posts, and the tunnel approach
  * barrier walls, portal jambs, wing walls, gantry posts and portal lamp poles.
  */
-export function bridgeColliders(bridges: BridgeDef[]): Collider[] {
+export function bridgeColliders(bridges: BridgeDef[], geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY): Collider[] {
   const out: Collider[] = [];
   for (const b of bridges) {
-    const f = bridgeFrame(b);
+    const f = bridgeFrame(b, geom);
     const pushBox = (lx: number, lz: number, w: number, d: number, h: number, yawLocal = 0): void => {
       const [x, z] = f.toWorld(lx, lz);
       out.push({ shape: 'box', x, z, w, d, h, yaw: f.yaw + yawLocal });
@@ -496,13 +520,13 @@ export function bridgeColliders(bridges: BridgeDef[]): Collider[] {
   return out;
 }
 
-export function buildBridge(bridge: BridgeDef): THREE.Group {
+export function buildBridge(bridge: BridgeDef, geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY): THREE.Group {
   const group = new THREE.Group();
   group.name = `bridge_${bridge.id}`;
   const dx = bridge.x2 - bridge.x1;
   const dz = bridge.z2 - bridge.z1;
   const span = Math.hypot(dx, dz);
-  const len = span + 80;
+  const len = span + geom.bridge_deck_length_pad;
   const totalW = bridge.half_width * 2;
   const pal = bridgePalette(bridge.id);
   const mats = materialSet(pal);
@@ -514,7 +538,7 @@ export function buildBridge(bridge: BridgeDef): THREE.Group {
   };
 
   if (bridge.kind === 'tunnel') {
-    buildTunnelPortals(batch, mats, span, totalW);
+    buildTunnelPortals(batch, mats, span, totalW, geom);
   } else {
     meta.lamps = addDeck(batch, mats, len, totalW, {
       lampSpacing: meta.kind === 'cable' ? 74 : 68,

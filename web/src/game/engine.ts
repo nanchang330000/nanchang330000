@@ -878,7 +878,7 @@ export class Engine {
       structure: 0x7083a3,
     };
     for (const bridge of this.manifest.bridges) {
-      const group = buildBridge(bridge);
+      const group = buildBridge(bridge, this.manifest.crossing_geometry);
       const strip = group.userData.nightStrip as THREE.Mesh | undefined;
       if (strip) this.bridgeStrips.push(strip);
       const nm = group.userData.nightMaterials as Record<string, THREE.MeshLambertMaterial> | undefined;
@@ -896,7 +896,7 @@ export class Engine {
       });
       this.scene.add(group);
     }
-    this.staticColliders.push(...bridgeColliders(this.manifest.bridges));
+    this.staticColliders.push(...bridgeColliders(this.manifest.bridges, this.manifest.crossing_geometry));
 
     // landmarks
     this.landmarkLights = [];
@@ -1783,13 +1783,13 @@ export class Engine {
         const pole = new THREE.InstancedMesh(this.lampGeo, this.lampMat, lampSpots.length);
         const glowPos = new Float32Array(lampSpots.length * 3);
         lampSpots.forEach((l, i) => {
-          pos.set(l.x, 0.024, l.z);
+          pos.set(l.x, 0.118, l.z);
           q.setFromEuler(e.set(0, l.yaw, 0));
           scale.set(l.s, l.s, l.s);
           m.compose(pos, q, scale);
           pole.setMatrixAt(i, m);
           glowPos[i * 3] = l.x + Math.cos(l.yaw) * 1.2 * l.s;
-          glowPos[i * 3 + 1] = 0.024 + 5.95 * l.s;
+          glowPos[i * 3 + 1] = 0.118 + 5.95 * l.s;
           glowPos[i * 3 + 2] = l.z - Math.sin(l.yaw) * 1.2 * l.s;
         });
         pole.instanceMatrix.needsUpdate = true;
@@ -1812,7 +1812,7 @@ export class Engine {
           if (!list.length) return;
           const mesh = new THREE.InstancedMesh(this.propGeos[kind], this.streetMat, list.length);
           list.forEach((p, i) => {
-            pos.set(p.x, 0.024, p.z);
+            pos.set(p.x, 0.118, p.z);
             q.setFromEuler(e.set(0, p.yaw, 0));
             scale.set(1, 1, 1);
             m.compose(pos, q, scale);
@@ -2251,7 +2251,7 @@ export class Engine {
   /** Push the player out of any solid that appeared around them (tile load, teleport, etc.). */
   private settleCollision(): void {
     const r = this.playerRadius();
-    const feetY = this.jumpY;
+    const feetY = this.riding ? this.jumpY : Math.max(this.jumpY, 0.13);
     const near = this.nearbyColliders(this.pos.x, this.pos.z);
     if (!circleOverlaps(this.pos.x, this.pos.z, r, near, feetY)) return;
     const pushed = pushCircleOut(this.pos.x, this.pos.z, r, near, 4, feetY);
@@ -2904,7 +2904,8 @@ export class Engine {
         const mz = this.lastMoveDir.z;
         const nx = this.pos.x + mx * speed * dt;
         const nz = this.pos.z + mz * speed * dt;
-        const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, this.jumpY);
+        const walkFeetY = this.riding ? this.jumpY : Math.max(this.jumpY, 0.13);
+        const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, walkFeetY);
         this.pos.x = moved.x;
         this.pos.z = moved.z;
         if (len > 0) {
