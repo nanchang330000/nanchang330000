@@ -14,5 +14,7 @@ web/playwright-report/
 web/test-results/
 pipeline/.venv/
 __pycache__/
+.workbuddy/
+.impeccable/
 
 launch/
