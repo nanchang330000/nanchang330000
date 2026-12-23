@@ -355,4 +355,12 @@ describe('Blender hero landmark models', () => {
     expect(mergedSolid).toBeTruthy();
     expect(mergedSolid?.geometry.attributes.color).toBeTruthy();
   });
+
+  it('keeps procedural fallback runtime hooks in landmarks.ts', () => {
+    const src = fs.readFileSync(path.resolve(process.cwd(), 'src/game/landmarks.ts'), 'utf8');
+    expect(src).toContain("jets.name = 'fountainJets'");
+    expect(src).toContain("mainJet.name = 'mainJet'");
+    expect(src).toContain('g.userData.fountainJets = jets');
+    expect(src).toContain('g.userData.wheel = wheel');
+  });
 });

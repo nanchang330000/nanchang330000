@@ -54,6 +54,7 @@ GATES = {
     "min_triangles_per_building": 80,
     "min_glb_primitives": 2,
     "max_images_per_tile": 2,
+    "max_texture_dim": 2048,
     "max_road_overlaps": 0,
     "max_crossing_overlaps": 0,
     "max_river_center_overlaps": 0,
@@ -69,7 +70,7 @@ def fail(msg: str) -> None:
     errors.append(msg)
 
 
-def parse_glb(path: Path) -> tuple[dict, int]:
+def parse_glb(path: Path) -> tuple[dict, bytes]:
     raw = path.read_bytes()
     if len(raw) < 20:
         raise ValueError("file too small")
@@ -82,7 +83,13 @@ def parse_glb(path: Path) -> tuple[dict, int]:
     if json_type != 0x4E4F534A:
         raise ValueError("first chunk is not JSON")
     doc = json.loads(raw[20:20 + json_len].decode("utf-8"))
-    return doc, len(raw)
+    bin_off = 20 + json_len
+    bin_data = b""
+    if bin_off + 8 <= len(raw):
+        bin_len, bin_type = struct.unpack_from("<II", raw, bin_off)
+        if bin_type == 0x004E4942:
+            bin_data = raw[bin_off + 8:bin_off + 8 + bin_len]
+    return doc, bin_data
 
 
 def build_surface_road_index(roads: list[dict], cell: float = 80.0):
@@ -237,6 +244,8 @@ def main() -> int:
                 if not isinstance(foot, list) or len(foot) < 3:
                     fail(f"{tid}: building {item['id']} footprint has <3 points")
                 else:
+                    if len(foot) > wm.MAX_FOOT_VERTS:
+                        fail(f"{tid}: building {item['id']} footprint has {len(foot)} verts > {wm.MAX_FOOT_VERTS}")
                     if len(foot) > 4:
                         nonrect += 1
                     # polygon must have non-trivial area
@@ -295,14 +304,29 @@ def main() -> int:
             fail(f"{tid}: non-empty tile has no GLB")
             continue
         try:
-            doc, _size = parse_glb(WORLD / glb_rel)
+            doc, bin_data = parse_glb(WORLD / glb_rel)
         except Exception as exc:  # noqa: BLE001
             fail(f"{tid}: unreadable GLB: {exc}")
             continue
         images = doc.get("images", [])
+        buffer_views = doc.get("bufferViews", [])
         max_images = max(max_images, len(images))
         if len(images) > min(max_tex, GATES["max_images_per_tile"]):
             fail(f"{tid}: {len(images)} textures exceeds tile budget {max_tex}")
+        for idx_img, img in enumerate(images):
+            bv_idx = img.get("bufferView")
+            if bv_idx is None or not (0 <= bv_idx < len(buffer_views)):
+                fail(f"{tid}: image[{idx_img}] missing embedded bufferView")
+                continue
+            bv = buffer_views[bv_idx]
+            start = bv.get("byteOffset", 0)
+            blob = bin_data[start:start + bv["byteLength"]]
+            if len(blob) < 24 or blob[:8] != b"\x89PNG\r\n\x1a\n":
+                fail(f"{tid}: image[{idx_img}] is not an embedded PNG")
+                continue
+            img_w, img_h = struct.unpack_from(">II", blob, 16)
+            if img_w > GATES["max_texture_dim"] or img_h > GATES["max_texture_dim"]:
+                fail(f"{tid}: image[{idx_img}] {img_w}x{img_h} exceeds max_texture_dim {GATES['max_texture_dim']}")
         prims = doc.get("meshes", [{}])[0].get("primitives", [])
         if len(prims) < GATES["min_glb_primitives"]:
             fail(f"{tid}: GLB has {len(prims)} primitives, need walls + roof/detail")
@@ -313,6 +337,14 @@ def main() -> int:
             for name in ("POSITION", "NORMAL", "COLOR_0"):
                 if name not in attrs:
                     fail(f"{tid}: primitive missing attribute {name}")
+            if "NORMAL" in attrs:
+                n_acc = acc[attrs["NORMAL"]]
+                if n_acc.get("componentType") != 5120 or not n_acc.get("normalized"):
+                    fail(f"{tid}: NORMAL must be normalized BYTE (componentType 5120), got {n_acc.get('componentType')}")
+            if "COLOR_0" in attrs:
+                c_acc = acc[attrs["COLOR_0"]]
+                if c_acc.get("componentType") != 5121 or not c_acc.get("normalized"):
+                    fail(f"{tid}: COLOR_0 must be normalized UBYTE (componentType 5121), got {c_acc.get('componentType')}")
             if "TEXCOORD_0" not in attrs and prim.get("material") == 0:
                 fail(f"{tid}: wall primitive missing TEXCOORD_0")
             idx = prim.get("indices")

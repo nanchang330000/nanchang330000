@@ -448,5 +448,53 @@ class RoadOverlapTests(unittest.TestCase):
         self.assertEqual(len(fo.stitch_rings(members, roles=("inner",))), 1)
 
 
+class ContractGuardrailTests(unittest.TestCase):
+    def test_pipeline_modules_avoid_nondeterministic_apis(self):
+        import ast
+        for name in ("build_world.py", "world_model.py", "glb_writer.py"):
+            src = (ROOT / "pipeline" / name).read_text(encoding="utf-8")
+            tree = ast.parse(src, filename=name)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        self.assertNotEqual(
+                            alias.name, "random",
+                            f"{name}: avoid `random`; use deterministic world_model.h01()",
+                        )
+                elif isinstance(node, ast.ImportFrom):
+                    self.assertNotEqual(
+                        node.module, "random",
+                        f"{name}: avoid `random`; use deterministic world_model.h01()",
+                    )
+                elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    pair = (
+                        node.func.value.id if isinstance(node.func.value, ast.Name) else "",
+                        node.func.attr,
+                    )
+                    self.assertNotIn(
+                        pair, {("time", "time"), ("datetime", "now"), ("datetime", "utcnow"), ("uuid", "uuid4"), ("os", "urandom")},
+                        f"{name}: avoid {pair[0]}.{pair[1]}(); keep world generation deterministic",
+                    )
+
+    def test_osm_buildings_retain_required_tags(self):
+        data = json.loads((ROOT / "pipeline" / "data" / "osm_buildings.json").read_text(encoding="utf-8"))
+        buildings = data.get("buildings", [])
+        self.assertGreater(len(buildings), 8000)
+        for key in ("ring", "type", "height", "levels", "name", "roof_shape"):
+            present = sum(1 for b in buildings if b.get(key))
+            self.assertGreater(present, 0, f"osm_buildings.json dropped tag {key!r}")
+
+    def test_footprint_ring_enforces_vertex_cap(self):
+        # 40-vertex circle with slight radial jitter must stay <= MAX_FOOT_VERTS.
+        raw = [
+            (math.cos(i * 2 * math.pi / 40) * (20.0 + (i % 3) * 0.6),
+             math.sin(i * 2 * math.pi / 40) * (20.0 + (i % 3) * 0.6))
+            for i in range(40)
+        ]
+        ring = wm.footprint_ring(raw)
+        self.assertGreaterEqual(len(ring), 3)
+        self.assertLessEqual(len(ring), wm.MAX_FOOT_VERTS)
+
+
 if __name__ == "__main__":
     unittest.main()
