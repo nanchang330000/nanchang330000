@@ -28,7 +28,7 @@ func (s *Server) accessLog() gin.HandlerFunc {
 	}
 }
 
-// Router wires every MVP endpoint. Paths match 产品方案/03-数据与接口契约.md.
+// Router wires every MVP endpoint. Paths match docs/product/03-数据与接口契约.md.
 func (s *Server) Router() *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.New()
