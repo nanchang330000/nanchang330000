@@ -1,7 +1,7 @@
 import type { ContentPack, Manifest } from './contentTypes';
 import { spanX, spanZ } from './worldMath';
 import {
-  collectMapPois, createMapTransform, labelPriority, POI_STYLE, poiGlyph,
+  collectMapPois, createMapTransform, labelPriority, POI_STYLE,
   type MapFilter, type MapPoi, type MapTransform,
 } from './mapModel';
 
@@ -20,7 +20,7 @@ export interface MapRenderOptions {
   waypoint?: { x: number; z: number; name?: string } | null;
   selectedId?: string | null;
   hoverId?: string | null;
-  /** Journal spot ids already recorded; when present, undiscovered markers dim and discovered ones get a gold dot. */
+  /** Journal spot ids already recorded; discovered markers get a gold rim and check badge. */
   discovered?: readonly string[];
   dpr?: number;
 }
@@ -37,6 +37,17 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
   ctx.lineTo(x, y + rr);
   ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+function tracePoly(ctx: CanvasRenderingContext2D, poly: number[][], tf: MapTransform): void {
+  ctx.beginPath();
+  poly.forEach(([x, z], i) => {
+    const px = tf.sx(x);
+    const py = tf.sy(z);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
   ctx.closePath();
 }
 
@@ -77,67 +88,654 @@ function strokeRoad(ctx: CanvasRenderingContext2D, road: Manifest['roads'][numbe
   ctx.stroke();
 }
 
+/** Draw subtle water bathymetry: base gradient + clipped inner shallow rim + crisp bank outline. */
+function drawWaterBody(
+  ctx: CanvasRenderingContext2D,
+  poly: number[][],
+  tf: MapTransform,
+  fill: string | CanvasGradient,
+  bank: string,
+  lw: number,
+  shallowWidth: number,
+): void {
+  ctx.save();
+  tracePoly(ctx, poly, tf);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  // Clipped inner pale ribbon simulates shallow bank water (cartographic bathymetry).
+  if (shallowWidth > 0) {
+    ctx.save();
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = shallowWidth;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.strokeStyle = bank;
+  ctx.lineWidth = lw;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Cartographic elevated bridge / underground tunnel rendering with shadows, abutments, pylons, and rotated labels. */
+function drawCrossings(
+  ctx: CanvasRenderingContext2D,
+  bridges: Manifest['bridges'],
+  tf: MapTransform,
+  mini: boolean,
+  width: number,
+  height: number,
+  showLabels: boolean,
+): { x: number; y: number; w: number; h: number }[] {
+  const placedLabels: { x: number; y: number; w: number; h: number }[] = [];
+  for (const br of bridges) {
+    const isTunnel = br.kind === 'tunnel' || br.name.includes('隧道');
+    const x1 = tf.sx(br.x1);
+    const y1 = tf.sy(br.z1);
+    const x2 = tf.sx(br.x2);
+    const y2 = tf.sy(br.z2);
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy;
+    const ny = ux;
+    const w = Math.min(mini ? 5.6 : 11.5, Math.max(mini ? 2.8 : 4.2, br.half_width * 2 * tf.scale * 0.92));
+
+    if (isTunnel) {
+      // Soft blue underground corridor casing
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = w + (mini ? 2.6 : 5.2);
+      ctx.strokeStyle = 'rgba(47, 98, 201, 0.16)';
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = w * 0.62;
+      ctx.strokeStyle = '#3668c4';
+      ctx.setLineDash(mini ? [3.5, 3] : [6.5, 4.5]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      // Distinct portal mouth ticks at both entrances
+      const cap = w * 0.85 + (mini ? 1.0 : 2.2);
+      for (const [px, py] of [[x1, y1], [x2, y2]]) {
+        ctx.beginPath();
+        ctx.moveTo(px - nx * cap, py - ny * cap);
+        ctx.lineTo(px + nx * cap, py + ny * cap);
+        ctx.lineWidth = mini ? 2.6 : 4.4;
+        ctx.strokeStyle = '#fffdf8';
+        ctx.stroke();
+        ctx.lineWidth = mini ? 1.5 : 2.6;
+        ctx.strokeStyle = '#2452a6';
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else {
+      const isCable = br.id === 'br_bayidaqiao' || br.id === 'br_chaoyangdaqiao';
+      const isBayi = br.id === 'br_bayidaqiao';
+      const casingColor = isBayi ? '#a2352a' : isCable ? '#9b5a24' : '#6f6659';
+      const shadowOffX = mini ? 1.1 : 1.8;
+      const shadowOffY = mini ? 1.6 : 2.8;
+
+      ctx.save();
+      ctx.lineCap = 'butt';
+      // 1. Offset drop shadow beneath the elevated bridge deck
+      ctx.beginPath();
+      ctx.moveTo(x1 + shadowOffX, y1 + shadowOffY);
+      ctx.lineTo(x2 + shadowOffX, y2 + shadowOffY);
+      ctx.lineWidth = w + (mini ? 2.0 : 4.0);
+      ctx.strokeStyle = 'rgba(22, 42, 62, 0.24)';
+      ctx.stroke();
+
+      // 2. Flared masonry abutment wings at both land ends
+      const flareLen = mini ? 2.5 : 5.5;
+      const flareW = w * 0.5 + (mini ? 1.6 : 3.2);
+      const drawAbutment = (ax: number, ay: number, dir: number): void => {
+        const bx = ax + ux * dir * flareLen;
+        const by = ay + uy * dir * flareLen;
+        ctx.beginPath();
+        ctx.moveTo(ax - nx * flareW, ay - ny * flareW);
+        ctx.lineTo(ax + nx * flareW, ay + ny * flareW);
+        ctx.lineTo(bx + nx * (w * 0.5 + 1.0), by + ny * (w * 0.5 + 1.0));
+        ctx.lineTo(bx - nx * (w * 0.5 + 1.0), by - ny * (w * 0.5 + 1.0));
+        ctx.closePath();
+        ctx.fillStyle = '#fffdf8';
+        ctx.fill();
+        ctx.strokeStyle = casingColor;
+        ctx.lineWidth = mini ? 0.8 : 1.2;
+        ctx.stroke();
+      };
+      drawAbutment(x1, y1, 1);
+      drawAbutment(x2, y2, -1);
+
+      // 3. Outer white halo + colored structural girder casing + asphalt deck
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = w + (mini ? 2.2 : 4.0);
+      ctx.strokeStyle = '#fffdf8';
+      ctx.stroke();
+
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = w + (mini ? 1.0 : 2.1);
+      ctx.strokeStyle = casingColor;
+      ctx.stroke();
+
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = Math.max(1.2, w - (mini ? 0.6 : 1.0));
+      ctx.strokeStyle = '#4f5358';
+      ctx.stroke();
+
+      // 4. Subtle dashed golden center divider line
+      if (!mini || w >= 3.2) {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.lineWidth = mini ? 0.7 : 1.15;
+        ctx.strokeStyle = 'rgba(242, 193, 78, 0.9)';
+        ctx.setLineDash(mini ? [3, 2.5] : [5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 5. Pylon towers (cable-stay) or pier ticks (beam bridge) matching real bridge type
+      if (isCable) {
+        for (const t of [0.328, 0.672]) {
+          const px = x1 + dx * t;
+          const py = y1 + dy * t;
+          const halfSpan = w * 0.5 + (mini ? 1.3 : 2.8);
+          // Crossbar pylon symbol perpendicular to the deck
+          ctx.beginPath();
+          ctx.moveTo(px - nx * halfSpan, py - ny * halfSpan);
+          ctx.lineTo(px + nx * halfSpan, py + ny * halfSpan);
+          ctx.lineWidth = mini ? 2.4 : 4.4;
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = '#fffdf8';
+          ctx.stroke();
+          ctx.lineWidth = mini ? 1.3 : 2.4;
+          ctx.strokeStyle = isBayi ? '#c8402e' : '#d18a3a';
+          ctx.stroke();
+        }
+      } else {
+        const piers = mini ? 3 : 5;
+        for (let i = 1; i <= piers; i++) {
+          const t = i / (piers + 1);
+          const px = x1 + dx * t;
+          const py = y1 + dy * t;
+          const tick = w * 0.5 + (mini ? 0.9 : 1.8);
+          ctx.beginPath();
+          ctx.moveTo(px - nx * tick, py - ny * tick);
+          ctx.lineTo(px + nx * tick, py + ny * tick);
+          ctx.lineWidth = mini ? 1.1 : 1.8;
+          ctx.strokeStyle = '#d8cfc0';
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // 6. Rotated haloed bridge name label on full map
+    if (showLabels && len >= 38) {
+      let angle = Math.atan2(dy, dx);
+      if (angle > Math.PI / 2) angle -= Math.PI;
+      if (angle < -Math.PI / 2) angle += Math.PI;
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      const offset = w * 0.5 + 10.5;
+      const ox = -Math.sin(angle) * offset;
+      const oy = Math.cos(angle) * offset;
+      // Place label slightly above/north of the bridge span
+      const lx = mx + (oy < 0 ? ox : -ox);
+      const ly = my + (oy < 0 ? oy : -oy);
+      if (lx > 18 && lx < width - 18 && ly > 18 && ly < height - 18) {
+        const lw = br.name.length * 11 + 8;
+        const rect = { x: lx - lw / 2, y: ly - 7, w: lw, h: 14 };
+        if (!placedLabels.some((q) => rect.x < q.x + q.w && rect.x + rect.w > q.x && rect.y < q.y + q.h && rect.y + rect.h > q.y)) {
+          placedLabels.push(rect);
+          ctx.save();
+          ctx.translate(lx, ly);
+          ctx.rotate(angle);
+          ctx.font = '700 10.5px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 3.5;
+          ctx.lineJoin = 'round';
+          ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
+          ctx.strokeText(br.name, 0, 0);
+          ctx.fillStyle = isTunnel ? '#214d9f' : '#6c2920';
+          ctx.fillText(br.name, 0, 0);
+          ctx.restore();
+        }
+      }
+    }
+  }
+  return placedLabels;
+}
+
+/** Crisp Canvas2D vector pictograms (centered at 0,0 inside radius s) for every POI & landmark. */
+function drawPoiGlyph(ctx: CanvasRenderingContext2D, poi: MapPoi, s: number): void {
+  ctx.save();
+  ctx.fillStyle = '#fffdf8';
+  ctx.strokeStyle = '#fffdf8';
+  ctx.lineWidth = Math.max(1.1, s * 0.2);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (poi.kind === 'landmark') {
+    switch (poi.id) {
+      case 'lm_tengwangge':
+      case 'lm_shengjinta': {
+        // Tiered pavilion / pagoda silhouette
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.92);
+        ctx.lineTo(s * 0.22, -s * 0.56);
+        ctx.lineTo(-s * 0.22, -s * 0.56);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-s * 0.42, -s * 0.52, s * 0.84, s * 0.16);
+        ctx.fillRect(-s * 0.34, -s * 0.32, s * 0.68, s * 0.28);
+        ctx.fillRect(-s * 0.62, -s * 0.02, s * 1.24, s * 0.18);
+        ctx.fillRect(-s * 0.46, s * 0.18, s * 0.92, s * 0.46);
+        ctx.fillRect(-s * 0.72, s * 0.64, s * 1.44, s * 0.14);
+        break;
+      }
+      case 'lm_bayi_square': {
+        // Monument obelisk + star cap
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.95);
+        ctx.lineTo(s * 0.2, -s * 0.58);
+        ctx.lineTo(s * 0.26, s * 0.48);
+        ctx.lineTo(-s * 0.26, s * 0.48);
+        ctx.lineTo(-s * 0.2, -s * 0.58);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-s * 0.66, s * 0.52, s * 1.32, s * 0.22);
+        break;
+      }
+      case 'lm_nc_star': {
+        // Ferris wheel ring + A-frame base
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.12, s * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.55, s * 0.78);
+        ctx.lineTo(0, -s * 0.12);
+        ctx.lineTo(s * 0.55, s * 0.78);
+        ctx.moveTo(-s * 0.62, -s * 0.12);
+        ctx.lineTo(s * 0.62, -s * 0.12);
+        ctx.moveTo(0, -s * 0.74);
+        ctx.lineTo(0, s * 0.5);
+        ctx.stroke();
+        break;
+      }
+      case 'lm_greenland_303': {
+        // Twin skyscrapers
+        ctx.fillRect(-s * 0.58, -s * 0.68, s * 0.46, s * 1.44);
+        ctx.fillRect(s * 0.12, -s * 0.88, s * 0.46, s * 1.64);
+        break;
+      }
+      case 'lm_qiushui_square': {
+        // Musical fountain plumes
+        ctx.beginPath();
+        ctx.moveTo(0, s * 0.36); ctx.quadraticCurveTo(0, -s * 0.55, 0, -s * 0.78);
+        ctx.moveTo(-s * 0.1, s * 0.36); ctx.quadraticCurveTo(-s * 0.42, -s * 0.5, -s * 0.65, -s * 0.1);
+        ctx.moveTo(s * 0.1, s * 0.36); ctx.quadraticCurveTo(s * 0.42, -s * 0.5, s * 0.65, -s * 0.1);
+        ctx.stroke();
+        ctx.fillRect(-s * 0.78, s * 0.42, s * 1.56, s * 0.24);
+        break;
+      }
+      case 'lm_jx_museum':
+      case 'lm_jx_art_museum':
+      case 'lm_bayi_memorial': {
+        // Classical pediment + columns
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.75);
+        ctx.lineTo(s * 0.78, -s * 0.22);
+        ctx.lineTo(-s * 0.78, -s * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        for (const cx of [-0.46, 0, 0.46]) ctx.fillRect(s * (cx - 0.1), -s * 0.14, s * 0.2, s * 0.66);
+        ctx.fillRect(-s * 0.76, s * 0.54, s * 1.52, s * 0.2);
+        break;
+      }
+      default: {
+        // Swept traditional roof / archway
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.85, -s * 0.16);
+        ctx.quadraticCurveTo(0, -s * 0.82, s * 0.85, -s * 0.16);
+        ctx.lineTo(s * 0.62, -s * 0.04);
+        ctx.lineTo(-s * 0.62, -s * 0.04);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-s * 0.5, s * 0.02, s * 0.22, s * 0.66);
+        ctx.fillRect(s * 0.28, s * 0.02, s * 0.22, s * 0.66);
+        ctx.fillRect(-s * 0.72, s * 0.56, s * 1.44, s * 0.16);
+        break;
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  switch (poi.kind) {
+    case 'street': {
+      // Historic paifang archway
+      ctx.fillRect(-s * 0.78, -s * 0.58, s * 1.56, s * 0.2);
+      ctx.fillRect(-s * 0.56, -s * 0.34, s * 1.12, s * 0.16);
+      ctx.fillRect(-s * 0.52, -s * 0.18, s * 0.2, s * 0.86);
+      ctx.fillRect(s * 0.32, -s * 0.18, s * 0.2, s * 0.86);
+      break;
+    }
+    case 'food': {
+      // Bowl with chopsticks
+      ctx.beginPath();
+      ctx.arc(0, s * 0.1, s * 0.66, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.58, -s * 0.04);
+      ctx.lineTo(s * 0.64, -s * 0.58);
+      ctx.moveTo(-s * 0.22, -s * 0.04);
+      ctx.lineTo(s * 0.74, -s * 0.28);
+      ctx.stroke();
+      break;
+    }
+    case 'metro': {
+      // Subway train front
+      roundRect(ctx, -s * 0.52, -s * 0.68, s * 1.04, s * 1.16, s * 0.26);
+      ctx.fill();
+      ctx.fillStyle = POI_STYLE.metro.color;
+      roundRect(ctx, -s * 0.34, -s * 0.44, s * 0.68, s * 0.42, s * 0.12);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-s * 0.24, s * 0.24, s * 0.11, 0, Math.PI * 2);
+      ctx.arc(s * 0.24, s * 0.24, s * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fffdf8';
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.46, s * 0.74); ctx.lineTo(-s * 0.24, s * 0.52);
+      ctx.moveTo(s * 0.46, s * 0.74); ctx.lineTo(s * 0.24, s * 0.52);
+      ctx.stroke();
+      break;
+    }
+    case 'market': {
+      // Night market stall awning
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.76, -s * 0.18);
+      ctx.lineTo(-s * 0.52, -s * 0.66);
+      ctx.lineTo(s * 0.52, -s * 0.66);
+      ctx.lineTo(s * 0.76, -s * 0.18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(-s * 0.58, -s * 0.1, s * 0.18, s * 0.76);
+      ctx.fillRect(s * 0.4, -s * 0.1, s * 0.18, s * 0.76);
+      ctx.fillRect(-s * 0.66, s * 0.36, s * 1.32, s * 0.22);
+      break;
+    }
+    case 'cruise': {
+      // Ferry boat silhouette
+      ctx.fillRect(-s * 0.38, -s * 0.58, s * 0.76, s * 0.46);
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.76, -s * 0.04);
+      ctx.lineTo(s * 0.76, -s * 0.04);
+      ctx.lineTo(s * 0.52, s * 0.44);
+      ctx.lineTo(-s * 0.52, s * 0.44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.68, s * 0.66);
+      ctx.quadraticCurveTo(-s * 0.32, s * 0.5, 0, s * 0.66);
+      ctx.quadraticCurveTo(s * 0.32, s * 0.82, s * 0.68, s * 0.66);
+      ctx.stroke();
+      break;
+    }
+    case 'fishing': {
+      // Fish / hook
+      ctx.beginPath();
+      ctx.moveTo(s * 0.12, -s * 0.7);
+      ctx.lineTo(s * 0.12, s * 0.32);
+      ctx.arc(-s * 0.2, s * 0.32, s * 0.32, 0, Math.PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.52, s * 0.32);
+      ctx.lineTo(-s * 0.38, s * 0.06);
+      ctx.stroke();
+      break;
+    }
+    case 'riddle': {
+      // Round festival lantern with tassel
+      ctx.fillRect(-s * 0.28, -s * 0.68, s * 0.56, s * 0.16);
+      ctx.beginPath();
+      ctx.ellipse(0, -s * 0.06, s * 0.56, s * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(-s * 0.26, s * 0.42, s * 0.52, s * 0.14);
+      ctx.beginPath();
+      ctx.moveTo(0, s * 0.56);
+      ctx.lineTo(0, s * 0.82);
+      ctx.stroke();
+      break;
+    }
+    case 'bridge': {
+      // Twin-tower suspension bridge arch
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.78, s * 0.24);
+      ctx.lineTo(s * 0.78, s * 0.24);
+      ctx.moveTo(-s * 0.44, -s * 0.58);
+      ctx.lineTo(-s * 0.44, s * 0.52);
+      ctx.moveTo(s * 0.44, -s * 0.58);
+      ctx.lineTo(s * 0.44, s * 0.52);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-s * 0.76, s * 0.22);
+      ctx.quadraticCurveTo(-s * 0.44, -s * 0.55, 0, s * 0.06);
+      ctx.quadraticCurveTo(s * 0.44, -s * 0.55, s * 0.76, s * 0.22);
+      ctx.stroke();
+      break;
+    }
+  }
+  ctx.restore();
+}
+
+function drawTeardropPin(
+  ctx: CanvasRenderingContext2D, px: number, py: number, r: number,
+  fill: string, haloColor: string, selected: boolean, hovered: boolean,
+): { cx: number; cy: number } {
+  const tipY = py;
+  const cy = py - r * 1.38;
+  const tracePin = (rr: number, yShift: number): void => {
+    const cx = px;
+    const cy2 = cy + yShift;
+    const ty = tipY + yShift;
+    ctx.beginPath();
+    ctx.moveTo(cx, ty);
+    ctx.bezierCurveTo(cx - rr * 0.42, ty - rr * 0.52, cx - rr, cy2 + rr * 0.58, cx - rr, cy2);
+    ctx.arc(cx, cy2, rr, Math.PI, 0, false);
+    ctx.bezierCurveTo(cx + rr, cy2 + rr * 0.58, cx + rr * 0.42, ty - rr * 0.52, cx, ty);
+    ctx.closePath();
+  };
+  // Ground contact ellipse shadow
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(px, py + 1.5, r * 0.52, r * 0.22, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(22, 24, 28, 0.22)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  ctx.shadowColor = selected ? 'rgba(22, 24, 28, .36)' : 'rgba(22, 24, 28, .22)';
+  ctx.shadowBlur = selected ? 10 : 6;
+  ctx.shadowOffsetY = 2;
+  tracePin(r + (selected ? 2.8 : 2.2), 0);
+  ctx.fillStyle = haloColor;
+  ctx.fill();
+  ctx.restore();
+
+  tracePin(r, 0);
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  if (selected || hovered) {
+    tracePin(r + 4.4, 0);
+    ctx.strokeStyle = selected ? '#16181c' : 'rgba(22, 24, 28, 0.5)';
+    ctx.lineWidth = selected ? 2.0 : 1.4;
+    ctx.stroke();
+  }
+  return { cx: px, cy };
+}
+
 function drawMarker(
   ctx: CanvasRenderingContext2D, poi: MapPoi, px: number, py: number, radius: number,
   selected: boolean, hovered: boolean, mini: boolean, found: boolean | null,
 ): void {
   const style = POI_STYLE[poi.kind];
-  const r = radius + (selected ? 2.5 : hovered ? 1.5 : 0);
-  // `found === null` means the caller does not track discoveries: draw everything at full strength.
+  const r = radius + (selected ? 2.4 : hovered ? 1.4 : 0);
+
+  if (mini) {
+    if (poi.kind === 'landmark' && poi.major) {
+      // Crisp rotated diamond pin for Tier-1 landmarks on minimap
+      const d = r + 1.4;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = 'rgba(22, 24, 28, 0.22)';
+      ctx.fillRect(-d + 0.8, -d + 1.2, d * 2, d * 2);
+      ctx.fillStyle = '#fffdf8';
+      ctx.fillRect(-d, -d, d * 2, d * 2);
+      ctx.fillStyle = style.color;
+      const inner = r - 0.1;
+      ctx.fillRect(-inner, -inner, inner * 2, inner * 2);
+      ctx.fillStyle = '#f2c14e';
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.max(1.0, r * 0.34), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    ctx.save();
+    if (poi.kind === 'street' || poi.kind === 'market' || poi.kind === 'cruise') {
+      roundRect(ctx, px - r - 1.2, py - r - 1.2, (r + 1.2) * 2, (r + 1.2) * 2, 1.8);
+      ctx.fillStyle = 'rgba(255, 253, 248, .94)';
+      ctx.fill();
+      roundRect(ctx, px - r, py - r, r * 2, r * 2, 1.2);
+      ctx.fillStyle = style.color;
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(px, py, r + 1.1, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 253, 248, .9)';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = style.color;
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  // Full map: keep undiscovered crisp (0.86), discovered pops with warm gold ring + check dot.
   const dim = found === false && !selected && !hovered;
   if (dim) {
     ctx.save();
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = 0.86;
   }
-  if (!mini) {
+
+  let iconX = px;
+  let iconY = py;
+  const haloColor = found === true ? '#f2c14e' : '#fffdf8';
+
+  if (poi.kind === 'landmark' && poi.major) {
+    const c = drawTeardropPin(ctx, px, py, r * 1.08, style.color, haloColor, selected, hovered);
+    iconX = c.cx;
+    iconY = c.cy;
     ctx.save();
-    ctx.shadowColor = selected ? 'rgba(22, 24, 28, .32)' : 'rgba(22, 24, 28, .22)';
-    ctx.shadowBlur = selected ? 10 : 6;
-    ctx.shadowOffsetY = 2;
-    ctx.beginPath();
-    ctx.arc(px, py, r + 2.4, 0, Math.PI * 2);
-    ctx.fillStyle = '#fffdf8';
-    ctx.fill();
+    ctx.translate(iconX, iconY);
+    drawPoiGlyph(ctx, poi, r * 0.64);
     ctx.restore();
   } else {
-    ctx.beginPath();
-    ctx.arc(px, py, r + 1.4, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 253, 248, .92)';
-    ctx.fill();
-  }
-  ctx.beginPath();
-  ctx.arc(px, py, r, 0, Math.PI * 2);
-  ctx.fillStyle = style.color;
-  ctx.fill();
-  if (!mini && r >= 7.4) {
-    ctx.fillStyle = '#fffdf8';
-    ctx.font = `700 ${Math.round(r * 0.98)}px -apple-system, "PingFang SC", sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(poiGlyph(poi), px, py + 0.5);
-  }
-  if (selected || hovered) {
-    ctx.beginPath();
-    ctx.arc(px, py, r + (selected ? 6 : 4.5), 0, Math.PI * 2);
-    ctx.strokeStyle = selected ? '#16181c' : 'rgba(22, 24, 28, .55)';
-    ctx.lineWidth = selected ? 2.4 : 1.6;
-    ctx.stroke();
-    if (selected) {
+    const isSquircle = poi.kind === 'street' || poi.kind === 'market';
+    const isDiamond = poi.kind === 'bridge';
+    ctx.save();
+    ctx.shadowColor = selected ? 'rgba(22, 24, 28, .32)' : 'rgba(22, 24, 28, .2)';
+    ctx.shadowBlur = selected ? 10 : 5;
+    ctx.shadowOffsetY = 2;
+    if (isDiamond) {
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      const o = r + 2.0;
+      roundRect(ctx, -o, -o, o * 2, o * 2, 2.5);
+      ctx.fillStyle = haloColor;
+      ctx.fill();
+      ctx.restore();
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      roundRect(ctx, -r, -r, r * 2, r * 2, 2.0);
+      ctx.fillStyle = style.color;
+      ctx.fill();
+      ctx.restore();
+    } else if (isSquircle) {
+      const o = r + 2.2;
+      roundRect(ctx, px - o, py - o, o * 2, o * 2, o * 0.56);
+      ctx.fillStyle = haloColor;
+      ctx.fill();
+      ctx.restore();
+      roundRect(ctx, px - r, py - r, r * 2, r * 2, r * 0.5);
+      ctx.fillStyle = style.color;
+      ctx.fill();
+    } else {
       ctx.beginPath();
-      ctx.arc(px, py, r + 10, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(242, 193, 78, .65)';
-      ctx.lineWidth = 1.4;
+      ctx.arc(px, py, r + 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = haloColor;
+      ctx.fill();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = style.color;
+      ctx.fill();
+    }
+    if (selected || hovered) {
+      ctx.beginPath();
+      ctx.arc(px, py, r + (selected ? 6.2 : 4.5), 0, Math.PI * 2);
+      ctx.strokeStyle = selected ? '#16181c' : 'rgba(22, 24, 28, .5)';
+      ctx.lineWidth = selected ? 2.2 : 1.5;
       ctx.stroke();
+      if (selected) {
+        ctx.beginPath();
+        ctx.arc(px, py, r + 10, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(242, 193, 78, .72)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
     }
   }
-  if (!mini && found === true) {
-    // collector dot: bottom-right of the marker, never dimmed
+
+  // Draw crisp centered vector glyph inside non-teardrop icons
+  if (!(poi.kind === 'landmark' && poi.major)) {
+    ctx.save();
+    ctx.translate(iconX, iconY);
+    drawPoiGlyph(ctx, poi, r * 0.62);
+    ctx.restore();
+  }
+
+  if (found === true) {
+    const bx = iconX + r * 0.78;
+    const by = iconY + r * 0.74;
     ctx.beginPath();
-    ctx.arc(px + r * 0.74 + 1.2, py + r * 0.74 + 1.2, 3.2, 0, Math.PI * 2);
+    ctx.arc(bx, by, 4.4, 0, Math.PI * 2);
     ctx.fillStyle = '#f2c14e';
     ctx.fill();
-    ctx.lineWidth = 1.2;
+    ctx.lineWidth = 1.3;
     ctx.strokeStyle = '#fffdf8';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(bx - 2.0, by + 0.1);
+    ctx.lineTo(bx - 0.5, by + 1.6);
+    ctx.lineTo(bx + 2.2, by - 1.5);
+    ctx.strokeStyle = '#16181c';
+    ctx.lineWidth = 1.35;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.stroke();
   }
   if (dim) ctx.restore();
@@ -158,38 +756,42 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#f4efe3';
+  ctx.fillStyle = '#f3eee2';
   ctx.fillRect(0, 0, width, height);
+
   if (!mini) {
-    const glow = ctx.createRadialGradient(width * 0.22, height * 0.18, 20, width * 0.22, height * 0.18, width * 0.8);
-    glow.addColorStop(0, 'rgba(242, 193, 78, .1)');
+    // Warm sunlit vignette + subtle architectural grid
+    const glow = ctx.createRadialGradient(width * 0.24, height * 0.2, 20, width * 0.24, height * 0.2, width * 0.85);
+    glow.addColorStop(0, 'rgba(242, 193, 78, .12)');
     glow.addColorStop(1, 'rgba(242, 193, 78, 0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(110, 96, 72, 0.065)';
+    ctx.lineWidth = 1;
+    const step = 1000;
+    for (let x = 0; x <= sxm; x += step) {
+      const px = tf.sx(x);
+      if (px >= 0 && px <= width) { ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, height); ctx.stroke(); }
+    }
+    for (let z = 0; z <= szm; z += step) {
+      const py = tf.sy(z);
+      if (py >= 0 && py <= height) { ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(width, py); ctx.stroke(); }
+    }
+    ctx.restore();
   }
 
-  // ---- water ----
-  const drawPoly = (poly: number[][], fill: string, stroke: string, lw: number): void => {
-    ctx.beginPath();
-    poly.forEach(([x, z], i) => {
-      const px = tf.sx(x);
-      const py = tf.sy(z);
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.closePath();
-    ctx.fillStyle = fill;
-    ctx.fill();
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = stroke;
-    ctx.stroke();
-  };
-  // lakes first so overlapping water inside the river blends into one surface
+  // ---- water with bathymetry gradient ----
+  const riverGrad = ctx.createLinearGradient(0, 0, width, height);
+  riverGrad.addColorStop(0, '#a6cde0');
+  riverGrad.addColorStop(0.5, '#bddde9');
+  riverGrad.addColorStop(1, '#a3cbde');
   for (const lake of manifest.water.lakes) {
-    drawPoly(lake.polygon, '#b6d8e7', '#8ebad0', mini ? 0.4 : 0.8);
+    drawWaterBody(ctx, lake.polygon, tf, '#b7dce9', '#83b2c9', mini ? 0.5 : 0.9, mini ? 2.2 : 5.0);
   }
   for (const poly of manifest.water.river.polygons) {
-    drawPoly(poly, '#b6d8e7', '#8ebad0', mini ? 0.5 : 1);
+    drawWaterBody(ctx, poly, tf, riverGrad, '#78a8c0', mini ? 0.65 : 1.1, mini ? 4.0 : 9.5);
   }
   if (!mini) {
     const rp = riverLabelPoint(manifest.water.river.polygons);
@@ -198,82 +800,76 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
       const ly = tf.sy(rp.z);
       if (lx > -20 && lx < width + 20 && ly > -40 && ly < height + 40) {
         ctx.save();
-        ctx.font = '600 15px "Songti SC", "STSong", "Noto Serif SC", serif';
+        ctx.font = '600 16px "Songti SC", "STSong", "Noto Serif SC", serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = 'rgba(31, 86, 110, .5)';
-        ctx.fillText('赣', lx, ly - 12);
-        ctx.fillText('江', lx, ly + 12);
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(220, 240, 248, 0.72)';
+        ctx.strokeText('赣', lx + 4, ly - 15);
+        ctx.strokeText('江', lx - 4, ly + 15);
+        ctx.fillStyle = 'rgba(31, 86, 114, 0.58)';
+        ctx.fillText('赣', lx + 4, ly - 15);
+        ctx.fillText('江', lx - 4, ly + 15);
         ctx.restore();
       }
     }
   }
 
-  // ---- roads: casing then surface ----
+  // ---- roads: casing then hierarchy fills ----
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   const roads = manifest.roads.filter((r) => !r.crossing_id && r.class !== 'tunnel');
   const lane = (road: Manifest['roads'][number]): number => {
     const arterial = road.class !== 'local';
     const base = road.width * tf.scale * 1.25;
-    return arterial ? Math.min(14, Math.max(1.7, base)) : Math.min(9, Math.max(0.9, base));
+    return arterial ? Math.min(14, Math.max(mini ? 1.5 : 2.0, base)) : Math.min(9, Math.max(0.85, base));
   };
-  for (const road of roads) strokeRoad(ctx, road, tf, lane(road) + (mini ? 0.8 : 1.5), '#d5c9b4');
+  for (const road of roads) strokeRoad(ctx, road, tf, lane(road) + (mini ? 0.9 : 1.7), '#d0c2aa');
   for (const road of roads) {
-    if (road.class === 'local') strokeRoad(ctx, road, tf, lane(road), '#f0eadc');
+    if (road.class === 'local') strokeRoad(ctx, road, tf, lane(road), '#f6f1e6');
   }
   for (const road of roads) {
-    if (road.class !== 'local') strokeRoad(ctx, road, tf, lane(road), '#e7dcc6');
+    if (road.class !== 'local') strokeRoad(ctx, road, tf, lane(road), '#eadbbf');
+  }
+  if (!mini) {
+    // Subtle center crease on wide arterials at higher zoom
+    for (const road of roads) {
+      if (road.class === 'local' || lane(road) < 5.5) continue;
+      strokeRoad(ctx, road, tf, 0.7, 'rgba(182, 160, 122, 0.45)');
+    }
   }
   ctx.save();
   ctx.setLineDash([5, 4]);
   for (const road of manifest.roads) {
     if (road.crossing_id || road.class !== 'tunnel') continue;
-    strokeRoad(ctx, road, tf, Math.max(1.4, road.width * tf.scale * 0.8), '#b7aa93');
+    strokeRoad(ctx, road, tf, Math.max(1.4, road.width * tf.scale * 0.8), '#9b968a');
   }
   ctx.restore();
 
-  // ---- crossing bridges / tunnel ----
-  for (const br of manifest.bridges) {
-    const isTunnel = br.kind === 'tunnel' || br.name.includes('隧道');
-    const x1 = tf.sx(br.x1);
-    const y1 = tf.sy(br.z1);
-    const x2 = tf.sx(br.x2);
-    const y2 = tf.sy(br.z2);
-    const w = Math.min(9, Math.max(mini ? 1.8 : 2.6, br.half_width * 2 * tf.scale * 0.85));
-    ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    ctx.lineWidth = w + (mini ? 1.4 : 2.6);
-    ctx.strokeStyle = '#fffdf8';
-    ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-    ctx.lineWidth = w;
-    ctx.strokeStyle = isTunnel ? '#2f62c9' : '#c8402e';
-    if (isTunnel) ctx.setLineDash([6, 4]);
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
+  // ---- crossing bridges & tunnel ----
+  const bridgeLabelRects = drawCrossings(ctx, manifest.bridges, tf, mini, width, height, !mini && (filter === 'bridge' || zoom >= 1.15 || filter === 'all'));
 
   // ---- POIs ----
   const pois = collectMapPois(content, filter, manifest);
   const visible = pois
     .map((p) => ({ p, x: tf.sx(p.x), y: tf.sy(p.z) }))
-    .filter((it) => it.x > -26 && it.x < width + 26 && it.y > -26 && it.y < height + 26);
+    .filter((it) => it.x > -28 && it.x < width + 28 && it.y > -28 && it.y < height + 28);
 
   const markerRadius = (p: MapPoi): number => {
     if (mini) {
       if (p.kind === 'bridge') return 0;
-      if (p.kind === 'landmark') return p.major ? 2.9 : 2.1;
-      if (p.kind === 'market' || p.kind === 'cruise' || p.kind === 'fishing' || p.kind === 'riddle' || p.kind === 'street') return 2.2;
-      if (p.kind === 'metro') return 1.8;
-      return 1.4;
+      if (p.kind === 'landmark') return p.major ? 4.2 : 2.6;
+      if (p.kind === 'street' || p.kind === 'market' || p.kind === 'cruise') return 3.0;
+      if (p.kind === 'fishing' || p.kind === 'riddle') return 2.1;
+      if (p.kind === 'metro') return 2.0;
+      return 1.6;
     }
-    if (p.kind === 'landmark') return p.major ? 9.5 : 7.2;
-    if (p.kind === 'street') return 8.6;
-    if (p.kind === 'market' || p.kind === 'cruise' || p.kind === 'fishing' || p.kind === 'riddle') return 8.2;
-    if (p.kind === 'bridge') return 7.2;
-    if (p.kind === 'metro') return 6.2;
-    return 5.4;
+    if (p.kind === 'landmark') return p.major ? 10.2 : 8.0;
+    if (p.kind === 'street') return 8.8;
+    if (p.kind === 'market' || p.kind === 'cruise' || p.kind === 'fishing' || p.kind === 'riddle') return 8.4;
+    if (p.kind === 'bridge') return 8.2;
+    if (p.kind === 'metro') return 7.0;
+    return 6.2;
   };
 
   const drawList = visible
@@ -293,12 +889,16 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
   // ---- labels with collision avoidance ----
   if (!mini) {
     const compact = width < 460;
-    const placed: { x: number; y: number; w: number; h: number }[] = drawList.map((it) => {
-      const mr = markerRadius(it.p) + 2;
-      return { x: it.x - mr, y: it.y - mr, w: mr * 2, h: mr * 2 };
-    });
+    const placed: { x: number; y: number; w: number; h: number }[] = [
+      ...bridgeLabelRects,
+      ...drawList.map((it) => {
+        const mr = markerRadius(it.p) + 2;
+        const topPad = it.p.kind === 'landmark' && it.p.major ? mr * 2.4 : mr;
+        return { x: it.x - mr, y: it.y - topPad, w: mr * 2, h: topPad + mr };
+      }),
+    ];
     const overlaps = (r: { x: number; y: number; w: number; h: number }): boolean =>
-      placed.some((q) => r.x < q.x + q.w + 2 && r.x + r.w + 2 > q.x && r.y < q.y + q.h + 2 && r.y + r.h + 2 > q.y);
+      placed.some((q) => r.x < q.x + q.w + 3 && r.x + r.w + 3 > q.x && r.y < q.y + q.h + 3 && r.y + r.h + 3 > q.y);
     const labels = visible
       .filter((it) => {
         if (it.p.id === o.selectedId || it.p.id === o.hoverId) return true;
@@ -321,16 +921,17 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
       const tw = ctx.measureText(text).width;
       const w = Math.ceil(tw) + 16;
       const h = 21;
-      const r = markerRadius(it.p) + 3;
+      const r = markerRadius(it.p) + 4;
+      const cy = it.p.kind === 'landmark' && it.p.major ? it.y - r * 1.15 : it.y;
       const offsets: [number, number][] = [
         [r + 6, -h / 2],
         [-w - r - 6, -h / 2],
-        [-w / 2, -r - h - 5],
-        [-w / 2, r + 5],
+        [-w / 2, -r - h - 10],
+        [-w / 2, r + 6],
       ];
       let chosen: { x: number; y: number; w: number; h: number } | null = null;
       for (const [ox, oy] of offsets) {
-        const rect = { x: it.x + ox, y: it.y + oy, w, h };
+        const rect = { x: it.x + ox, y: cy + oy, w, h };
         if (rect.x < 6 || rect.y < 6 || rect.x + rect.w > width - 6 || rect.y + rect.h > height - 6) continue;
         if (overlaps(rect)) continue;
         chosen = rect;
@@ -345,7 +946,7 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
       ctx.shadowBlur = 5;
       ctx.shadowOffsetY = 1;
       roundRect(ctx, chosen.x, chosen.y, chosen.w, chosen.h, 7);
-      ctx.fillStyle = selected ? '#16181c' : hovered ? '#fffdf8' : 'rgba(255, 253, 248, .92)';
+      ctx.fillStyle = selected ? '#16181c' : hovered ? '#fffdf8' : 'rgba(255, 253, 248, .94)';
       ctx.fill();
       ctx.restore();
       roundRect(ctx, chosen.x, chosen.y, chosen.w, chosen.h, 7);
@@ -369,31 +970,60 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
       ctx.lineCap = 'round';
       ctx.setLineDash([6, 5]);
       ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
-      ctx.lineWidth = mini ? 2 : 3.6;
+      ctx.lineWidth = mini ? 2.2 : 3.8;
       ctx.strokeStyle = 'rgba(255, 253, 248, .9)';
       ctx.stroke();
       ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
-      ctx.lineWidth = mini ? 1.2 : 1.9;
+      ctx.lineWidth = mini ? 1.3 : 2.0;
       ctx.strokeStyle = '#c8402e';
       ctx.stroke();
       ctx.restore();
     }
-    const d = mini ? 4 : 5.5;
-    ctx.save();
-    ctx.translate(wx, wy);
-    ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = '#c8402e';
-    ctx.strokeStyle = '#fffdf8';
-    ctx.lineWidth = mini ? 1.2 : 1.8;
-    ctx.fillRect(-d, -d, d * 2, d * 2);
-    ctx.strokeRect(-d, -d, d * 2, d * 2);
-    ctx.restore();
+    const inView = wx >= 8 && wx <= width - 8 && wy >= 8 && wy <= height - 8;
+    if (!mini || inView) {
+      const d = mini ? 4.2 : 5.8;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#c8402e';
+      ctx.strokeStyle = '#fffdf8';
+      ctx.lineWidth = mini ? 1.4 : 2.0;
+      ctx.fillRect(-d, -d, d * 2, d * 2);
+      ctx.strokeRect(-d, -d, d * 2, d * 2);
+      ctx.restore();
+    } else if (mini) {
+      // Edge-clamped directional indicator when waypoint lies outside the minimap frame
+      const m = 11;
+      const cx = width / 2;
+      const cy = height / 2;
+      const ang = Math.atan2(wy - cy, wx - cx);
+      const tx = Math.abs(Math.cos(ang)) > 1e-4 ? ((width / 2 - m) / Math.abs(Math.cos(ang))) : 1e6;
+      const ty = Math.abs(Math.sin(ang)) > 1e-4 ? ((height / 2 - m) / Math.abs(Math.sin(ang))) : 1e6;
+      const k = Math.min(tx, ty);
+      const ex = cx + Math.cos(ang) * k;
+      const ey = cy + Math.sin(ang) * k;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(6.5, 0);
+      ctx.lineTo(-4.5, -4.5);
+      ctx.lineTo(-2.5, 0);
+      ctx.lineTo(-4.5, 4.5);
+      ctx.closePath();
+      ctx.fillStyle = '#c8402e';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#fffdf8';
+      ctx.stroke();
+      ctx.restore();
+    }
     if (!mini && o.waypoint.name) {
       ctx.font = '700 11px -apple-system, "PingFang SC", sans-serif';
       const text = `带路 · ${o.waypoint.name}`;
       const w = Math.ceil(ctx.measureText(text).width) + 16;
       const x = Math.max(6, Math.min(width - w - 6, wx - w / 2));
-      const y = Math.max(6, wy - 34);
+      const y = Math.max(6, wy - 36);
       roundRect(ctx, x, y, w, 21, 7);
       ctx.fillStyle = '#c8402e';
       ctx.fill();
@@ -404,87 +1034,121 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
     }
   }
 
-  // ---- player ----
+  // ---- player with directional FOV viewing cone ----
   if (o.player) {
     const px = tf.sx(o.player.x);
     const py = tf.sy(o.player.z);
-    const big = mini ? 7 : 11;
-    ctx.beginPath();
-    ctx.arc(px, py, big * 2.1, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(242, 193, 78, .24)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(px, py, big * 1.45, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(242, 193, 78, .7)';
-    ctx.lineWidth = mini ? 1 : 1.4;
-    ctx.stroke();
+    const big = mini ? 7.2 : 11;
+    const heading = Math.PI - o.player.yaw;
+
+    // Soft translucent view cone showing where the player is facing
+    const coneLen = mini ? 24 : 42;
+    const coneHalf = Math.PI * 0.16;
     ctx.save();
     ctx.translate(px, py);
-    ctx.rotate(Math.PI - o.player.yaw);
+    ctx.rotate(heading);
+    const cg = ctx.createRadialGradient(0, 0, 2, 0, 0, coneLen);
+    cg.addColorStop(0, 'rgba(242, 193, 78, 0.36)');
+    cg.addColorStop(1, 'rgba(242, 193, 78, 0.0)');
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, coneLen, -Math.PI / 2 - coneHalf, -Math.PI / 2 + coneHalf);
+    ctx.closePath();
+    ctx.fillStyle = cg;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(px, py, big * 1.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(242, 193, 78, .18)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, big * 1.38, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(242, 193, 78, .75)';
+    ctx.lineWidth = mini ? 1.1 : 1.5;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(heading);
     ctx.beginPath();
     ctx.moveTo(0, -big);
-    ctx.lineTo(big * 0.68, big * 0.72);
-    ctx.lineTo(0, big * 0.36);
-    ctx.lineTo(-big * 0.68, big * 0.72);
+    ctx.lineTo(big * 0.7, big * 0.72);
+    ctx.lineTo(0, big * 0.34);
+    ctx.lineTo(-big * 0.7, big * 0.72);
     ctx.closePath();
     ctx.fillStyle = '#16181c';
     ctx.fill();
     ctx.strokeStyle = '#f2c14e';
-    ctx.lineWidth = mini ? 1.2 : 1.6;
+    ctx.lineWidth = mini ? 1.3 : 1.7;
     ctx.stroke();
     ctx.restore();
   }
 
-  // ---- chrome: north arrow, scale bar, attribution ----
+  // ---- chrome: north compass, properly sized scale bar, attribution ----
   if (!mini) {
-    // north
+    // north rose
     const nx = width - 26;
     const ny = 26;
+    ctx.save();
+    ctx.shadowColor = 'rgba(22, 24, 28, .12)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1;
     ctx.beginPath();
-    ctx.arc(nx, ny, 15, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 253, 248, .9)';
+    ctx.arc(nx, ny, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 253, 248, .94)';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(22, 24, 28, .14)';
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(22, 24, 28, .16)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(nx, ny - 9);
-    ctx.lineTo(nx + 4, ny + 1);
+    ctx.moveTo(nx, ny - 10);
+    ctx.lineTo(nx + 4.2, ny + 1.5);
     ctx.lineTo(nx, ny - 1.5);
-    ctx.lineTo(nx - 4, ny + 1);
+    ctx.lineTo(nx - 4.2, ny + 1.5);
     ctx.closePath();
     ctx.fillStyle = '#c8402e';
     ctx.fill();
     ctx.fillStyle = '#16181c';
-    ctx.font = '700 8px ui-monospace, Menlo, monospace';
+    ctx.font = '700 8.5px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('N', nx, ny + 7);
+    ctx.fillText('N', nx, ny + 7.5);
 
-    // scale bar
+    // scale bar (pill width includes the measured label so text never overflows)
     const targetPx = Math.min(120, Math.max(64, width * 0.14));
     const meters = [100, 200, 250, 500, 1000, 2000, 2500].find((m) => m * tf.scale >= targetPx * 0.75) ?? 2000;
     const barPx = meters * tf.scale;
+    const label = meters >= 1000 ? `${meters / 1000} km` : `${meters} m`;
+    ctx.font = '700 9.5px ui-monospace, Menlo, monospace';
+    const labelW = Math.ceil(ctx.measureText(label).width);
     const bx = 16;
     const by = height - 18;
-    ctx.fillStyle = 'rgba(255, 253, 248, .8)';
-    roundRect(ctx, bx - 7, by - 17, barPx + 14, 26, 7);
+    const pillW = barPx + 10 + labelW + 14;
+    ctx.save();
+    ctx.shadowColor = 'rgba(22, 24, 28, .1)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1;
+    roundRect(ctx, bx - 7, by - 16, pillW, 24, 7);
+    ctx.fillStyle = 'rgba(255, 253, 248, .9)';
     ctx.fill();
+    ctx.restore();
+    roundRect(ctx, bx - 7, by - 16, pillW, 24, 7);
     ctx.strokeStyle = 'rgba(22, 24, 28, .14)';
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.strokeStyle = '#252a31';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(bx, by - 8); ctx.lineTo(bx, by);
     ctx.lineTo(bx + barPx, by); ctx.lineTo(bx + barPx, by - 8);
     ctx.moveTo(bx, by - 4); ctx.lineTo(bx + barPx, by - 4);
     ctx.stroke();
     ctx.fillStyle = '#252a31';
-    ctx.font = '700 9.5px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(meters >= 1000 ? `${meters / 1000} km` : `${meters} m`, bx + barPx + 10, by - 4);
+    ctx.fillText(label, bx + barPx + 9, by - 4);
 
     // attribution
     ctx.fillStyle = 'rgba(98, 95, 86, .72)';
