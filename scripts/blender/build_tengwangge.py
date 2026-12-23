@@ -1320,6 +1320,23 @@ def shop_module(w: float, d: float, variant: int = 0) -> None:
     lantern(bw / 2 - 1.1, base_y + 3.95, bd / 2 + 0.55, 0.3)
     if variant % 3 == 0:
         plaque_at(0.0, base_y + 4.38, bd / 2 + 0.42, min(2.4, bw * 0.42), 0.62, 2 + variant % 2, sides=(1,))
+    if variant % 5 in (0, 2):
+        aw = bw * 0.58
+        amat = MAT_CAIHUA_BLUE if variant % 5 == 2 else MAT_BALCONY
+        sloped_quad(amat, (-aw / 2, base_y + 2.6, bd / 2 + 0.42), (aw / 2, base_y + 2.6, bd / 2 + 0.42),
+                    (aw / 2, base_y + 2.26, bd / 2 + 1.95), (-aw / 2, base_y + 2.26, bd / 2 + 1.95))
+        box(amat, aw + 0.08, 0.26, 0.06, 0.0, base_y + 2.0, bd / 2 + 1.95)
+        for ax in (-aw / 2 + 0.12, aw / 2 - 0.12):
+            cyl(MAT_WOOD_RED, 0.045, 0.05, 2.16, 5, ax, base_y, bd / 2 + 1.88)
+        box(MAT_CAIHUA_BLUE, aw + 0.1, 0.1, 0.12, 0.0, base_y + 2.5, bd / 2 + 0.5)
+    else:
+        bx = bw / 2 - 0.9
+        bz = bd / 2 + 1.08
+        cyl(MAT_INK, 0.045, 0.055, 2.12, 5, bx, base_y + 3.18, bz)
+        box(MAT_INK, 0.9, 0.06, 0.06, bx - 0.42, base_y + 5.24, bz)
+        box(MAT_CAIHUA_BLUE, 0.68, 1.72, 0.07, bx - 0.68, base_y + 3.42, bz)
+        box(MAT_GOLD, 0.68, 0.12, 0.09, bx - 0.68, base_y + 5.08, bz)
+        box(MAT_GOLD, 0.68, 0.1, 0.09, bx - 0.68, base_y + 3.36, bz)
 
 
 def garden_hall(w: float, d: float, wall_h: float = 6.8, roof_h: float = 2.5, storeys: int = 1, glyphs: int = 0) -> None:
@@ -1454,6 +1471,22 @@ def garden_tree(x: float, z: float, scale: float = 1.0) -> None:
     sphere(MAT_TREE_LIGHT, 1.0 * scale, x - 0.62 * scale, 4.3 * scale, z + 0.34 * scale, 0, 1.0, 0.8, 1.0)
 
 
+def weeping_willow(x: float, z: float, scale: float = 1.0) -> None:
+    """Water-side willow: stone ring, leaning trunk, canopy and drooping strands."""
+    cyl(MAT_STONE_TRIM, 1.25, 1.4, 0.22, 8, x, 0.0, z)
+    cyl(MAT_PAVE_DARK, 0.98, 0.98, 0.07, 8, x, 0.2, z)
+    cyl(MAT_WOOD_RED, 0.2 * scale, 0.3 * scale, 3.4 * scale, 6, x, 0.24, z)
+    sphere(MAT_TREE, 2.0 * scale, x, 5.1 * scale, z, 1, 1.0, 0.72, 1.0)
+    sphere(MAT_TREE_LIGHT, 1.35 * scale, x - 0.8 * scale, 5.5 * scale, z + 0.4 * scale, 1, 1.0, 0.7, 1.0)
+    sphere(MAT_TREE_LIGHT, 1.2 * scale, x + 0.85 * scale, 5.4 * scale, z - 0.35 * scale, 1, 1.0, 0.7, 1.0)
+    for i in range(9):
+        a = i * math.pi * 2.0 / 9.0 + 0.25
+        hh = (3.0 - 0.32 * (i % 3)) * scale
+        p0 = (x + math.cos(a) * 1.35 * scale, 4.3 * scale, z + math.sin(a) * 1.35 * scale)
+        p1 = (x + math.cos(a) * 1.95 * scale, 4.3 * scale - hh, z + math.sin(a) * 1.95 * scale)
+        beam(MAT_TREE_LIGHT if i % 2 == 0 else MAT_TREE, p0, p1, 0.075, 4)
+
+
 def jiuqu_bridge(pts: list[tuple[float, float]]) -> None:
     for i in range(len(pts) - 1):
         x0, z0 = pts[i]
@@ -1524,8 +1557,49 @@ LAKE_RINGS = [
 ]
 
 
+def _fr(seed: float) -> float:
+    v = math.sin(seed * 12.9898 + 78.233) * 43758.5453
+    return v - math.floor(v)
+
+
+def reed_clump(x: float, z: float, n: int = 6, h: float = 1.5, spread: float = 0.55, seed: float = 0.0) -> None:
+    for k in range(n):
+        a = _fr(seed + k * 1.7) * math.pi * 2.0
+        rr = _fr(seed + k * 2.3 + 0.5) * spread
+        hh = h * (0.75 + 0.45 * _fr(seed + k * 3.1 + 0.2))
+        cyl(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, 0.02, 0.07, hh, 4, x + math.cos(a) * rr, 0.0, z + math.sin(a) * rr)
+
+
+def lotus_cluster(x: float, z: float, radius: float = 2.4, count: int = 8, seed: float = 0.0) -> None:
+    for k in range(count):
+        a = _fr(seed + k * 1.3) * math.pi * 2.0
+        rr = math.sqrt(_fr(seed + k * 2.1 + 0.3)) * radius
+        lx, lz = x + math.cos(a) * rr, z + math.sin(a) * rr
+        pr = 0.42 + 0.34 * _fr(seed + k * 3.3)
+        cyl(MAT_TREE_LIGHT, pr, pr, 0.03, 6, lx, 0.03, lz)
+        if k % 3 == 0:
+            sphere(MAT_LANTERN, 0.16, lx + 0.12, 0.12, lz, 0, 1.0, 0.75, 1.0)
+
+
+def lake_islet(x: float, z: float, radius: float = 2.2, seed: float = 0.0, tree: bool = True) -> None:
+    cyl(MAT_STONE_DARK, radius * 0.88, radius, 0.24, 8, x, 0.0, z)
+    cyl(MAT_STONE_TRIM, radius * 0.7, radius * 0.82, 0.1, 8, x, 0.24, z)
+    for k in range(7):
+        a = k * math.pi * 2.0 / 7.0 + seed
+        rr = radius * (0.72 + 0.14 * _fr(seed + k * 1.9))
+        bx, bz = x + math.cos(a) * rr, z + math.sin(a) * rr
+        br = 0.34 + 0.34 * _fr(seed + k * 2.7)
+        sphere(MAT_STONE_DARK if k % 2 == 0 else MAT_STONE_TRIM, br, bx, 0.1, bz, 0, 1.0, 0.72, 1.0)
+    reed_clump(x - radius * 0.35, z + radius * 0.25, 6, 1.5, 0.5, seed + 3.1)
+    reed_clump(x + radius * 0.3, z - radius * 0.3, 5, 1.3, 0.45, seed + 5.7)
+    if tree:
+        weeping_willow(x + 0.15, z - 0.1, 0.58)
+
+
 def lake_embankments() -> None:
     for ring in LAKE_RINGS:
+        cx_ = sum(pt[0] for pt in ring[:-1]) / (len(ring) - 1)
+        cz_ = sum(pt[1] for pt in ring[:-1]) / (len(ring) - 1)
         for i in range(len(ring) - 1):
             x0, z0 = ring[i]
             x1, z1 = ring[i + 1]
@@ -1535,8 +1609,40 @@ def lake_embankments() -> None:
                 continue
             yaw = math.atan2(-dz / ln, dx / ln)
             mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
-            box(MAT_STONE_DARK, ln + 0.2, 0.5, 0.42, mx, -0.05, mz, yaw)
-            box(MAT_STONE_LIGHT, ln + 0.2, 0.14, 0.58, mx, 0.45, mz, yaw)
+            # low natural stone kerb flush with the lawn instead of a raised trough wall
+            box(MAT_STONE_DARK, ln + 0.25, 0.34, 0.5, mx, -0.12, mz, yaw)
+            box(MAT_STONE_LIGHT, ln + 0.2, 0.1, 0.62, mx, 0.16, mz, yaw)
+            ux, uz = dx / ln, dz / ln
+            nx, nz = -uz, ux
+            if nx * (mx - cx_) + nz * (mz - cz_) < 0:
+                nx, nz = -nx, -nz
+            steps = max(1, int(ln / 2.6))
+            for k in range(steps):
+                t = (k + 0.5) / steps
+                sx_, sz_ = x0 + dx * t, z0 + dz * t
+                sd = i * 7.3 + k * 2.9 + ring[0][0] * 0.01
+                j1 = _fr(sd + 0.7)
+                j2 = _fr(sd + 1.9)
+                if k % 2 == 0:
+                    for m in range(2):
+                        rr = 0.34 + 0.36 * _fr(sd + m * 1.7 + 2.0)
+                        off = 0.25 + 0.35 * j1 + m * 0.45
+                        sphere(MAT_STONE_DARK if m % 2 == 0 else MAT_STONE_TRIM, rr, sx_ + nx * off, 0.06 + 0.08 * j2,
+                               sz_ + nz * off + (m - 0.5) * 0.6, 0, 1.0, 0.72, 1.0)
+                else:
+                    if not any(math.hypot(sx_ - bx, sz_ - bz) < 2.6 for bx, bz in ((6.1, -77.2), (37.6, -90.5))):
+                        off = 0.45 + 0.35 * j1
+                        reed_clump(sx_ - nx * off, sz_ - nz * off, 6 if j2 > 0.4 else 5, 1.15 + 0.55 * j1, 0.5, sd)
+    # lotus beds in the calm bays, rock islets and a small reed islet
+    for lx, lz, lr, cnt, sd in [
+        (12.0, -85.0, 2.2, 8, 1.0), (34.0, -91.0, 2.0, 7, 2.0), (46.0, -71.0, 1.9, 7, 3.0), (56.0, -87.0, 1.7, 6, 4.0),
+        (34.0, -38.0, 2.0, 7, 5.0), (40.0, -20.0, 2.0, 7, 6.0), (44.0, -40.0, 1.8, 6, 7.0), (56.0, -32.0, 1.7, 6, 8.0),
+        (2.0, 44.0, 1.8, 6, 9.0), (14.0, 52.0, 2.0, 7, 10.0), (24.0, 50.0, 2.0, 7, 11.0), (32.0, 50.0, 1.6, 6, 12.0),
+    ]:
+        lotus_cluster(lx, lz, lr, cnt, sd)
+    lake_islet(20.0, -100.0, 2.3, 1.0, tree=True)
+    lake_islet(44.0, -48.0, 2.0, 2.0, tree=True)
+    lake_islet(30.0, 58.0, 1.35, 3.0, tree=False)
 
 
 def stone_bench(x: float, z: float, yaw: float = 0.0) -> None:
@@ -1710,11 +1816,26 @@ def garden_extras() -> None:
     cyl(MAT_STONE_LIGHT, 0.78, 0.78, 0.05, 12, 36.5, 0.085, -144.8)
 
 
+RIVER_EDGE = [(-10.6, -115.0), (-14.9, -100.0), (-20.6, -80.0), (-26.3, -60.0), (-32.0, -40.0),
+              (-38.4, -17.4), (-45.2, 18.1), (-49.1, 65.9), (-55.0, 100.4), (-59.2, 103.0)]
+RIVER_GAPS = [(-33.9, -26.1), (25.1, 32.9), (66.3, 73.7), (-53.7, -50.3), (46.3, 49.7)]
+
+
+def river_edge_x(z: float) -> float:
+    pts = RIVER_EDGE
+    if z <= pts[0][1]:
+        return pts[0][0]
+    for i in range(len(pts) - 1):
+        x0, z0 = pts[i]
+        x1, z1 = pts[i + 1]
+        if z0 <= z <= z1:
+            return x0 + (x1 - x0) * (z - z0) / (z1 - z0)
+    return pts[-1][0]
+
+
 def riverfront() -> None:
-    # river edge approximated from OSM river polygon; promenade hugs the bank (never into water)
-    edge = [(-7.0, -115.0), (-15.0, -90.0), (-21.0, -65.0), (-29.0, -35.0), (-38.0, 0.0),
-            (-43.0, 25.0), (-46.0, 45.0), (-47.0, 60.0), (-44.0, 78.0)]
-    prom = [(x + 3.8, z) for x, z in edge]
+    # quay wall on the real OSM river bank; promenade, trees and lamps sit on the land side
+    edge = RIVER_EDGE
     for i in range(len(edge) - 1):
         x0, z0 = edge[i]
         x1, z1 = edge[i + 1]
@@ -1724,22 +1845,292 @@ def riverfront() -> None:
         px, pz = -uz, ux
         mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
         yaw = math.atan2(-uz, ux)
-        # retaining wall at the water edge + paved promenade strip
-        box(MAT_STONE_DARK, ln + 0.6, 1.1, 1.1, mx, -0.4, mz, yaw)
-        box(MAT_PAVE, ln + 0.5, 0.28, 4.8, mx + px * 3.4, 0.0, mz + pz * 3.4, yaw)
-        box(MAT_STONE_TRIM, ln + 0.4, 0.24, 0.7, mx + px * 5.75, 0.0, mz + pz * 5.75, yaw)
-        # stone balustrade along the water side
-        n = max(2, int(round(ln / 3.2)))
+        # quay wall at the waterline, edge cap and paved promenade on the land side
+        box(MAT_STONE_DARK, ln + 0.6, 0.72, 1.0, mx, -0.44, mz, yaw)
+        box(MAT_STONE_TRIM, ln + 0.5, 0.14, 0.36, mx + px * 0.25, 0.28, mz + pz * 0.25, yaw)
+        box(MAT_PAVE, ln + 0.5, 0.28, 4.8, mx - px * 3.0, 0.0, mz - pz * 3.0, yaw)
+        box(MAT_STONE_TRIM, ln + 0.4, 0.24, 0.7, mx - px * 5.75, 0.0, mz - pz * 5.75, yaw)
+        # stone balustrade along the water edge, split around deck, pier and landing openings
+        spans = [(0.0, 1.0)]
+        if abs(dz) > 1e-6:
+            for g0, g1 in RIVER_GAPS:
+                nxt = []
+                for a, b in spans:
+                    za, zb = z0 + dz * a, z0 + dz * b
+                    lo, hi = min(za, zb), max(za, zb)
+                    if g1 <= lo or g0 >= hi:
+                        nxt.append((a, b))
+                        continue
+                    if g0 > lo:
+                        nxt.append((a, max(0.0, min(1.0, (g0 - za) / dz))))
+                    if g1 < hi:
+                        nxt.append((min(1.0, max(0.0, (g1 - za) / dz)), b))
+                spans = [(a, b) for a, b in nxt if b - a > 0.02]
+        for a, b in spans:
+            sa, sb = a * ln, b * ln
+            sl = sb - sa
+            smx = mx + ux * ((sa + sb) / 2.0 - ln / 2.0)
+            smz = mz + uz * ((sa + sb) / 2.0 - ln / 2.0)
+            off = -0.35
+            box(MAT_WHITE, sl + 0.1, 0.15, 0.22, smx + px * off, 1.14, smz + pz * off, yaw)
+            box(MAT_WHITE, sl + 0.1, 0.11, 0.16, smx + px * off, 0.72, smz + pz * off, yaw)
+            n = max(1, int(round(sl / 3.2)))
+            for k in range(n + 1):
+                t = k / n
+                bx = x0 + dx * (a + (b - a) * t) + px * off
+                bz = z0 + dz * (a + (b - a) * t) + pz * off
+                box(MAT_WHITE, 0.28, 1.05, 0.28, bx, 0.30, bz, yaw)
+                box(MAT_STONE_LIGHT, 0.38, 0.12, 0.38, bx, 1.35, bz, yaw)
+    # promenade lanterns, willows, benches, poem steles and waterside rockeries
+    for z in (-106.0, -84.0, -52.0, -22.0, 12.0, 40.0, 56.0, 88.0, 98.0):
+        lantern_post(river_edge_x(z) + 5.0, z, 3.6, r=0.32)
+    for z in (-82.0, -69.0, -56.0, -43.0, 24.0, 38.0, 88.0, 99.0):
+        weeping_willow(river_edge_x(z) + 9.4, z, 0.92 + 0.08 * ((int(abs(z)) // 7) % 2))
+    for z in (-78.0, -55.0, -24.0, 18.0, 42.0, 92.0):
+        stone_bench(river_edge_x(z) + 3.2, z, -math.pi / 2)
+    for z in (-96.0, 47.0):
+        garden_stele(river_edge_x(z) + 8.0, z, FRONT_YAW)
+    for rz in (-78.0, 14.0, 50.0, 94.0):
+        rx = river_edge_x(rz) - 0.15
+        for k in range(3):
+            rr = 0.8 - k * 0.18
+            sphere(MAT_STONE_DARK if k % 2 == 0 else MAT_STONE_TRIM, rr * 0.62, rx - 0.45 - k * 0.5, rr * 0.42, rz + (k % 2) * 0.55, 0, 1.0, 1.15, 1.0)
+    # shoreline riprap and reeds at the waterline, skipping decks, pier and landings
+    z = -112.0
+    k = 0
+    while z < 101.0:
+        if not any(g0 - 1.6 <= z <= g1 + 1.6 for g0, g1 in RIVER_GAPS):
+            ex = river_edge_x(z)
+            j1 = _fr(k * 1.37 + 2.1)
+            j2 = _fr(k * 2.19 + 0.7)
+            if k % 2 == 0:
+                for m in range(3):
+                    rr = 0.42 + 0.36 * _fr(k * 3.1 + m * 1.7)
+                    sphere(MAT_STONE_DARK if m % 2 == 0 else MAT_STONE_TRIM, rr, ex - 0.55 - m * 0.5 + j2 * 0.2,
+                           0.08 + 0.08 * _fr(k + m), z + (m - 1) * 0.75 + j1 * 0.4, 0, 1.0, 0.72, 1.0)
+            else:
+                reed_clump(ex - 0.55 - 0.35 * j1, z + (j2 - 0.5) * 1.2, 6, 1.35 + 0.5 * j1, 0.55, k * 0.77)
+        z += 3.6
+        k += 1
+    # two stone landings stepping down to the water
+    for zc in (-52.0, 48.0):
+        ex = river_edge_x(zc)
+        box(MAT_STONE_LIGHT, 1.3, 0.36, 3.0, ex + 0.05, -0.08, zc)
+        box(MAT_PAVE, 1.0, 0.1, 2.6, ex + 0.05, 0.28, zc)
+        box(MAT_STONE_LIGHT, 1.8, 0.24, 3.0, ex - 1.25, -0.12, zc)
+        box(MAT_STONE_TRIM, 0.5, 0.2, 3.0, ex - 2.35, -0.16, zc)
+        for side in (-1, 1):
+            box(MAT_STONE_DARK, 2.6, 0.62, 0.34, ex - 0.9, -0.2, zc + side * 1.55)
+
+
+def riverside_decks() -> None:
+    """Two timber viewing platforms projecting over the river from the promenade."""
+    for zc, depth in [(-30.0, 6.6), (29.0, 6.8)]:
+        ex = river_edge_x(zc)
+        x_outer = ex - depth
+        x_inner = ex + 0.55
+        cx = (x_inner + x_outer) / 2.0
+        ln = x_inner - x_outer
+        wdt = 7.6
+        box(MAT_WOOD_RED, ln, 0.2, wdt, cx, 0.1, zc)
+        for k in range(1, 5):
+            box(MAT_COLUMN, 0.08, 0.22, wdt - 0.2, x_outer + ln * k / 5.0, 0.09, zc)
+        box(MAT_STONE_DARK, 0.34, 0.44, wdt + 0.2, x_outer, 0.05, zc)
+        for px_ in (x_outer + 0.35, x_outer + ln * 0.5):
+            for pz_ in (zc - wdt / 2 + 0.35, zc, zc + wdt / 2 - 0.35):
+                cyl(MAT_WOOD_RED, 0.14, 0.17, 0.62, 6, px_, -0.4, pz_)
+        for side in (-1, 1):
+            rz = zc + side * (wdt / 2 - 0.08)
+            box(MAT_WOOD_RED, ln, 0.12, 0.14, cx, 1.06, rz)
+            box(MAT_COLUMN, ln, 0.1, 0.12, cx, 0.64, rz)
+            for k in range(5):
+                box(MAT_COLUMN, 0.13, 0.96, 0.13, x_outer + 0.15 + (ln - 0.3) * k / 4.0, 0.28, rz)
+        box(MAT_WOOD_RED, 0.14, 0.12, wdt, x_outer + 0.08, 1.06, zc)
+        box(MAT_COLUMN, 0.12, 0.1, wdt, x_outer + 0.08, 0.64, zc)
+        for pz_ in (zc - wdt / 2 + 0.12, zc, zc + wdt / 2 - 0.12):
+            box(MAT_COLUMN, 0.13, 0.96, 0.13, x_outer + 0.08, 0.28, pz_)
+        for side in (-1, 1):
+            lx_, lz_ = x_outer + 0.55, zc + side * (wdt / 2 - 0.6)
+            cyl(MAT_INK, 0.05, 0.06, 1.55, 6, lx_, 0.16, lz_)
+            sphere(MAT_LAMP_GLOW, 0.2, lx_, 1.85, lz_, 1)
+        stone_bench(cx + 1.7, zc, -math.pi / 2)
+        stone_table_set(cx - 1.3, zc)
+
+
+def riverside_dock() -> None:
+    """Tengwangge pier: timber fishing deck, dock gateway, ticket pavilion and boarding pier."""
+    # waterside timber deck around the night-fishing platform
+    ex_mid = river_edge_x(72.0)
+    z0, z1 = 61.0, 83.0
+    bx0, bx1 = ex_mid + 0.95, ex_mid + 5.3
+    bmid = (bx0 + bx1) / 2.0
+    box(MAT_WOOD_RED, bx1 - bx0, 0.17, z1 - z0, bmid, 0.13, (z0 + z1) / 2.0)
+    for k in range(int((z1 - z0) / 2.2) + 1):
+        box(MAT_COLUMN, bx1 - bx0, 0.05, 0.1, bmid, 0.30, z0 + k * 2.2)
+
+    # dock gateway: 滕王阁码头, plaque faces the plaza (east)
+    gate_x = ex_mid + 5.0
+    for gz in (65.6, 74.4):
+        column(gate_x, 0.0, gz, 6.2, 0.42)
+        col_circle(gate_x, gz, 0.5, 6.4)
+    box(MAT_COLUMN, 0.44, 0.52, 8.8, gate_x, 5.78, 70.0)
+    box(MAT_FRIEZE, 0.38, 0.34, 9.3, gate_x, 6.34, 70.0)
+    box(MAT_CAIHUA_BLUE, 0.46, 0.16, 9.3, gate_x, 6.67, 70.0)
+    box(MAT_GOLD, 0.52, 0.12, 9.6, gate_x, 6.84, 70.0)
+    gear_roof(2.9, 10.2, 1.25, gate_x, 6.96, 70.0, yaw=0.0, gable=GABLE_INSET,
+              lift=0.55, curve=1.22, rib_front=3, rib_side=5, ornaments=False, finials=False)
+    plaque_at(gate_x + 0.34, 4.5, 70.0, 4.4, 1.1, 5, yaw=FRONT_YAW, sides=(1,))
+    for gz in (68.2, 71.8):
+        lantern(gate_x - 0.2, 5.0, gz, 0.34)
+
+    # boarding pier from the quay to the landing dock
+    px0, px1 = ex_mid + 0.55, -54.0
+    pcx = (px0 + px1) / 2.0
+    pln = px0 - px1
+    pier_w = 7.0
+    box(MAT_WOOD_RED, pln, 0.16, pier_w, pcx, 0.14, 70.0)
+    for k in range(1, 5):
+        box(MAT_COLUMN, 0.1, 0.18, pier_w - 0.1, px1 + pln * k / 5.0, 0.135, 70.0)
+    for px_ in (px0 - 0.05, pcx, px1 + 0.3):
+        for pz_ in (70.0 - pier_w / 2.0 + 0.15, 70.0 + pier_w / 2.0 - 0.15):
+            cyl(MAT_WOOD_RED, 0.14, 0.17, 0.66, 6, px_, -0.4, pz_)
+            box(MAT_COLUMN, 0.14, 0.92, 0.14, px_, 0.30, pz_)
+            sphere(MAT_GOLD, 0.1, px_, 1.32, pz_, 0)
+    for pz_ in (70.0 - pier_w / 2.0 + 0.15, 70.0 + pier_w / 2.0 - 0.15):
+        box(MAT_WOOD_RED, pln, 0.12, 0.14, pcx, 1.18, pz_)
+        box(MAT_COLUMN, pln, 0.1, 0.12, pcx, 0.74, pz_)
+    for px_, pz_ in ((pcx - 1.1, 66.85), (pcx + 1.1, 73.15)):
+        cyl(MAT_INK, 0.045, 0.055, 1.75, 6, px_, 0.30, pz_)
+        sphere(MAT_LAMP_GLOW, 0.17, px_, 2.15, pz_, 1)
+
+    # ticket pavilion on the promenade side
+    def kiosk_local() -> None:
+        box(MAT_STONE_TRIM, 4.6, 0.3, 3.8, 0.0, 0.0, 0.0)
+        box(MAT_STONE_LIGHT, 4.2, 0.18, 3.4, 0.0, 0.3, 0.0)
+        box(MAT_WALL, 3.2, 1.2, 2.6, 0.0, 0.48, -0.25)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                column(sx * 1.75, 0.48, sz * 1.35, 3.15, 0.26)
+        box(MAT_WOOD_RED, 2.8, 0.18, 0.62, 0.0, 1.62, 1.2)
+        box(MAT_WOOD_RED, 2.8, 0.16, 0.56, 0.0, 0.5, 1.25)
+        box(MAT_GLASS_WARM, 2.2, 0.9, 0.1, 0.0, 1.85, 1.25)
+        box(MAT_COLUMN, 3.8, 0.4, 0.42, 0.0, 3.6, 1.35)
+        box(MAT_FRIEZE, 3.6, 0.26, 0.3, 0.0, 4.0, 1.28)
+        gear_roof(5.4, 4.8, 1.55, 0.0, 4.26, 0.0, yaw=0.0, gable=GABLE_INSET,
+                  lift=0.7, curve=1.24, rib_front=5, rib_side=4, ornaments=False, finials=False)
+        plaque_at(0.0, 3.02, 1.52, 2.7, 0.8, 3, sides=(1,))
+        sphere(MAT_LAMP_GLOW, 0.18, 0.0, 3.55, 1.72, 1)
+    kiosk_x = ex_mid + 11.5
+    place_local(kiosk_local, kiosk_x, 55.2, yaw=FRONT_YAW)
+    col_box(kiosk_x, 55.2, 4.7, 3.9, 5.2, FRONT_YAW)
+
+
+def ship_rails(cx: float, cz: float, w: float, d: float, y: float, h: float = 0.9) -> None:
+    for side in (-1, 1):
+        box(MAT_WHITE, w, 0.1, 0.14, cx, y + h - 0.1, cz + side * (d / 2.0 - 0.07))
+        box(MAT_WHITE, 0.14, 0.1, d, cx + side * (w / 2.0 - 0.07), y + h - 0.1, cz)
+        box(MAT_BALCONY, w, 0.08, 0.1, cx, y + h * 0.55, cz + side * (d / 2.0 - 0.07))
+        box(MAT_BALCONY, 0.1, 0.08, d, cx + side * (w / 2.0 - 0.07), y + h * 0.55, cz)
+        n = max(2, int(round(w / 2.2)))
         for k in range(n + 1):
-            t = k / n
-            bx, bz = x0 + dx * t + px * 0.45, z0 + dz * t + pz * 0.45
-            box(MAT_WHITE, 0.28, 1.05, 0.28, bx, 0.30, bz, yaw)
-            box(MAT_STONE_LIGHT, 0.38, 0.12, 0.38, bx, 1.35, bz, yaw)
-        box(MAT_WHITE, ln + 0.1, 0.15, 0.22, mx + px * 0.45, 1.14, mz + pz * 0.45, yaw)
-        box(MAT_WHITE, ln + 0.1, 0.11, 0.16, mx + px * 0.45, 0.72, mz + pz * 0.45, yaw)
-    for k in (2, 4, 6):
-        x, z = prom[k]
-        lantern_post(x + 1.3, z, 3.6, r=0.32)
+            box(MAT_WHITE, 0.1, h, 0.1, cx - w / 2.0 + w * k / n, y, cz + side * (d / 2.0 - 0.07))
+        m = max(2, int(round(d / 2.2)))
+        for k in range(m + 1):
+            box(MAT_WHITE, 0.1, h, 0.1, cx + side * (w / 2.0 - 0.07), y, cz - d / 2.0 + d * k / m)
+
+
+def river_boats() -> None:
+    """Song-style cruise ship 滕王阁号 plus two painted boats and two river skiffs."""
+    cx, cz = -62.6, 72.0
+    # hull: dark red lower hull, white upper strake, tapered bow to the south (+z)
+    box(MAT_COLUMN, 7.0, 1.2, 24.0, cx, 0.1, cz)
+    box(MAT_WHITE, 7.4, 1.25, 25.0, cx, 1.25, cz)
+    bow = [
+        (cx - 3.7, 0.2, cz + 12.5), (cx + 3.7, 0.2, cz + 12.5),
+        (cx - 3.7, 2.5, cz + 12.5), (cx + 3.7, 2.5, cz + 12.5),
+        (cx, 0.2, cz + 15.6), (cx, 2.5, cz + 15.6),
+    ]
+    add_mesh(MAT_WHITE, bow, [(0, 2, 5, 4), (1, 4, 5, 3), (0, 4, 1), (2, 3, 5)])
+    box(MAT_PAVE, 7.2, 0.14, 24.6, cx, 2.5, cz)
+    ship_rails(cx, cz, 7.2, 24.6, 2.56, 0.95)
+    # main saloon deck
+    box(MAT_BALCONY, 6.0, 2.5, 18.6, cx, 2.64, cz - 1.0)
+    for side in (-1, 1):
+        wx = cx + side * 3.03
+        for k in range(7):
+            zk = cz - 9.2 + k * 2.6
+            wm = MAT_GLASS_WARM if (k + (side > 0)) % 4 == 1 else MAT_GLASS_DARK
+            box(wm, 0.1, 1.15, 1.65, wx, 3.55, zk)
+            if k < 6:
+                box(MAT_COLUMN, 0.14, 2.5, 0.24, wx, 2.64, zk + 1.3)
+    for zf in (-1, 1):
+        box(MAT_GLASS_DARK, 2.6, 1.1, 0.12, cx, 3.55, cz - 1.0 + zf * 9.36)
+        box(MAT_COLUMN, 0.3, 2.5, 0.34, cx - 2.7, 2.64, cz - 1.0 + zf * 9.3)
+        box(MAT_COLUMN, 0.3, 2.5, 0.34, cx + 2.7, 2.64, cz - 1.0 + zf * 9.3)
+    plaque_at(cx + 3.09, 3.45, cz - 1.0, 4.2, 1.05, 4, yaw=FRONT_YAW, sides=(1,))
+    # lower pavilion roof (hip-and-gable along the keel)
+    hip_roof(8.8, 22.0, 1.45, cx, 5.2, cz - 0.3, yaw=0.0, gable=GABLE_INSET,
+             lift=0.7, curve=1.22, rib_front=9, rib_side=4, ornaments=False, finials=False)
+    for side in (-1, 1):
+        for zk in (cz - 9.8, cz - 4.2, cz + 1.4, cz + 7.0):
+            lantern(cx + side * 4.15, 4.72, zk, 0.32)
+    # upper saloon deck
+    box(MAT_BALCONY, 5.6, 0.85, 15.0, cx, 5.85, cz - 0.4)
+    box(MAT_BALCONY, 5.4, 2.4, 13.6, cx, 6.7, cz - 0.4)
+    for side in (-1, 1):
+        wx = cx + side * 2.73
+        for k in range(5):
+            zk = cz - 5.6 + k * 2.4
+            wm = MAT_GLASS_WARM if (k + side) % 3 == 0 else MAT_GLASS_DARK
+            box(wm, 0.1, 1.05, 1.5, wx, 7.55, zk)
+            if k < 4:
+                box(MAT_COLUMN, 0.13, 2.4, 0.22, wx, 6.7, zk + 1.2)
+    hip_roof(7.6, 16.8, 1.55, cx, 9.1, cz - 0.4, yaw=0.0, gable=GABLE_INSET,
+             lift=0.65, curve=1.22, rib_front=6, rib_side=4, ornaments=False, finials=False)
+    # crown pavilion
+    box(MAT_BALCONY, 3.8, 0.9, 4.6, cx, 9.8, cz - 0.4)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            column(cx + sx * 1.5, 10.7, cz - 0.4 + sz * 2.0, 2.0, 0.2)
+    hip_roof(4.9, 6.4, 1.15, cx, 12.7, cz - 0.4, yaw=0.0, gable=GABLE_INSET,
+             lift=0.5, curve=1.22, rib_front=4, rib_side=4, ornaments=False, finials=False)
+    cyl(MAT_RIDGE, 0.1, 0.22, 0.8, 6, cx, 13.85, cz - 0.4)
+    sphere(MAT_GOLD, 0.24, cx, 14.8, cz - 0.4, 1)
+    # bow flag and mast, stern lantern
+    cyl(MAT_INK, 0.06, 0.08, 3.6, 6, cx, 2.6, cz + 10.6)
+    box(MAT_FLAG, 0.9, 0.55, 0.05, cx + 0.45, 5.5, cz + 10.6)
+    sphere(MAT_GOLD, 0.12, cx, 6.32, cz + 10.6, 0)
+
+    def painted_boat_local() -> None:
+        box(MAT_COLUMN, 3.2, 0.8, 9.4, 0.0, 0.15, 0.0)
+        box(MAT_WHITE, 3.4, 0.42, 9.8, 0.0, 0.95, 0.0)
+        for sx in (-1, 1):
+            for k in range(4):
+                box(MAT_COLUMN, 0.12, 2.0, 0.12, sx * 1.25, 1.37, -3.6 + k * 2.4)
+            box(MAT_GLASS_WARM if sx > 0 else MAT_GLASS_DARK, 0.08, 1.05, 4.4, sx * 1.32, 1.5, 0.0)
+        box(MAT_WOOD_RED, 2.6, 0.16, 6.4, 0.0, 3.37, 0.0)
+        box(MAT_FRIEZE, 2.9, 0.22, 7.0, 0.0, 3.53, 0.0)
+        hip_roof(3.9, 7.8, 1.15, 0.0, 3.75, 0.0, yaw=0.0, gable=GABLE_INSET,
+                 lift=0.5, curve=1.22, rib_front=4, rib_side=4, ornaments=False, finials=False)
+        sphere(MAT_GOLD, 0.18, 0.0, 5.05, 0.0, 1)
+        for sx in (-1, 1):
+            for lz in (-2.8, 2.8):
+                lantern(sx * 1.55, 3.15, lz, 0.3)
+    place_local(painted_boat_local, -56.0, 32.0, yaw=0.0)
+    place_local(painted_boat_local, -63.2, 103.0, yaw=0.0)
+
+    def skiff_local() -> None:
+        box(MAT_WOOD_RED, 1.7, 0.55, 4.6, 0.0, 0.1, 0.0)
+        box(MAT_BALCONY, 1.9, 0.18, 4.8, 0.0, 0.62, 0.0)
+        for px_ in (-0.65, 0.65):
+            for pz_ in (-0.9, 0.5):
+                cyl(MAT_WOOD_RED, 0.05, 0.055, 1.25, 5, px_, 0.8, pz_)
+        box(MAT_ROOF_DARK, 1.7, 0.12, 1.9, 0.0, 2.0, -0.2)
+        box(MAT_ROOF_DARK, 1.9, 0.1, 0.25, 0.0, 2.06, -0.2)
+        lantern(0.72, 1.28, 1.35, 0.18)
+        cyl(MAT_INK, 0.04, 0.05, 1.3, 5, -0.6, 0.8, 1.3)
+    place_local(skiff_local, -50.0, -55.0, yaw=0.35)
+    place_local(skiff_local, -66.0, 12.0, yaw=-0.2)
 
 
 def south_gate_pair() -> None:
@@ -1837,6 +2228,10 @@ def north_garden() -> None:
         (98.0, -355.0, 0.86), (46.0, -408.0, 0.9), (100.0, -420.0, 0.86), (30.0, -440.0, 0.9),
     ]:
         garden_tree(tx, tz, sc)
+    for tx, tz, sc in [(7.5, -78.0, 0.95), (66.0, -72.0, 0.9), (70.0, -85.0, 0.88), (67.0, -118.0, 0.88),
+                       (66.0, -30.0, 0.92), (66.0, -6.0, 0.88), (29.0, -44.0, 0.9), (40.0, 51.5, 0.92),
+                       (-18.0, 62.0, 0.9), (18.0, 65.5, 0.9)]:
+        weeping_willow(tx, tz, sc)
     # low whitewashed wing walls framing the garden forecourts
     for wx, wz, wlen, wyaw in [
         (22.0, -119.0, 12.0, FRONT_YAW), (44.0, -134.0, 12.0, FRONT_YAW),
@@ -2125,6 +2520,9 @@ def build() -> None:
     lake_embankments()
     garden_extras()
     riverfront()
+    riverside_decks()
+    riverside_dock()
+    river_boats()
     north_garden()
 
     # ---------- finalize: one mesh per material, export GLB ----------
@@ -2168,6 +2566,16 @@ def build() -> None:
             {"id": "fb_tengwangge_jiuqu", "landmark_id": "lm_tengwangge", "width": 3.0,
              "points": [[6.1, -77.2], [11.5, -91.1], [21.7, -89.4], [21.3, -85.9], [24.0, -84.2],
                         [26.8, -85.3], [31.3, -79.8], [32.9, -82.3], [36.6, -80.5], [37.6, -90.5]]},
+            {"id": "fb_tengwangge_pier", "landmark_id": "lm_tengwangge", "width": 7.0,
+             "points": [[-49.6, 70.0], [-54.0, 70.0]]},
+            {"id": "fb_tengwangge_step_n", "landmark_id": "lm_tengwangge", "width": 2.8,
+             "points": [[-28.0, -52.0], [-31.0, -52.0]]},
+            {"id": "fb_tengwangge_step_s", "landmark_id": "lm_tengwangge", "width": 2.8,
+             "points": [[-47.1, 48.0], [-50.1, 48.0]]},
+            {"id": "fb_tengwangge_deck_n", "landmark_id": "lm_tengwangge", "width": 7.2,
+             "points": [[-29.8, -30.0], [-36.7, -30.0]]},
+            {"id": "fb_tengwangge_deck_s", "landmark_id": "lm_tengwangge", "width": 7.2,
+             "points": [[-43.1, 29.0], [-50.1, 29.0]]},
         ],
     }
     summary = {

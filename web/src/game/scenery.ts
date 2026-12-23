@@ -402,6 +402,8 @@ export function createWaterLook(): WaterLook {
         float w = sin(p.x * 0.14 + uTime * 0.55) * cos(p.y * 0.11 - uTime * 0.42);
         w += 0.5 * sin(p.x * 0.31 - p.y * 0.24 + uTime * 0.85);
         w += 0.25 * cos(p.x * 0.67 + p.y * 0.53 - uTime * 1.15);
+        w += 0.10 * sin(p.x * 1.85 + p.y * 1.15 + uTime * 2.2);
+        w += 0.07 * sin(p.x * 0.9 - p.y * 2.4 - uTime * 1.8);
         return w;
       }
 
