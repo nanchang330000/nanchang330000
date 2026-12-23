@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: 网上南昌 API
   version: 0.1.0
-  description: MVP contract for the resident API and the admin API. Source of truth for request and response shapes is 产品方案/03-数据与接口契约.md.
+  description: MVP contract for the resident API and the admin API. Source of truth for request and response shapes is docs/product/03-数据与接口契约.md.
 servers:
   - url: /
 paths:

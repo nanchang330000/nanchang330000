@@ -1,4 +1,4 @@
-// loadtest drives the scenarios from 产品方案 04 §2.3 and 可行性研究表 9b against a
+// loadtest drives the scenarios from docs/product/04-开发计划与验收.md §2.3 and 可行性研究表 9b against a
 // running gateway. Usage:
 //
 //	go run ./cmd/loadtest -scenario api   -base http://gateway:8080 -duration 60s -rate 200 -output docs/load/api.json
