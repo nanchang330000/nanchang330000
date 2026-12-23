@@ -10,23 +10,24 @@ import json
 import math
 import struct
 import sys
+from typing import NoReturn
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODELS = ROOT / "web" / "public" / "models"
 
 GATES = {
-    "max_bytes": 2_000_000,
-    "max_tris": 220_000,
+    "max_bytes": 4_000_000,
+    "max_tris": 400_000,
     "max_materials": 30,
     "min_meshes": 12,
     "min_tris": 20_000,
 }
 ENVELOPES = {
     "lm_tengwangge.glb": {
-        "width": (85.0, 115.0),
+        "width": (255.0, 285.0),
         "height": (55.0, 62.0),
-        "depth": (115.0, 145.0),
+        "depth": (590.0, 630.0),
         "min_y": (-0.5, 0.5),
     },
     "lm_shengjinta.glb": {
@@ -98,7 +99,7 @@ ENVELOPES = {
 }
 
 
-def fail(msg: str) -> None:
+def fail(msg: str) -> NoReturn:
     print(f"FAIL {msg}", file=sys.stderr)
     raise SystemExit(1)
 
@@ -149,6 +150,8 @@ def parse_glb(path: Path) -> tuple[dict, int]:
         doc = json.loads(data[20:20 + json_len].decode("utf-8"))
     except Exception as exc:  # noqa: BLE001
         fail(f"{path.name}: invalid JSON chunk: {exc}")
+    if not isinstance(doc, dict):
+        fail(f"{path.name}: JSON chunk is not an object")
     return doc, len(data)
 
 

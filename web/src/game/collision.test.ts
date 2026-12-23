@@ -114,10 +114,11 @@ describe('landmark collision contract', () => {
   it('wall penetration is blocked for every landmark solid (spot checks)', () => {
     const manifest = flatManifest();
     const t1 = landmarkColliders('lm_tengwangge', 4500, 4500);
-    const before = { x: 4500, z: 4537.5 };
+    const before = landmarkApproach('lm_tengwangge', 4500, 4500)!;
     const end = walkToCenter(4500, 4500, before, t1, manifest);
-    expect(end.z).toBeGreaterThanOrEqual(4500 + 28 + PLAYER_RADIUS);
     expect(end.penetrated).toBe(false);
+    expect(circleOverlaps(end.x, end.z, PLAYER_RADIUS, t1)).toBe(false);
+    expect(circleOverlaps(4500, 4500, PLAYER_RADIUS, t1)).toBe(true);
 
     const museum = landmarkColliders('lm_jx_museum', 4500, 4500);
     const e2 = walkToCenter(4500, 4500, { x: 4500, z: 4533.8 }, museum, manifest);

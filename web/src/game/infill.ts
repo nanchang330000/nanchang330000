@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ContentPack, Manifest } from './contentTypes';
 import type { LanduseDoc } from './landuse';
 import { landmarkApproach, landmarkColliders } from './collision';
-import { LAWNS } from './greenery';
+import { LAWNS, PARK_ZONES } from './greenery';
 import { WALKER_LOOPS } from './cityLife';
 import { type BoxCollider, distToSegment, inWater, isNearRoad, spanX, spanZ } from './worldMath';
 
@@ -214,6 +214,7 @@ export function generateInfillBuildings(
   // Keep infill clear of landmarks, POIs, approaches, lawns, walker loops and spawn.
   const avoidCircles: { x: number; z: number; r: number }[] = [];
   for (const lawn of LAWNS) avoidCircles.push({ x: lawn.x, z: lawn.z, r: Math.max(lawn.rx, lawn.rz) + 5 });
+  for (const zone of PARK_ZONES) avoidCircles.push({ x: zone.x, z: zone.z, r: Math.max(zone.rx, zone.rz) + 4 });
   for (const loop of WALKER_LOOPS) avoidCircles.push({ x: loop.cx, z: loop.cz, r: loop.r + 6 });
   if (content) {
     for (const lm of content.landmarks ?? []) {

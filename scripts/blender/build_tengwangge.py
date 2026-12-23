@@ -5,9 +5,12 @@ Run:
       --python scripts/blender/build_tengwangge.py
 
 Coordinates follow the game convention (metres, +y up, +z front) and are converted to
-Blender's Z-up frame before bmesh creation. Dimensions match the procedural model and
-content/landmark_colliders.json: two-level terrace 78 x 56 m, 9.5 m podium, 57.5 m total.
+Blender's Z-up frame before bmesh creation. Layout follows the real OSM footprint of the
+scenic area (anchor lat 28.684023, lon 115.875613; +x east, +z south, main axis 17 deg
+south of east): 56 m terrace, main tower + east plaza + 25 reconstructed street shops +
+east gate/paifang + south marble archway + north garden halls + Jiuqu bridge.
 """
+
 
 from __future__ import annotations
 
@@ -16,9 +19,9 @@ import math
 import os
 import sys
 
-import bmesh
-import bpy
-from mathutils import Matrix, Vector
+import bmesh  # pyright: ignore[reportMissingImports]
+import bpy  # pyright: ignore[reportMissingImports]
+from mathutils import Matrix, Vector  # pyright: ignore[reportMissingImports]
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "web", "public", "models", "lm_tengwangge.glb")
@@ -30,7 +33,8 @@ def srgb(hex_value: int) -> tuple[float, float, float]:
     r = ((hex_value >> 16) & 255) / 255.0
     g = ((hex_value >> 8) & 255) / 255.0
     b = (hex_value & 255) / 255.0
-    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b))
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    return (float(lin[0]), float(lin[1]), float(lin[2]))
 
 
 MATERIALS: dict[str, bpy.types.Material] = {}
@@ -622,8 +626,8 @@ def tier(
     return roof_y + roof_h
 
 
-def lantern(x: float, y: float, z: float, r: float = 0.42) -> None:
-    sphere(MAT_LANTERN, r, x, y, z, 2, 1.0, 1.1, 1.0)
+def lantern(x: float, y: float, z: float, r: float = 0.42, lod: int = 2) -> None:
+    sphere(MAT_LANTERN, r, x, y, z, lod, 1.0, 1.1, 1.0)
     for k in range(3):
         a = k * math.pi / 3.0
         beam(MAT_GOLD, (x - math.cos(a) * r * 0.92, y - math.sin(a) * r * 0.55, z), (x + math.cos(a) * r * 0.92, y + math.sin(a) * r * 0.55, z), 0.035, 4)
@@ -723,6 +727,28 @@ def small_hall(x: float, z: float, w: float, d: float, wall_h: float, roof_h: fl
         w + 3.2, d + 3.2, roof_h, x, roof_y, z,
         lift=min(1.9, roof_h * 0.62), curve=1.2, rib_front=max(5, int(w / 1.8)), rib_side=max(3, int(d / 1.8)),
     )
+    # front steps, central door and warm eave lights (front is +z)
+    for k in range(4):
+        box(MAT_STONE_LIGHT if k == 3 else MAT_STONE_TRIM, 4.6, 0.2, 0.55, x, 0.2 * k, z + d / 2 + 2.75 - 0.55 * k)
+    for sx in (-1, 1):
+        box(MAT_STONE_DARK, 0.5, 0.7, 2.0, x + sx * 2.55, 0.0, z + d / 2 + 1.25)
+    for sx in (-1, 1):
+        px = x + sx * (w / 2 - 0.52)
+        box(MAT_STONE_DARK, 0.14, 0.62, d - 2.2, px, base_y - 0.06, z)
+        box(MAT_MARBLE, 0.1, wall_h - 1.0, d - 2.8, px, base_y + 0.62, z)
+        box(MAT_LATTICE, 0.14, wall_h * 0.34, d * 0.34, px + sx * 0.08, base_y + 0.62 + (wall_h - 0.6) * 0.42, z)
+        box(MAT_GLASS_DARK, 0.15, wall_h * 0.30, d * 0.30, px + sx * 0.09, base_y + 0.62 + (wall_h - 0.6) * 0.44, z)
+        for sz in (-1, 1):
+            box(MAT_WOOD_RED, 0.16, wall_h - 0.92, 0.2, px + sx * 0.04, base_y + 0.56, z + sz * (d / 2 - 1.25))
+        for sz in (-0.4, 0.4):
+            box(MAT_WOOD_RED, 0.14, wall_h - 0.98, 0.12, px + sx * 0.05, base_y + 0.6, z + sz * (d - 3.2))
+        box(MAT_WOOD_RED, 0.15, 0.12, d - 2.9, px + sx * 0.05, base_y + 0.62 + (wall_h - 1.0) * 0.62, z)
+    box(MAT_GLASS_WARM, 2.0, 2.55, 0.14, x, base_y + 0.03, z + d / 2 - 0.3)
+    box(MAT_WOOD_RED, 0.12, 2.55, 0.18, x, base_y + 0.03, z + d / 2 - 0.22)
+    for sx in (-1, 1):
+        box(MAT_WOOD_RED, 0.18, 2.72, 0.24, x + sx * 1.1, base_y, z + d / 2 - 0.24)
+        sphere(MAT_LAMP_GLOW, 0.15, x + sx * min(3.0, w * 0.32), base_y + wall_h - 0.35, z + d / 2 + 0.55, 0)
+    box(MAT_WOOD_RED, 2.5, 0.22, 0.24, x, base_y + 2.62, z + d / 2 - 0.24)
     return roof_y + roof_h
 
 
@@ -730,8 +756,8 @@ def lantern_post(x: float, z: float, h: float = 5.4, y0: float = 0.0, r: float =
     cyl(MAT_INK, 0.16, 0.26, 0.36, 8, x, y0, z)
     cyl(MAT_INK, 0.09, 0.14, h, 8, x, y0 + 0.36, z)
     box(MAT_GOLD, 0.9, 0.14, 0.9, x, y0 + h + 0.28, z)
-    sphere(MAT_LAMP_GLOW, 0.38, x, y0 + h - 0.1, z, 2)
-    lantern(x, y0 + h - 0.95, z, r)
+    sphere(MAT_LAMP_GLOW, 0.38, x, y0 + h - 0.1, z, 1)
+    lantern(x, y0 + h - 0.95, z, r, lod=1)
 
 
 def planter_tree(x: float, z: float, scale: float = 1.0) -> None:
@@ -923,17 +949,964 @@ def bronze_horse(x: float, z: float) -> None:
         sphere(MAT_BRONZE, 0.2, x - 0.2, py + 0.72, z + zz, 1, 1.4, 0.7, 0.7)
 
 
+# ---------- layout helpers (v2: real OSM layout) ----------
+
+AXIS_DEG = 17.0
+AXIS = -math.radians(AXIS_DEG)          # box yaw: local +x -> main axis (east, 17° south)
+FRONT_YAW = math.pi / 2.0 + AXIS        # building yaw: local +z (front) -> main axis
+_main_scale_x = 0.72
+
+
+def ap(s: float, l: float = 0.0) -> tuple[float, float]:
+    """Axis coordinates (s along east axis, l lateral) -> game local (x, z)."""
+    a = math.radians(AXIS_DEG)
+    c, sn = math.cos(a), math.sin(a)
+    return (s * c - l * sn, s * sn + l * c)
+
+
+def transform_all(fn) -> None:
+    for bm in BMS.values():
+        for v in list(bm.verts):
+            gx, gy, gz = v.co.x, v.co.z, -v.co.y
+            nx, ny, nz = fn(gx, gy, gz)
+            v.co = to_bl(nx, ny, nz)
+
+
+def place_local(build_fn, cx: float, cz: float, yaw: float = FRONT_YAW, sx: float = 1.0, sz: float = 1.0) -> None:
+    global BMS
+    main_bms = BMS
+    BMS = {}
+    try:
+        build_fn()
+        temp = BMS
+    finally:
+        BMS = main_bms
+    for name, tbm in temp.items():
+        out = bm_for(MATERIALS[name])
+        tbm.verts.ensure_lookup_table()
+        tbm.verts.index_update()
+        src = list(tbm.verts)
+        dst = []
+        for v in src:
+            gx, gy, gz = v.co.x, v.co.z, -v.co.y
+            nx, _, nz = xf_yaw((gx * sx, gy, gz * sz), cx, 0.0, cz, yaw)
+            dst.append(out.verts.new(to_bl(nx, gy, nz)))
+        for f in tbm.faces:
+            try:
+                nf = out.faces.new([dst[fv.index] for fv in f.verts])
+                nf.smooth = f.smooth
+            except ValueError:
+                pass
+        tbm.free()
+
+
+def place_axis(build_fn, s: float, l: float = 0.0, yaw_off: float = 0.0, sx: float = 1.0, sz: float = 1.0) -> tuple[float, float]:
+    cx, cz = ap(s, l)
+    place_local(build_fn, cx, cz, FRONT_YAW + yaw_off, sx, sz)
+    return cx, cz
+
+
+COLLIDERS: list[dict] = []
+
+
+def col_box(x: float, z: float, w: float, d: float, h: float, yaw: float = 0.0) -> None:
+    sh: dict = {"shape": "box", "x": round(x, 2), "z": round(z, 2), "w": round(w, 2), "d": round(d, 2), "h": round(h, 2)}
+    if yaw:
+        sh["yaw"] = round(yaw, 4)
+    COLLIDERS.append(sh)
+
+
+def col_circle(x: float, z: float, r: float, h: float) -> None:
+    COLLIDERS.append({"shape": "circle", "x": round(x, 2), "z": round(z, 2), "r": round(r, 2), "h": round(h, 2)})
+
+
+def gear_roof(W: float, D: float, H: float, x: float, y: float, z: float, yaw: float = AXIS, **kw) -> float:
+    kw.setdefault("lift", min(1.7, H * 0.58))
+    kw.setdefault("curve", 1.2)
+    kw.setdefault("rib_front", max(5, int(W / 2.0)))
+    kw.setdefault("rib_side", max(3, int(D / 2.0)))
+    return hip_roof(W, D, H, x, y, z, yaw=yaw, **kw)
+
+
+def sloped_quad(mat: bpy.types.Material, p0, p1, p2, p3) -> None:
+    add_mesh(mat, [p0, p1, p2, p3], [(0, 1, 2, 3)])
+
+
+def medal(mat: bpy.types.Material, r: float, x: float, y: float, z: float, sx: float = 1.0, sy: float = 0.2, sz: float = 1.0) -> None:
+    sphere(mat, r, x, y, z, 1, sx, sy, sz)
+
+
+def east_stairs() -> None:
+    """Two-stage 89-step east ascent (48 lower + 41 upper) on the 17° axis."""
+    upper_run = 0.30
+    lower_run = 0.34
+    upper_n, lower_n = 41, 48
+    s_top = 22.5
+    y_lower_top = 4.0
+    y_top = 9.5
+    rise_u = (y_top - y_lower_top) / upper_n
+    rise_l = y_lower_top / lower_n
+    # upper flight (18 m wide) descending east from upper terrace
+    for i in range(upper_n):
+        top = y_top - rise_u * i
+        s = s_top + upper_run * (i + 0.5)
+        x, z = ap(s)
+        box(MAT_STONE, upper_run + 0.02, top - 3.2, 18.0, x, 3.2, z, AXIS)
+    s_land = s_top + upper_run * upper_n
+    # solid support under the upper flight + landing
+    support_s = (s_top + s_land + 1.3) / 2.0
+    x, z = ap(support_s)
+    box(MAT_STONE_TRIM, (s_land + 1.3) - s_top, 3.9, 18.6, x, 0.0, z, AXIS)
+    x, z = ap(s_land + 0.65)
+    box(MAT_STONE_LIGHT, 1.4, 0.16, 18.6, x, y_lower_top, z, AXIS)
+    s_low0 = s_land + 1.3
+    for i in range(lower_n):
+        top = y_lower_top - rise_l * i
+        s = s_low0 + lower_run * (i + 0.5)
+        x, z = ap(s)
+        box(MAT_STONE, lower_run + 0.02, top, 14.0, x, 0.0, z, AXIS)
+    s_end = s_low0 + lower_run * lower_n
+    # stepped cheek walls along both flights
+    for side in (-1, 1):
+        for (s0, n, run, b0, t0, wdt) in (
+            (s_top, upper_n, upper_run, 4.0, y_top, 18.0),
+            (s_low0, lower_n, lower_run, 0.0, y_lower_top, 14.0),
+        ):
+            for i in range(0, n, 2):
+                s = s0 + run * (i + 0.5)
+                top = t0 - ((t0 - b0) / n) * i
+                x, z = ap(s, side * (wdt / 2.0 + 0.32))
+                box(MAT_STONE_TRIM, run * 2.0 + 0.04, top + 0.42, 0.58, x, 0.0, z, AXIS)
+        # newel posts at top, landing, bottom
+        for (s, yy, wdt) in ((s_top, y_top, 18.0), (s_land + 0.65, y_lower_top, 18.0), (s_end - 0.1, 0.0, 14.0)):
+            x, z = ap(s, side * (wdt / 2.0 + 0.32))
+            box(MAT_WHITE, 0.48, 0.92, 0.48, x, yy + 0.42, z, AXIS)
+            box(MAT_STONE_LIGHT, 0.62, 0.16, 0.62, x, yy + 1.34, z, AXIS)
+            sphere(MAT_GOLD, 0.15, x, yy + 1.68, z, 1)
+    # central ceremonial ramp on the lower flight, with cloud medallions
+    ramp_y0, ramp_y1 = 0.22, y_lower_top + 0.18
+    a0, b0 = ap(s_low0, -1.9), ap(s_low0, 1.9)
+    a1, b1 = ap(s_end, -1.9), ap(s_end, 1.9)
+    p0 = (a0[0], ramp_y1, a0[1]); p1 = (b0[0], ramp_y1, b0[1])
+    p2 = (b1[0], ramp_y0, b1[1]); p3 = (a1[0], ramp_y0, a1[1])
+    add_mesh(MAT_STONE_DARK, [p0, p1, p2, p3,
+                              (p0[0], p0[1] - 0.3, p0[2]), (p1[0], p1[1] - 0.3, p1[2]),
+                              (p2[0], p2[1] - 0.3, p2[2]), (p3[0], p3[1] - 0.3, p3[2])],
+             [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)])
+    for i in range(6):
+        t = (i + 0.5) / 6.0
+        s = s_low0 + (s_end - s_low0) * t
+        yy = ramp_y1 + (ramp_y0 - ramp_y1) * t + 0.08
+        x, z = ap(s)
+        medal(MAT_STONE_LIGHT, 0.62, x, yy, z, 1.0, 0.14, 1.0)
+        medal(MAT_GOLD, 0.24, x, yy + 0.06, z, 1.0, 0.22, 1.0)
+
+
+def bronze_urn(x: float, z: float, y0: float = 0.12, scale: float = 1.0) -> None:
+    box(MAT_STONE_DARK, 2.3 * scale, 1.1 * scale, 2.3 * scale, x, y0, z)
+    box(MAT_STONE_LIGHT, 1.65 * scale, 1.0 * scale, 1.65 * scale, x, y0 + 1.1 * scale, z)
+    box(MAT_STONE_TRIM, 1.9 * scale, 0.18 * scale, 1.9 * scale, x, y0 + 2.1 * scale, z)
+    cyl(MAT_BRONZE, 0.88 * scale, 0.55 * scale, 0.95 * scale, 12, x, y0 + 2.28 * scale, z)
+    cyl(MAT_BRONZE, 1.02 * scale, 0.82 * scale, 0.22 * scale, 12, x, y0 + 3.23 * scale, z)
+    for hx in (-1, 1):
+        sphere(MAT_BRONZE, 0.18 * scale, x + hx * 0.94 * scale, y0 + 3.15 * scale, z, 1)
+        beam(MAT_BRONZE, (x + hx * 0.96 * scale, y0 + 3.2 * scale, z), (x + hx * 1.1 * scale, y0 + 3.45 * scale, z), 0.08, 5)
+
+
+def two_eave_pavilion(w: float = 11.5, d: float = 11.5) -> None:
+    """Local two-storey pavilion (front +z) for 挹翠亭 / 压江亭 / garden pavilions."""
+    box(MAT_STONE_TRIM, w + 1.8, 0.45, d + 1.8, 0.0, 0.0, 0.0)
+    box(MAT_STONE_LIGHT, w + 1.1, 0.4, d + 1.1, 0.0, 0.45, 0.0)
+    base_y = 0.85
+    for cx in (-w / 2 + 0.75, w / 2 - 0.75):
+        for cz in (-d / 2 + 0.75, d / 2 - 0.75):
+            column(cx, base_y, cz, 4.4, 0.36)
+    box(MAT_WALL, w - 3.2, 3.8, d - 3.2, 0.0, base_y, 0.0)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            box(MAT_GLASS_WARM if (sx + sz) % 2 == 0 else MAT_GLASS_DARK,
+                1.7, 1.8, 0.15, sx * (w / 2 - 1.9), base_y + 1.1, sz * (d / 2 - 1.55))
+            box(MAT_LATTICE, 1.9, 0.12, 0.22, sx * (w / 2 - 1.9), base_y + 1.05, sz * (d / 2 - 1.48))
+            box(MAT_LATTICE, 0.12, 1.9, 0.22, sx * (w / 2 - 1.9), base_y + 1.1, sz * (d / 2 - 1.48))
+    box(MAT_COLUMN, w - 0.6, 0.42, 0.5, 0.0, base_y + 3.95, d / 2 - 0.4)
+    box(MAT_FRIEZE, w - 0.9, 0.3, 0.32, 0.0, base_y + 4.38, d / 2 - 0.28)
+    box(MAT_CAIHUA_BLUE, w - 0.6, 0.26, d - 0.6, 0.0, base_y + 4.5, 0.0)
+    gear_roof(w + 3.4, d + 3.4, 1.85, 0.0, base_y + 4.85, 0.0, yaw=0.0, rib_front=7, rib_side=6,
+              ornaments=False, finials=False)
+    # upper storey
+    up_y = base_y + 5.25
+    box(MAT_BALCONY, w - 1.4, 0.32, d - 1.4, 0.0, up_y, 0.0)
+    box(MAT_WALL, w - 4.6, 2.6, d - 4.6, 0.0, up_y + 0.25, 0.0)
+    for cx in (-w / 2 + 2.7, w / 2 - 2.7):
+        for cz in (-d / 2 + 2.7, d / 2 - 2.7):
+            column(cx, up_y + 0.2, cz, 2.75, 0.28)
+    for sx, sz, yy in ((0, 1, 1.3), (1, 0, 1.3), (0, -1, 1.3), (-1, 0, 1.3)):
+        if sx:
+            box(MAT_GLASS_WARM, 0.14, 1.25, 1.8, sx * (w / 2 - 2.35), up_y + 0.8, 0)
+            box(MAT_LATTICE, 0.2, 0.12, 2.0, sx * (w / 2 - 2.27), up_y + 0.75, 0)
+        else:
+            box(MAT_GLASS_WARM if sz > 0 else MAT_GLASS_DARK, 1.8, 1.25, 0.14, 0, up_y + 0.8, sz * (d / 2 - 2.35))
+            box(MAT_LATTICE, 2.0, 0.12, 0.2, 0, up_y + 0.75, sz * (d / 2 - 2.27))
+    box(MAT_FRIEZE, w - 3.4, 0.3, d - 3.4, 0.0, up_y + 2.78, 0.0)
+    box(MAT_CAIHUA_BLUE, w - 3.1, 0.2, d - 3.1, 0.0, up_y + 3.04, 0.0)
+    gear_roof(w - 0.6, d - 0.6, 2.3, 0.0, up_y + 3.25, 0.0, yaw=0.0, rib_front=6, rib_side=6,
+              ornaments=True, finials=True)
+    cyl(MAT_RIDGE, 0.12, 0.3, 1.3, 8, 0.0, up_y + 5.55, 0.0)
+    sphere(MAT_GOLD, 0.32, 0.0, up_y + 7.0, 0.0, 2)
+
+
+def corridor(points: list[tuple[float, float]], width: float = 3.8, h: float = 4.0) -> None:
+    """Open covered corridor along a polyline of game local points."""
+    for i in range(len(points) - 1):
+        x0, z0 = points[i]
+        x1, z1 = points[i + 1]
+        dx, dz = x1 - x0, z1 - z0
+        ln = math.hypot(dx, dz)
+        if ln < 0.5:
+            continue
+        ux, uz = dx / ln, dz / ln
+        px, pz = -uz, ux
+        mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+        yaw = math.atan2(-uz, ux)
+        box(MAT_STONE_LIGHT, ln + 0.2, 0.28, width, mx, 0.02, mz, yaw)
+        # columns both sides
+        n = max(1, int(round(ln / 4.2)))
+        for k in range(n + 1):
+            t = k / n
+            bx = x0 + dx * t
+            bz = z0 + dz * t
+            for side in (-1, 1):
+                cx = bx + px * side * (width / 2.0 - 0.35)
+                cz = bz + pz * side * (width / 2.0 - 0.35)
+                mg = min(0.4, 0.4)
+                column(cx, 0.3, cz, h, 0.28)
+                # thin collider column (walkable interior)
+                if k in (0, n) or len(COLLIDERS) < 2000:
+                    col_circle(cx, cz, 0.34, h + 0.3)
+        # roof strip
+        hip_roof(ln + 0.9, width + 1.5, 1.15, mx, 0.3 + h + 0.62, mz, yaw=yaw,
+                 lift=0.72, curve=1.2, ridges=True, hip_ridges=True, ornaments=False, finials=False,
+                 rib_front=max(3, int(ln / 2.0)), rib_side=2)
+
+
+def shop_module(w: float, d: float, variant: int = 0) -> None:
+    """Local two-storey Song-style street shop (front +z)."""
+    bw, bd = w, d
+    box(MAT_STONE_TRIM, bw + 0.5, 0.32, bd + 0.5, 0.0, 0.0, 0.0)
+    base_y = 0.32
+    box(MAT_WALL, bw - 0.9, 4.7, bd - 0.9, 0.0, base_y, 0.0)
+    # front columns / bays
+    cols_x = [-bw / 2 + 0.42, -bw / 6.0, bw / 6.0, bw / 2 - 0.42]
+    for cx in cols_x:
+        for sz in (-1, 1):
+            column(cx, base_y, sz * (bd / 2 - 0.32), 5.0, 0.27)
+    # ground floor shopfront
+    for k in range(3):
+        xa, xb = cols_x[k], cols_x[k + 1]
+        cx = (xa + xb) / 2.0
+        bay_w = xb - xa - 0.7
+        # door on centre bay, lattice windows on sides
+        if k == 1 and variant % 3 != 2:
+            box(MAT_GLASS_WARM if variant % 2 == 0 else MAT_GLASS_DARK, bay_w * 0.7, 2.4, 0.12, cx, base_y + 0.12, bd / 2 - 0.58)
+            box(MAT_WOOD_RED, 0.14, 2.5, 0.18, cx - bay_w * 0.36, base_y + 0.1, bd / 2 - 0.5)
+            box(MAT_WOOD_RED, 0.14, 2.5, 0.18, cx + bay_w * 0.36, base_y + 0.1, bd / 2 - 0.5)
+        else:
+            box(MAT_GLASS_WARM if (variant + k) % 3 == 0 else MAT_GLASS_DARK, bay_w, 1.55, 0.12, cx, base_y + 0.85, bd / 2 - 0.58)
+            for m in range(1, 4):
+                box(MAT_LATTICE, 0.09, 1.55, 0.18, cx - bay_w / 2 + bay_w * m / 4, base_y + 0.85, bd / 2 - 0.5)
+            box(MAT_LATTICE, bay_w, 0.1, 0.18, cx, base_y + 1.6, bd / 2 - 0.5)
+            box(MAT_WOOD_RED, bay_w + 0.15, 0.62, 0.2, cx, base_y + 0.12, bd / 2 - 0.48)
+        box(MAT_WOOD_RED, bay_w + 0.2, 0.16, 0.2, cx, base_y + 2.52, bd / 2 - 0.42)
+        box(MAT_WOOD_RED, bay_w + 0.2, 0.16, 0.2, cx, base_y + 0.0, bd / 2 - 0.42)
+    # frieze between floors + balcony
+    box(MAT_COLUMN, bw - 0.5, 0.42, 0.45, 0.0, base_y + 2.72, bd / 2 - 0.38)
+    box(MAT_FRIEZE, bw - 0.8, 0.24, 0.24, 0.0, base_y + 3.12, bd / 2 - 0.28)
+    box(MAT_BALCONY, bw - 0.9, 0.16, 0.9, 0.0, base_y + 3.36, bd / 2 - 0.15)
+    for bx in (-bw / 2 + 0.45, 0.0, bw / 2 - 0.45):
+        box(MAT_BALCONY, 0.12, 0.78, 0.12, bx, base_y + 3.5, bd / 2 + 0.2)
+    box(MAT_BALCONY, bw - 0.8, 0.12, 0.14, 0.0, base_y + 4.22, bd / 2 + 0.2)
+    # upper floor windows
+    for k in range(3):
+        xa, xb = cols_x[k], cols_x[k + 1]
+        cx = (xa + xb) / 2.0
+        bay_w = xb - xa - 0.72
+        box(MAT_GLASS_WARM if (variant + k) % 4 == 1 else MAT_GLASS_DARK, bay_w, 1.25, 0.12, cx, base_y + 3.72, bd / 2 - 0.6)
+        box(MAT_LATTICE, bay_w, 0.09, 0.18, cx, base_y + 4.3, bd / 2 - 0.53)
+        box(MAT_LATTICE, 0.09, 1.25, 0.18, cx, base_y + 3.72, bd / 2 - 0.53)
+    # side windows / wall bands
+    for sx in (-1, 1):
+        box(MAT_WOOD_RED, 0.2, 0.22, bd - 1.8, sx * (bw / 2 - 0.4), base_y + 2.75, 0.0)
+        for cz in (-bd / 4, bd / 4):
+            box(MAT_GLASS_DARK, 0.13, 1.45, 1.7, sx * (bw / 2 - 0.42), base_y + 1.0, cz)
+            box(MAT_GLASS_WARM if variant % 5 == 0 else MAT_GLASS_DARK, 0.13, 1.05, 1.5, sx * (bw / 2 - 0.42), base_y + 3.65, cz)
+    # eave band + roof
+    box(MAT_FRIEZE, bw + 0.55, 0.42, bd + 0.55, 0.0, base_y + 4.72, 0.0)
+    box(MAT_CAIHUA_BLUE, bw + 0.72, 0.18, bd + 0.72, 0.0, base_y + 5.06, 0.0)
+    braced = max(3, int(bw / 1.9))
+    bracket_row(0.0, bd / 2 + 0.25, bw - 0.7, base_y + 4.84, braced, True, 1.0)
+    bracket_row(0.0, -bd / 2 - 0.25, bw - 0.7, base_y + 4.84, braced, True, -1.0)
+    gear_roof(bw + 1.7, bd + 2.0, 1.75, 0.0, base_y + 5.32, 0.0, yaw=0.0,
+              rib_front=max(4, int(bw / 1.6)), rib_side=4, ornaments=False, finials=False)
+    # hanging lanterns under the eaves
+    lantern(-bw / 2 + 1.1, base_y + 3.95, bd / 2 + 0.55, 0.3)
+    lantern(bw / 2 - 1.1, base_y + 3.95, bd / 2 + 0.55, 0.3)
+    if variant % 3 == 0:
+        plaque_at(0.0, base_y + 4.38, bd / 2 + 0.42, min(2.4, bw * 0.42), 0.62, 2 + variant % 2, sides=(1,))
+
+
+def garden_hall(w: float, d: float, wall_h: float = 6.8, roof_h: float = 2.5, storeys: int = 1, glyphs: int = 0) -> None:
+    small_hall(0.0, 0.0, w, d, wall_h, roof_h)
+    if storeys >= 2:
+        ybelt = 0.85 + wall_h * 0.52
+        box(MAT_FRIEZE, w + 0.35, 0.26, d + 0.35, 0.0, ybelt, 0.0)
+        box(MAT_CAIHUA_BLUE, w + 0.5, 0.14, d + 0.5, 0.0, ybelt + 0.26, 0.0)
+        box(MAT_BALCONY, w + 0.8, 0.18, d + 0.8, 0.0, ybelt - 0.18, 0.0)
+        # balcony balustrade with posts on all sides
+        for sz in (-1, 1):
+            box(MAT_WHITE, w + 0.78, 0.12, 0.14, 0.0, ybelt + 0.72, sz * (d / 2 + 0.34))
+            for k in range(-4, 5):
+                box(MAT_WHITE, 0.13, 0.62, 0.13, k * (w + 0.5) / 8.0, ybelt, sz * (d / 2 + 0.34))
+        for sx in (-1, 1):
+            box(MAT_WHITE, 0.14, 0.12, d + 0.76, sx * (w / 2 + 0.34), ybelt + 0.72, 0.0)
+            for k in range(-3, 4):
+                box(MAT_WHITE, 0.13, 0.62, 0.13, sx * (w / 2 + 0.34), ybelt, k * (d + 0.5) / 6.0)
+    if glyphs:
+        plaque_at(0.0, 0.85 + wall_h - 0.75, d / 2 + 1.7, min(3.4, w * 0.38), 0.95, glyphs, sides=(1,))
+
+
+def garden_tower(w: float, d: float, storeys: int = 3, height: float = 15.0) -> None:
+    box(MAT_STONE_TRIM, w + 2.4, 0.55, d + 2.4, 0.0, 0.0, 0.0)
+    box(MAT_STONE_LIGHT, w + 1.5, 0.35, d + 1.5, 0.0, 0.55, 0.0)
+    y = 0.9
+    tier_h = (height - 3.4) / storeys
+    for lvl in range(storeys):
+        f = 1.0 - 0.18 * lvl
+        bw, bd = w * f, d * f
+        box(MAT_WALL, bw - 1.4, tier_h * 0.8, bd - 1.4, 0.0, y, 0.0)
+        for sx in (-1, 1):
+            for sz in (-1, 1):
+                column(sx * (bw / 2 - 0.45), y + 0.15, sz * (bd / 2 - 0.45), tier_h * 0.78, 0.28)
+        for zf in (-1, 1):
+            for k in (-1, 0, 1):
+                box(MAT_GLASS_WARM if (k + lvl) % 2 == 0 else MAT_GLASS_DARK,
+                    bw * 0.24, tier_h * 0.32, 0.12, k * bw * 0.28, y + tier_h * 0.3, zf * (bd / 2 - 0.68))
+                box(MAT_LATTICE, bw * 0.26, 0.09, 0.16, k * bw * 0.28, y + tier_h * 0.3 + tier_h * 0.31, zf * (bd / 2 - 0.6))
+        box(MAT_FRIEZE, bw + 0.3, 0.34, bd + 0.3, 0.0, y + tier_h * 0.82, 0.0)
+        box(MAT_CAIHUA_BLUE, bw + 0.45, 0.16, bd + 0.45, 0.0, y + tier_h * 0.82 + 0.34, 0.0)
+        # balcony rail around each tier
+        by = y + tier_h * 0.82
+        for sx in (-1, 1):
+            box(MAT_WHITE, 0.12, 0.1, bd + 0.7, sx * (bw / 2 + 0.16), by + 0.62, 0.0)
+            box(MAT_WHITE, 0.26, 0.12, 0.26, sx * (bw / 2 + 0.16), by + 0.02, 0.0)
+        for sz in (-1, 1):
+            box(MAT_WHITE, bw + 0.7, 0.1, 0.12, 0.0, by + 0.62, sz * (bd / 2 + 0.16))
+            box(MAT_BALCONY, bw + 0.5, 0.14, 0.7, 0.0, by - 0.26, sz * (bd / 2 + 0.12))
+        gear_roof(bw + 3.1, bd + 3.1, 1.65, 0.0, y + tier_h * 0.82 + 0.56, 0.0, yaw=0.0,
+                  lift=1.2, curve=1.2, rib_front=max(4, int(bw / 1.9)), rib_side=max(3, int(bd / 1.9)),
+                  ornaments=lvl == storeys - 1, finials=False)
+        y += tier_h + 0.72
+    cyl(MAT_RIDGE, 0.12, 0.3, 1.4, 8, 0.0, y - 0.1, 0.0)
+    sphere(MAT_GOLD, 0.34, 0.0, y + 1.45, 0.0, 2)
+    for k in range(4):
+        box(MAT_STONE_LIGHT if k == 3 else MAT_STONE_TRIM, 4.0, 0.2, 0.55, 0.0, 0.18 * k, d / 2 + 2.55 - 0.55 * k)
+
+
+def garden_stage(w: float = 19.0, d: float = 11.0) -> None:
+    box(MAT_STONE_TRIM, w + 2.0, 0.7, d + 2.0, 0.0, 0.0, 0.0)
+    box(MAT_STONE_LIGHT, w + 1.2, 0.45, d + 1.2, 0.0, 0.7, 0.0)
+    box(MAT_PAVE_DARK, w - 0.8, 0.16, d - 0.6, 0.0, 1.12, 0.4)
+    box(MAT_WALL, w - 1.4, 5.2, 0.6, 0.0, 1.15, -d / 2 + 0.5)
+    for sx in (-1, 1):
+        box(MAT_WALL, 0.55, 4.8, d - 1.4, sx * (w / 2 - 0.45), 1.15, -0.05)
+        for k in (-1, 0, 1):
+            column(sx * (w / 2 - 0.4), 1.1, k * (d / 2 - 0.8), 5.4, 0.32)
+    for cx in (-w / 2 + 0.5, -w / 6.0, w / 6.0, w / 2 - 0.5):
+        column(cx, 1.1, d / 2 - 0.55, 5.4, 0.34)
+    box(MAT_COLUMN, w - 0.8, 0.46, 0.5, 0.0, 6.1, d / 2 - 0.55)
+    box(MAT_FRIEZE, w - 1.0, 0.34, 0.3, 0.0, 6.55, d / 2 - 0.42)
+    box(MAT_CAIHUA_BLUE, w - 0.4, 0.24, d - 0.4, 0.0, 6.5, 0.0)
+    gear_roof(w + 2.4, d + 2.6, 2.35, 0.0, 6.9, 0.0, yaw=0.0, rib_front=max(7, int(w / 2.0)), rib_side=5)
+    plaque_at(0.0, 5.45, d / 2 + 0.36, 3.4, 0.95, 3, sides=(1,))
+    for sx in (-1, 1):
+        lantern(sx * w * 0.28, 5.4, d / 2 + 0.6, 0.32)
+    # painted backdrop screen and side curtains
+    bw2 = w * 0.52
+    box(MAT_CAIHUA_BLUE, bw2, 3.15, 0.14, 0.0, 2.1, -d / 2 + 0.86)
+    box(MAT_GOLD, bw2 + 0.3, 0.12, 0.2, 0.0, 5.25, -d / 2 + 0.86)
+    box(MAT_GOLD, bw2 + 0.3, 0.12, 0.2, 0.0, 2.1, -d / 2 + 0.86)
+    for sx in (-1, 1):
+        box(MAT_FRIEZE, 0.65, 3.25, 0.16, sx * (bw2 / 2 - 0.32), 2.05, -d / 2 + 1.0)
+        box(MAT_GOLD, 0.2, 3.2, 0.2, sx * (bw2 / 2 + 0.12), 2.05, -d / 2 + 0.92)
+    # front steps and audience court with stone benches
+    for k in range(4):
+        box(MAT_STONE_LIGHT if k == 3 else MAT_STONE_TRIM, 4.8, 0.22, 0.6, 0.0, 0.28 * k, d / 2 + 2.8 - 0.55 * k)
+    box(MAT_PAVE, 17.0, 0.1, 7.4, 0.0, 0.02, d / 2 + 7.4)
+    box(MAT_PAVE_DARK, 15.0, 0.06, 5.4, 0.0, 0.1, d / 2 + 7.4)
+    for bx in (-5.2, 0.0, 5.2):
+        for bz in (d / 2 + 5.2, d / 2 + 9.4):
+            box(MAT_STONE_LIGHT, 2.4, 0.14, 0.55, bx, 0.5, bz)
+            for sx in (-1, 1):
+                box(MAT_STONE_DARK, 0.3, 0.4, 0.5, bx + sx * 0.85, 0.1, bz)
+
+
+def garden_gallery(w: float, d: float, h: float = 4.1) -> None:
+    """Open Song-style garden gallery with low stone balustrades."""
+    box(MAT_STONE_TRIM, w + 1.8, 0.44, d + 1.6, 0.0, 0.0, 0.0)
+    box(MAT_STONE_LIGHT, w + 1.1, 0.28, d + 0.9, 0.0, 0.44, 0.0)
+    base = 0.72
+    n = max(3, int(w / 3.4) + 1)
+    for i in range(n):
+        cx = -w / 2 + 0.55 + i * (w - 1.1) / (n - 1)
+        for sz in (-1, 1):
+            column(cx, base, sz * (d / 2 - 0.4), h, 0.3)
+    for sz in (-1, 1):
+        zc = sz * (d / 2 - 0.4)
+        box(MAT_COLUMN, w - 0.4, 0.4, 0.36, 0.0, base + h - 0.48, zc)
+        box(MAT_CAIHUA_BLUE, w - 0.6, 0.2, 0.24, 0.0, base + h - 0.06, zc)
+        box(MAT_WOOD_RED, w - 0.8, 0.12, 0.14, 0.0, base + 0.82, zc - sz * 0.22)
+        box(MAT_WOOD_RED, w - 0.8, 0.1, 0.12, 0.0, base + 0.44, zc - sz * 0.22)
+        for i in range(n):
+            cx = -w / 2 + 0.55 + i * (w - 1.1) / (n - 1)
+            box(MAT_WHITE, 0.12, 0.8, 0.12, cx, base + 0.1, zc - sz * 0.22)
+    box(MAT_FRIEZE, w + 0.4, 0.36, d + 0.3, 0.0, base + h + 0.02, 0.0)
+    box(MAT_CAIHUA_BLUE, w + 0.55, 0.18, d + 0.45, 0.0, base + h + 0.38, 0.0)
+    gear_roof(w + 2.2, d + 2.6, 1.85, 0.0, base + h + 0.62, 0.0, yaw=0.0,
+              rib_front=max(6, int(w / 2.0)), rib_side=4, ornaments=True, finials=False)
+    for bx in (-w / 4.0, 0.0, w / 4.0):
+        box(MAT_STONE_LIGHT, 1.8, 0.14, 0.5, bx, base + 0.18, 0.0)
+        for sx in (-1, 1):
+            box(MAT_STONE_TRIM, 0.22, 0.32, 0.44, bx + sx * 0.66, base - 0.14, 0.0)
+
+
+def garden_tree(x: float, z: float, scale: float = 1.0) -> None:
+    cyl(MAT_STONE_TRIM, 1.35, 1.5, 0.26, 8, x, 0.0, z)
+    cyl(MAT_PAVE_DARK, 1.05, 1.05, 0.08, 8, x, 0.24, z)
+    cyl(MAT_WOOD_RED, 0.13 * scale, 0.2 * scale, 2.5 * scale, 6, x, 0.28, z)
+    sphere(MAT_TREE, 1.5 * scale, x, 3.6 * scale, z, 1, 1.0, 0.85, 1.0)
+    sphere(MAT_TREE_LIGHT, 1.0 * scale, x - 0.62 * scale, 4.3 * scale, z + 0.34 * scale, 0, 1.0, 0.8, 1.0)
+
+
+def jiuqu_bridge(pts: list[tuple[float, float]]) -> None:
+    for i in range(len(pts) - 1):
+        x0, z0 = pts[i]
+        x1, z1 = pts[i + 1]
+        dx, dz = x1 - x0, z1 - z0
+        ln = math.hypot(dx, dz)
+        if ln < 0.3:
+            continue
+        ux, uz = dx / ln, dz / ln
+        px, pz = -uz, ux
+        mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+        yaw = math.atan2(-uz, ux)
+        # stone girder, deck, edge trims and warm plank runner
+        box(MAT_STONE_DARK, ln + 0.3, 0.24, 3.35, mx, -0.12, mz, yaw)
+        box(MAT_STONE_LIGHT, ln + 0.24, 0.16, 3.0, mx, 0.12, mz, yaw)
+        for side in (-1, 1):
+            box(MAT_STONE_TRIM, ln + 0.24, 0.2, 0.28, mx + px * side * 1.4, 0.12, mz + pz * side * 1.4, yaw)
+        box(MAT_PAVE_DARK, ln + 0.2, 0.05, 1.55, mx, 0.28, mz, yaw)
+        planks = max(1, int(ln / 1.1))
+        for k in range(planks + 1):
+            t = k / planks
+            box(MAT_WOOD_RED, 0.06, 0.02, 1.5, x0 + dx * t, 0.33, z0 + dz * t, yaw)
+        # balustrades: stone posts, panels, red wood hand and mid rails
+        for side in (-1, 1):
+            ox, oz = px * side * 1.38, pz * side * 1.38
+            box(MAT_STONE_TRIM, ln + 0.15, 0.34, 0.14, mx + ox, 0.32, mz + oz, yaw)
+            box(MAT_WOOD_RED, ln + 0.18, 0.12, 0.15, mx + ox, 1.18, mz + oz, yaw)
+            box(MAT_WOOD_RED, ln + 0.16, 0.08, 0.11, mx + ox, 0.86, mz + oz, yaw)
+            n = max(1, int(round(ln / 2.2)))
+            for k in range(n + 1):
+                t = k / n
+                bx, bz = x0 + dx * t + ox, z0 + dz * t + oz
+                box(MAT_STONE_DARK, 0.24, 1.08, 0.24, bx, 0.3, bz, yaw)
+                box(MAT_WHITE, 0.31, 0.1, 0.31, bx, 1.38, bz, yaw)
+                if 0 < k < n:
+                    box(MAT_BALCONY, 0.08, 0.62, 0.08, bx, 0.52, bz, yaw)
+    # corner platforms, landing pads and lantern posts
+    for idx, (bx, bz) in enumerate(pts):
+        is_end = idx in (0, len(pts) - 1)
+        box(MAT_STONE_TRIM, 4.3 if is_end else 3.35, 0.22, 4.3 if is_end else 3.35, bx, -0.06, bz, 0.0)
+        box(MAT_STONE_LIGHT, 3.7 if is_end else 3.0, 0.14, 3.7 if is_end else 3.0, bx, 0.16, bz, 0.0)
+        if is_end or idx in (2, 4, 6, 8):
+            for sx in (-1, 1):
+                lx, lz = bx + sx * 1.5, bz + (1.5 if is_end else 0.0) * (1 if idx == len(pts) - 1 else -1)
+                cyl(MAT_STONE_DARK, 0.22, 0.28, 1.55, 8, lx, 0.16, lz)
+                box(MAT_LANTERN, 0.3, 0.34, 0.3, lx, 1.69, lz, 0.0)
+                box(MAT_GOLD, 0.36, 0.07, 0.36, lx, 2.03, lz, 0.0)
+    # stepped approach at both ends
+    for bx, bz in (pts[0], pts[-1]):
+        for k in range(3):
+            box(MAT_STONE_TRIM, 3.0, 0.12, 0.42, bx, 0.06 - k * 0.02, bz + (2.3 + k * 0.42) * (1 if bx == pts[-1][0] else -1), 0.0)
+
+
+LAKE_RINGS = [
+    [(52.3, -67.5), (54.3, -74.2), (59.2, -74.2), (63.1, -96.4), (58.2, -96.4), (54.3, -86.4),
+     (49.4, -85.3), (44.5, -84.2), (41.6, -84.2), (36.7, -86.4), (35.8, -91.9), (35.8, -96.4),
+     (34.8, -102.0), (37.7, -108.6), (40.6, -116.4), (34.8, -119.7), (22.1, -120.9), (9.4, -80.8), (52.3, -67.5)],
+    [(35.8, -17.4), (38.7, -21.9), (39.7, -27.5), (36.7, -30.8), (32.8, -33.0), (31.9, -38.6),
+     (36.7, -45.2), (37.7, -51.9), (42.6, -55.3), (44.5, -54.1), (48.4, -50.8), (50.4, -45.2),
+     (44.5, -38.6), (44.5, -36.3), (46.5, -34.1), (56.2, -35.2), (60.1, -33.0), (64.0, -26.3),
+     (63.1, -24.1), (56.2, -19.7), (53.3, -11.9), (50.4, -10.8), (44.5, -4.1), (41.6, -4.1),
+     (39.7, -7.4), (39.7, -13.0), (35.8, -17.4)],
+    [(35.8, 35.9), (29.9, 37.0), (26.0, 41.5), (24.1, 44.8), (18.2, 49.3), (10.4, 49.3),
+     (5.5, 45.9), (1.6, 41.5), (-1.3, 41.5), (0.6, 48.2), (8.4, 57.1), (6.5, 62.6),
+     (10.4, 52.6), (15.3, 53.7), (16.2, 57.1), (22.1, 53.7), (27.0, 51.5), (28.9, 54.8),
+     (24.1, 62.6), (29.9, 61.5), (34.8, 59.3), (33.8, 54.8), (35.8, 48.2), (37.7, 44.8),
+     (37.7, 41.5), (35.8, 35.9)],
+]
+
+
+def lake_embankments() -> None:
+    for ring in LAKE_RINGS:
+        for i in range(len(ring) - 1):
+            x0, z0 = ring[i]
+            x1, z1 = ring[i + 1]
+            dx, dz = x1 - x0, z1 - z0
+            ln = math.hypot(dx, dz)
+            if ln < 0.3:
+                continue
+            yaw = math.atan2(-dz / ln, dx / ln)
+            mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+            box(MAT_STONE_DARK, ln + 0.2, 0.5, 0.42, mx, -0.05, mz, yaw)
+            box(MAT_STONE_LIGHT, ln + 0.2, 0.14, 0.58, mx, 0.45, mz, yaw)
+
+
+def stone_bench(x: float, z: float, yaw: float = 0.0) -> None:
+    box(MAT_STONE, 1.9, 0.16, 0.58, x, 0.42, z, yaw)
+    box(MAT_STONE_TRIM, 0.22, 0.42, 0.5, x, 0.0, z, yaw)
+    for side in (-1, 1):
+        box(MAT_STONE_DARK, 0.24, 0.42, 0.48, x + math.cos(yaw) * side * 0.66, 0.0, z - math.sin(yaw) * side * 0.66, yaw)
+    bx_, _, bz_ = xf_yaw((0.0, 0.0, -0.25), x, 0.0, z, yaw)
+    box(MAT_STONE, 1.9, 0.36, 0.12, bx_, 0.58, bz_, yaw)
+
+
+def flower_bed(x: float, z: float, w: float = 3.4, d: float = 1.5, yaw: float = 0.0) -> None:
+    box(MAT_STONE_TRIM, w, 0.34, d, x, 0.0, z, yaw)
+    box(MAT_TREE, w - 0.36, 0.16, d - 0.32, x, 0.34, z, yaw)
+    for k in range(5):
+        lx = (k - 2) * w * 0.17
+        lz = (0.16 if k % 2 == 0 else -0.16) * d
+        nx, _, nz = xf_yaw((lx, 0.0, lz), x, 0.0, z, yaw)
+        rr = 0.34 if k % 2 == 0 else 0.28
+        sphere(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, rr, nx, 0.68, nz, 0, 1.0, 0.8, 1.0)
+        if k == 4:
+            sphere(MAT_GOLD, 0.12, nx - 0.2, 0.98, nz - 0.18, 0)
+        if k in (0, 2, 4):
+            sphere(MAT_LANTERN if k == 2 else MAT_BALCONY, 0.15, nx + 0.12, 0.96, nz + 0.1, 0)
+    for k in (-1, 1):
+        nx, _, nz = xf_yaw((k * (w / 2 - 0.5), 0.0, 0.0), x, 0.0, z, yaw)
+        sphere(MAT_TREE, 0.42, nx, 0.8, nz, 0, 1.0, 0.9, 1.0)
+
+
+def garden_moon_wall(cx: float, cz: float, width: float, gate_x: float, h: float = 3.7) -> None:
+    """White garden wall with a circular moon gate along a path at +z facing south."""
+    gw = 1.95
+    x0, x1 = cx - width / 2.0, cx + width / 2.0
+    left_w = (gate_x - gw) - x0
+    right_w = x1 - (gate_x + gw)
+    for seg_x, seg_w in ((x0 + left_w / 2.0, left_w), (gate_x + gw + right_w / 2.0, right_w)):
+        box(MAT_WHITE, seg_w, h, 0.42, seg_x, 0.0, cz)
+        box(MAT_STONE_TRIM, seg_w + 0.04, 0.4, 0.52, seg_x, 0.0, cz)
+        box(MAT_ROOF_DARK, seg_w + 0.32, 0.22, 0.72, seg_x, h, cz)
+        col_box(seg_x, cz, seg_w, 0.6, h, 0.0)
+    box(MAT_WHITE, 2.0 * gw, h - 2.95, 0.42, gate_x, 2.95, cz)
+    box(MAT_ROOF_DARK, 2.0 * gw + 0.14, 0.22, 0.72, gate_x, h, cz)
+    # circular ring of dark tile around the opening
+    pts = []
+    for i in range(17):
+        a = i * math.pi * 2.0 / 16.0
+        pts.append((gate_x + math.cos(a) * 1.5, 1.45 + math.sin(a) * 1.5, cz))
+    for i in range(16):
+        beam(MAT_ROOF_DARK, pts[i], pts[i + 1], 0.14, 6)
+    box(MAT_STONE_LIGHT, 3.4, 0.14, 1.2, gate_x, 0.0, cz)
+    # name plaque on the front face
+    box(MAT_GOLD, 2.2, 0.82, 0.16, gate_x, 3.02, cz + 0.28)
+    box(MAT_PLAQUE, 1.8, 0.56, 0.18, gate_x, 3.15, cz + 0.31)
+    for gx in (-0.48, 0.0, 0.48):
+        box(MAT_GOLD, 0.26, 0.32, 0.06, gate_x + gx, 3.27, cz + 0.42)
+
+
+def stone_lantern(x: float, z: float, h: float = 1.65) -> None:
+    box(MAT_STONE_DARK, 0.62, 0.16, 0.62, x, 0.0, z)
+    box(MAT_STONE_TRIM, 0.28, h - 0.52, 0.28, x, 0.16, z)
+    box(MAT_STONE_LIGHT, 0.62, 0.14, 0.62, x, h - 0.36, z)
+    box(MAT_STONE_LIGHT, 0.46, 0.36, 0.46, x, h - 0.22, z)
+    for ox, oz, w, d in ((0.17, 0.0, 0.06, 0.26), (-0.17, 0.0, 0.06, 0.26), (0.0, 0.17, 0.26, 0.06), (0.0, -0.17, 0.26, 0.06)):
+        box(MAT_LAMP_GLOW, w, 0.24, d, x + ox, h - 0.16, z + oz)
+    box(MAT_STONE_DARK, 0.86, 0.12, 0.86, x, h + 0.14, z)
+    box(MAT_STONE_TRIM, 0.58, 0.12, 0.58, x, h + 0.26, z)
+    sphere(MAT_STONE_DARK, 0.12, x, h + 0.46, z, 0)
+
+
+def garden_stele(x: float, z: float, yaw: float = 0.0) -> None:
+    box(MAT_STONE_DARK, 2.2, 0.34, 1.0, x, 0.0, z, yaw)
+    box(MAT_STONE_LIGHT, 1.8, 0.22, 0.72, x, 0.34, z, yaw)
+    box(MAT_STONE_TRIM, 1.45, 1.55, 0.34, x, 0.56, z, yaw)
+    box(MAT_PLAQUE, 1.05, 1.1, 0.08, x, 0.78, z + 0.2, yaw)
+    for gx in (-0.28, 0.0, 0.28):
+        for gy in (0.98, 1.28, 1.58):
+            nx, _, nz = xf_yaw((gx, 0.0, 0.26), x, 0.0, z, yaw)
+            box(MAT_GOLD, 0.17, 0.2, 0.08, nx, gy, nz, yaw)
+    box(MAT_ROOF_DARK, 1.85, 0.16, 0.7, x, 2.11, z, yaw)
+
+
+def stone_table_set(x: float, z: float) -> None:
+    cyl(MAT_STONE_TRIM, 0.22, 0.32, 0.58, 8, x, 0.16, z)
+    cyl(MAT_STONE_DARK, 0.86, 0.86, 0.16, 10, x, 0.74, z)
+    cyl(MAT_STONE_LIGHT, 0.52, 0.52, 0.03, 10, x, 0.9, z)
+    for ox, oz in ((1.35, 0.0), (-1.35, 0.0), (0.0, 1.35), (0.0, -1.35)):
+        cyl(MAT_STONE_TRIM, 0.32, 0.38, 0.44, 8, x + ox, 0.0, z + oz)
+        cyl(MAT_STONE_LIGHT, 0.38, 0.38, 0.12, 8, x + ox, 0.44, z + oz)
+
+
+def garden_extras() -> None:
+    # lakeside viewing terrace on the land south of the north lake
+    box(MAT_STONE_TRIM, 8.6, 0.26, 5.4, 50.0, 0.0, -63.6, 0.0)
+    box(MAT_PAVE_DARK, 8.0, 0.12, 4.8, 50.0, 0.26, -63.6, 0.0)
+    for sx in (-1, 1):
+        lantern_post(50.0 + sx * 3.7, -65.7, 3.0, 0.26, r=0.26)
+        stone_bench(50.0 + sx * 2.6, -61.4, 0.0)
+    # rockeries at lake corners
+    for cx, cz, sc in [(-11.0, -70.0, 1.0), (7.0, -124.0, 0.9), (60.0, -126.0, 1.0), (3.0, -60.0, 0.8)]:
+        for ox, oz, rr, sh in [(0.0, 0.0, 1.25, 0.95), (1.3, 0.4, 0.9, 0.75), (-1.1, 0.5, 0.7, 0.6), (0.3, -0.9, 0.6, 0.55)]:
+            sphere(MAT_STONE_DARK, rr * sc, cx + ox, rr * sc * sh * 0.96, cz + oz, 0, 1.0, sh, 1.0)
+    # lotus pads and a few blossoms inside the lakes (away from the bridge corridor)
+    for px_, pz_ in [(48.0, -73.5), (50.5, -72.6), (55.0, -78.0), (57.0, -89.0), (48.5, -115.0),
+                     (31.5, -117.0), (25.0, -114.0), (43.0, -47.0), (47.0, -51.0), (40.0, -9.5),
+                     (48.0, -9.0), (53.0, -29.0), (12.0, 45.5), (16.0, 53.0), (27.0, 45.0), (31.0, 58.0)]:
+        cyl(MAT_TREE_LIGHT, 0.62, 0.62, 0.035, 8, px_, 0.012, pz_)
+        if int(abs(px_) + abs(pz_)) % 3 == 0:
+            sphere(MAT_BALCONY, 0.17, px_, 0.12, pz_, 0, 1.0, 0.7, 1.0)
+    # garden lanterns, benches and path-side rocks along the northern garden loop
+    for lx, lz in [(3.0, -100.0), (13.0, -138.0), (18.0, -166.0), (54.0, -176.0), (66.0, -214.0),
+                   (58.0, -242.0), (38.0, -284.0), (68.0, -304.0), (76.0, -346.0), (82.0, -380.0)]:
+        lantern_post(lx, lz, 3.1, 0.0, r=0.27)
+    for bx, bz, byaw in [(14.0, -152.0, 0.35), (46.0, -176.0, 1.57), (44.0, -238.0, 1.1),
+                         (58.0, -270.0, 0.4), (64.0, -324.0, 1.2), (68.0, -366.0, 0.8)]:
+        stone_bench(bx, bz, byaw)
+    # paved forecourts in front of the main garden halls
+    for fc_x, fc_z, fw, fd in [(36.5, -144.8, 10.0, 6.6), (50.0, -270.0, 10.0, 6.2),
+                               (104.0, -397.4, 11.0, 7.0)]:
+        box(MAT_PAVE, fw, 0.09, fd, fc_x, 0.0, fc_z, FRONT_YAW)
+        box(MAT_PAVE_DARK, fw - 1.6, 0.05, fd - 1.4, fc_x, 0.09, fc_z, FRONT_YAW)
+    # flower beds along the northern garden walk
+    for fx, fz, fyw in [(4.0, -119.5, 0.0), (16.5, -126.5, 0.15), (47.0, -162.0, 0.55),
+                        (60.0, -184.0, -0.35), (57.5, -258.0, 0.35),
+                        (90.0, -340.0, 1.25), (56.0, -366.0, 1.4),
+                        (5.0, -148.0, 0.6)]:
+        flower_bed(fx, fz, 3.2, 1.4, fyw)
+    # low shrubs and reeds along lake edges
+    for sx_, sz_ in [(-6.0, -78.0), (-8.0, -101.0), (10.0, -82.0), (33.0, -123.5),
+                     (61.0, -111.0), (65.5, -94.0), (55.0, -64.0), (24.0, -55.5),
+                     (36.0, -4.0), (65.0, -31.0), (38.0, 33.5), (2.5, 37.5), (-3.5, 47.0)]:
+        for k in range(2):
+            sphere(MAT_TREE_LIGHT if k == 0 else MAT_TREE, 0.45 - k * 0.08, sx_ + k * 0.55, 0.55, sz_ + k * 0.2, 0, 1.0, 0.75, 1.0)
+    # stone lanterns, garden stele and a stone table set
+    for lx, lz in [(3.2, -116.5), (17.8, -120.2), (35.0, -134.8), (46.5, -263.8),
+                   (86.5, -343.2), (83.0, -406.8), (68.0, -382.8), (58.5, -181.5)]:
+        stone_lantern(lx, lz)
+    garden_stele(32.0, -134.5, FRONT_YAW)
+    stone_table_set(38.0, -170.5)
+    # courtyard low walls framing the north-garden hall forecourt
+    for sx in (-1, 1):
+        wx, _, wz = xf_yaw((sx * 5.3, 0.0, 0.0), 36.5, 0.0, -144.8, FRONT_YAW)
+        box(MAT_STONE_DARK, 0.42, 0.34, 5.8, wx, 0.0, wz, FRONT_YAW)
+        box(MAT_MARBLE, 0.32, 1.24, 5.8, wx, 0.34, wz, FRONT_YAW)
+        box(MAT_ROOF_DARK, 0.58, 0.16, 6.1, wx, 1.58, wz, FRONT_YAW)
+    # extra flower beds and pond-edge rockery
+    for fx, fz, fyw in [(33.0, -122.0, 0.25), (46.0, -288.0, 0.7)]:
+        flower_bed(fx, fz, 3.2, 1.4, fyw)
+    for bx, bz in [(34.5, -57.0), (59.5, -4.8)]:
+        for k in range(3):
+            rr = 1.0 - k * 0.22
+            sphere(MAT_STONE_DARK, rr * 0.62, bx + (k - 1) * 0.72, rr * 0.44, bz + (k % 2) * 0.5, 0, 1.0, 1.15, 1.0)
+    # reeds along the three lake banks
+    for rx, rz in ((12.0, -78.5), (33.0, -80.0), (54.0, -69.5), (62.0, -105.0), (33.5, -53.5),
+                   (62.0, -30.0), (37.5, -6.0), (0.5, 39.5), (7.0, 61.0), (27.5, 62.0)):
+        for k in range(3):
+            cyl(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, 0.025, 0.075, 1.15 + 0.28 * k, 4,
+                rx + (k - 1) * 0.3, 0.0, rz + (k % 2) * 0.35 - 0.15)
+    # stone medallion in the forecourt
+    cyl(MAT_PAVE_DARK, 1.35, 1.35, 0.045, 14, 36.5, 0.075, -144.8)
+    cyl(MAT_STONE_LIGHT, 0.78, 0.78, 0.05, 12, 36.5, 0.085, -144.8)
+
+
+def riverfront() -> None:
+    # river edge approximated from OSM river polygon; promenade hugs the bank (never into water)
+    edge = [(-7.0, -115.0), (-15.0, -90.0), (-21.0, -65.0), (-29.0, -35.0), (-38.0, 0.0),
+            (-43.0, 25.0), (-46.0, 45.0), (-47.0, 60.0), (-44.0, 78.0)]
+    prom = [(x + 3.8, z) for x, z in edge]
+    for i in range(len(edge) - 1):
+        x0, z0 = edge[i]
+        x1, z1 = edge[i + 1]
+        dx, dz = x1 - x0, z1 - z0
+        ln = math.hypot(dx, dz)
+        ux, uz = dx / ln, dz / ln
+        px, pz = -uz, ux
+        mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+        yaw = math.atan2(-uz, ux)
+        # retaining wall at the water edge + paved promenade strip
+        box(MAT_STONE_DARK, ln + 0.6, 1.1, 1.1, mx, -0.4, mz, yaw)
+        box(MAT_PAVE, ln + 0.5, 0.28, 4.8, mx + px * 3.4, 0.0, mz + pz * 3.4, yaw)
+        box(MAT_STONE_TRIM, ln + 0.4, 0.24, 0.7, mx + px * 5.75, 0.0, mz + pz * 5.75, yaw)
+        # stone balustrade along the water side
+        n = max(2, int(round(ln / 3.2)))
+        for k in range(n + 1):
+            t = k / n
+            bx, bz = x0 + dx * t + px * 0.45, z0 + dz * t + pz * 0.45
+            box(MAT_WHITE, 0.28, 1.05, 0.28, bx, 0.30, bz, yaw)
+            box(MAT_STONE_LIGHT, 0.38, 0.12, 0.38, bx, 1.35, bz, yaw)
+        box(MAT_WHITE, ln + 0.1, 0.15, 0.22, mx + px * 0.45, 1.14, mz + pz * 0.45, yaw)
+        box(MAT_WHITE, ln + 0.1, 0.11, 0.16, mx + px * 0.45, 0.72, mz + pz * 0.45, yaw)
+    for k in (2, 4, 6):
+        x, z = prom[k]
+        lantern_post(x + 1.3, z, 3.6, r=0.32)
+
+
+def south_gate_pair() -> None:
+    # white marble archway (front faces south: 美尽东南, back: 戟遥临)
+    place_local(lambda: south_gate(0.0, 0.0, 0.0), 44.0, 132.0, yaw=math.radians(12.0))
+    for lx in (-7.6, -2.6, 2.6, 7.6):
+        px, _, pz = xf_yaw((lx, 0.0, 0.0), 44.0, 0.0, 132.0, math.radians(12.0))
+        col_circle(px, pz, 0.8 if abs(lx) < 3 else 0.65, 10.0)
+    # bronze galloping horse on its plinth
+    place_local(lambda: bronze_horse(0.0, 0.0), 23.0, 121.0, yaw=math.radians(-12.0))
+    col_box(23.0, 121.0, 5.2, 3.6, 2.6, math.radians(-12.0))
+
+
+def visitor_center() -> None:
+    yaw = math.radians(8.0)
+    def build_local():
+        garden_hall(36.0, 10.0, wall_h=7.2, roof_h=2.4, storeys=2, glyphs=4)
+        # entrance canopy facing south (+z)
+        box(MAT_STONE_LIGHT, 10.0, 0.4, 3.2, 0.0, 0.0, 6.0)
+        for sx in (-4.4, 4.4):
+            column(sx, 0.4, 7.2, 4.2, 0.32)
+        box(MAT_CAIHUA_BLUE, 10.4, 0.4, 2.6, 0.0, 4.6, 6.0)
+        gear_roof(12.0, 4.0, 1.2, 0.0, 5.05, 6.0, yaw=0.0, ornaments=False, finials=False)
+    place_local(build_local, -1.0, 116.0, yaw=yaw)
+    col_box(-1.0, 116.0, 37.0, 11.0, 9.2, yaw)
+
+
+def north_garden() -> None:
+    # (name, x, z, w, d, kind, param)
+    items = [
+        ("思贤楼", 8.0, -106.0, 33.0, 15.5, "hall", (8.2, 2.8, 2, 3)),
+        ("闲云亭", 28.0, -177.0, 12.5, 11.5, "pavilion", (11.0,)),
+        ("墨香堂", 82.0, -172.0, 14.0, 13.8, "hall", (7.6, 2.5, 2, 3)),
+        ("赣风堂", 72.0, -199.0, 17.0, 13.0, "hall", (7.2, 2.5, 1, 3)),
+        ("临江轩", 40.0, -267.0, 16.0, 13.8, "hall", (7.2, 2.6, 1, 3)),
+        ("滕王戏园", 71.0, -286.0, 21.0, 15.5, "hall", (7.8, 2.8, 2, 4)),
+        ("好风徐来", 74.0, -304.0, 22.0, 14.5, "hall", (6.4, 2.4, 1, 4)),
+        ("熏风亭", 96.0, -316.0, 9.2, 10.2, "pavilion", (9.6,)),
+        ("古戏台", 82.0, -350.0, 19.0, 10.8, "stage", ()),
+        ("环漪楼", 73.0, -374.0, 17.5, 16.0, "tower", (3, 16.0)),
+        ("古乐坊", 93.0, -394.0, 21.5, 17.0, "hall", (8.4, 2.9, 2, 4)),
+        ("滕王台", 113.0, -460.0, 11.5, 12.5, "tower", (3, 15.0)),
+        ("北园厅", 24.0, -141.0, 22.0, 19.0, "hall", (7.2, 2.6, 1, 0)),
+        ("北园长廊", 73.0, -113.0, 26.0, 6.6, "gallery", ()),
+        ("北园水榭", 78.0, -334.0, 21.0, 15.0, "hall", (6.4, 2.4, 1, 0)),
+    ]
+    for name, x, z, w, d, kind, prm in items:
+        if kind == "hall":
+            wh, rh, st, gl = prm
+            place_local(lambda w=w, d=d, wh=wh, rh=rh, st=st, gl=gl: garden_hall(w, d, wh, rh, st, gl), x, z, yaw=FRONT_YAW)
+            hh = 2.2 + wh + rh
+        elif kind == "pavilion":
+            sz = prm[0]
+            place_local(lambda sz=sz: two_eave_pavilion(sz, sz), x, z, yaw=FRONT_YAW)
+            hh = 12.5
+        elif kind == "gallery":
+            place_local(lambda w=w, d=d: garden_gallery(w, d), x, z, yaw=FRONT_YAW)
+            hh = 6.4
+        elif kind == "stage":
+            place_local(lambda: garden_stage(19.0, 10.8), x, z, yaw=FRONT_YAW)
+            hh = 9.5
+        else:
+            st, ht = prm
+            place_local(lambda w=w, d=d, st=st, ht=ht: garden_tower(w, d, st, ht), x, z, yaw=FRONT_YAW)
+            hh = ht
+        col_box(x, z, w + 1.4, d + 1.4, hh, FRONT_YAW)
+    # white garden wall with moon gate across the main northern walk
+    garden_moon_wall(9.0, -123.0, 22.0, 10.2)
+    # garden paths connecting the northern halls (stone strips)
+    path = [(6.0, -68.0), (6.0, -93.0), (8.0, -106.0), (12.0, -140.0), (24.0, -165.0),
+            (30.0, -177.0), (58.0, -176.0), (82.0, -172.0), (72.0, -199.0), (52.0, -240.0),
+            (40.0, -267.0), (66.0, -286.0), (74.0, -304.0), (82.0, -350.0), (73.0, -374.0),
+            (93.0, -394.0), (113.0, -460.0)]
+    for i in range(len(path) - 1):
+        x0, z0 = path[i]
+        x1, z1 = path[i + 1]
+        dx, dz = x1 - x0, z1 - z0
+        ln = math.hypot(dx, dz)
+        if ln < 0.5:
+            continue
+        ux, uz = dx / ln, dz / ln
+        mx, mz = (x0 + x1) / 2.0, (z0 + z1) / 2.0
+        yaw = math.atan2(-uz, ux)
+        box(MAT_PAVE, ln + 0.4, 0.1, 2.8, mx, 0.0, mz, yaw)
+        for side in (-1, 1):
+            box(MAT_STONE_TRIM, ln + 0.3, 0.14, 0.22, mx + (-uz) * side * 1.5, 0.0, mz + ux * side * 1.5, yaw)
+    # a few garden trees around lakes and halls
+    for tx, tz, sc in [
+        (-18.0, -72.0, 1.0), (-8.0, -88.0, 0.95), (-12.0, -108.0, 0.9), (4.0, -64.0, 0.9),
+        (26.0, -134.0, 0.95), (68.0, -122.0, 0.85), (54.0, -70.0, 1.0), (3.0, -38.0, 0.9), (24.0, -58.0, 0.9),
+        (-4.0, -46.0, 0.85), (10.0, -146.0, 0.9), (54.0, -150.0, 0.85),
+        (34.0, -236.0, 0.9), (62.0, -250.0, 0.9), (18.0, -292.0, 0.9), (34.0, -300.0, 0.9),
+
+    ]:
+        garden_tree(tx, tz, sc)
+
+
+def street_shops() -> None:
+    # East row: 12 modules along real U outer edge with a 12 m east-gate opening on the axis
+    A = (168.6, -4.6)
+    B = (138.6, 95.2)
+    dx, dz = B[0] - A[0], B[1] - A[1]
+    L = math.hypot(dx, dz)
+    ux, uz = dx / L, dz / L
+    nx, nz = -uz, ux
+    # inward normal must point toward the plaza (west-ish)
+    if nx * (84.0 - (A[0] + B[0]) / 2.0) + nz * (23.0 - (A[1] + B[1]) / 2.0) < 0:
+        nx, nz = -nx, -nz
+    # opening projection of axis/row intersection (152.9, 47.6)
+    to = (152.9 - A[0]) * ux + (47.6 - A[1]) * uz
+    open_half = 6.0
+    for seg_a, seg_b, count in ((0.0, to - open_half, 6), (to + open_half, L, 6)):
+        wdt = (seg_b - seg_a) / count
+        for k in range(count):
+            t = seg_a + wdt * (k + 0.5)
+            cx_line, cz_line = A[0] + ux * t, A[1] + uz * t
+            # push module outward by half depth so front edge sits on the row line
+            cx, cz = cx_line - nx * 4.5, cz_line - nz * 4.5
+            yaw = math.atan2(nx, nz)  # local +z -> inward normal
+            variant = (k + 1) % 5
+            place_local(lambda w=wdt + 0.18, v=variant: shop_module(w, 9.0, v), cx, cz, yaw=yaw)
+            col_box(cx, cz, wdt + 0.4, 9.4, 7.6, yaw)
+    # South row: 13 modules
+    C = (129.6, 92.5)
+    D = (45.3, 56.2)
+    dx, dz = D[0] - C[0], D[1] - C[1]
+    L = math.hypot(dx, dz)
+    ux, uz = dx / L, dz / L
+    nx, nz = -uz, ux
+    if nx * (84.0 - (C[0] + D[0]) / 2.0) + nz * (23.0 - (C[1] + D[1]) / 2.0) < 0:
+        nx, nz = -nx, -nz
+    count = 13
+    wdt = L / count
+    for k in range(count):
+        t = wdt * (k + 0.5)
+        cx_line, cz_line = C[0] + ux * t, C[1] + uz * t
+        cx, cz = cx_line - nx * 4.5, cz_line - nz * 4.5
+        yaw = math.atan2(nx, nz)
+        variant = (k + 2) % 5
+        place_local(lambda w=wdt + 0.18, v=variant: shop_module(w, 9.0, v), cx, cz, yaw=yaw)
+        col_box(cx, cz, wdt + 0.4, 9.4, 7.6, yaw)
+
+
+def plaza_and_core() -> None:
+    # plaza footprint x[42.8,125.1] z[-15.8,61.6]
+    cx, cz = ap(87.0, -2.5)
+    box(MAT_PAVE, 82.0, 0.12, 72.0, cx, 0.0, cz, AXIS)
+    # axial paving path from stairs to gate / paifang
+    for (s0, s1, wdt, mat, y) in (
+        (52.0, 160.0, 5.2, MAT_PAVE_DARK, 0.12),
+        (52.0, 160.0, 1.1, MAT_STONE_LIGHT, 0.16),
+        (175.0, 206.0, 4.6, MAT_PAVE_DARK, 0.12),
+        (175.0, 206.0, 1.0, MAT_STONE_LIGHT, 0.16),
+    ):
+        x, z = ap((s0 + s1) / 2.0)
+        box(mat, s1 - s0, 0.05, wdt, x, y, z, AXIS)
+    for s in (56.0, 68.0, 80.0, 96.0, 112.0, 128.0):
+        x, z = ap(s)
+        box(MAT_PAVE_DARK, 1.4, 0.04, 58.0, x, 0.12, z, AXIS)
+    for l in (-33.0, 33.0):
+        x, z = ap(87.0, l)
+        box(MAT_PAVE_DARK, 82.0, 0.05, 1.4, x, 0.12, z, AXIS)
+    # plaza edge curbs
+    for l in (-37.0, 32.5):
+        x, z = ap(87.0, l)
+        box(MAT_STONE_LIGHT, 82.4, 0.14, 0.5, x, 0.1, z, AXIS)
+    # east forecourt paving between plaza and paifang
+    x, z = ap(190.0)
+    box(MAT_PAVE, 60.0, 0.12, 24.0, x, 0.0, z, AXIS)
+    x, z = ap(190.0)
+    box(MAT_PAVE_DARK, 60.0, 0.05, 1.2, x, 0.12, z, AXIS)
+    # 89-step east stairs + bronze urns
+    east_stairs()
+    for side in (-1, 1):
+        x, z = ap(57.0, side * 12.8)
+        bronze_urn(x, z, 0.12, 1.0)
+        col_circle(x, z, 1.3, 4.2)
+    # upper terrace front-edge balustrades flanking the stairs
+    for side in (-1, 1):
+        l0, l1 = 9.6, 23.0
+        for k in range(6):
+            l = l0 + (l1 - l0) * k / 5.0
+            x, z = ap(23.0, side * l)
+            box(MAT_WHITE, 0.3, 1.0, 0.3, x, 9.5, z, AXIS)
+            box(MAT_STONE_LIGHT, 0.4, 0.13, 0.4, x, 10.5, z, AXIS)
+            sphere(MAT_GOLD, 0.1, x, 10.75, z, 1)
+        x, z = ap(23.0, side * (l0 + l1) / 2.0)
+        box(MAT_WHITE, 0.22, 0.14, l1 - l0, x, 10.34, z, AXIS)
+        box(MAT_WHITE, 0.18, 0.11, l1 - l0, x, 9.96, z, AXIS)
+    # plaza lantern posts, planters and trees
+    for s in (56.0, 74.0, 96.0, 118.0):
+        for side in (-1, 1):
+            x, z = ap(s, side * 17.5)
+            lantern_post(x, z, 5.0, r=0.38)
+            col_circle(x, z, 0.32, 5.4)
+    for s in (66.0, 106.0):
+        for side in (-1, 1):
+            x, z = ap(s, side * 29.0)
+            planter_tree(x, z, 0.9)
+            col_box(x, z, 2.8, 2.8, 0.9, AXIS)
+    # Han Yu stele on the upper terrace east wall, north of the stairs
+    x, z = ap(23.08, -13.2)
+    box(MAT_MARBLE, 0.32, 1.55, 8.6, x, 5.35, z, AXIS)
+    box(MAT_INK, 0.14, 0.95, 7.4, x + 0.12, 5.65, z, AXIS)
+    for k in range(9):
+        xx, zz = ap(23.22, -16.6 + k * 0.85)
+        box(MAT_GOLD, 0.06, 0.42, 0.5, xx, 5.92, zz, AXIS)
+
+
+def east_gate() -> None:
+    sx_gate = 0.85
+    cx, cz = place_axis(lambda: gate_house(0.0), 160.0, 0.0, sx=sx_gate, sz=sx_gate)
+    # side rooms (centre passage stays clear)
+    for side in (-1, 1):
+        x, z = ap(160.0, side * 5.8)
+        col_box(x, z, 4.4, 6.8, 6.5, AXIS)
+    for side in (-1, 1):
+        x, z = ap(160.0, side * 2.55)
+        col_circle(x, z, 0.45, 6.2)
+
+
+def paifang() -> None:
+    sc = 0.5
+    yaw = FRONT_YAW
+    place_local(lambda: paifang_gate(0.0), 212.0, 63.0, yaw=yaw, sx=sc, sz=sc)
+    for lx, r, h in ((-9.0, 0.58, 9.6), (9.0, 0.58, 9.6), (-15.0, 0.46, 7.6), (15.0, 0.46, 7.6)):
+        px, _, pz = xf_yaw((lx * sc, 0.0, 0.0), 212.0, 0.0, 63.0, yaw)
+        col_circle(px, pz, r, h)
+
+
+def riverside_bridge() -> None:
+    pts = [(6.1, -77.2), (11.5, -91.1), (21.7, -89.4), (21.3, -85.9), (24.0, -84.2),
+           (26.8, -85.3), (31.3, -79.8), (32.9, -82.3), (36.6, -80.5), (37.6, -90.5)]
+    jiuqu_bridge(pts)
+
+
 def build() -> None:
     scene = bpy.context.scene
     scene.unit_settings.system = "METRIC"
 
-    # ---------- terrace ----------
+    # ---------- main pavilion: built in the v1 local frame, then mapped to the real 17° axis ----------
     box(MAT_STONE_TRIM, 79.0, 0.7, 57.0, 0.0, 0.0, 0.0)
     box(MAT_STONE, 78.0, 3.4, 56.0, 0.0, 0.65, 0.0)
     box(MAT_STONE_TRIM, 78.8, 0.42, 56.8, 0.0, 3.62, 0.0)
     box(MAT_STONE_LIGHT, 66.0, 5.1, 46.0, 0.0, 4.0, 0.0)
     box(MAT_STONE_TRIM, 66.6, 0.42, 46.6, 0.0, 9.1, 0.0)
-    # terrace wall relief panels
     for sx in (-1, 1):
         for i in range(-2, 3):
             z = i * 8.4
@@ -947,51 +1920,13 @@ def build() -> None:
             x = i * 8.2
             box(MAT_STONE_DARK, 5.0, 2.1, 0.22, x, 5.4, zf * 28.1)
             box(MAT_STONE_LIGHT, 4.4, 1.55, 0.1, x, 5.68, zf * 28.22)
-    # balustrade around the upper terrace
     balustrade_rect(63.4, 43.4, 9.5, 1.0, skip_front=True)
-    # front stairs and central carved ramp
-    stairs_with_cheeks(16.0, 8, 0.0, 4.0, 28.0, 0.9)
-    # central ceremonial ramp on the second flight
-    z0r, z1r = 22.0, 29.15
-    y0r, y1r = 9.62, 4.2
-    rx = 3.4
-    rv = [
-        (-rx / 2, y0r, z0r), (rx / 2, y0r, z0r), (rx / 2, y1r, z1r), (-rx / 2, y1r, z1r),
-        (-rx / 2, y0r - 0.32, z0r), (rx / 2, y0r - 0.32, z0r), (rx / 2, y1r - 0.32, z1r), (-rx / 2, y1r - 0.32, z1r),
-    ]
-    add_mesh(MAT_STONE_DARK, rv, [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)])
-    # carved cloud medallions along the ramp
-    for i in range(5):
-        t = (i + 0.5) / 5.0
-        zz = z0r + (z1r - z0r) * t
-        yy = y0r + (y1r - y0r) * t + 0.1
-        sphere(MAT_STONE_LIGHT, 0.62, 0.0, yy, zz, 1, 1.0, 0.16, 1.0)
-        sphere(MAT_GOLD, 0.24, 0.0, yy + 0.05, zz, 1, 1.0, 0.22, 1.0)
-    stairs_with_cheeks(14.0, 11, 4.0, 9.5, 22.0, 0.65, 0.5)
-    # side stairs
-    for sx in (-1, 1):
-        # temporarily shift a staircase built around x=0 by recreating it in place
-        step_rise = 4.0 / 5.0
-        for i in range(5):
-            top = 4.0 - step_rise * i
-            box(MAT_STONE, 6.0, top, 0.85, sx * 25.0, 0.0, 28.0 + 0.85 * (i + 0.5))
-        for sside in (-1, 1):
-            x_out = sx * 25.0 + sside * 3.3
-            v = [
-                (x_out - 0.55, 0.0, 28.0), (x_out + 0.55, 0.0, 28.0), (x_out + 0.55, 4.35, 28.0), (x_out - 0.55, 4.35, 28.0),
-                (x_out - 0.55, 0.0, 32.25), (x_out + 0.55, 0.0, 32.25), (x_out + 0.55, 0.35, 32.25), (x_out - 0.55, 0.35, 32.25),
-            ]
-            add_mesh(MAT_STONE_TRIM, v, [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (3, 2, 6, 7), (0, 3, 7, 4), (1, 5, 6, 2)])
-            box(MAT_WHITE, 0.36, 0.78, 0.36, x_out, 4.35, 28.0)
-            sphere(MAT_GOLD, 0.12, x_out, 5.3, 28.0, 1)
 
-    # ---------- three visible tiers (明三暗七) ----------
     y0 = 9.5
     t1 = tier(y0, 38.0, 22.0, 11.0, 50.0, 32.5, 4.8, 9, 0)
     t2 = tier(t1 - 0.12, 31.0, 18.0, 9.0, 43.0, 27.5, 4.4, 7, 1)
     t3 = tier(t2 - 0.12, 23.0, 13.5, 7.6, 34.0, 21.5, 4.2, 5, 2)
 
-    # gold gourd finial on the top ridge
     base = t3 - 0.25
     cyl(MAT_RIDGE, 0.55, 0.95, 0.75, 10, 0.0, base, 0.0)
     cyl(MAT_GOLD, 0.7, 0.7, 0.16, 10, 0.0, base + 0.75, 0.0)
@@ -1001,11 +1936,9 @@ def build() -> None:
     cyl(MAT_GOLD, 0.1, 0.25, 2.3, 6, 0.0, base + 3.85, 0.0)
     sphere(MAT_GOLD, 0.22, 0.0, base + 6.2, 0.0, 2)
 
-    # central gable porch (抱厦) on the first roof
     gy = t1 - 3.55
     gz = 12.8
     gable_porch_roof(9.8, 10.8, 3.3, 0.0, gy, gz)
-    # gabled pediment + carved medallion on the front
     pz = gz + 5.42
     tri_outer = [(-5.2, gy, pz), (5.2, gy, pz), (0.0, gy + 3.5, pz)]
     tri_outer_b = [(-5.2, gy, pz + 0.28), (5.2, gy, pz + 0.28), (0.0, gy + 3.5, pz + 0.28)]
@@ -1017,89 +1950,21 @@ def build() -> None:
         beam(MAT_ROOF_LIGHT, (sx * 4.6, gy + 0.1, pz + 0.2), (sx * 5.9, gy + 0.75, pz + 0.8), 0.16, 5)
         sphere(MAT_GOLD, 0.16, sx * 5.95, gy + 0.82, pz + 0.82, 1)
     box(MAT_GOLD, 10.2, 0.28, 0.4, 0.0, gy - 0.12, pz + 0.2)
-
-    # ---------- side wings, pavilions and corridors ----------
-    for sx in (-1, 1):
-        wx = sx * 27.0
-        box(MAT_WALL, 10.0, 4.6, 26.0, wx, y0, -3.0)
-        for zz in (-14.0, -8.0, -2.0, 4.0, 10.0):
-            column(wx + sx * 4.75, y0, zz, 4.6, 0.34)
-            column(wx - sx * 4.75, y0, zz, 4.6, 0.34) if zz in (-14.0, 10.0) else None
-        box(MAT_FRIEZE, 10.5, 0.45, 26.5, wx, y0 + 4.55, -3.0)
-        box(MAT_COLUMN, 10.1, 0.42, 26.1, wx, y0 + 4.12, -3.0)
-        hip_roof(
-            13.8, 29.8, 2.9, wx, y0 + 5.2, -3.0,
-            lift=1.65, curve=1.18, ridges=True, hip_ridges=True, ornaments=True, finials=True,
-            rib_front=11, rib_side=7,
-        )
-        # lattice ribbon on the wing wall
-        for zz in (-12.0, -6.0, 0.0, 6.0):
-            box(MAT_GLASS_WARM if (zz + int(sx)) % 8 == 0 else MAT_GLASS_DARK, 0.16, 1.3, 2.6, wx + sx * 5.02, y0 + 1.4, zz)
-            box(MAT_WOOD_RED, 0.22, 1.55, 0.18, wx + sx * 5.05, y0 + 1.28, zz)
-            box(MAT_WOOD_RED, 0.22, 0.18, 2.9, wx + sx * 5.05, y0 + 2.95, zz)
-            box(MAT_WOOD_RED, 0.22, 0.18, 2.9, wx + sx * 5.05, y0 + 1.2, zz)
-        # two-eave corner pavilion at the front of each wing
-        pz = 13.0
-        box(MAT_STONE_LIGHT, 8.4, 0.48, 8.4, wx, y0, pz)
-        for cx in (-2.9, 2.9):
-            for cz in (-2.9, 2.9):
-                column(wx + cx, y0 + 0.48, pz + cz, 5.0, 0.3)
-        box(MAT_WALL, 5.2, 3.5, 5.2, wx, y0 + 0.45, pz)
-        for cx in (-1.4, 1.4):
-            box(MAT_GLASS_WARM, 1.1, 1.25, 0.14, wx + cx, y0 + 1.45, pz + 2.68)
-            box(MAT_LATTICE, 1.25, 0.12, 0.2, wx + cx, y0 + 1.35, pz + 2.74)
-            box(MAT_LATTICE, 1.25, 0.12, 0.2, wx + cx, y0 + 2.15, pz + 2.74)
-        hip_roof(10.2, 10.2, 2.45, wx, y0 + 4.95, pz, lift=1.35, curve=1.2, ridges=False, rib_front=7, rib_side=7)
-        box(MAT_WALL, 4.2, 2.7, 4.2, wx, y0 + 6.65, pz)
-        hip_roof(7.8, 7.8, 2.45, wx, y0 + 9.55, pz, lift=1.15, curve=1.2, ridges=False, rib_front=5, rib_side=5)
-        cyl(MAT_RIDGE, 0.14, 0.32, 1.55, 8, wx, y0 + 12.0, pz)
-        sphere(MAT_GOLD, 0.34, wx, y0 + 13.72, pz, 2)
-        # corridor linking wing to main tower
-        box(MAT_STONE_LIGHT, 4.5, 0.4, 8.0, sx * 21.2, y0 + 0.1, -3.0)
-        for cz in (-5.2, -0.8):
-            column(sx * 20.2, y0, cz, 4.4, 0.28)
-        hip_roof(7.8, 10.6, 1.85, sx * 21.2, y0 + 5.0, -3.0, lift=0.95, curve=1.18, ridges=True, rib_front=5, rib_side=5)
-
-    # plaque over the central porch (滕王阁)
     plaque_at(0.0, gy - 1.72, pz + 0.18, 3.6, 1.0, 3, sides=(1,))
     box(MAT_COLUMN, 4.3, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
 
-    # ---------- plaques, lanterns, plaza ornaments ----------
     plaque(45.25, 6.3, 7.0, 1.9, 3)
     plaque(33.0, 8.6, 5.6, 1.65, 4)
     plaque(18.15, 10.6, 6.4, 1.85, 4)
-    for sx in (-28.0, -20.0, -12.0, 12.0, 20.0, 28.0):
-        cyl(MAT_STONE_DARK, 0.34, 0.4, 0.28, 10, sx, 9.5, 22.2)
-        cyl(MAT_STONE_LIGHT, 0.24, 0.3, 2.35, 10, sx, 9.78, 22.2)
-        box(MAT_GOLD, 0.86, 0.16, 0.86, sx, 12.05, 22.2)
-        lantern(sx, 12.65, 22.2, 0.42)
     for sx in (-13.0, -5.0, 5.0, 13.0):
         for zf in (1, -1):
             lantern(sx, 20.3, zf * 13.8, 0.48)
-    # stone plinths with bronze urns on the front terrace
-    for sx in (-11.0, 11.0):
-        box(MAT_STONE_DARK, 2.3, 1.35, 2.3, sx, 0.0, 33.5)
-        box(MAT_STONE_LIGHT, 1.65, 1.3, 1.65, sx, 1.35, 33.5)
-        box(MAT_STONE_TRIM, 1.9, 0.22, 1.9, sx, 2.65, 33.5)
-        cyl(MAT_BRONZE, 0.88, 0.55, 1.05, 12, sx, 2.87, 33.5)
-        cyl(MAT_BRONZE, 1.02, 0.82, 0.24, 12, sx, 3.9, 33.5)
-        for hx in (-1, 1):
-            sphere(MAT_BRONZE, 0.18, sx + hx * 0.94, 3.72, 33.5, 1)
-            beam(MAT_BRONZE, (sx + hx * 0.96, 3.78, 33.5), (sx + hx * 1.1, 4.02, 33.5), 0.08, 5)
-    # plaza lamp posts
-    for lx in (-17.0, 17.0, -34.0, 34.0):
-        cyl(MAT_INK, 0.18, 0.28, 0.4, 8, lx, 0.2, 31.5)
-        cyl(MAT_INK, 0.11, 0.16, 5.1, 8, lx, 0.6, 31.5)
-        sphere(MAT_LAMP_GLOW, 0.52, lx, 6.15, 31.5, 2)
-        cyl(MAT_GOLD, 0.2, 0.32, 0.18, 8, lx, 5.9, 31.5)
-        cyl(MAT_GOLD, 0.16, 0.24, 0.3, 8, lx, 6.68, 31.5)
-    # corner flagpoles with red banners
+    # corner flagpoles with red banners (upper terrace corners)
     for sx in (-1, 1):
-        px, pz = sx * 31.2, 20.5
-        cyl(MAT_STONE_DARK, 0.24, 0.3, 0.35, 8, px, 9.5, pz)
-        cyl(MAT_INK, 0.11, 0.16, 11.2, 8, px, 9.85, pz)
-        sphere(MAT_GOLD, 0.24, px, 21.3, pz, 2)
-        # waving banner panel built from a small strip of quads
+        px, pz2 = sx * 31.2, 20.5
+        cyl(MAT_STONE_DARK, 0.24, 0.3, 0.35, 8, px, 9.5, pz2)
+        cyl(MAT_INK, 0.11, 0.16, 11.2, 8, px, 9.85, pz2)
+        sphere(MAT_GOLD, 0.24, px, 21.3, pz2, 2)
         bv = []
         for i in range(5):
             u = i / 4.0
@@ -1107,8 +1972,8 @@ def build() -> None:
             wave = math.sin(u * math.pi * 1.6) * 0.34
             top = 20.8 - u * 0.25
             bot = 17.7 - u * 0.15
-            bv.append((bx, top, pz + wave))
-            bv.append((bx, bot, pz + wave))
+            bv.append((bx, top, pz2 + wave))
+            bv.append((bx, bot, pz2 + wave))
         bf = []
         for i in range(4):
             a = i * 2
@@ -1118,64 +1983,42 @@ def build() -> None:
             bf.append((a, c, b) if sx > 0 else (a, b, c))
             bf.append((b, c, dd) if sx > 0 else (b, dd, c))
         add_mesh(MAT_FLAG, bv, bf, smooth=True)
-        sphere(MAT_GOLD, 0.22, px + sx * 1.1, 19.7, pz + 0.1, 1, 1.2, 1.2, 0.4)
+        sphere(MAT_GOLD, 0.22, px + sx * 1.1, 19.7, pz2 + 0.1, 1, 1.2, 1.2, 0.4)
 
-    # ---------- scenic complex: plaza, side halls, main gate and paifang ----------
-    box(MAT_PAVE, 68.0, 0.12, 62.0, 0.0, 0.0, 61.0)
-    box(MAT_PAVE, 34.0, 0.12, 34.0, 47.0, 0.0, 17.0)
-    # inlaid axial path and border bands
-    box(MAT_PAVE_DARK, 5.2, 0.04, 62.0, 0.0, 0.12, 61.0)
-    box(MAT_STONE_LIGHT, 1.1, 0.05, 62.0, 0.0, 0.12, 61.0)
-    for zz in (36.0, 44.0, 50.0, 62.0, 70.0, 78.0, 88.0):
-        box(MAT_PAVE_DARK, 30.0, 0.04, 1.6, 0.0, 0.12, zz)
-    for sx in (-1, 1):
-        box(MAT_PAVE_DARK, 1.4, 0.05, 62.0, sx * 33.0, 0.12, 61.0)
-        box(MAT_STONE_LIGHT, 0.7, 0.06, 62.0, sx * 32.1, 0.12, 61.0)
-    box(MAT_PAVE_DARK, 68.0, 0.05, 1.4, 0.0, 0.12, 30.7)
-    box(MAT_PAVE_DARK, 68.0, 0.05, 1.4, 0.0, 0.12, 91.3)
-    box(MAT_PAVE_DARK, 1.4, 0.05, 34.0, 30.7, 0.12, 17.0)
-    box(MAT_PAVE_DARK, 1.4, 0.05, 34.0, 63.3, 0.12, 17.0)
-    box(MAT_PAVE_DARK, 34.0, 0.05, 1.4, 47.0, 0.12, 0.7)
-    box(MAT_PAVE_DARK, 34.0, 0.05, 1.4, 47.0, 0.12, 33.3)
-    box(MAT_STONE_LIGHT, 3.2, 0.04, 30.0, 47.0, 0.12, 17.0)
+    def main_xf(x: float, y: float, z: float) -> tuple[float, float, float]:
+        ax_ = z
+        az_ = -_main_scale_x * x
+        nx, _, nz = xf_yaw((ax_, 0.0, az_), 0.0, 0.0, 0.0, AXIS)
+        return nx, y, nz
+    transform_all(main_xf)
 
-    # paired side halls (南北附阁) and covered corridors linking to the main gate
-    for sx in (-1, 1):
-        small_hall(sx * 26.5, 51.0, 13.0, 7.5, 5.0, 2.4)
-        bx = sx * 14.8
-        box(MAT_STONE_LIGHT, 10.4, 0.4, 4.6, bx, 0.1, 53.0)
-        for cxx in (sx * 10.2, sx * 14.8, sx * 19.4):
-            column(cxx, 0.5, 51.1, 4.3, 0.28)
-            column(cxx, 0.5, 54.9, 4.3, 0.28)
-        box(MAT_FRIEZE, 10.6, 0.46, 4.5, bx, 4.55, 53.0)
-        box(MAT_CAIHUA_BLUE, 10.8, 0.16, 4.6, bx, 4.92, 53.0)
-        hip_roof(11.8, 5.6, 1.55, bx, 5.15, 53.0, lift=0.95, curve=1.2, rib_front=6, rib_side=3)
+    # main terrace collider (rotated 56 x 56 m, h 9.5) + porch
+    col_box(0.0, 0.0, 56.6, 56.6, 9.5, AXIS)
+    pxp, pzp = ap(16.0)
+    col_box(pxp, pzp, 8.2, 12.0, 6.2, AXIS)
 
-    gate_house(56.0)
-    paifang_gate(83.0)
+    # ---------- core complex & entrances ----------
+    plaza_and_core()
 
-    # south gate marble archway + bronze galloping horse on the east side court
-    south_gate(60.0, 17.0, math.pi / 2.0)
-    bronze_horse(49.0, 17.0)
+    # 挹翠亭 (north) / 压江亭 (south) + open green-tiled corridors
+    place_local(lambda: two_eave_pavilion(11.5, 11.5), 11.0, -67.0, yaw=FRONT_YAW)
+    col_box(11.0, -67.0, 13.0, 13.0, 11.5, FRONT_YAW)
+    place_local(lambda: two_eave_pavilion(11.5, 11.5), -10.0, 50.0, yaw=FRONT_YAW)
+    col_box(-10.0, 50.0, 13.0, 13.0, 11.5, FRONT_YAW)
+    corridor([(-8.0, -26.0), (-10.0, -44.0), (-2.0, -56.0), (9.0, -62.0)])
+    corridor([(-8.0, 24.0), (-10.0, 38.0), (-10.0, 44.0)])
 
-    # plaza planters, trees and lantern posts
-    for sx in (-1, 1):
-        for zz in (64.0, 74.0):
-            planter_tree(sx * 22.5, zz, 1.0)
-        for zz in (64.0, 76.0, 88.0):
-            lantern_post(sx * 18.0, zz, 5.0)
-
-    # rear riverfront viewing deck (临江驳岸观景台)
-    box(MAT_STONE_TRIM, 56.0, 2.2, 16.0, 0.0, 0.0, -36.0)
-    box(MAT_PAVE_DARK, 53.0, 0.12, 13.0, 0.0, 2.2, -36.0)
-    balustrade_rect(52.0, 12.6, 2.32, 0.95, x0=0.0, z0=-36.0, skip_front=True)
-    for i in range(-3, 4):
-        box(MAT_STONE_DARK, 4.2, 1.3, 0.22, i * 7.4, 0.5, -44.1)
-        box(MAT_STONE_LIGHT, 3.5, 0.95, 0.12, i * 7.4, 0.68, -44.24)
-        sphere(MAT_STONE_DARK, 0.5, i * 7.4, 1.55, -44.25, 1, 1.0, 0.55, 0.18)
-    for sx in (-1, 1):
-        for zz in (-34.0, -40.0):
-            lantern_post(sx * 23.5, zz, 3.4, y0=2.32, r=0.34)
+    east_gate()
+    stream_shops_ok = True
+    street_shops()
+    paifang()
+    south_gate_pair()
+    visitor_center()
+    riverside_bridge()
+    lake_embankments()
+    garden_extras()
+    riverfront()
+    north_garden()
 
     # ---------- finalize: one mesh per material, export GLB ----------
     total_tris = 0
@@ -1210,6 +2053,16 @@ def build() -> None:
         export_draco_mesh_compression_level=6,
         use_selection=False,
     )
+    ax, az = ap(58.0)
+    layout = {
+        "approach": [round(ax, 2), round(az, 2)],
+        "shapes": COLLIDERS,
+        "footbridges": [
+            {"id": "fb_tengwangge_jiuqu", "landmark_id": "lm_tengwangge", "width": 3.0,
+             "points": [[6.1, -77.2], [11.5, -91.1], [21.7, -89.4], [21.3, -85.9], [24.0, -84.2],
+                        [26.8, -85.3], [31.3, -79.8], [32.9, -82.3], [36.6, -80.5], [37.6, -90.5]]},
+        ],
+    }
     summary = {
         "asset": "lm_tengwangge",
         "file": os.path.relpath(OUT, ROOT),
@@ -1218,7 +2071,9 @@ def build() -> None:
         "verts": total_verts,
         "tris": total_tris,
         "tiers_top_y": round(t3 + 6.2, 2),
+        "shapes": len(COLLIDERS),
     }
+    print("TENGWANGGE_LAYOUT", json.dumps(layout, ensure_ascii=False))
     print("TENGWANGGE_SUMMARY", json.dumps(summary, ensure_ascii=False))
 
 

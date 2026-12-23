@@ -279,6 +279,26 @@ def load_landmark_shapes(content: dict, margin: float = 1.0) -> list[tuple[str, 
     return out
 
 
+def load_landmark_footbridges(content: dict) -> list[dict]:
+    """Walkable bridge decks (local polylines in the shared collision table) in world space."""
+    table_path = ROOT / "content" / "landmark_colliders.json"
+    if not table_path.exists():
+        return []
+    table = json.loads(table_path.read_text(encoding="utf-8"))
+    pos = {lm["id"]: lm["pos"] for lm in content["landmarks"]}
+    out: list[dict] = []
+    for fb in table.get("footbridges", []):
+        lm = pos.get(fb.get("landmark_id", ""))
+        if not lm:
+            continue
+        out.append({
+            "id": fb.get("id", ""),
+            "width": round(float(fb.get("width", 3.0)), 2),
+            "points": [[round(lm["x"] + x, 2), round(lm["z"] + z, 2)] for x, z in fb.get("points", [])],
+        })
+    return out
+
+
 def landmark_shape_hit(obb: tuple[float, float, float, float, float], shapes: list[dict]) -> bool:
     for sh in shapes:
         if sh["kind"] == "circle":
@@ -683,7 +703,7 @@ def is_underground_or_bridge_shell(b: dict, cx: float, cz: float, ring_w: list[t
     return False
 
 
-def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, dict]:
+def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, dict, dict]:
     buildings_doc = json.loads((DATA_DIR / "osm_buildings.json").read_text(encoding="utf-8"))
     roads_doc = json.loads((DATA_DIR / "osm_roads.json").read_text(encoding="utf-8"))
     water_doc = json.loads((DATA_DIR / "osm_water.json").read_text(encoding="utf-8"))
@@ -730,7 +750,7 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             continue  # fountain basin and small garden reservoirs are not blocking water
         pts = [to_world(lon, lat) for lon, lat in p["ring"]]
         pts = clip_polygon(pts, 0.0, 0.0, SPAN_X, SPAN_Z)
-        if len(pts) < 3 or polygon_area(pts) < 1200.0:
+        if len(pts) < 3 or polygon_area(pts) < 300.0:
             continue
         poly = [[round(x, 1), round(z, 1)] for x, z in pts]
         if p["kind"] == "river":
@@ -1020,7 +1040,8 @@ def validate_content(content: dict) -> list[str]:
     if not isinstance(journal, dict):
         errors.append("missing group journal")
     else:
-        if not isinstance(journal.get("reward"), int) or journal.get("reward") < 0:
+        reward = journal.get("reward")
+        if not isinstance(reward, int) or reward < 0:
             errors.append("journal.reward must be a non-negative integer")
         milestones = journal.get("milestones")
         if not isinstance(milestones, list) or not milestones:
@@ -1030,7 +1051,8 @@ def validate_content(content: dict) -> list[str]:
                 if not isinstance(m, dict) or m.get("title_id") not in title_ids:
                     errors.append(f"journal milestone {m}: unknown title_id")
                     continue
-                has_count = isinstance(m.get("count"), int) and m.get("count") > 0
+                count_val = m.get("count")
+                has_count = isinstance(count_val, int) and count_val > 0
                 if has_count == (m.get("all") is True):
                     errors.append(f"journal milestone {m.get('title_id')}: needs exactly one of count > 0 or all=true")
     for cr in content.get("cruises", []):
@@ -1258,6 +1280,7 @@ def main() -> int:
             {"id": c["id"], "name": c["name"], "kind": c["kind"], "stamp_id": c["stamp_id"], **c["trigger"]}
             for c in content["crossings"]
         ],
+        "footbridges": load_landmark_footbridges(content),
         "landmarks": [
             {"id": lm["id"], "name": lm["name"], "side": lm["side"], "level": lm["level"],
              "interaction": lm.get("interaction"), "pos": lm["pos"], "radius_m": lm["radius_m"]}

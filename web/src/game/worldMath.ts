@@ -81,7 +81,16 @@ export function inWater(x: number, z: number, manifest: Manifest): boolean {
 }
 
 export function onCrossing(x: number, z: number, manifest: Manifest): boolean {
-  return manifest.bridges.some((b) => inCrossing(x, z, b));
+  if (manifest.bridges.some((b) => inCrossing(x, z, b))) return true;
+  for (const fb of manifest.footbridges ?? []) {
+    const r = fb.width / 2;
+    for (let i = 1; i < fb.points.length; i++) {
+      const [x1, z1] = fb.points[i - 1];
+      const [x2, z2] = fb.points[i];
+      if (distToSegment(x, z, x1, z1, x2, z2) <= r) return true;
+    }
+  }
+  return false;
 }
 
 interface RoadSeg { x1: number; z1: number; x2: number; z2: number; hw: number }

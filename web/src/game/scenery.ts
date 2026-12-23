@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
 import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
-import { LAWN_TREES } from './greenery';
+import { LAWN_TREES, PARK_ZONES } from './greenery';
 
 // Warm palette shared with the HUD stylesheet: paper, ink, lime, jade, coral.
 export const BUILDING_TINTS = [
@@ -170,6 +170,18 @@ export function createZoneGroundTexture(manifest: Manifest): THREE.CanvasTexture
   }
   for (const lake of manifest.water.lakes) {
     drawPoly(lake.polygon, 'rgba(124,158,112,0.52)', 7, '#85a67a');
+  }
+
+  // curated garden reserves (Tengwangge north garden and lakes)
+  for (const zone of PARK_ZONES) {
+    ctx.save();
+    ctx.translate(toU(zone.x), toV(zone.z));
+    ctx.scale((zone.rx / sx) * w, (zone.rz / sz) * h);
+    ctx.fillStyle = 'rgba(126,166,108,0.92)';
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   // fine concrete grain

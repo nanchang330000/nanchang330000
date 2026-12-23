@@ -31,7 +31,7 @@ def to_world(lat: float, lon: float) -> dict:
 
 # (lat, lon) anchors. Source: OpenStreetMap via Overpass, 2026-12-21.
 LANDMARKS = {
-    "lm_tengwangge": (28.68443, 115.87720),      # 滕王阁 attraction（OSM 河东岸边界内侧，东移约 190 米）
+    "lm_tengwangge": (28.684023, 115.875613),      # 滕王阁 attraction（OSM 河东岸边界内侧，东移约 190 米）
     "lm_qiushui_square": (28.68616, 115.85765),  # 秋水广场 fountain
     "lm_bayi_square": (28.67717, 115.89960),     # 八一广场
     "lm_bayi_memorial": (28.67805, 115.88462),   # 南昌八一起义纪念馆
@@ -88,7 +88,7 @@ STALLS = {
 EXTRA_POIS = {
     "poi_bike_apt": (28.6857, 115.8560),
     "poi_bike_qiushui": (28.6854, 115.8565),
-    "poi_bike_tengwangge": (28.6835, 115.8762),
+    "poi_bike_tengwangge": (28.683079, 115.875900),
     "poi_visitor_wanshougong": (28.6776, 115.8828),
     "poi_visitor_tengwangge": (28.6838, 115.8776),
     "poi_view_west": (28.6900, 115.8575),

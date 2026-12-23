@@ -116,6 +116,7 @@ export interface Manifest {
     tunnel_ramp_wall_pad: number;
   };
   bridges: Bridge[];
+  footbridges?: { id?: string; width: number; points: number[][] }[];
   landmarks: { id: string; name: string; side: string; level: string; interaction?: string; pos: Pos; radius_m: number }[];
   spawn: { id: string; x: number; z: number; yaw: number };
   allowed_ids: string[];

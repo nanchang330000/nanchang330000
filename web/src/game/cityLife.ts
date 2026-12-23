@@ -31,7 +31,7 @@ export const WALKER_LOOPS: WalkerLoopDef[] = [
     walkers: [{ look: 'auntie', phase: 0.2, dir: 1, speed: 0.95 }],
   },
   {
-    id: 'loop_tengwangge', cx: 4098, cz: 2426, r: 6,
+    id: 'loop_tengwangge', cx: 4045, cz: 2458, r: 6,
     walkers: [{ look: 'tourist', phase: 0.4, dir: 1, speed: 1.05 }],
   },
   {

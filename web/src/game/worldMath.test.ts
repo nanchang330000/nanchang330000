@@ -36,6 +36,14 @@ describe('worldMath', () => {
     expect(canStand(5, 5, m)).toBe(false);
   });
 
+  it('footbridge corridors are walkable across water', () => {
+    const m = miniManifest();
+    m.footbridges = [{ id: 'fb', width: 6, points: [[900, 250], [1500, 250]] }];
+    expect(canStand(1200, 250, m)).toBe(true);
+    expect(canStand(1200, 254, m)).toBe(false);
+    expect(canStand(1200, 200, m)).toBe(false);
+  });
+
   it('inCrossing checks trigger distance', () => {
     const m = miniManifest();
     expect(inCrossing(1200, 500, m.bridges[0])).toBe(true);

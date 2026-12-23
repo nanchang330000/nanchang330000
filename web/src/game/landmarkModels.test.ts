@@ -29,7 +29,7 @@ describe('Blender hero landmark models', () => {
       const full = path.join(process.cwd(), 'public', file);
       expect(fs.existsSync(full), full).toBe(true);
       const { doc, bytes } = glbJson(file);
-      expect(bytes, file).toBeLessThan(1_500_000);
+      expect(bytes, file).toBeLessThan(4_000_000);
       expect(doc.extensionsUsed).toContain('KHR_draco_mesh_compression');
       expect(doc.images ?? []).toHaveLength(0);
       expect(doc.textures ?? []).toHaveLength(0);
@@ -71,14 +71,14 @@ describe('Blender hero landmark models', () => {
       };
       for (const root of roots) visit(root, 0, 0, 0);
       expect(tris, file).toBeGreaterThan(20_000);
-      expect(tris, file).toBeLessThan(220_000);
+      expect(tris, file).toBeLessThan(400_000);
       if (id === 'lm_tengwangge') {
-        expect(maxX - minX).toBeGreaterThan(85);
-        expect(maxX - minX).toBeLessThan(115);
+        expect(maxX - minX).toBeGreaterThan(255);
+        expect(maxX - minX).toBeLessThan(285);
         expect(maxY - minY).toBeGreaterThan(55);
         expect(maxY - minY).toBeLessThan(62);
-        expect(maxZ - minZ).toBeGreaterThan(115);
-        expect(maxZ - minZ).toBeLessThan(145);
+        expect(maxZ - minZ).toBeGreaterThan(590);
+        expect(maxZ - minZ).toBeLessThan(630);
         expect(minY).toBeGreaterThanOrEqual(-0.5);
         expect(minY).toBeLessThanOrEqual(0.5);
       }

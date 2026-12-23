@@ -44,7 +44,7 @@ MIRRORS = [
     "https://overpass.kumi.systems/api/interpreter",
     "https://overpass-api.de/api/interpreter",
 ]
-UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+UA = "nanchang-world-research/1.0"
 
 
 def overpass(query: str, timeout: int = 180) -> dict:
@@ -278,7 +278,7 @@ def fetch_water() -> list[dict]:
             if len(clipped) < 4:
                 continue
             area = approx_area_m2(clipped)
-            if kind != "river" and area < 1500:
+            if kind != "river" and area < 300:
                 continue
             if kind == "river" and area < 5000:
                 continue
@@ -491,6 +491,15 @@ def fetch_landuse() -> dict:
 
 def main() -> int:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if "--water-only" in sys.argv:
+        print("fetching water...", flush=True)
+        water = fetch_water()
+        out_path = DATA_DIR / "osm_water.json"
+        out_path.write_text(
+            json.dumps({"source": "openstreetmap", "license": "ODbL", "bbox": BBOX, "polygons": water},
+                       ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"wrote {out_path.name}: {len(water)} polygons, {out_path.stat().st_size} bytes", flush=True)
+        return 0
     if "--landuse-only" in sys.argv:
         print("fetching landuse, paths, and trees...", flush=True)
         landuse = fetch_landuse()

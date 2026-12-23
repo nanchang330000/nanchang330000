@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
 import type { TreeSpot } from './scenery';
 import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
+import { PARK_ZONES } from './greenery';
 
 export interface LanduseDoc {
   schema_version: number;
@@ -171,6 +172,23 @@ export function paintLanduseTexture(manifest: Manifest, doc: LanduseDoc, size = 
       ctx.lineWidth = kind === 'pitch' ? 1.0 : 0.9;
       ctx.stroke();
     }
+  }
+
+  // Curated garden reserves (Tengwangge north garden and lakes) keep their green base under OSM compounds.
+  for (let i = 0; i < PARK_ZONES.length; i++) {
+    const zone = PARK_ZONES[i];
+    ctx.save();
+    ctx.translate(toU(zone.x), toV(zone.z));
+    ctx.scale((zone.rx * mToPx), (zone.rz * mToPx));
+    const g = ctx.createRadialGradient(0, 0, 0.55, 0, 0, 1);
+    g.addColorStop(0, '#7ea86c');
+    g.addColorStop(0.92, '#84ad70');
+    g.addColorStop(1, 'rgba(132,173,112,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
   }
 
   // Real OSM internal service roads, alleys, pedestrian streets and park paths.

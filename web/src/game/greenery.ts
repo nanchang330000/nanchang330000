@@ -10,8 +10,25 @@ export interface LawnSpec {
 }
 
 /** Curated park lawns tucked beside landmarks; coordinates avoid water, roads, buildings and landmark solids. */
+export interface ParkZone {
+  id: string;
+  x: number;
+  z: number;
+  rx: number;
+  rz: number;
+}
+
+/** Curated green park reserves painted on the ground and kept clear of city infill. */
+export const PARK_ZONES: ParkZone[] = [
+  { id: 'park_twg_lake', x: 3993.8, z: 2340.6, rx: 60, rz: 56 },
+  { id: 'park_twg_lower', x: 3999.8, z: 2267.6, rx: 42, rz: 34 },
+  { id: 'park_twg_mid', x: 4005.8, z: 2177.6, rx: 42, rz: 44 },
+  { id: 'park_twg_upper', x: 4027.8, z: 2067.6, rx: 38, rz: 58 },
+  { id: 'park_twg_top', x: 4059.8, z: 1984.6, rx: 26, rz: 26 },
+];
+
 export const LAWNS: LawnSpec[] = [
-  { id: 'lawn_tengwangge', x: 4160, z: 2344, rx: 7, rz: 5 },
+  { id: 'lawn_tengwangge', x: 3951.8, z: 2352.6, rx: 6, rz: 5 },
   { id: 'lawn_qiushui', x: 2154, z: 2195, rx: 13, rz: 8 },
   { id: 'lawn_bayi_square', x: 6290, z: 3162, rx: 16, rz: 6 },
   { id: 'lawn_bayi_memorial', x: 4895, z: 3155, rx: 14, rz: 9 },
