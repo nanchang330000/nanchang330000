@@ -878,6 +878,20 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
       return filter === 'bridge' || it.p.id === o.selectedId || it.p.id === o.hoverId;
     })
     .sort((a, b) => Number(a.p.major) - Number(b.p.major) || labelPriority(a.p) - labelPriority(b.p));
+  // Fan out co-located POI pairs (e.g., landmark + historic street at same coord) so both remain visible.
+  if (!mini) {
+    const seen: { x: number; y: number }[] = [];
+    for (const it of drawList) {
+      let overlap = seen.filter((s) => Math.hypot(s.x - it.x, s.y - it.y) < 12).length;
+      if (overlap > 0) {
+        const ang = (overlap - 1) * (Math.PI * 0.75) + 0.35;
+        const dist = 13;
+        it.x += Math.cos(ang) * dist;
+        it.y += Math.sin(ang) * dist * 0.7;
+      }
+      seen.push({ x: it.x, y: it.y });
+    }
+  }
   const foundSet = !mini && o.discovered ? new Set(o.discovered) : null;
   for (const it of drawList) {
     const selected = it.p.id === o.selectedId;

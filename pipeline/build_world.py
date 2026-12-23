@@ -456,9 +456,17 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         + load_crossing_exclusion_shapes(content, margin=1.0)
     )
     exclusions: list[tuple[float, float, float]] = []
+    lm_colliders = {}
+    lc_path = ROOT / "content" / "landmark_colliders.json"
+    if lc_path.exists():
+        lm_colliders = json.loads(lc_path.read_text(encoding="utf-8")).get("landmarks", {})
     for lm in content["landmarks"]:
         # positive circle keeps larger reserved plazas clear (square/plazas use radius_m*0.8)
         exclusions.append((lm["pos"]["x"], lm["pos"]["z"], max(12.0, lm["radius_m"] * 0.8)))
+        # Keep landmark front approach plazas clear of OSM blocks crowding the entrance sightline.
+        ap = lm_colliders.get(lm["id"], {}).get("approach")
+        if ap:
+            exclusions.append((lm["pos"]["x"] + float(ap[0]), lm["pos"]["z"] + float(ap[1]), 18.0))
     for st in content["metro"]["stations"]:
         exclusions.append((st["pos"]["x"], st["pos"]["z"], 14.0))
     for st in content["early_stalls"]:

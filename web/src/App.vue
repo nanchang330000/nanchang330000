@@ -397,6 +397,8 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
     return;
   }
   if (e.code === 'Escape' && ui.touring && engine.value) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
     engine.value.stopTour();
     ui.touring = false;
     return;
@@ -404,6 +406,9 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
   if (e.code !== 'Escape' || !ui.panel) return;
   // minigame and metro handle their own Esc; panels close here
   if (ui.panel === 'minigame' || ui.panel === 'fishing' || ui.panel === 'riddle' || ui.panel === 'metro') return;
+  // Stop propagation so engine.ts does not see inputEnabled=true and immediately reopen settings.
+  e.preventDefault();
+  e.stopImmediatePropagation();
   closePanel();
 }
 
