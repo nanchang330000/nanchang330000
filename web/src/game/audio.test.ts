@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveVoiceUrl } from './audio';
+import { assetUrl, resolveVoiceUrl } from './audio';
 
 describe('resolveVoiceUrl', () => {
   const voices = [
@@ -12,5 +12,10 @@ describe('resolveVoiceUrl', () => {
     expect(resolveVoiceUrl(voices, 'nope')).toBeNull();
     expect(resolveVoiceUrl(voices, null)).toBeNull();
     expect(resolveVoiceUrl(voices, undefined)).toBeNull();
+  });
+
+  it('keeps assetUrl idempotent when called twice', () => {
+    const once = assetUrl('/voices/voice_metro_01.m4a');
+    expect(assetUrl(once)).toBe(once);
   });
 });

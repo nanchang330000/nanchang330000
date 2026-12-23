@@ -50,7 +50,9 @@ export function assetUrl(url: string | null | undefined): string | null;
 export function assetUrl(url: string | null | undefined): string | null {
   if (!url) return url ?? null;
   if (!url.startsWith('/') || url.startsWith('//')) return url;
-  return `${import.meta.env.BASE_URL}${url.slice(1)}`;
+  const base = import.meta.env.BASE_URL;
+  if (base !== '/' && url.startsWith(base)) return url;
+  return `${base}${url.slice(1)}`;
 }
 
 export async function playVoice(url: string | null | undefined, enabled = true, volume = 0.85): Promise<boolean> {
