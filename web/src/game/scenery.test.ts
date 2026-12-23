@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { makeTreeGeometries, scatterTrees } from './scenery';
 import { LAWN_TREES } from './greenery';
 import { distToSegment } from './worldMath';
+import { roadNetwork } from './roadNetwork';
 import type { Manifest } from './contentTypes';
 
 const manifestPath = path.resolve(process.cwd(), '../world-build/manifest.json');
@@ -95,8 +96,7 @@ describe('tree models', () => {
         }
       }
     };
-    const jMap = new Map<string, { x: number; z: number; roads: Set<number>; maxHalf: number }>();
-    manifest.roads.forEach((road, ri) => {
+    manifest.roads.forEach((road) => {
       if (road.crossing_id) return;
       const hw = road.width / 2;
       for (let i = 0; i < road.points.length - 1; i++) {
@@ -104,20 +104,12 @@ describe('tree models', () => {
         const [x2, z2] = road.points[i + 1];
         if (Math.hypot(x2 - x1, z2 - z1) >= 0.5) addSeg(x1, z1, x2, z2, hw);
       }
-      if (road.class !== 'tunnel' && road.class !== 'bridge' && road.width >= 8) {
-        for (const [x, z] of road.points) {
-          const k = `${Math.round(x / 2)},${Math.round(z / 2)}`;
-          let j = jMap.get(k);
-          if (!j) { j = { x, z, roads: new Set(), maxHalf: 0 }; jMap.set(k, j); }
-          j.roads.add(ri);
-          j.maxHalf = Math.max(j.maxHalf, hw);
-        }
-      }
     });
     for (const b of manifest.bridges) addSeg(b.x1, b.z1, b.x2, b.z2, b.half_width);
     const jGrid = new Map<string, { x: number; z: number; r: number }[]>();
-    for (const j of jMap.values()) {
-      if (j.roads.size < 2) continue;
+    for (const j of roadNetwork(manifest).junctions.values()) {
+      const wide = [...j.roads].filter((ri) => manifest.roads[ri].width >= 8).length;
+      if (wide < 2) continue;
       const r = j.maxHalf + 1.2;
       for (let cx = Math.floor((j.x - r - 2) / cell); cx <= Math.floor((j.x + r + 2) / cell); cx++) {
         for (let cz = Math.floor((j.z - r - 2) / cell); cz <= Math.floor((j.z + r + 2) / cell); cz++) {

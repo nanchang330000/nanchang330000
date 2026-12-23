@@ -1,4 +1,5 @@
 import type { Bridge, DignityZone, Manifest } from './contentTypes';
+import { collectRoadNodes, continuationKeys } from './roadNetwork';
 
 export type Point2 = [number, number];
 
@@ -126,8 +127,7 @@ function roadClearanceIndex(manifest: Manifest): RoadClearanceIndex {
     }
   };
 
-  const jMap = new Map<string, { x: number; z: number; roads: Set<number>; maxHalf: number }>();
-  manifest.roads.forEach((road, ri) => {
+  manifest.roads.forEach((road) => {
     if (road.crossing_id) return;
     const hw = road.width / 2;
     const pts = road.points;
@@ -139,24 +139,20 @@ function roadClearanceIndex(manifest: Manifest): RoadClearanceIndex {
       segs.push({ x1, z1, x2, z2, hw });
       addGrid(segGrid, id, Math.min(x1, x2) - hw - pad, Math.max(x1, x2) + hw + pad, Math.min(z1, z2) - hw - pad, Math.max(z1, z2) + hw + pad);
     }
-    if (road.class !== 'tunnel' && road.class !== 'bridge' && road.width >= 8) {
-      for (const [x, z] of pts) {
-        const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
-        let j = jMap.get(key);
-        if (!j) { j = { x, z, roads: new Set(), maxHalf: 0 }; jMap.set(key, j); }
-        j.roads.add(ri);
-        j.maxHalf = Math.max(j.maxHalf, hw);
-      }
-    }
   });
+  const jMap = collectRoadNodes(
+    manifest,
+    (road) => !road.crossing_id && road.class !== 'tunnel' && road.class !== 'bridge' && road.width >= 8,
+  );
+  const continuations = continuationKeys(manifest, jMap);
   for (const b of manifest.bridges) {
     const hw = b.half_width;
     const id = segs.length;
     segs.push({ x1: b.x1, z1: b.z1, x2: b.x2, z2: b.z2, hw });
     addGrid(segGrid, id, Math.min(b.x1, b.x2) - hw - pad, Math.max(b.x1, b.x2) + hw + pad, Math.min(b.z1, b.z2) - hw - pad, Math.max(b.z1, b.z2) + hw + pad);
   }
-  for (const j of jMap.values()) {
-    if (j.roads.size < 2) continue;
+  for (const [key, j] of jMap) {
+    if (j.roads.size < 2 || continuations.has(key)) continue;
     const r = j.maxHalf + 1.2;
     const id = discs.length;
     discs.push({ x: j.x, z: j.z, r });

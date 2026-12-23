@@ -359,6 +359,40 @@ class RoadOverlapTests(unittest.TestCase):
         # Preserves real primary road width (14.0 m -> half 7.0 m) instead of forcing 8.0 m.
         self.assertAlmostEqual(segs[0][4], 7.0)
 
+    def test_road_clip_splits_reentry_and_simplify_keeps_pins(self):
+        import build_world as bw
+        pts = [(bw.SPAN_X - 100.0, 100.0), (bw.SPAN_X + 200.0, 100.0), (bw.SPAN_X - 50.0, 100.0)]
+        pieces = bw.clip_polyline_to_span(pts)
+        self.assertEqual(len(pieces), 2)
+        self.assertAlmostEqual(pieces[0][-1][0], bw.SPAN_X)
+        self.assertAlmostEqual(pieces[1][0][0], bw.SPAN_X)
+        line = [[0.0, 0.0], [50.0, 0.2], [100.0, 0.0], [150.0, 40.0], [200.0, 0.0]]
+        simplified = bw.simplify_road_polyline(line, pinned=frozenset({2}), tol=0.5)
+        self.assertEqual(simplified, [[0.0, 0.0], [100.0, 0.0], [150.0, 40.0], [200.0, 0.0]])
+
+    def test_road_regularization_snaps_shared_vertices_and_drops_duplicates(self):
+        import build_world as bw
+        def wpt(x, z):
+            return (bw.LON0 + x / bw.M_PER_DEG_LON, bw.LAT0 - z / bw.M_PER_DEG_LAT)
+        # The same junction vertex differs by 0.6 m between two ways.
+        a = {"class": "primary", "name": "A", "pts": [wpt(100, 500), wpt(500, 500)]}
+        b = {"class": "secondary", "name": "B", "pts": [wpt(500.6, 500.3), wpt(500.6, 900)]}
+        entries = bw.regularize_osm_roads([a, b], set(), set())
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["points"][-1], entries[1]["points"][0])
+        self.assertAlmostEqual(entries[0]["points"][-1][0], 500.3, delta=0.2)
+        self.assertAlmostEqual(entries[0]["points"][-1][1], 500.15, delta=0.2)
+
+    def test_continuous_same_profile_ways_merge_into_one_road(self):
+        import build_world as bw
+        def wpt(x, z):
+            return (bw.LON0 + x / bw.M_PER_DEG_LON, bw.LAT0 - z / bw.M_PER_DEG_LAT)
+        a = {"class": "primary", "name": "合并大道", "pts": [wpt(100, 500), wpt(500, 500)]}
+        b = {"class": "primary", "name": "合并大道", "pts": [wpt(500, 500), wpt(900, 500)]}
+        entries = bw.regularize_osm_roads([a, b], set(), set())
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["points"], [[100.0, 500.0], [900.0, 500.0]])
+
     def test_dual_carriageway_detection_and_explicit_oneway(self):
         import build_world as bw
         roads = [

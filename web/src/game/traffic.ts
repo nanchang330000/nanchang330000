@@ -5,6 +5,7 @@ import {
   type SignalAxis, type SignalJunction,
 } from './trafficSignals';
 import { hash2, type BoxCollider } from './worldMath';
+import { collectRoadNodes } from './roadNetwork';
 
 export interface PolyRoute {
   id: string;
@@ -194,17 +195,11 @@ export function buildRoadGraph(
     pushEdge(b.id, -1, revPts, b.half_width, true, false);
   }
 
-  // Count how many distinct arterial roads visit each 2 m node so roads split cleanly at intersections.
-  const nodeRoads = new Map<string, Set<number>>();
-  manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class !== 'arterial' || road.points.length < 2) return;
-    for (const [x, z] of road.points) {
-      const k = junctionNodeKey(x, z);
-      let set = nodeRoads.get(k);
-      if (!set) { set = new Set(); nodeRoads.set(k, set); }
-      set.add(ri);
-    }
-  });
+  // Shared arterial nodes tell us where to split roads so traffic can turn at intersections.
+  const nodeRoads = collectRoadNodes(
+    manifest,
+    (road) => !road.crossing_id && road.class === 'arterial' && road.points.length >= 2,
+  );
 
   manifest.roads.forEach((road, ri) => {
     if (road.crossing_id || road.class !== 'arterial' || road.points.length < 2) return;
@@ -214,7 +209,7 @@ export function buildRoadGraph(
     let start = 0;
     for (let i = 1; i < pts.length; i++) {
       const isEnd = i === pts.length - 1;
-      const isSplit = !isEnd && (nodeRoads.get(junctionNodeKey(pts[i][0], pts[i][1]))?.size ?? 0) >= 2;
+      const isSplit = !isEnd && (nodeRoads.get(junctionNodeKey(pts[i][0], pts[i][1]))?.roads.size ?? 0) >= 2;
       if (!isEnd && !isSplit) continue;
       const seg = pts.slice(start, i + 1).map(([x, z]) => [x, z] as [number, number]);
       pushEdge(`road_${ri}_${start}`, ri, seg, hw, false, oneway);

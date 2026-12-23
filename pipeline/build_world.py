@@ -366,26 +366,254 @@ def resolve_road_spec(r: dict, is_dual: bool) -> tuple[str, float, bool, bool]:
     return cls, width, oneway, reverse_pts
 
 
-def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cell: float = 40.0,
-                            dual_carriageways: set[int] | None = None):
-    """Surface road corridors as drawn in the manifest (includes ground-rendered OSM bridges, excludes tunnels)."""
-    dual = dual_carriageways if dual_carriageways is not None else detect_dual_carriageways(roads_raw, crossing_names)
+ROAD_SIMPLIFY_TOL_M = 0.5
+ROAD_MIN_LENGTH_M = 8.0
+
+
+def _road_node_key(x: float, z: float) -> tuple[int, int]:
+    """2 m vertex bucket shared with web/src/game/roadNetwork.ts (half-up rounding)."""
+    return (int(math.floor(x / 2.0 + 0.5)), int(math.floor(z / 2.0 + 0.5)))
+
+
+def _clip_segment_to_span(x0: float, z0: float, x1: float, z1: float):
+    """Liang-Barsky clip of one segment to the world rectangle."""
+    dx, dz = x1 - x0, z1 - z0
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, x0), (dx, SPAN_X - x0), (-dz, z0), (dz, SPAN_Z - z0)):
+        if abs(p) < 1e-12:
+            if q < 0.0:
+                return None
+            continue
+        r = q / p
+        if p < 0.0:
+            if r > t1:
+                return None
+            if r > t0:
+                t0 = r
+        else:
+            if r < t0:
+                return None
+            if r < t1:
+                t1 = r
+    if t1 - t0 <= 1e-9:
+        return None
+    a = (x0 + dx * t0, z0 + dz * t0)
+    b = (x0 + dx * t1, z0 + dz * t1)
+    if math.hypot(b[0] - a[0], b[1] - a[1]) < 1e-6:
+        return None
+    return a, b
+
+
+def clip_polyline_to_span(points: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """Clip a world-space polyline to the world rectangle, splitting pieces that leave and re-enter."""
+    pieces: list[list[tuple[float, float]]] = []
+    cur: list[tuple[float, float]] = []
+
+    def flush() -> None:
+        nonlocal cur
+        if len(cur) >= 2:
+            pieces.append(cur)
+        cur = []
+
+    for i in range(len(points) - 1):
+        p0, p1 = points[i], points[i + 1]
+        seg = _clip_segment_to_span(p0[0], p0[1], p1[0], p1[1])
+        if seg is None:
+            flush()
+            continue
+        a, b = seg
+        entered = math.hypot(a[0] - p0[0], a[1] - p0[1]) > 1e-6
+        exited = math.hypot(b[0] - p1[0], b[1] - p1[1]) > 1e-6
+        if entered or not cur:
+            flush()
+            cur = [a, b]
+        elif math.hypot(b[0] - cur[-1][0], b[1] - cur[-1][1]) > 1e-6:
+            cur.append(b)
+        if exited:
+            flush()
+    flush()
+    return pieces
+
+
+def _round_road_points(points) -> list[list[float]]:
+    out: list[list[float]] = []
+    for x, z in points:
+        p = [round(x, 1), round(z, 1)]
+        if not out or p != out[-1]:
+            out.append(p)
+    return out
+
+
+def polyline_length(points: list[list[float]]) -> float:
+    return sum(math.hypot(points[i + 1][0] - points[i][0], points[i + 1][1] - points[i][1])
+               for i in range(len(points) - 1))
+
+
+def simplify_road_polyline(points: list[list[float]], pinned: set[int] | frozenset[int] = frozenset(),
+                           tol: float = ROAD_SIMPLIFY_TOL_M) -> list[list[float]]:
+    """Ramer-Douglas-Peucker simplification that keeps endpoints and pinned junction vertices."""
+    n = len(points)
+    if n <= 2:
+        return [list(p) for p in points]
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j <= i + 1:
+            continue
+        ax, az = points[i]
+        bx, bz = points[j]
+        dx, dz = bx - ax, bz - az
+        seg_len = math.hypot(dx, dz)
+        best = -1.0
+        bi = -1
+        for k in range(i + 1, j):
+            px, pz = points[k]
+            if seg_len < 1e-9:
+                d = math.hypot(px - ax, pz - az)
+            else:
+                d = abs(dz * px - dx * pz + bx * az - bz * ax) / seg_len
+            if d > best:
+                best = d
+                bi = k
+        pin = next((k for k in range(i + 1, j) if k in pinned), None)
+        if best > tol:
+            idx = bi
+        elif pin is not None:
+            idx = pin
+        else:
+            continue
+        keep[idx] = True
+        stack.append((i, idx))
+        stack.append((idx, j))
+    return [list(points[k]) for k in range(n) if keep[k]]
+
+
+def regularize_osm_roads(roads_raw: list[dict], crossing_names: set[str],
+                         dual_carriageways: set[int]) -> list[dict]:
+    """Clip, snap and simplify OSM road ways into a clean road network."""
+    entries: list[dict] = []
+    for idx, r in enumerate(roads_raw):
+        name = (r.get("name") or "").strip()
+        if name in crossing_names:
+            continue
+        cls, width, oneway, reverse_pts = resolve_road_spec(r, idx in dual_carriageways)
+        raw_pts = [to_world(lon, lat) for lon, lat in (reversed(r["pts"]) if reverse_pts else r["pts"])]
+        for piece in clip_polyline_to_span(raw_pts):
+            pts = _round_road_points(piece)
+            if len(pts) < 2 or polyline_length(pts) < ROAD_MIN_LENGTH_M:
+                continue
+            entries.append({"class": cls, "width": width, "name": name, "points": pts, "oneway": oneway})
+
+    buckets: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for ei, e in enumerate(entries):
+        for vi, (x, z) in enumerate(e["points"]):
+            buckets.setdefault(_road_node_key(x, z), []).append((ei, vi))
+    shared_coords: set[tuple[float, float]] = set()
+    for items in buckets.values():
+        if len({ei for ei, _ in items}) < 2:
+            continue
+        sx = sum(entries[ei]["points"][vi][0] for ei, vi in items) / len(items)
+        sz = sum(entries[ei]["points"][vi][1] for ei, vi in items) / len(items)
+        snapped = [round(sx, 1), round(sz, 1)]
+        shared_coords.add((snapped[0], snapped[1]))
+        for ei, vi in items:
+            entries[ei]["points"][vi] = snapped
+    for e in entries:
+        pts: list[list[float]] = []
+        for p in e["points"]:
+            if not pts or p != pts[-1]:
+                pts.append(p)
+        e["points"] = pts
+
+    out: list[dict] = []
+    for e in entries:
+        pts = e["points"]
+        pins = {i for i, (x, z) in enumerate(pts) if (x, z) in shared_coords}
+        simple = simplify_road_polyline(pts, pins)
+        if len(simple) < 2 or polyline_length(simple) < ROAD_MIN_LENGTH_M:
+            continue
+        out.append({**e, "points": simple})
+    return merge_road_chains(out)
+
+
+def merge_road_chains(entries: list[dict], max_bend_deg: float = 20.0) -> list[dict]:
+    """Join OSM ways that continue straight end-to-end with the same profile."""
+    if not entries:
+        return entries
+    starts: dict[tuple[float, float], list[int]] = {}
+    visits: dict[tuple[float, float], set[int]] = {}
+    for ei, e in enumerate(entries):
+        for x, z in e["points"]:
+            visits.setdefault((x, z), set()).add(ei)
+        p = e["points"][0]
+        starts.setdefault((p[0], p[1]), []).append(ei)
+    alive = [True] * len(entries)
+    cos_limit = math.cos(math.radians(max_bend_deg))
+    for i, a in enumerate(entries):
+        if not alive[i]:
+            continue
+        while len(a["points"]) >= 2:
+            end = a["points"][-1]
+            key = (end[0], end[1])
+            if len(visits.get(key, ())) != 2:
+                break
+            ax, az = a["points"][-2]
+            bx, bz = a["points"][-1]
+            va = (bx - ax, bz - az)
+            la = math.hypot(va[0], va[1])
+            if la < 1e-6:
+                break
+            partner = -1
+            for j in starts.get(key, []):
+                if j == i or not alive[j]:
+                    continue
+                b = entries[j]
+                if b["class"] != a["class"] or abs(b["width"] - a["width"]) > 0.01 or b["oneway"] != a["oneway"]:
+                    continue
+                cx, cz = b["points"][0]
+                dx, dz = b["points"][1]
+                vb = (dx - cx, dz - cz)
+                lb = math.hypot(vb[0], vb[1])
+                if lb < 1e-6:
+                    continue
+                if (va[0] * vb[0] + va[1] * vb[1]) / (la * lb) < cos_limit:
+                    continue
+                partner = j
+                break
+            if partner < 0:
+                break
+            b = entries[partner]
+            a["points"] = a["points"] + b["points"][1:]
+            if not a["name"] and b["name"]:
+                a["name"] = b["name"]
+            alive[partner] = False
+
+    merged = [e for i, e in enumerate(entries) if alive[i]]
+    buckets: dict[tuple[float, float], set[int]] = {}
+    for ei, e in enumerate(merged):
+        for x, z in e["points"]:
+            buckets.setdefault((x, z), set()).add(ei)
+    shared = {coord for coord, ids in buckets.items() if len(ids) >= 2}
+    out: list[dict] = []
+    for e in merged:
+        pins = {i for i, (x, z) in enumerate(e["points"]) if (x, z) in shared}
+        simple = simplify_road_polyline(e["points"], pins)
+        if len(simple) >= 2 and polyline_length(simple) >= ROAD_MIN_LENGTH_M:
+            out.append({**e, "points": simple})
+    return out
+
+
+def build_surface_road_grid_from_entries(entries: list[dict], cell: float = 40.0):
+    """Surface road corridors from regularized road entries (includes ground bridges, excludes tunnels)."""
     segs: list[tuple[float, float, float, float, float]] = []
     grid: dict[tuple[int, int], list[int]] = {}
-    for idx, r in enumerate(roads_raw):
-        if r.get("name", "") in crossing_names or r.get("tunnel"):
+    for e in entries:
+        if e.get("crossing_id") or e["class"] == "tunnel":
             continue
-        _cls, width, _oneway, _rev = resolve_road_spec(r, idx in dual)
-        hw = width / 2.0
-        pts = []
-        for lon, lat in r["pts"]:
-            x, z = to_world(lon, lat)
-            pts.append((round(min(max(x, 0.0), SPAN_X), 1), round(min(max(z, 0.0), SPAN_Z), 1)))
-        if len(pts) < 2:
-            continue
-        length = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
-        if length < 8.0:
-            continue
+        hw = e["width"] / 2.0
+        pts = e["points"]
         for i in range(len(pts) - 1):
             x1, z1 = pts[i]
             x2, z2 = pts[i + 1]
@@ -397,6 +625,14 @@ def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cel
                 for cz in range(int(math.floor((min(z1, z2) - hw) / cell)), int(math.floor((max(z1, z2) + hw) / cell)) + 1):
                     grid.setdefault((cx, cz), []).append(sid)
     return segs, grid, cell
+
+
+def build_surface_road_grid(roads_raw: list[dict], crossing_names: set[str], cell: float = 40.0,
+                            dual_carriageways: set[int] | None = None):
+    """Surface road corridors as drawn in the manifest (includes ground-rendered OSM bridges, excludes tunnels)."""
+    dual = dual_carriageways if dual_carriageways is not None else detect_dual_carriageways(roads_raw, crossing_names)
+    entries = regularize_osm_roads(roads_raw, crossing_names, dual)
+    return build_surface_road_grid_from_entries(entries, cell)
 
 
 def point_on_surface_road(px: float, pz: float, road_grid) -> bool:
@@ -448,7 +684,8 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
 
     crossing_names = {c["name"] for c in content["crossings"]}
     dual_carriageways = detect_dual_carriageways(roads_doc["roads"], crossing_names)
-    road_grid = build_surface_road_grid(roads_doc["roads"], crossing_names, dual_carriageways=dual_carriageways)
+    osm_road_entries = regularize_osm_roads(roads_doc["roads"], crossing_names, dual_carriageways)
+    road_grid = build_surface_road_grid_from_entries(osm_road_entries)
 
     landmark_shapes = (
         load_landmark_shapes(content, margin=1.0)
@@ -606,22 +843,9 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
 
     roads: list[dict] = []
     oneway_count = 0
-    for idx, r in enumerate(roads_doc["roads"]):
-        name = r.get("name", "")
-        if name in crossing_names:
-            continue  # replaced by the explicit crossing triggers below
-        cls, width, oneway, reverse_pts = resolve_road_spec(r, idx in dual_carriageways)
-        pts = []
-        for lon, lat in (reversed(r["pts"]) if reverse_pts else r["pts"]):
-            x, z = to_world(lon, lat)
-            pts.append([round(min(max(x, 0.0), SPAN_X), 1), round(min(max(z, 0.0), SPAN_Z), 1)])
-        if len(pts) < 2:
-            continue
-        length = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
-        if length < 8.0:
-            continue
-        entry = {"class": cls, "width": width, "name": name, "points": pts}
-        if oneway:
+    for e in osm_road_entries:
+        entry = {"class": e["class"], "width": e["width"], "name": e["name"], "points": e["points"]}
+        if e["oneway"]:
             entry["oneway"] = True
             oneway_count += 1
         roads.append(entry)
