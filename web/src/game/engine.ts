@@ -793,7 +793,7 @@ export class Engine {
         .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vGroundWorldPos;')
         .replace(
           '#include <map_fragment>',
-          '#include <map_fragment>\nfloat gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.075).r;\ndiffuseColor.rgb *= mix(0.84, 1.08, gDetail);',
+          '#include <map_fragment>\nfloat gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.075).r;\nfloat gMacro = texture2D(uDetailMap, vGroundWorldPos.xz * 0.011).r;\ndiffuseColor.rgb *= mix(0.84, 1.07, gDetail * 0.62 + gMacro * 0.38);',
         );
     };
     const ground = new THREE.Mesh(
