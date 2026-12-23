@@ -920,6 +920,20 @@ export const useSessionStore = defineStore('session', {
       return { wallet: { balance: guest.balance }, save: { revision: guest.revision, state: guest.save } };
     },
 
+    async payTeleport(poiId: string, x: number, z: number): Promise<{ cost: number; balance: number }> {
+      const cost = this.content?.economy.teleport_cost ?? 10;
+      if (this.profile) {
+        const res = await api.teleport(poiId, x, z);
+        this.applyWallet(res.wallet.balance);
+        return { cost: res.cost, balance: res.wallet.balance };
+      }
+      const guest = this.guest;
+      if (!guest || guest.balance < cost) throw new Error('insufficient_funds');
+      guest.balance -= cost;
+      await this.persistGuest();
+      return { cost, balance: guest.balance };
+    },
+
     guestProgressForMerge(): GuestProgress | undefined {
       if (!this.guest) return undefined;
       const guest = this.guest;

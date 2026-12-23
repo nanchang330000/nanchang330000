@@ -67,3 +67,26 @@ describe('session store journal discoveries (guest)', () => {
     expect(store.guestProgressForMerge()?.discoveries).toEqual(['lm_tengwangge', 'street_wanshougong']);
   });
 });
+
+describe('guest teleport coin cost', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('charges teleport_cost from guest balance and rejects when balance is too low', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    store.guest.balance = 25;
+
+    const first = await store.payTeleport('lm_tengwangge', 4100, 2380);
+    expect(first).toEqual({ cost: 10, balance: 15 });
+    expect(store.balance).toBe(15);
+
+    await store.payTeleport('lm_tengwangge', 4100, 2380);
+    expect(store.balance).toBe(5);
+
+    await expect(store.payTeleport('lm_tengwangge', 4100, 2380)).rejects.toThrow('insufficient');
+    expect(store.balance).toBe(5);
+  });
+});

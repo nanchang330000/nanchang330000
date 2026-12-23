@@ -86,6 +86,7 @@ func (s *Server) Router() *gin.Engine {
 		api.POST("/journal/discoveries", s.requireResident, s.handleJournalDiscover)
 
 		api.POST("/shop/purchase", s.requireResident, s.handlePurchase)
+		api.POST("/teleport", s.requireResident, s.handleTeleport)
 
 		api.POST("/reports", s.requireResident, s.handleReport)
 

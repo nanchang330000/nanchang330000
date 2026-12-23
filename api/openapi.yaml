@@ -216,6 +216,15 @@ paths:
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
+  /api/v1/teleport:
+    post:
+      summary: pay HCC to teleport to a map point of interest
+      security: [{residentSessionCookie: []}]
+      responses:
+        '200': {description: ok}
+        '400': {description: invalid_param}
+        '401': {description: unauthorized}
+        '409': {description: insufficient_funds}
   /api/v1/reports:
     post:
       summary: submit report

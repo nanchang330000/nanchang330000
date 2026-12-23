@@ -1,5 +1,6 @@
 import type { ContentPack, Manifest } from './contentTypes';
-import { spanX, spanZ } from './worldMath';
+import { canStand, circleOverlaps, inWater, isNearRoad, onCrossing, spanX, spanZ, type Collider } from './worldMath';
+import { landmarkApproach, landmarkColliders, propColliders } from './collision';
 
 export type MapFilter = 'all' | 'landmark' | 'street' | 'food' | 'metro' | 'market' | 'cruise' | 'fishing' | 'riddle' | 'bridge';
 export type MapPoiKind = Exclude<MapFilter, 'all'>;
@@ -236,4 +237,86 @@ export function labelPriority(p: Pick<MapPoi, 'kind' | 'major'>): number {
     case 'metro': return 45;
     default: return 35;
   }
+}
+
+export interface TeleportTargetOptions {
+  manifest: Manifest;
+  content: ContentPack;
+  player?: { x: number; z: number };
+  extraColliders?: Collider[];
+  isBlocked?: (x: number, z: number, r: number) => boolean;
+}
+
+const TELEPORT_RADII = [0, 12, 20, 30, 45, 65, 90, 120, 160, 200, 260, 340];
+const TELEPORT_RING_STEPS = 24;
+const TELEPORT_CLEARANCE_R = 1.2;
+
+export function resolveTeleportTarget(poi: MapPoi, opts: TeleportTargetOptions): { x: number; z: number } {
+  const { manifest, content, player, extraColliders, isBlocked } = opts;
+  const props = propColliders(content);
+  const bridges = manifest.bridges.length
+    ? manifest.bridges
+    : content.crossings.map((c) => ({
+      id: c.id, name: c.name, kind: c.kind, stamp_id: c.stamp_id,
+      x1: c.trigger.x1, z1: c.trigger.z1, x2: c.trigger.x2, z2: c.trigger.z2, half_width: c.trigger.half_width,
+    }));
+
+  const staticNear: Collider[] = [...props, ...(extraColliders ?? [])];
+  for (const lm of content.landmarks) {
+    staticNear.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z));
+  }
+
+  const anchors: { x: number; z: number }[] = [];
+  const approachOffsets: { x: number; z: number }[] = [];
+  if (poi.kind === 'bridge') {
+    const b = bridges.find((br) => br.id === poi.id);
+    const ends = b ? [{ x: b.x1, z: b.z1 }, { x: b.x2, z: b.z2 }] : [];
+    if (player) ends.sort((p, q) => Math.hypot(p.x - player.x, p.z - player.z) - Math.hypot(q.x - player.x, q.z - player.z));
+    anchors.push(...ends);
+  } else if (poi.kind === 'landmark') {
+    const ap = landmarkApproach(poi.id, poi.x, poi.z);
+    if (ap) {
+      const dx = ap.x - poi.x;
+      const dz = ap.z - poi.z;
+      const len = Math.hypot(dx, dz);
+      if (len > 0.5) {
+        for (const viewDist of [70, 85, 55]) {
+          approachOffsets.push({ x: poi.x + (dx / len) * viewDist, z: poi.z + (dz / len) * viewDist });
+        }
+      }
+      anchors.push(ap);
+    }
+  }
+  anchors.push(...approachOffsets);
+  anchors.push({ x: poi.x, z: poi.z });
+
+  const landOk = (x: number, z: number, roadMargin: number): boolean => {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+    if (!canStand(x, z, manifest)) return false;
+    if (inWater(x, z, manifest)) return false;
+    if (onCrossing(x, z, manifest)) return false;
+    if (roadMargin > 0 && isNearRoad(x, z, manifest, roadMargin)) return false;
+    if (circleOverlaps(x, z, TELEPORT_CLEARANCE_R, staticNear, 0.13)) return false;
+    if (isBlocked?.(x, z, TELEPORT_CLEARANCE_R)) return false;
+    return true;
+  };
+  const round = (p: { x: number; z: number }) => ({ x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 });
+
+  for (const a of approachOffsets) {
+    if (landOk(a.x, a.z, 1.5)) return round(a);
+  }
+
+  for (const roadMargin of [1.5, 0]) {
+    for (const a of anchors) {
+      for (const r of TELEPORT_RADII) {
+        for (let i = 0; i < TELEPORT_RING_STEPS; i++) {
+          const ang = (i * 2 * Math.PI) / TELEPORT_RING_STEPS;
+          const x = a.x + Math.cos(ang) * r;
+          const z = a.z + Math.sin(ang) * r;
+          if (landOk(x, z, roadMargin)) return round({ x, z });
+        }
+      }
+    }
+  }
+  return round(anchors[0]);
 }
