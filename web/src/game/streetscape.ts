@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { ContentPack, Manifest } from './contentTypes';
+import type { ContentPack, Manifest, Road } from './contentTypes';
 import { type BoxCollider, canStand, inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import { scatterTrees } from './scenery';
 import { WALKER_LOOPS } from './cityLife';
+import { frameAt, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
 
 export interface LampSpot { x: number; z: number; yaw: number; s: number }
 
@@ -628,26 +629,6 @@ export function createSidewalkTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-interface RoadFrame { x: number; z: number; tx: number; tz: number; nx: number; nz: number; s: number }
-
-function roadFrames(points: [number, number][]): RoadFrame[] {
-  const out: RoadFrame[] = [];
-  let s = 0;
-  for (let i = 0; i < points.length; i++) {
-    const [x, z] = points[i];
-    if (i > 0) s += Math.hypot(x - points[i - 1][0], z - points[i - 1][1]);
-    const prev = points[Math.max(0, i - 1)];
-    const next = points[Math.min(points.length - 1, i + 1)];
-    const dx = next[0] - prev[0];
-    const dz = next[1] - prev[1];
-    const len = Math.hypot(dx, dz) || 1;
-    const tx = dx / len;
-    const tz = dz / len;
-    out.push({ x, z, tx, tz, nx: -tz, nz: tx, s });
-  }
-  return out;
-}
-
 /**
  * Append a quad between two road frames spanning lateral offsets [latLow, latHigh]
  * (in Three.js Y-up coords, (-tz, tx) = Forward × Up is the RIGHT-hand normal).
@@ -857,26 +838,6 @@ function subtractRanges(s0: number, s1: number, ranges: [number, number][]): [nu
   return out;
 }
 
-function frameAt(frames: RoadFrame[], s: number): RoadFrame {
-  for (let i = 0; i < frames.length - 1; i++) {
-    const a = frames[i];
-    const b = frames[i + 1];
-    if (s <= b.s || i === frames.length - 2) {
-      if (Math.abs(s - a.s) < 1e-4) return a;
-      if (Math.abs(s - b.s) < 1e-4) return b;
-      const seg = Math.max(1e-6, b.s - a.s);
-      const t = Math.max(0, Math.min(1, (s - a.s) / seg));
-      const tx = b.x - a.x;
-      const tz = b.z - a.z;
-      const len = Math.hypot(tx, tz) || 1;
-      const ux = tx / len;
-      const uz = tz / len;
-      return { x: a.x + tx * t, z: a.z + tz * t, tx: ux, tz: uz, nx: -uz, nz: ux, s };
-    }
-  }
-  return frames[0];
-}
-
 function sampleMarkSegment(
   buf: { pos: number[]; col: number[]; idx: number[] },
   frames: RoadFrame[], s0: number, s1: number, lateral: number, width: number, y: number, color: [number, number, number],
@@ -909,195 +870,6 @@ function pushSolidLine(
   }
 }
 
-interface Junction { x: number; z: number; roads: Set<number>; maxHalf: number }
-
-/** Shared road vertices (within a 2 m bucket) where two or more non-bridge roads meet. */
-function collectJunctions(manifest: Manifest): Map<string, Junction> {
-  const out = new Map<string, Junction>();
-  manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge' || road.width < 5) return;
-    for (const [x, z] of road.points) {
-      const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
-      let j = out.get(key);
-      if (!j) { j = { x, z, roads: new Set(), maxHalf: 0 }; out.set(key, j); }
-      j.roads.add(ri);
-      j.maxHalf = Math.max(j.maxHalf, road.width / 2);
-    }
-  });
-  return out;
-}
-
-/** Shared road vertices (within a 2 m bucket) where two or more non-tunnel surface roads meet (including narrow streets and bridges). */
-function collectKerbBreaks(manifest: Manifest): Map<string, number> {
-  const seen = new Map<string, Set<number>>();
-  manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class === 'tunnel') return;
-    for (const [x, z] of road.points) {
-      const key = `${Math.round(x / 2)},${Math.round(z / 2)}`;
-      let set = seen.get(key);
-      if (!set) { set = new Set(); seen.set(key, set); }
-      set.add(ri);
-    }
-  });
-  const out = new Map<string, number>();
-  for (const [key, set] of seen) {
-    if (set.size >= 2) out.set(key, set.size);
-  }
-  return out;
-}
-
-interface ExtraBreak { s: number; half: number }
-
-/**
- * Detect non-bridge/non-tunnel segment-segment crossings that do not share a
- * vertex (OSM occasionally leaves two intersecting streets un-noded) so kerbs
- * and longitudinal lane markings still break cleanly across the crossing road.
- */
-function collectGeometricCrossings(manifest: Manifest): Map<number, ExtraBreak[]> {
-  const out = new Map<number, ExtraBreak[]>();
-  type Seg = { ri: number; hw: number; s0: number; x1: number; z1: number; x2: number; z2: number };
-  const segs: Seg[] = [];
-  const cell = 50;
-  const grid = new Map<string, number[]>();
-  manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') return;
-    const hw = road.width / 2;
-    let s = 0;
-    for (let i = 0; i < road.points.length - 1; i++) {
-      const [x1, z1] = road.points[i];
-      const [x2, z2] = road.points[i + 1];
-      const len = Math.hypot(x2 - x1, z2 - z1);
-      if (len < 0.5) continue;
-      const id = segs.length;
-      segs.push({ ri, hw, s0: s, x1, z1, x2, z2 });
-      const x0c = Math.floor(Math.min(x1, x2) / cell);
-      const x1c = Math.floor(Math.max(x1, x2) / cell);
-      const z0c = Math.floor(Math.min(z1, z2) / cell);
-      const z1c = Math.floor(Math.max(z1, z2) / cell);
-      for (let cx = x0c; cx <= x1c; cx++) {
-        for (let cz = z0c; cz <= z1c; cz++) {
-          const k = `${cx},${cz}`;
-          let list = grid.get(k);
-          if (!list) { list = []; grid.set(k, list); }
-          list.push(id);
-        }
-      }
-      s += len;
-    }
-  });
-  const addBreak = (ri: number, s: number, half: number) => {
-    let list = out.get(ri);
-    if (!list) { list = []; out.set(ri, list); }
-    list.push({ s, half });
-  };
-  const checked = new Set<string>();
-  for (const ids of grid.values()) {
-    for (let i = 0; i < ids.length; i++) {
-      const a = segs[ids[i]];
-      for (let j = i + 1; j < ids.length; j++) {
-        const b = segs[ids[j]];
-        if (a.ri === b.ri) continue;
-        const pk = ids[i] < ids[j] ? `${ids[i]},${ids[j]}` : `${ids[j]},${ids[i]}`;
-        if (checked.has(pk)) continue;
-        checked.add(pk);
-        const ax = a.x2 - a.x1;
-        const az = a.z2 - a.z1;
-        const bx = b.x2 - b.x1;
-        const bz = b.z2 - b.z1;
-        const denom = ax * bz - az * bx;
-        if (Math.abs(denom) < 1e-6) continue;
-        const cx = b.x1 - a.x1;
-        const cz = b.z1 - a.z1;
-        const t = (cx * bz - cz * bx) / denom;
-        const u = (cx * az - cz * ax) / denom;
-        if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) continue;
-        const la = Math.hypot(ax, az);
-        const lb = Math.hypot(bx, bz);
-        addBreak(a.ri, a.s0 + t * la, b.hw + 0.8);
-        addBreak(b.ri, b.s0 + u * lb, a.hw + 0.8);
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * Clip ground-road sidewalks, kerbs, and markings inside non-tunnel bridge decks
- * and tunnel approach ramps so raised ground sidewalks do not protrude into
- * bridge asphalt or slice across tunnel mouths.
- */
-function collectBridgeDeckBreaks(manifest: Manifest): Map<number, ExtraBreak[]> {
-  const out = new Map<number, ExtraBreak[]>();
-  const cg = manifest.crossing_geometry;
-  const pad = cg?.bridge_deck_length_pad ?? 80;
-  const rampLen = cg?.tunnel_ramp_length ?? 78;
-  const mouthInset = cg?.tunnel_mouth_inset ?? 7.5;
-  const mouthMin = cg?.tunnel_mouth_min_half ?? 9;
-  const rampPad = cg?.tunnel_ramp_wall_pad ?? 6.4;
-  type DeckBox = { cx: number; cz: number; cos: number; sin: number; uMin: number; uMax: number; halfW: number };
-  const decks: DeckBox[] = [];
-  for (const b of manifest.bridges ?? []) {
-    const dx = b.x2 - b.x1;
-    const dz = b.z2 - b.z1;
-    const span = Math.hypot(dx, dz);
-    const yaw = -Math.atan2(dz, dx);
-    const cx = (b.x1 + b.x2) / 2;
-    const cz = (b.z1 + b.z2) / 2;
-    const cos = Math.cos(yaw);
-    const sin = Math.sin(yaw);
-    if (b.kind === 'tunnel') {
-      const mouthHalf = Math.max(mouthMin, b.half_width - mouthInset);
-      const halfW = mouthHalf + rampPad / 2 + 0.5;
-      decks.push({ cx, cz, cos, sin, uMin: -span / 2 - rampLen - 0.5, uMax: -span / 2 + 2.5, halfW });
-      decks.push({ cx, cz, cos, sin, uMin: span / 2 - 2.5, uMax: span / 2 + rampLen + 0.5, halfW });
-    } else {
-      const hl = (span + pad) / 2 + 0.5;
-      decks.push({ cx, cz, cos, sin, uMin: -hl, uMax: hl, halfW: b.half_width + 0.5 });
-    }
-  }
-  if (decks.length === 0) return out;
-  const addBreak = (ri: number, s: number, half: number) => {
-    let list = out.get(ri);
-    if (!list) { list = []; out.set(ri, list); }
-    list.push({ s, half });
-  };
-  manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') return;
-    let s = 0;
-    for (let i = 0; i < road.points.length - 1; i++) {
-      const [x1, z1] = road.points[i];
-      const [x2, z2] = road.points[i + 1];
-      const segLen = Math.hypot(x2 - x1, z2 - z1);
-      if (segLen < 0.1) continue;
-      for (const dk of decks) {
-        const rx1 = x1 - dk.cx; const rz1 = z1 - dk.cz;
-        const rx2 = x2 - dk.cx; const rz2 = z2 - dk.cz;
-        const u0 = rx1 * dk.cos - rz1 * dk.sin; const v0 = rx1 * dk.sin + rz1 * dk.cos;
-        const u1 = rx2 * dk.cos - rz2 * dk.sin; const v1 = rx2 * dk.sin + rz2 * dk.cos;
-        let t0 = 0; let t1 = 1;
-        const du = u1 - u0; const dv = v1 - v0;
-        const clip = (p: number, q: number): boolean => {
-          if (Math.abs(p) < 1e-9) return q >= 0;
-          const r = q / p;
-          if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
-          else { if (r < t0) return false; if (r < t1) t1 = r; }
-          return true;
-        };
-        if (
-          clip(-du, u0 - dk.uMin) && clip(du, dk.uMax - u0) &&
-          clip(-dv, v0 + dk.halfW) && clip(dv, dk.halfW - v0) && t1 > t0
-        ) {
-          const sa = s + t0 * segLen;
-          const sb = s + t1 * segLen;
-          addBreak(ri, (sa + sb) / 2, (sb - sa) / 2);
-        }
-      }
-      s += segLen;
-    }
-  });
-  return out;
-}
-
 /**
  * Straight road ribbons per class, each merged into one geometry with UVs for
  * the asphalt texture. Winding faces up so the road is visible from above.
@@ -1106,28 +878,29 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
   const pos: Record<string, number[]> = {};
   const idx: Record<string, number[]> = {};
   const uv: Record<string, number[]> = {};
-  for (const road of manifest.roads) {
+  const network = roadNetwork(manifest);
+  for (const edge of network.edges) {
     // Underground tunnels are excluded so they do not paint surface asphalt over plazas/parks.
-    if (road.crossing_id || road.class === 'tunnel') continue;
-    const cls = road.class === 'bridge' || road.class === 'local' ? road.class : 'arterial';
+    if (edge.road.crossing_id || edge.cls === 'tunnel') continue;
+    const cls = edge.cls;
     if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
-    const frames = roadFrames(road.points);
-    const hw = road.width / 2;
-    const y = cls === 'bridge' ? 0.054 : 0.045;
+    const frames = edge.frames;
+    const hw = edge.halfWidth;
+    const y = cls === 'bridge' ? SECTION.bridgeY : SECTION.roadY;
     for (let i = 0; i < frames.length - 1; i++) {
-      pushFramedQuad(pos[cls], idx[cls], frames[i], frames[i + 1], -hw, hw, y, uv[cls], 10);
+      pushFramedQuad(pos[cls], idx[cls], frames[i], frames[i + 1], -hw, hw, y, uv[cls], SECTION.roadUvScale);
     }
   }
   // asphalt discs under shared junctions close off any small gaps between meeting ribbons
-  for (const j of collectJunctions(manifest).values()) {
-    if (j.roads.size < 2) continue;
+  for (const j of network.junctions.values()) {
     let cls: 'arterial' | 'local' = 'local';
     for (const ri of j.roads) {
       if (manifest.roads[ri].class !== 'local') { cls = 'arterial'; break; }
     }
     if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
-    const radius = j.maxHalf + 1.2;
+    const radius = j.maxHalf + SECTION.junctionDiscPad;
     const seg = 12;
+    const y = SECTION.junctionDiscY;
     for (let s = 0; s < seg; s++) {
       const a0 = (s / seg) * Math.PI * 2;
       const a1 = ((s + 1) / seg) * Math.PI * 2;
@@ -1136,7 +909,7 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
       const p0z = j.z + Math.sin(a0) * radius;
       const p1x = j.x + Math.cos(a1) * radius;
       const p1z = j.z + Math.sin(a1) * radius;
-      pos[cls].push(j.x, 0.044, j.z, p0x, 0.044, p0z, p1x, 0.044, p1z);
+      pos[cls].push(j.x, y, j.z, p0x, y, p0z, p1x, y, p1z);
       uv[cls].push(j.x / 10, j.z / 10, p0x / 10, p0z / 10, p1x / 10, p1z / 10);
       pushUpTri(pos[cls], idx[cls], base, base + 1, base + 2);
     }
@@ -1155,225 +928,230 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
   return out;
 }
 
+type MarkBuffer = { pos: number[]; col: number[]; idx: number[] };
+
+interface SurfaceBuffers {
+  swPos: number[]; swUv: number[]; swIdx: number[];
+  kerbPos: number[]; kerbIdx: number[];
+  curbColliders: BoxCollider[];
+  mark: MarkBuffer;
+}
+
+/** Road cross-section shared by ribbons, sidewalks, kerbs and curb colliders (metres). */
+const SECTION = {
+  roadY: 0.045,
+  bridgeY: 0.054,
+  junctionDiscY: 0.044,
+  sidewalkInset: 0.02,
+  sidewalkOffset: 2.6,
+  sidewalkY: 0.118,
+  kerbInnerInset: 0.02,
+  kerbOuterInset: 0.22,
+  kerbFaceFootY: 0.02,
+  kerbTopY: 0.13,
+  curbColliderOffset: 0.12,
+  curbColliderDepth: 0.2,
+  curbColliderHeight: 0.12,
+  paintY: 0.068,
+  lanePaintY: 0.070,
+  crosswalkY: 0.072,
+  apronY: 0.021,
+  junctionDiscPad: 1.2,
+  apronPad: 4.0,
+  junctionDiscUvScale: 10,
+  sidewalkUvScale: 3,
+  roadUvScale: 10,
+} as const;
+
+/** Raised sidewalk strips, outer skirts and kerbs on both sides, clipped at junction breaks. */
+function addSidewalks(frames: RoadFrame[], hw: number, kerbSkip: [number, number][], buf: SurfaceBuffers): void {
+  for (const side of [-1, 1]) {
+    const inner = hw + SECTION.sidewalkInset;
+    const outer = hw + SECTION.sidewalkOffset;
+    const latLow = side > 0 ? inner : -outer;
+    const latHigh = side > 0 ? outer : -inner;
+    const kIn = hw + SECTION.kerbInnerInset;
+    const kOut = hw + SECTION.kerbOuterInset;
+    const kLow = side > 0 ? kIn : -kOut;
+    const kHigh = side > 0 ? kOut : -kIn;
+    for (let i = 0; i < frames.length - 1; i++) {
+      for (const [s0, s1] of subtractRanges(frames[i].s, frames[i + 1].s, kerbSkip)) {
+        if (s1 - s0 < 0.05) continue;
+        const f1 = frameAt(frames, s0);
+        const f2 = frameAt(frames, s1);
+        pushFramedQuad(buf.swPos, buf.swIdx, f1, f2, latLow, latHigh, SECTION.sidewalkY, buf.swUv, SECTION.sidewalkUvScale);
+        // outer sidewalk vertical skirt down to ground so raised slabs stay grounded
+        const oLat = side * outer;
+        const oa = buf.swPos.length / 3;
+        buf.swPos.push(
+          f1.x + f1.nx * oLat, 0.0, f1.z + f1.nz * oLat,
+          f1.x + f1.nx * oLat, SECTION.sidewalkY, f1.z + f1.nz * oLat,
+          f2.x + f2.nx * oLat, 0.0, f2.z + f2.nz * oLat,
+          f2.x + f2.nx * oLat, SECTION.sidewalkY, f2.z + f2.nz * oLat,
+        );
+        buf.swUv.push(0, s0 / 3, 0.04, s0 / 3, 0, s1 / 3, 0.04, s1 / 3);
+        if (side > 0) buf.swIdx.push(oa, oa + 2, oa + 1, oa + 1, oa + 2, oa + 3);
+        else buf.swIdx.push(oa, oa + 1, oa + 2, oa + 1, oa + 3, oa + 2);
+        // raised kerb top face (12 mm proud of sidewalk to avoid distant z-fighting)
+        pushFramedQuad(buf.kerbPos, buf.kerbIdx, f1, f2, kLow, kHigh, SECTION.kerbTopY);
+        // road-facing vertical kerb face (wound outward toward the carriageway)
+        const a = buf.kerbPos.length / 3;
+        const lat = side * kIn;
+        buf.kerbPos.push(
+          f1.x + f1.nx * lat, SECTION.kerbFaceFootY, f1.z + f1.nz * lat,
+          f1.x + f1.nx * lat, SECTION.kerbTopY, f1.z + f1.nz * lat,
+          f2.x + f2.nx * lat, SECTION.kerbFaceFootY, f2.z + f2.nz * lat,
+          f2.x + f2.nx * lat, SECTION.kerbTopY, f2.z + f2.nz * lat,
+        );
+        if (side > 0) buf.kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        else buf.kerbIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        // one solid low box per contiguous kerb run; local x runs along the tangent
+        const mid = frameAt(frames, (s0 + s1) / 2);
+        const curbLat = side * (hw + SECTION.curbColliderOffset);
+        buf.curbColliders.push({
+          shape: 'box',
+          x: mid.x + mid.nx * curbLat,
+          z: mid.z + mid.nz * curbLat,
+          w: s1 - s0,
+          d: SECTION.curbColliderDepth,
+          h: SECTION.curbColliderHeight,
+          yaw: -Math.atan2(mid.tz, mid.tx),
+        });
+      }
+    }
+  }
+}
+
+/** Solid edge lines, centre line and lane dividers for an arterial carriageway. */
+function paintLanes(road: Road, frames: RoadFrame[], layout: LaneLayout, skipRanges: [number, number][], mark: MarkBuffer): void {
+  const y = SECTION.paintY;
+  const y2 = SECTION.lanePaintY;
+  const oneway = Boolean(road.oneway);
+  // edge lines hugged close to the kerb
+  if (layout.edgeOffset !== null) {
+    for (const side of [-1, 1]) {
+      pushSolidLine(mark, frames, side * layout.edgeOffset, road.width >= 16 ? 0.14 : 0.12, y, MARK_WHITE, skipRanges);
+    }
+  }
+  if (oneway) {
+    for (const div of layout.laneDividers) {
+      if (div === 0) {
+        pushDashed(mark, frames, 0, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+      } else {
+        for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+      }
+    }
+  } else if (layout.doubleYellow) {
+    // double solid yellow centre line
+    const halfGap = road.width >= 16 ? 0.16 : 0.14;
+    for (const side of [-1, 1]) pushSolidLine(mark, frames, side * halfGap, 0.11, y2, MARK_YELLOW, skipRanges);
+  } else {
+    pushDashed(mark, frames, 0, 0.16, 4.0, 6.0, y2, MARK_YELLOW, 0, skipRanges);
+  }
+  if (!oneway) {
+    for (const div of layout.laneDividers) {
+      // lane dividers strictly between the yellow centre line and the white edge line
+      for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
+    }
+  }
+}
+
+/** Zebra crossings and approach-only stop lines placed outside the crossing carriageway. */
+function paintCrosswalks(edge: RoadEdge, layout: LaneLayout, mark: MarkBuffer): void {
+  const { road, frames, halfWidth: hw } = edge;
+  const oneway = Boolean(road.oneway);
+  if (!(road.width >= 10 || (oneway && road.width >= 8.5))) return;
+  const y3 = SECTION.crosswalkY;
+  const zebraHalf = (layout.edgeOffset ?? hw - 0.6) - 0.35;
+  for (let i = 0; i < frames.length; i++) {
+    const jn = edge.junctionAt[i];
+    if (!jn || jn.maxHalf < 4) continue;
+    const f = frames[i];
+    for (const j of [i - 1, i + 1]) {
+      if (j < 0 || j >= frames.length) continue;
+      const nb = frames[j];
+      const dx = nb.x - f.x;
+      const dz = nb.z - f.z;
+      const segLen = Math.hypot(dx, dz);
+      if (segLen < jn.maxHalf + 8.5) continue;
+      const ux = dx / segLen;
+      const uz = dz / segLen;
+      const crossDist = jn.maxHalf + 2.2;
+      const cx = f.x + ux * crossDist;
+      const cz = f.z + uz * crossDist;
+      const stepBar = 1.0;
+      const bars = Math.max(3, Math.floor((zebraHalf * 2) / stepBar));
+      const barPitch = (zebraHalf * 2) / bars;
+      for (let b = 0; b < bars; b++) {
+        const lat = -zebraHalf + barPitch * (b + 0.5);
+        pushColoredQuad(mark, cx, cz, ux, uz, 3.2, 0.45, lat, y3, MARK_WHITE);
+      }
+      const stopDist = crossDist + 3.0;
+      const stopOuter = layout.edgeOffset ?? hw - 0.4;
+      if (oneway) {
+        // One-way flow follows vertex order: only j === i - 1 is the approaching arm.
+        if (j === i - 1) {
+          const span = (stopOuter - 0.2) * 2;
+          if (span > 1.0) {
+            pushColoredQuad(mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, span, 0, y3, MARK_WHITE);
+          }
+        }
+      } else {
+        // stop line ONLY across the approaching half (cars driving inward along -u keep to their right, which is -lat relative to +u)
+        const stopInner = 0.22;
+        const stopSpan = stopOuter - stopInner;
+        if (stopSpan > 0.5) {
+          pushColoredQuad(
+            mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, stopSpan, -(stopOuter + stopInner) / 2, y3, MARK_WHITE,
+          );
+        }
+      }
+    }
+  }
+}
+
+function addRoadEdge(edge: RoadEdge, buf: SurfaceBuffers): void {
+  if (edge.cls === 'bridge') return;
+  const { road, frames, halfWidth: hw, kerbSkip, paintSkip } = edge;
+  addSidewalks(frames, hw, kerbSkip, buf);
+  if (edge.cls === 'local') {
+    // Two-lane 8 m neighbourhood streets get a subtle dashed yellow centreline.
+    if (!road.oneway && road.width >= 8) {
+      pushDashed(buf.mark, frames, 0, 0.13, 3.0, 5.0, SECTION.paintY, MARK_YELLOW, 0, paintSkip);
+    }
+    return;
+  }
+  if (road.width < 5.5) return;
+  const layout = roadLaneLayout(road.width, Boolean(road.oneway));
+  paintLanes(road, frames, layout, paintSkip, buf.mark);
+  paintCrosswalks(edge, layout, buf.mark);
+}
+
 /**
  * Sidewalk aprons, raised kerbs and rich lane markings for the whole road
  * network. Every layer is merged into one mesh (or three for the surfaces) to
  * keep draw calls low.
  */
 export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; curbs: THREE.Mesh; markings: THREE.Mesh; curbColliders: BoxCollider[] } {
-  const swPos: number[] = [];
-  const swUv: number[] = [];
-  const swIdx: number[] = [];
-  const kerbPos: number[] = [];
-  const kerbIdx: number[] = [];
-  const curbColliders: BoxCollider[] = [];
-  const mark = { pos: [] as number[], col: [] as number[], idx: [] as number[] };
-
-  // Junction detection for zebra crossings, corner aprons, and kerb breaks (including narrow side streets, bridges & un-noded crossings).
-  const junctionMap = collectJunctions(manifest);
-  const kerbBreakMap = collectKerbBreaks(manifest);
-  const geoCrossings = collectGeometricCrossings(manifest);
-  const bridgeBreaks = collectBridgeDeckBreaks(manifest);
-  const junctionKey = (x: number, z: number): string => `${Math.round(x / 2)},${Math.round(z / 2)}`;
-
-  manifest.roads.forEach((road, ri) => {
-    if (road.crossing_id || road.class === 'tunnel') return;
-    const isBridge = road.class === 'bridge';
-    const frames = roadFrames(road.points);
-    const hw = road.width / 2;
-    const junctionS: { s: number; maxHalf: number }[] = [];
-    const kerbBreakS: number[] = [];
-    const markSeen = new Set<string>();
-    const kerbSeen = new Set<string>();
-    for (let i = 0; i < frames.length; i++) {
-      const f = frames[i];
-      const key = junctionKey(f.x, f.z);
-      if (kerbBreakMap.has(key) && !kerbSeen.has(key)) {
-        kerbSeen.add(key);
-        kerbBreakS.push(f.s);
-      }
-      const jn = junctionMap.get(key);
-      if (!jn || jn.roads.size < 2 || markSeen.has(key)) continue;
-      markSeen.add(key);
-      junctionS.push({ s: f.s, maxHalf: jn.maxHalf });
-    }
-    const extraBreaks = geoCrossings.get(ri) ?? [];
-    const deckBreaks = bridgeBreaks.get(ri) ?? [];
-    const kerbSkip: [number, number][] = [
-      ...kerbBreakS.map((js): [number, number] => [js - hw - 2.4, js + hw + 2.4]),
-      ...extraBreaks.map((eb): [number, number] => [eb.s - eb.half - 0.6, eb.s + eb.half + 0.6]),
-      ...deckBreaks.map((db): [number, number] => [db.s - db.half - 0.6, db.s + db.half + 0.6]),
-    ];
-    const skipRanges: [number, number][] = [
-      ...junctionS.map(({ s: js, maxHalf }): [number, number] => {
-        const clear = Math.max(hw, maxHalf) + 6.4;
-        return [js - clear, js + clear];
-      }),
-      ...extraBreaks.map((eb): [number, number] => [eb.s - eb.half, eb.s + eb.half]),
-      ...deckBreaks.map((db): [number, number] => [db.s - db.half, db.s + db.half]),
-    ];
-    const skipped = (s: number): boolean => skipRanges.some(([a, b]) => s > a && s < b);
-    if (!isBridge) {
-      // Raised sidewalk strips (y = 0.118, flush with kerb top) clipped at intersections
-      // so sidewalks never cross asphalt carriageways.
-      for (const side of [-1, 1]) {
-        const inner = hw + 0.02;
-        const outer = hw + 2.6;
-        const latLow = side > 0 ? inner : -outer;
-        const latHigh = side > 0 ? outer : -inner;
-        const kIn = hw + 0.02;
-        const kOut = hw + 0.22;
-        const kLow = side > 0 ? kIn : -kOut;
-        const kHigh = side > 0 ? kOut : -kIn;
-        for (let i = 0; i < frames.length - 1; i++) {
-          for (const [s0, s1] of subtractRanges(frames[i].s, frames[i + 1].s, kerbSkip)) {
-            if (s1 - s0 < 0.05) continue;
-            const f1 = frameAt(frames, s0);
-            const f2 = frameAt(frames, s1);
-            pushFramedQuad(swPos, swIdx, f1, f2, latLow, latHigh, 0.118, swUv, 3);
-            // outer sidewalk vertical skirt down to ground so raised slabs stay grounded
-            const oLat = side * outer;
-            const oa = swPos.length / 3;
-            swPos.push(
-              f1.x + f1.nx * oLat, 0.0, f1.z + f1.nz * oLat,
-              f1.x + f1.nx * oLat, 0.118, f1.z + f1.nz * oLat,
-              f2.x + f2.nx * oLat, 0.0, f2.z + f2.nz * oLat,
-              f2.x + f2.nx * oLat, 0.118, f2.z + f2.nz * oLat,
-            );
-            swUv.push(0, s0 / 3, 0.04, s0 / 3, 0, s1 / 3, 0.04, s1 / 3);
-            if (side > 0) swIdx.push(oa, oa + 2, oa + 1, oa + 1, oa + 2, oa + 3);
-            else swIdx.push(oa, oa + 1, oa + 2, oa + 1, oa + 3, oa + 2);
-            // raised kerb top face (12 mm proud of sidewalk to avoid distant z-fighting)
-            pushFramedQuad(kerbPos, kerbIdx, f1, f2, kLow, kHigh, 0.13);
-            // road-facing vertical kerb face (wound outward toward the carriageway)
-            const a = kerbPos.length / 3;
-            const lat = side * kIn;
-            kerbPos.push(
-              f1.x + f1.nx * lat, 0.02, f1.z + f1.nz * lat,
-              f1.x + f1.nx * lat, 0.13, f1.z + f1.nz * lat,
-              f2.x + f2.nx * lat, 0.02, f2.z + f2.nz * lat,
-              f2.x + f2.nx * lat, 0.13, f2.z + f2.nz * lat,
-            );
-            if (side > 0) kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-            else kerbIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-            // one solid low box per contiguous kerb run; local x runs along the tangent
-            const mid = frameAt(frames, (s0 + s1) / 2);
-            const curbLat = side * (hw + 0.12);
-            curbColliders.push({
-              shape: 'box',
-              x: mid.x + mid.nx * curbLat,
-              z: mid.z + mid.nz * curbLat,
-              w: s1 - s0,
-              d: 0.2,
-              h: 0.12,
-              yaw: -Math.atan2(mid.tz, mid.tx),
-            });
-          }
-        }
-      }
-    }
-    if (isBridge) return;
-    if (road.class === 'local') {
-      // Two-lane 8 m neighbourhood streets get a subtle dashed yellow centreline.
-      if (!road.oneway && road.width >= 8) {
-        pushDashed(mark, frames, 0, 0.13, 3.0, 5.0, 0.068, MARK_YELLOW, 0, skipRanges);
-      }
-      return;
-    }
-    if (road.width < 5.5) return;
-    const y = 0.068;
-    const y2 = 0.070;
-    const y3 = 0.072;
-    const oneway = Boolean(road.oneway);
-    const layout = roadLaneLayout(road.width, oneway);
-    // edge lines hugged close to the kerb
-    if (layout.edgeOffset !== null) {
-      for (const side of [-1, 1]) {
-        pushSolidLine(mark, frames, side * layout.edgeOffset, road.width >= 16 ? 0.14 : 0.12, y, MARK_WHITE, skipRanges);
-      }
-    }
-    if (oneway) {
-      for (const div of layout.laneDividers) {
-        if (div === 0) {
-          pushDashed(mark, frames, 0, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
-        } else {
-          for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
-        }
-      }
-    } else if (layout.doubleYellow) {
-      // double solid yellow centre line
-      const halfGap = road.width >= 16 ? 0.16 : 0.14;
-      for (const side of [-1, 1]) pushSolidLine(mark, frames, side * halfGap, 0.11, y2, MARK_YELLOW, skipRanges);
-    } else {
-      pushDashed(mark, frames, 0, 0.16, 4.0, 6.0, y2, MARK_YELLOW, 0, skipRanges);
-    }
-    if (!oneway) {
-      for (const div of layout.laneDividers) {
-        // lane dividers strictly between the yellow centre line and the white edge line
-        for (const side of [-1, 1]) pushDashed(mark, frames, side * div, 0.12, 2.8, 5.2, y2, MARK_WHITE, 1.4, skipRanges);
-      }
-    }
-    // zebra crossings and approach-only stop lines placed outside the actual crossing carriageway
-    if (road.width >= 10 || (oneway && road.width >= 8.5)) {
-      const seen = new Set<string>();
-      const zebraHalf = (layout.edgeOffset ?? hw - 0.6) - 0.35;
-      for (let i = 0; i < frames.length; i++) {
-        const f = frames[i];
-        const key = junctionKey(f.x, f.z);
-        const jn = junctionMap.get(key);
-        if (!jn || jn.roads.size < 2 || jn.maxHalf < 4 || seen.has(key)) continue;
-        seen.add(key);
-        for (const j of [i - 1, i + 1]) {
-          if (j < 0 || j >= frames.length) continue;
-          const nb = frames[j];
-          const dx = nb.x - f.x;
-          const dz = nb.z - f.z;
-          const segLen = Math.hypot(dx, dz);
-          if (segLen < jn.maxHalf + 8.5) continue;
-          const ux = dx / segLen;
-          const uz = dz / segLen;
-          const crossDist = jn.maxHalf + 2.2;
-          const cx = f.x + ux * crossDist;
-          const cz = f.z + uz * crossDist;
-          const stepBar = 1.0;
-          const bars = Math.max(3, Math.floor((zebraHalf * 2) / stepBar));
-          const barPitch = (zebraHalf * 2) / bars;
-          for (let b = 0; b < bars; b++) {
-            const lat = -zebraHalf + barPitch * (b + 0.5);
-            pushColoredQuad(mark, cx, cz, ux, uz, 3.2, 0.45, lat, y3, MARK_WHITE);
-          }
-          const stopDist = crossDist + 3.0;
-          const stopOuter = layout.edgeOffset ?? hw - 0.4;
-          if (oneway) {
-            // One-way flow follows vertex order: only j === i - 1 is the approaching arm.
-            if (j === i - 1) {
-              const span = (stopOuter - 0.2) * 2;
-              if (span > 1.0) {
-                pushColoredQuad(mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, span, 0, y3, MARK_WHITE);
-              }
-            }
-          } else {
-            // stop line ONLY across the approaching half (cars driving inward along -u keep to their right, which is -lat relative to +u)
-            const stopInner = 0.22;
-            const stopSpan = stopOuter - stopInner;
-            if (stopSpan > 0.5) {
-              pushColoredQuad(
-                mark, f.x + ux * stopDist, f.z + uz * stopDist, ux, uz, 0.38, stopSpan, -(stopOuter + stopInner) / 2, y3, MARK_WHITE,
-              );
-            }
-          }
-        }
-      }
-    }
-  });
+  const network = roadNetwork(manifest);
+  const buf: SurfaceBuffers = {
+    swPos: [], swUv: [], swIdx: [],
+    kerbPos: [], kerbIdx: [],
+    curbColliders: [],
+    mark: { pos: [], col: [], idx: [] },
+  };
+  for (const edge of network.edges) {
+    if (edge.road.crossing_id || edge.cls === 'tunnel') continue;
+    addRoadEdge(edge, buf);
+  }
+  const { swPos, swUv, swIdx, kerbPos, kerbIdx, curbColliders, mark } = buf;
 
   // paved junction aprons: sit below the carriageway so roads cover the crossing lanes
   // while the four corner quadrants between sidewalks read as continuous paving
-  for (const j of junctionMap.values()) {
-    if (j.roads.size < 2) continue;
-    const radius = j.maxHalf + 4.0;
+  for (const j of network.junctions.values()) {
+    const radius = j.maxHalf + SECTION.apronPad;
     const seg = 14;
-    const y = 0.021;
+    const y = SECTION.apronY;
     for (let s = 0; s < seg; s++) {
       const a0 = (s / seg) * Math.PI * 2;
       const a1 = ((s + 1) / seg) * Math.PI * 2;
