@@ -11,7 +11,7 @@ export interface LawnSpec {
 
 /** Curated park lawns tucked beside landmarks; coordinates avoid water, roads, buildings and landmark solids. */
 export const LAWNS: LawnSpec[] = [
-  { id: 'lawn_tengwangge', x: 4101, z: 2349, rx: 16, rz: 9 },
+  { id: 'lawn_tengwangge', x: 4160, z: 2344, rx: 7, rz: 5 },
   { id: 'lawn_qiushui', x: 2154, z: 2195, rx: 13, rz: 8 },
   { id: 'lawn_bayi_square', x: 6290, z: 3162, rx: 16, rz: 6 },
   { id: 'lawn_bayi_memorial', x: 4895, z: 3155, rx: 14, rz: 9 },

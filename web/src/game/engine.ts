@@ -1067,6 +1067,8 @@ export class Engine {
         { pos: [-16, 18, 30], color: 0xffc97d, intensity: 42, distance: 130 },
         { pos: [16, 18, 30], color: 0xffc97d, intensity: 42, distance: 130 },
         { pos: [0, 38, 22], color: 0xffd592, intensity: 36, distance: 120 },
+        { pos: [0, 12, 58], color: 0xffc97d, intensity: 34, distance: 120 },
+        { pos: [0, 10, 82], color: 0xffd592, intensity: 26, distance: 105 },
       ],
       lm_shengjinta: [{ pos: [0, 20, 24], color: 0xffc97d, intensity: 34, distance: 120 }],
       lm_greenland_303: [{ pos: [0, 14, 34], color: 0xffda99, intensity: 32, distance: 120 }],

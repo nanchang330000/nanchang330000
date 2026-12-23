@@ -65,15 +65,15 @@ MAT_STONE = material("stone_warm", 0xCFC7B5, roughness=0.9)
 MAT_STONE_LIGHT = material("stone_light", 0xE4DCCB, roughness=0.88)
 MAT_STONE_TRIM = material("stone_trim", 0xB7AE9B, roughness=0.9)
 MAT_STONE_DARK = material("stone_dark", 0xA69E8D, roughness=0.92)
-MAT_WALL = material("wall_red", 0xA8372A, roughness=0.72)
-MAT_COLUMN = material("column_red", 0x8C1F14, roughness=0.48)
+MAT_WALL = material("wall_red", 0x9B3528, roughness=0.72)
+MAT_COLUMN = material("column_red", 0x7E1E15, roughness=0.48)
 MAT_LATTICE = material("lattice_dark", 0x4A1D16, roughness=0.7)
 MAT_WOOD_RED = material("wood_red", 0x7A2C20, roughness=0.65)
 MAT_BALCONY = material("balcony_cream", 0xE9E1CF, roughness=0.8)
 MAT_WHITE = material("balustrade_white", 0xEFE8DA, roughness=0.84)
-MAT_ROOF = material("roof_green", 0x2C7A5C, roughness=0.42)
-MAT_ROOF_LIGHT = material("roof_green_light", 0x449E79, roughness=0.36)
-MAT_ROOF_DARK = material("roof_green_dark", 0x1E5340, roughness=0.48)
+MAT_ROOF = material("roof_green", 0x2A6B52, roughness=0.38)
+MAT_ROOF_LIGHT = material("roof_green_light", 0x4C8F73, roughness=0.34)
+MAT_ROOF_DARK = material("roof_green_dark", 0x1B4335, roughness=0.46)
 MAT_RIDGE = material("roof_ridge_gold", 0xE8B84A, roughness=0.34, metallic=0.35)
 MAT_FRIEZE = material("frieze_teal", 0x2F6F7D, roughness=0.6)
 MAT_GOLD = material("gold", 0xF2C14E, roughness=0.32, metallic=0.45)
@@ -85,6 +85,12 @@ MAT_LANTERN = material("lantern_red", 0xD63B2A, roughness=0.55, emission=0xB5321
 MAT_LAMP_GLOW = material("lamp_glow", 0xFFDF9E, roughness=0.4, emission=0xFFC66B, emission_strength=1.2)
 MAT_FLAG = material("flag_red", 0xC8402E, roughness=0.72)
 MAT_INK = material("ink_iron", 0x2B2F36, roughness=0.55, metallic=0.25)
+MAT_CAIHUA_BLUE = material("caihua_blue", 0x275C74, roughness=0.55)
+MAT_MARBLE = material("marble_white", 0xDCD3C0, roughness=0.66)
+MAT_PAVE = material("pave_gray", 0xAFA694, roughness=0.88)
+MAT_PAVE_DARK = material("pave_dark", 0x8F8778, roughness=0.9)
+MAT_TREE = material("tree_green", 0x3F6B3A, roughness=0.85)
+MAT_TREE_LIGHT = material("tree_green_light", 0x557D48, roughness=0.85)
 
 BMS: dict[str, bmesh.types.BMesh] = {}
 
@@ -225,6 +231,11 @@ def hip_roof(
     rib_front: int = 13,
     rib_side: int = 8,
     ornament_scale: float = 1.0,
+    roof_mat: bpy.types.Material = MAT_ROOF,
+    light_mat: bpy.types.Material = MAT_ROOF_LIGHT,
+    dark_mat: bpy.types.Material = MAT_ROOF_DARK,
+    ridge_mat: bpy.types.Material = MAT_RIDGE,
+    metal_mat: bpy.types.Material = MAT_GOLD,
 ) -> float:
     swapped = D > W
     if swapped:
@@ -250,7 +261,7 @@ def hip_roof(
                 d = c + 1
                 faces.append((a, c, b))
                 faces.append((b, c, d))
-    add_local_mesh(MAT_ROOF, verts, faces, x0, y0, z0, yaw, smooth=True)
+    add_local_mesh(roof_mat, verts, faces, x0, y0, z0, yaw, smooth=True)
 
     # eave fascia band with curved corners
     fverts: list[tuple[float, float, float]] = []
@@ -270,7 +281,7 @@ def hip_roof(
             d = c + 1
             ffaces.append((a, c, b))
             ffaces.append((b, c, d))
-    add_local_mesh(MAT_ROOF_DARK, fverts, ffaces, x0, y0, z0, yaw, smooth=False)
+    add_local_mesh(dark_mat, fverts, ffaces, x0, y0, z0, yaw, smooth=False)
 
     # raised glazed tile rows following the roof curve
     for face in faces_spec:
@@ -306,7 +317,7 @@ def hip_roof(
                 d = c + 1
                 rfaces.append((a, c, b))
                 rfaces.append((b, c, d))
-            add_local_mesh(MAT_ROOF_LIGHT, rverts, rfaces, x0, y0, z0, yaw, smooth=False)
+            add_local_mesh(light_mat, rverts, rfaces, x0, y0, z0, yaw, smooth=False)
 
     # main ridge
     rl = max(0.0, W / 2.0 - D / 2.0)
@@ -314,14 +325,14 @@ def hip_roof(
         if rl > 0.3:
             p0 = xf_yaw((-rl, H + 0.16, 0.0), x0, y0, z0, yaw)
             p1 = xf_yaw((rl, H + 0.16, 0.0), x0, y0, z0, yaw)
-            beam(MAT_RIDGE, p0, p1, 0.3, 8)
+            beam(ridge_mat, p0, p1, 0.3, 8)
             if finials:
                 for sx in (-1, 1):
                     pt = xf_yaw((sx * rl, H + 0.4, 0.0), x0, y0, z0, yaw)
-                    sphere(MAT_GOLD, 0.34, pt[0], pt[1], pt[2], 2)
+                    sphere(metal_mat, 0.34, pt[0], pt[1], pt[2], 2)
         else:
             top = xf_yaw((0.0, H + 0.2, 0.0), x0, y0, z0, yaw)
-            sphere(MAT_GOLD, 0.34, top[0], top[1], top[2], 2)
+            sphere(metal_mat, 0.34, top[0], top[1], top[2], 2)
 
     if hip_ridges:
         for sx in (-1, 1):
@@ -335,17 +346,24 @@ def hip_roof(
                     pts.append(xf_yaw((p[0], p[1] + 0.12, p[2]), x0, y0, z0, yaw))
                 # upturned eave horn extending outward and upward
                 corner_local = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", 0.0, sx)
-                horn_local = (corner_local[0] + sx * 1.25, corner_local[1] + 1.15, corner_local[2] + zf * 0.95)
+                horn_local = (corner_local[0] + sx * 1.5, corner_local[1] + 1.4, corner_local[2] + zf * 1.1)
                 pts.append(xf_yaw(horn_local, x0, y0, z0, yaw))
                 for i in range(len(pts) - 1):
-                    beam(MAT_ROOF_LIGHT, pts[i], pts[i + 1], 0.17, 6)
+                    beam(light_mat, pts[i], pts[i + 1], 0.17, 6)
                 tip = pts[-1]
-                sphere(MAT_GOLD, 0.24, tip[0], tip[1] + 0.1, tip[2], 1)
+                sphere(metal_mat, 0.24, tip[0], tip[1] + 0.1, tip[2], 1)
+                # ridge beasts stepping down the hip near the eave
+                if ornaments and ornament_scale >= 0.8:
+                    for step in range(3):
+                        bt = 0.10 + step * 0.075
+                        bp = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", bt, sx)
+                        bpw = xf_yaw((bp[0] * 0.985, bp[1] + 0.38, bp[2] * 1.005), x0, y0, z0, yaw)
+                        sphere(dark_mat, 0.16, bpw[0], bpw[1], bpw[2], 1, 1.0, 0.9, 1.0)
                 # wind bell beneath the upturned corner
                 if ornaments:
                     bell = xf_yaw((corner_local[0] + sx * 0.55, corner_local[1] - 0.1, corner_local[2] + zf * 0.4), x0, y0, z0, yaw)
-                    cyl(MAT_GOLD, 0.16, 0.28, 0.42, 6, bell[0], bell[1] - 0.8, bell[2])
-                    sphere(MAT_GOLD, 0.13, bell[0], bell[1] - 0.92, bell[2], 1)
+                    cyl(metal_mat, 0.16, 0.28, 0.42, 6, bell[0], bell[1] - 0.8, bell[2])
+                    sphere(metal_mat, 0.13, bell[0], bell[1] - 0.92, bell[2], 1)
     return H
 
 
@@ -576,6 +594,7 @@ def tier(
                 box(MAT_GLASS_WARM, 0.16, h * 0.24, 0.85, x_wall + sx * 0.04, y + h * 0.44, (k * (body_d - 4.4)) / 7.0 + 0.75)
     # frieze band, bracket sets and balcony
     box(MAT_FRIEZE, body_w + 1.15, 0.62, body_d + 1.15, 0.0, y + h + 0.02, 0.0)
+    box(MAT_CAIHUA_BLUE, body_w + 1.3, 0.2, body_d + 1.3, 0.0, y + h + 0.34, 0.0)
     bracket_row(0.0, body_d / 2.0 + 0.62, body_w - 0.8, y + h + 0.16, max(6, int(body_w / 2.25)), True, 1.0)
     bracket_row(0.0, -body_d / 2.0 - 0.62, body_w - 0.8, y + h + 0.16, max(6, int(body_w / 2.25)), True, -1.0)
     bracket_row(body_w / 2.0 + 0.62, 0.0, body_d - 0.8, y + h + 0.16, max(4, int(body_d / 2.4)), False, 1.0)
@@ -624,6 +643,284 @@ def plaque(y_bottom: float, z_face: float, w: float, h: float, glyphs: int) -> N
             gx = (i - (glyphs - 1) / 2.0) * (w / (glyphs + 0.35))
             box(MAT_GOLD, w / (glyphs + 2.2), h * 0.52, 0.09, gx, y_bottom + 0.32 + h * 0.18, z + zf * 0.2)
             box(MAT_GOLD, w / (glyphs + 5.5), h * 0.1, 0.1, gx, y_bottom + 0.32 + h * 0.54, z + zf * 0.21)
+
+
+def plaque_at(
+    x0: float, y_bottom: float, z0: float, w: float, h: float, glyphs: int,
+    yaw: float = 0.0, sides: tuple[int, ...] = (1, -1),
+) -> None:
+    """Free-standing blue/gold signboard; (x0,z0) is the frame centre in the panel plane."""
+    def place(mat: bpy.types.Material, bw: float, bh: float, bd: float, lx: float, yc: float, lz: float) -> None:
+        px, _, pz = xf_yaw((lx, 0.0, lz), x0, 0.0, z0, yaw)
+        box(mat, bw, bh, bd, px, yc - bh / 2.0, pz, yaw)
+
+    gh = h * 0.62
+    gbase = y_bottom + 0.19 * h
+    for side in sides:
+        place(MAT_GOLD, w + 0.56, h + 0.46, 0.18, 0.0, y_bottom + h / 2.0, side * 0.11)
+        place(MAT_PLAQUE, w, h, 0.22, 0.0, y_bottom + h / 2.0, side * 0.18)
+        place(MAT_GOLD, w * 0.86, 0.1, 0.14, 0.0, y_bottom + h + 0.3, side * 0.22)
+        gw = w / (glyphs + 0.4)
+        for i in range(glyphs):
+            gx = (i - (glyphs - 1) / 2.0) * (w / (glyphs + 0.35))
+            strokes = (
+                (0.0, 0.86, gw * 0.62, gh * 0.12),
+                (0.0, 0.52, gw * 0.44, gh * 0.1),
+                (0.0, 0.14, gw * 0.72, gh * 0.12),
+                (-gw * 0.28, 0.48, gw * 0.13, gh * 0.52),
+                (gw * 0.28, 0.44, gw * 0.13, gh * 0.44),
+            )
+            for sx, sy, sw, sh in strokes:
+                place(MAT_GOLD, sw, sh, 0.08, gx + sx, gbase + sy, side * 0.3)
+
+
+def small_hall(x: float, z: float, w: float, d: float, wall_h: float, roof_h: float) -> float:
+    """Single-eave hip-roofed side hall on a low stone base."""
+    box(MAT_STONE_TRIM, w + 2.2, 0.5, d + 2.2, x, 0.0, z)
+    box(MAT_STONE_LIGHT, w + 1.4, 0.35, d + 1.4, x, 0.5, z)
+    base_y = 0.85
+    box(MAT_WALL, w - 1.2, wall_h, d - 1.2, x, base_y, z)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            box(MAT_WALL, 1.1, wall_h, 1.1, x + sx * (w / 2 - 0.5), base_y, z + sz * (d / 2 - 0.5))
+    cols = max(3, int(w / 3.0) + 1)
+    for zf in (1, -1):
+        zc = z + zf * (d / 2 - 0.22)
+        zf_face = z + zf * (d / 2 - 0.4)
+        for i in range(cols):
+            cx = x - w / 2 + 0.5 + i * (w - 1.0) / (cols - 1)
+            column(cx, base_y, zc, wall_h, 0.34)
+        for i in range(cols - 1):
+            xa = x - w / 2 + 0.5 + i * (w - 1.0) / (cols - 1)
+            xb = x - w / 2 + 0.5 + (i + 1) * (w - 1.0) / (cols - 1)
+            cx = (xa + xb) / 2.0
+            bw = xb - xa - 0.82
+            win_h = wall_h * 0.48
+            win_y = base_y + wall_h * 0.28
+            box(MAT_GLASS_WARM if i % 3 == 1 else MAT_GLASS_DARK, bw, win_h, 0.12, cx, win_y, zf_face)
+            for k in range(1, 3):
+                box(MAT_LATTICE, 0.1, win_h, 0.14, cx - bw / 2 + bw * k / 3, win_y, zf_face + zf * 0.05)
+            box(MAT_LATTICE, bw, 0.09, 0.14, cx, win_y + win_h * 0.5, zf_face + zf * 0.05)
+            box(MAT_WOOD_RED, bw + 0.24, 0.16, 0.2, cx, win_y - 0.08, zf_face + zf * 0.02)
+            box(MAT_WOOD_RED, bw + 0.24, 0.16, 0.2, cx, win_y + win_h - 0.08, zf_face + zf * 0.02)
+            box(MAT_WOOD_RED, 0.16, win_h + 0.16, 0.2, cx - bw / 2 - 0.06, win_y - 0.08, zf_face + zf * 0.02)
+            box(MAT_WOOD_RED, 0.16, win_h + 0.16, 0.2, cx + bw / 2 + 0.06, win_y - 0.08, zf_face + zf * 0.02)
+        box(MAT_COLUMN, w - 0.4, 0.42, 0.46, x, base_y + wall_h - 0.74, z + zf * (d / 2 - 0.26))
+        box(MAT_CAIHUA_BLUE, w - 0.8, 0.26, 0.18, x, base_y + wall_h - 0.38, z + zf * (d / 2 - 0.07))
+    for sx in (-1, 1):
+        for sz in (-0.28, 0.28):
+            column(x + sx * (w / 2 - 0.42), base_y, z + sz * d, wall_h, 0.32)
+        box(MAT_FRIEZE, 0.24, wall_h * 0.22, d - 1.6, x + sx * (w / 2 - 0.2), base_y + wall_h * 0.62, z)
+        box(MAT_CAIHUA_BLUE, 0.2, 0.12, d - 1.4, x + sx * (w / 2 - 0.14), base_y + wall_h * 0.84, z)
+    box(MAT_FRIEZE, w + 0.7, 0.5, d + 0.7, x, base_y + wall_h, z)
+    box(MAT_CAIHUA_BLUE, w + 0.9, 0.18, d + 0.9, x, base_y + wall_h + 0.3, z)
+    bracket_row(x, z + d / 2 + 0.35, w - 0.8, base_y + wall_h + 0.08, max(4, int(w / 1.9)), True, 1.0)
+    bracket_row(x, z - d / 2 - 0.35, w - 0.8, base_y + wall_h + 0.08, max(4, int(w / 1.9)), True, -1.0)
+    bracket_row(x + w / 2 + 0.35, z, d - 0.8, base_y + wall_h + 0.08, max(3, int(d / 2.0)), False, 1.0)
+    bracket_row(x - w / 2 - 0.35, z, d - 0.8, base_y + wall_h + 0.08, max(3, int(d / 2.0)), False, -1.0)
+    roof_y = base_y + wall_h + 0.55
+    hip_roof(
+        w + 3.2, d + 3.2, roof_h, x, roof_y, z,
+        lift=min(1.9, roof_h * 0.62), curve=1.2, rib_front=max(5, int(w / 1.8)), rib_side=max(3, int(d / 1.8)),
+    )
+    return roof_y + roof_h
+
+
+def lantern_post(x: float, z: float, h: float = 5.4, y0: float = 0.0, r: float = 0.42) -> None:
+    cyl(MAT_INK, 0.16, 0.26, 0.36, 8, x, y0, z)
+    cyl(MAT_INK, 0.09, 0.14, h, 8, x, y0 + 0.36, z)
+    box(MAT_GOLD, 0.9, 0.14, 0.9, x, y0 + h + 0.28, z)
+    sphere(MAT_LAMP_GLOW, 0.38, x, y0 + h - 0.1, z, 2)
+    lantern(x, y0 + h - 0.95, z, r)
+
+
+def planter_tree(x: float, z: float, scale: float = 1.0) -> None:
+    box(MAT_STONE_TRIM, 2.8, 0.55, 2.8, x, 0.0, z)
+    box(MAT_STONE_LIGHT, 2.3, 0.25, 2.3, x, 0.55, z)
+    box(MAT_TREE, 2.0, 0.18, 2.0, x, 0.8, z)
+    cyl(MAT_WOOD_RED, 0.16 * scale, 0.24 * scale, 3.0 * scale, 7, x, 0.85, z)
+    sphere(MAT_TREE, 1.55 * scale, x, 4.1 * scale, z, 2, 1.0, 0.82, 1.0)
+    sphere(MAT_TREE_LIGHT, 1.1 * scale, x - 0.8 * scale, 4.9 * scale, z + 0.4 * scale, 2, 1.0, 0.8, 1.0)
+    sphere(MAT_TREE_LIGHT, 0.95 * scale, x + 0.9 * scale, 4.7 * scale, z - 0.35 * scale, 2, 1.0, 0.82, 1.0)
+    sphere(MAT_TREE, 1.0 * scale, x + 0.1 * scale, 5.4 * scale, z + 0.1 * scale, 2, 1.0, 0.8, 1.0)
+
+
+def gate_house(z_pos: float) -> None:
+    """East gate (山门) with a walk-through central portal and side rooms."""
+    box(MAT_STONE_TRIM, 38.0, 0.5, 8.4, 0.0, 0.0, z_pos)
+    box(MAT_STONE_LIGHT, 36.6, 0.35, 7.6, 0.0, 0.5, z_pos)
+    base_y = 0.85
+    wall_h = 5.5
+    for sx in (-1, 1):
+        cx = sx * 6.8
+        box(MAT_WALL, 7.4, wall_h, 4.6, cx, base_y, z_pos)
+        for sz in (-1, 1):
+            for px in (sx * 3.2, sx * 10.4):
+                column(px, base_y, z_pos + sz * 2.15, wall_h, 0.4)
+            # windows in side rooms (front/back)
+            for wx in (sx * 5.0, sx * 8.6):
+                box(MAT_GLASS_WARM if wx * sx > 0 else MAT_GLASS_DARK, 2.4, 2.1, 0.12, wx, base_y + 1.35, z_pos + sz * 2.34)
+                for k in range(1, 3):
+                    box(MAT_LATTICE, 0.1, 2.1, 0.16, wx - 1.2 + 2.4 * k / 3, base_y + 1.35, z_pos + sz * 2.4)
+                box(MAT_LATTICE, 2.4, 0.1, 0.16, wx, base_y + 2.35, z_pos + sz * 2.4)
+                box(MAT_WOOD_RED, 2.8, 0.18, 0.22, wx, base_y + 1.25, z_pos + sz * 2.38)
+                box(MAT_WOOD_RED, 2.8, 0.18, 0.22, wx, base_y + 3.35, z_pos + sz * 2.38)
+        # side facade lattice band
+        box(MAT_FRIEZE, 0.24, 0.7, 4.2, sx * 10.45, base_y + 3.9, z_pos)
+    # central portal: two red columns each face + high lintel (opening 5.2 m wide, 4.5 m clear)
+    for sz in (-1, 1):
+        for sx in (-1, 1):
+            column(sx * 2.85, base_y, z_pos + sz * 2.2, wall_h + 0.5, 0.46)
+        box(MAT_COLUMN, 7.6, 0.52, 0.66, 0.0, base_y + 4.95, z_pos + sz * 2.2)
+        box(MAT_CAIHUA_BLUE, 6.8, 0.34, 0.2, 0.0, base_y + 5.05, z_pos + sz * 2.52)
+        box(MAT_FRIEZE, 6.8, 0.3, 0.16, 0.0, base_y + 5.45, z_pos + sz * 2.5)
+        for gx in (-2.1, -0.7, 0.7, 2.1):
+            box(MAT_GOLD, 0.34, 0.22, 0.12, gx, base_y + 5.12, z_pos + sz * 2.64)
+    box(MAT_WALL, 6.0, 1.1, 0.5, 0.0, base_y + 5.6, z_pos)
+    box(MAT_FRIEZE, 37.2, 0.5, 5.0, 0.0, base_y + wall_h, z_pos)
+    box(MAT_CAIHUA_BLUE, 37.6, 0.18, 5.2, 0.0, base_y + wall_h + 0.28, z_pos)
+    bracket_row(0.0, z_pos + 3.0, 34.0, base_y + wall_h + 0.06, 16, True, 1.0)
+    bracket_row(0.0, z_pos - 3.0, 34.0, base_y + wall_h + 0.06, 16, True, -1.0)
+    roof_y = base_y + wall_h + 0.6
+    hip_roof(19.2, 9.4, 2.7, 0.0, roof_y, z_pos, lift=1.65, curve=1.2, rib_front=14, rib_side=5, ridge_mat=MAT_RIDGE)
+    for sx in (-1, 1):
+        chiwen(sx * 4.9, roof_y + 2.6, z_pos, sx, 0.62)
+    # plaques: front 雄州雾列, back 地接衡庐
+    plaque_at(0.0, base_y + 6.75, z_pos + 2.56, 4.6, 1.25, 4, sides=(1,))
+    plaque_at(0.0, base_y + 6.75, z_pos - 2.56, 4.6, 1.25, 4, yaw=math.pi, sides=(1,))
+    for sx in (-1, 1):
+        for lx in (3.6, 9.2):
+            lantern(sx * lx, base_y + 5.55, z_pos + 3.55, 0.36)
+            lantern(sx * lx, base_y + 5.55, z_pos - 3.55, 0.36)
+
+
+def paifang_gate(z_pos: float) -> None:
+    """2-column, 7-roof painted Song-style ceremonial archway (二柱七楼)."""
+    box(MAT_PAVE_DARK, 34.0, 0.12, 8.0, 0.0, 0.0, z_pos)
+    box(MAT_PAVE, 30.0, 0.14, 6.4, 0.0, 0.02, z_pos)
+    cols_x = (-9.0, 9.0)
+    outer_x = (-15.0, 15.0)
+    for cx, ch in ((cols_x[0], 9.6), (cols_x[1], 9.6), (outer_x[0], 7.6), (outer_x[1], 7.6)):
+        column(cx, 0.0, z_pos, ch, 0.55 if abs(cx) < 10 else 0.42)
+        for sz in (-1, 1):
+            box(MAT_STONE_LIGHT, 1.2, 0.85, 0.8, cx, 0.0, z_pos + sz * 0.72)
+            sphere(MAT_STONE_TRIM, 0.4, cx, 1.15, z_pos + sz * 0.75, 1, 0.9, 1.0, 0.55)
+    # painted lintels: central bay + outer bays
+    box(MAT_COLUMN, 20.8, 0.52, 0.9, 0.0, 6.45, z_pos)
+    box(MAT_CAIHUA_BLUE, 20.2, 0.46, 0.78, 0.0, 6.98, z_pos)
+    box(MAT_FRIEZE, 19.8, 0.4, 0.72, 0.0, 7.45, z_pos)
+    box(MAT_COLUMN, 13.4, 0.44, 0.78, 0.0, 5.55, z_pos)
+    box(MAT_CAIHUA_BLUE, 13.0, 0.36, 0.68, 0.0, 6.0, z_pos)
+    for zf in (-1, 1):
+        for gx in (-8.0, -4.8, -1.6, 1.6, 4.8, 8.0):
+            box(MAT_GOLD, 0.36, 0.26, 0.12, gx, 7.05, z_pos + zf * 0.4)
+            box(MAT_CAIHUA_BLUE, 1.0, 0.16, 0.1, gx, 6.45, z_pos + zf * 0.46)
+        for gx in (-12.4, -10.4, 10.4, 12.4):
+            box(MAT_GOLD, 0.3, 0.2, 0.1, gx, 6.02, z_pos + zf * 0.36)
+        # bracket sets under the central roof
+        bracket_row(0.0, z_pos + zf * 0.55, 16.8, 7.85, 8, True, zf * 1.0)
+    roof_specs = [
+        (0.0, 11.6, 5.2, 2.45, 8.35, 7, 3),
+        (-7.2, 4.8, 4.5, 1.75, 7.45, 4, 3),
+        (7.2, 4.8, 4.5, 1.75, 7.45, 4, 3),
+        (-12.2, 4.6, 4.3, 1.55, 6.55, 4, 2),
+        (12.2, 4.6, 4.3, 1.55, 6.55, 4, 2),
+        (-16.2, 3.4, 4.1, 1.35, 5.55, 3, 2),
+        (16.2, 3.4, 4.1, 1.35, 5.55, 3, 2),
+    ]
+    for rx, rw, rd, rh, ry, rf, rs in roof_specs:
+        hip_roof(
+            rw, rd, rh, rx, ry, z_pos,
+            lift=min(1.5, rh * 0.6), curve=1.2, rib_front=rf, rib_side=rs,
+            ornaments=True, finials=rx == 0.0 or abs(rx) > 13,
+        )
+    # plaques: east face 滕阁秋风, west face 胜友如云
+    plaque_at(0.0, 6.55, z_pos + 0.52, 5.2, 1.35, 4, sides=(1,))
+    plaque_at(0.0, 6.55, z_pos - 0.52, 5.2, 1.35, 4, yaw=math.pi, sides=(1,))
+    for sx in (-1, 1):
+        for lx in (3.4, 6.8):
+            lantern(sx * lx, 5.95, z_pos + 1.0, 0.34)
+            lantern(sx * lx, 5.95, z_pos - 1.0, 0.34)
+
+
+def south_gate(cx: float, cz: float, yaw: float = math.pi / 2.0) -> None:
+    """Four-column, five-roof white marble archway (南门石牌坊)."""
+    def wpt(lx: float, lz: float) -> tuple[float, float]:
+        px, _, pz = xf_yaw((lx, 0.0, lz), cx, 0.0, cz, yaw)
+        return px, pz
+
+    def member(mat: bpy.types.Material, w: float, h: float, d: float, lx: float, yb: float, lz: float) -> None:
+        px, pz = wpt(lx, lz)
+        box(mat, w, h, d, px, yb, pz, yaw)
+
+    member(MAT_PAVE, 24.0, 0.12, 8.0, 0.0, 0.0, 0.0)
+    cols = ((-7.6, 8.8, 0.46), (-2.6, 10.2, 0.56), (2.6, 10.2, 0.56), (7.6, 8.8, 0.46))
+    for lx, ch, cr in cols:
+        px, pz = wpt(lx, 0.0)
+        cyl(MAT_STONE_TRIM, cr * 1.6, cr * 1.85, 0.6, 10, px, 0.12, pz)
+        cyl(MAT_MARBLE, cr * 0.92, cr, ch - 0.6, 12, px, 0.72, pz)
+        cyl(MAT_STONE_LIGHT, cr * 1.15, cr * 1.15, 0.35, 12, px, 0.72 + ch - 0.6, pz)
+        for sz in (-1, 1):
+            dx, dz = wpt(lx, sz * 0.82)
+            box(MAT_MARBLE, 1.4, 1.15, 0.62, dx, 0.12, dz, yaw)
+    # marble lintels / carved relief bands
+    member(MAT_MARBLE, 5.9, 0.6, 0.9, 0.0, 7.45, 0.0)
+    member(MAT_STONE_TRIM, 5.2, 0.34, 0.96, 0.0, 7.58, 0.0)
+    member(MAT_GOLD, 4.6, 0.14, 0.98, 0.0, 7.8, 0.0)
+    for sx in (-1, 1):
+        member(MAT_MARBLE, 5.4, 0.55, 0.82, sx * 5.1, 6.55, 0.0)
+        member(MAT_STONE_TRIM, 4.8, 0.3, 0.88, sx * 5.1, 6.68, 0.0)
+        member(MAT_GOLD, 4.2, 0.12, 0.9, sx * 5.1, 6.88, 0.0)
+    member(MAT_MARBLE, 5.6, 0.48, 0.78, 0.0, 6.0, 0.0)
+    member(MAT_STONE_TRIM, 5.0, 0.24, 0.84, 0.0, 6.12, 0.0)
+    # panels carved on both faces
+    for side in (-1, 1):
+        for lx in (-6.8, -3.8, 0.0, 3.8, 6.8):
+            member(MAT_STONE_LIGHT, 1.1, 0.62, 0.08, lx, 6.0 if abs(lx) > 4 else 7.5, side * 0.48)
+    roofs = (
+        (0.0, 8.0, 4.4, 2.05, 8.2, 6, 3),
+        (-5.2, 4.8, 3.9, 1.55, 7.35, 4, 2),
+        (5.2, 4.8, 3.9, 1.55, 7.35, 4, 2),
+        (-9.0, 4.0, 3.5, 1.35, 6.55, 3, 2),
+        (9.0, 4.0, 3.5, 1.35, 6.55, 3, 2),
+    )
+    for lx, rw, rd, rh, ry, rf, rs in roofs:
+        px, pz = wpt(lx, 0.0)
+        hip_roof(
+            rw, rd, rh, px, ry, pz, lift=min(1.3, rh * 0.62), curve=1.2, yaw=yaw,
+            rib_front=rf, rib_side=rs, ornaments=False, finials=False,
+            roof_mat=MAT_MARBLE, light_mat=MAT_STONE_LIGHT, dark_mat=MAT_STONE_TRIM,
+            ridge_mat=MAT_STONE_LIGHT, metal_mat=MAT_STONE_LIGHT,
+        )
+    # plaques: front 美尽东南 (4), back 戟遥临 (3)
+    px, pz = wpt(0.0, 0.62)
+    plaque_at(px, 6.98, pz, 3.9, 1.05, 4, yaw=yaw, sides=(1,))
+    px, pz = wpt(0.0, -0.62)
+    plaque_at(px, 6.98, pz, 3.9, 1.05, 3, yaw=yaw + math.pi, sides=(1,))
+
+
+def bronze_horse(x: float, z: float) -> None:
+    """铜奔马 (Galloping Horse Treading on a Flying Swallow) on a stone plinth."""
+    box(MAT_STONE_TRIM, 5.2, 0.5, 3.6, x, 0.0, z)
+    box(MAT_STONE_LIGHT, 4.0, 0.5, 2.4, x, 0.5, z)
+    box(MAT_STONE_DARK, 3.4, 1.5, 1.8, x, 1.0, z)
+    box(MAT_MARBLE, 3.8, 0.18, 2.1, x, 2.5, z)
+    py = 2.68
+    # body, neck, head (facing +x/east)
+    sphere(MAT_BRONZE, 1.0, x, py + 1.32, z, 2, 1.35, 0.62, 0.55)
+    beam(MAT_BRONZE, (x + 0.85, py + 1.55, z), (x + 1.62, py + 2.15, z), 0.25, 7)
+    sphere(MAT_BRONZE, 0.34, x + 1.78, py + 2.24, z, 2, 1.45, 0.82, 0.72)
+    sphere(MAT_BRONZE, 0.14, x + 1.55, py + 2.48, z - 0.1, 1)
+    sphere(MAT_BRONZE, 0.14, x + 1.55, py + 2.48, z + 0.1, 1)
+    # legs: front leg on swallow, others stretched in gallop
+    beam(MAT_BRONZE, (x + 0.62, py + 1.05, z), (x + 1.05, py + 0.25, z), 0.13, 6)
+    sphere(MAT_GOLD, 0.3, x + 1.12, py + 0.04, z, 1, 1.5, 0.45, 0.9)
+    beam(MAT_BRONZE, (x + 0.55, py + 1.05, z), (x + 0.15, py + 0.35, z), 0.13, 6)
+    beam(MAT_BRONZE, (x - 0.72, py + 1.05, z), (x - 1.35, py + 0.55, z), 0.13, 6)
+    beam(MAT_BRONZE, (x - 0.7, py + 1.05, z), (x - 1.05, py + 0.2, z), 0.13, 6)
+    beam(MAT_BRONZE, (x - 0.95, py + 1.45, z), (x - 1.9, py + 1.75, z), 0.11, 6)
+    for zz in (-0.26, 0.26):
+        sphere(MAT_BRONZE, 0.2, x - 0.2, py + 0.72, z + zz, 1, 1.4, 0.7, 0.7)
 
 
 def build() -> None:
@@ -763,6 +1060,10 @@ def build() -> None:
             column(sx * 20.2, y0, cz, 4.4, 0.28)
         hip_roof(7.8, 10.6, 1.85, sx * 21.2, y0 + 5.0, -3.0, lift=0.95, curve=1.18, ridges=True, rib_front=5, rib_side=5)
 
+    # plaque over the central porch (滕王阁)
+    plaque_at(0.0, gy - 1.72, pz + 0.18, 3.6, 1.0, 3, sides=(1,))
+    box(MAT_COLUMN, 4.3, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
+
     # ---------- plaques, lanterns, plaza ornaments ----------
     plaque(45.25, 6.3, 7.0, 1.9, 3)
     plaque(33.0, 8.6, 5.6, 1.65, 4)
@@ -818,6 +1119,63 @@ def build() -> None:
             bf.append((b, c, dd) if sx > 0 else (b, dd, c))
         add_mesh(MAT_FLAG, bv, bf, smooth=True)
         sphere(MAT_GOLD, 0.22, px + sx * 1.1, 19.7, pz + 0.1, 1, 1.2, 1.2, 0.4)
+
+    # ---------- scenic complex: plaza, side halls, main gate and paifang ----------
+    box(MAT_PAVE, 68.0, 0.12, 62.0, 0.0, 0.0, 61.0)
+    box(MAT_PAVE, 34.0, 0.12, 34.0, 47.0, 0.0, 17.0)
+    # inlaid axial path and border bands
+    box(MAT_PAVE_DARK, 5.2, 0.04, 62.0, 0.0, 0.12, 61.0)
+    box(MAT_STONE_LIGHT, 1.1, 0.05, 62.0, 0.0, 0.12, 61.0)
+    for zz in (36.0, 44.0, 50.0, 62.0, 70.0, 78.0, 88.0):
+        box(MAT_PAVE_DARK, 30.0, 0.04, 1.6, 0.0, 0.12, zz)
+    for sx in (-1, 1):
+        box(MAT_PAVE_DARK, 1.4, 0.05, 62.0, sx * 33.0, 0.12, 61.0)
+        box(MAT_STONE_LIGHT, 0.7, 0.06, 62.0, sx * 32.1, 0.12, 61.0)
+    box(MAT_PAVE_DARK, 68.0, 0.05, 1.4, 0.0, 0.12, 30.7)
+    box(MAT_PAVE_DARK, 68.0, 0.05, 1.4, 0.0, 0.12, 91.3)
+    box(MAT_PAVE_DARK, 1.4, 0.05, 34.0, 30.7, 0.12, 17.0)
+    box(MAT_PAVE_DARK, 1.4, 0.05, 34.0, 63.3, 0.12, 17.0)
+    box(MAT_PAVE_DARK, 34.0, 0.05, 1.4, 47.0, 0.12, 0.7)
+    box(MAT_PAVE_DARK, 34.0, 0.05, 1.4, 47.0, 0.12, 33.3)
+    box(MAT_STONE_LIGHT, 3.2, 0.04, 30.0, 47.0, 0.12, 17.0)
+
+    # paired side halls (南北附阁) and covered corridors linking to the main gate
+    for sx in (-1, 1):
+        small_hall(sx * 26.5, 51.0, 13.0, 7.5, 5.0, 2.4)
+        bx = sx * 14.8
+        box(MAT_STONE_LIGHT, 10.4, 0.4, 4.6, bx, 0.1, 53.0)
+        for cxx in (sx * 10.2, sx * 14.8, sx * 19.4):
+            column(cxx, 0.5, 51.1, 4.3, 0.28)
+            column(cxx, 0.5, 54.9, 4.3, 0.28)
+        box(MAT_FRIEZE, 10.6, 0.46, 4.5, bx, 4.55, 53.0)
+        box(MAT_CAIHUA_BLUE, 10.8, 0.16, 4.6, bx, 4.92, 53.0)
+        hip_roof(11.8, 5.6, 1.55, bx, 5.15, 53.0, lift=0.95, curve=1.2, rib_front=6, rib_side=3)
+
+    gate_house(56.0)
+    paifang_gate(83.0)
+
+    # south gate marble archway + bronze galloping horse on the east side court
+    south_gate(60.0, 17.0, math.pi / 2.0)
+    bronze_horse(49.0, 17.0)
+
+    # plaza planters, trees and lantern posts
+    for sx in (-1, 1):
+        for zz in (64.0, 74.0):
+            planter_tree(sx * 22.5, zz, 1.0)
+        for zz in (64.0, 76.0, 88.0):
+            lantern_post(sx * 18.0, zz, 5.0)
+
+    # rear riverfront viewing deck (临江驳岸观景台)
+    box(MAT_STONE_TRIM, 56.0, 2.2, 16.0, 0.0, 0.0, -36.0)
+    box(MAT_PAVE_DARK, 53.0, 0.12, 13.0, 0.0, 2.2, -36.0)
+    balustrade_rect(52.0, 12.6, 2.32, 0.95, x0=0.0, z0=-36.0, skip_front=True)
+    for i in range(-3, 4):
+        box(MAT_STONE_DARK, 4.2, 1.3, 0.22, i * 7.4, 0.5, -44.1)
+        box(MAT_STONE_LIGHT, 3.5, 0.95, 0.12, i * 7.4, 0.68, -44.24)
+        sphere(MAT_STONE_DARK, 0.5, i * 7.4, 1.55, -44.25, 1, 1.0, 0.55, 0.18)
+    for sx in (-1, 1):
+        for zz in (-34.0, -40.0):
+            lantern_post(sx * 23.5, zz, 3.4, y0=2.32, r=0.34)
 
     # ---------- finalize: one mesh per material, export GLB ----------
     total_tris = 0

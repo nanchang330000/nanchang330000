@@ -537,8 +537,8 @@ function mergeStatic(root: THREE.Object3D): void {
 function tengwangge(): THREE.Group {
   const g = new THREE.Group();
   // 明三暗七，三层重檐，绿琉璃瓦、红柱白栏，台座 9.5 m、总高约 57.5 m。
-  const WALL = 0xa8372a;
-  const COL = 0x8c1f14;
+  const WALL = 0x9b3528;
+  const COL = 0x7e1e15;
   const LATTICE = 0x4a1d16;
   const FRIEZE = 0x2f6f7d;
   const BALCONY = 0xe9e1cf;
@@ -781,6 +781,163 @@ function tengwangge(): THREE.Group {
     g.add(cyl(0.18, 0.26, 5.4, 8, mat(INK), lx, 0.3, 31.5));
     g.add(sphere(0.52, mat(GOLD, { emissive: 0x6b5216 }), lx, 6.2, 31.5, 8, 6));
   }
+
+  // ---- scenic complex (simplified mirror of the GLB) ----
+  const PAVE = 0xafa694;
+  const PAVE_DARK = 0x8f8778;
+  const MARBLE = 0xdcd3c0;
+  const ROOF = 0x2a6b52;
+  const ROOF_DARK = 0x1b4335;
+  const roofAt = (
+    w: number, d: number, h: number, x: number, y: number, z: number,
+    yaw = 0, color = ROOF, ridge = false,
+  ): THREE.Group => {
+    const r = hipRoof(w, d, h, color, {
+      cornerLift: Math.min(1.5, h * 0.6), curve: 1.2, ridge, ridgeColor: ridge ? GOLD : undefined,
+      fasciaColor: ROOF_DARK, ornaments: false,
+    });
+    r.position.set(x, y, z);
+    r.rotation.y = yaw;
+    g.add(r);
+    return r;
+  };
+  // front plaza + side court paving with axial inlay
+  g.add(box(68, 0.12, 62, mat(PAVE), 0, 0, 61));
+  g.add(box(34, 0.12, 34, mat(PAVE), 47, 0, 17));
+  g.add(box(5.2, 0.05, 62, mat(PAVE_DARK), 0, 0.12, 61));
+  g.add(box(1.1, 0.06, 62, mat(0xe4dccb), 0, 0.12, 61));
+  for (const zz of [36, 44, 50, 62, 70, 78, 88]) g.add(box(30, 0.05, 1.6, mat(PAVE_DARK), 0, 0.12, zz));
+  for (const sx of [-1, 1]) {
+    g.add(box(1.4, 0.06, 62, mat(PAVE_DARK), sx * 33, 0.12, 61));
+    g.add(box(1.4, 0.06, 34, mat(PAVE_DARK), sx * 33 + 14, 0.12, 17));
+  }
+  g.add(box(34, 0.06, 1.4, mat(PAVE_DARK), 47, 0.12, 0.7));
+  g.add(box(34, 0.06, 1.4, mat(PAVE_DARK), 47, 0.12, 33.3));
+  g.add(box(3.2, 0.05, 30, mat(0xe4dccb), 47, 0.12, 17));
+  // paired side halls + covered corridors to the gate
+  for (const sx of [-1, 1]) {
+    const hx = sx * 26.5;
+    g.add(box(15.2, 0.85, 9.7, mat(0xd9d0bd), hx, 0, 51));
+    g.add(box(11.8, 5.0, 6.3, mat(WALL), hx, 0.85, 51));
+    for (const zf of [-1, 1]) {
+      for (const k of [-4, 0, 4]) g.add(cyl(0.32, 0.36, 5.0, 8, mat(COL), hx + k, 0.85, 51 + zf * 2.6));
+      g.add(box(8.6, 1.7, 0.16, mat(0x34231e), hx, 2.4, 51 + zf * 3.22));
+      for (let k = -3; k <= 3; k++) g.add(box(0.12, 1.7, 0.2, mat(LATTICE), hx + k * 1.2, 2.4, 51 + zf * 3.28));
+      g.add(box(11.6, 0.34, 0.42, mat(COL), hx, 5.15, 51 + zf * 2.75));
+      g.add(box(11.6, 0.2, 0.16, mat(0x275c74), hx, 5.1, 51 + zf * 3.0));
+    }
+    g.add(box(12.2, 0.5, 7.0, mat(FRIEZE), hx, 5.85, 51));
+    roofAt(16.2, 10.7, 2.4, hx, 6.4, 51, 0, ROOF, true);
+    const cx = sx * 14.8;
+    g.add(box(10.4, 0.4, 4.6, mat(0xd9d0bd), cx, 0.1, 53));
+    for (const px of [-4.6, 0, 4.6]) for (const zf of [-1, 1]) {
+      g.add(cyl(0.28, 0.32, 4.3, 8, mat(COL), cx + px, 0.5, 53 + zf * 1.9));
+    }
+    g.add(box(10.6, 0.46, 4.5, mat(FRIEZE), cx, 4.55, 53));
+    roofAt(11.8, 5.6, 1.55, cx, 5.15, 53, 0, ROOF, true);
+  }
+  // main gate (山门) at z=56: side rooms, open central portal, long glazed roof
+  g.add(box(38, 0.5, 8.4, mat(0xb7ae9b), 0, 0, 56));
+  g.add(box(36.6, 0.35, 7.6, mat(0xe4dccb), 0, 0.5, 56));
+  for (const sx of [-1, 1]) {
+    g.add(box(7.4, 5.5, 4.6, mat(WALL), sx * 6.8, 0.85, 56));
+    for (const zf of [-1, 1]) {
+      for (const px of [-1.8, 1.8]) {
+        g.add(box(2.4, 2.1, 0.14, mat(0xf0c878, { emissive: 0xe0a94a, emissiveIntensity: 0.9 }), sx * 6.8 + px, 2.2, 56 + zf * 2.34));
+        g.add(box(2.8, 0.18, 0.22, mat(0x7a2c20), sx * 6.8 + px, 2.1, 56 + zf * 2.4));
+        g.add(box(2.8, 0.18, 0.22, mat(0x7a2c20), sx * 6.8 + px, 4.2, 56 + zf * 2.4));
+      }
+      for (const px of [-2.85, 2.85]) g.add(cyl(0.46, 0.5, 6.0, 8, mat(COL), px, 0.85, 56 + zf * 2.2));
+      g.add(box(7.2, 0.5, 0.6, mat(COL), 0, 5.8, 56 + zf * 2.2));
+      g.add(box(6.8, 0.34, 0.2, mat(0x275c74), 0, 5.9, 56 + zf * 2.52));
+      g.add(box(4.6, 1.25, 0.24, mat(0xf2c14e), 0, 7.6, 56 + zf * 2.56));
+      g.add(box(4.0, 0.95, 0.3, mat(0x1f2c40), 0, 7.75, 56 + zf * 2.6));
+      for (const gx of [-1.2, 0, 1.2]) g.add(box(0.55, 0.5, 0.34, mat(GOLD), gx, 7.95, 56 + zf * 2.64));
+    }
+  }
+  g.add(box(37.2, 0.5, 5.0, mat(FRIEZE), 0, 6.35, 56));
+  g.add(box(37.6, 0.18, 5.2, mat(0x275c74), 0, 6.68, 56));
+  roofAt(19.2, 9.4, 2.7, 0, 6.9, 56, 0, ROOF, true);
+  for (const sx of [-1, 1]) for (const zf of [-1, 1]) {
+    lantern(g, sx * 3.6, 6.5, 56 + zf * 3.6, 0.36);
+  }
+  // 2-column 7-roof paifang at z=83
+  g.add(box(34, 0.12, 8, mat(PAVE_DARK), 0, 0, 83));
+  g.add(box(30, 0.14, 6.4, mat(PAVE), 0, 0.04, 83));
+  for (const [px, ph] of [[-9, 9.6], [9, 9.6], [-15, 7.6], [15, 7.6]] as [number, number][]) {
+    g.add(cyl(0.46, 0.55, ph, 8, mat(COL), px, 0, 83));
+    g.add(cyl(0.62, 0.7, 0.4, 8, mat(0xb7ae9b), px, 0, 83));
+  }
+  g.add(box(20.8, 0.55, 0.9, mat(COL), 0, 6.45, 83));
+  g.add(box(20.2, 0.5, 0.78, mat(0x275c74), 0, 7.0, 83));
+  g.add(box(19.8, 0.42, 0.72, mat(FRIEZE), 0, 7.5, 83));
+  g.add(box(13.4, 0.46, 0.78, mat(COL), 0, 5.55, 83));
+  g.add(box(13.0, 0.38, 0.68, mat(0x275c74), 0, 6.02, 83));
+  for (const zf of [-1, 1]) {
+    g.add(box(5.2, 1.35, 0.2, mat(GOLD), 0, 6.55, 83 + zf * 0.55));
+    g.add(box(4.6, 1.15, 0.26, mat(0x1f2c40), 0, 6.65, 83 + zf * 0.6));
+    for (const gx of [-1.35, 0, 1.35]) g.add(box(0.62, 0.58, 0.3, mat(GOLD), gx, 6.95, 83 + zf * 0.64));
+    for (const gx of [-6.8, -3.4, 3.4, 6.8]) lantern(g, gx, 6.0, 83 + zf * 1.0, 0.34);
+  }
+  for (const [rx, rw, rd, rh, ry] of [
+    [0, 11.6, 5.2, 2.45, 8.35], [-7.2, 4.8, 4.5, 1.75, 7.45], [7.2, 4.8, 4.5, 1.75, 7.45],
+    [-12.2, 4.6, 4.3, 1.55, 6.55], [12.2, 4.6, 4.3, 1.55, 6.55], [-16.2, 3.4, 4.1, 1.35, 5.55], [16.2, 3.4, 4.1, 1.35, 5.55],
+  ] as [number, number, number, number, number][]) {
+    roofAt(rw, rd, rh, rx, ry, 83, 0, ROOF, Math.abs(rx) < 10);
+  }
+  // south gate white marble archway (x=60, z=17, facing +x) + bronze galloping horse
+  g.add(box(24, 0.12, 8, mat(PAVE), 60, 0, 17));
+  for (const [lz, ch, cr] of [[24.6, 8.8, 0.46], [19.6, 10.2, 0.56], [14.4, 10.2, 0.56], [9.4, 8.8, 0.46]] as [number, number, number][]) {
+    g.add(cyl(cr, cr * 1.1, ch, 10, mat(MARBLE), 60, 0, lz));
+    g.add(cyl(cr * 1.6, cr * 1.8, 0.55, 10, mat(0xb7ae9b), 60, 0, lz));
+  }
+  g.add(box(0.9, 0.6, 5.9, mat(MARBLE), 60, 7.45, 17));
+  g.add(box(0.96, 0.34, 5.2, mat(0xb7ae9b), 60, 7.58, 17));
+  for (const sz of [-1, 1]) {
+    g.add(box(0.82, 0.55, 5.4, mat(MARBLE), 60, 6.55, 17 + sz * 5.1));
+    g.add(box(0.88, 0.3, 4.8, mat(0xb7ae9b), 60, 6.68, 17 + sz * 5.1));
+  }
+  for (const [rz, rw, rh, ry] of [[17, 8.0, 2.05, 8.2], [11.8, 4.8, 1.55, 7.35], [22.2, 4.8, 1.55, 7.35], [8.0, 4.0, 1.35, 6.55], [26.0, 4.0, 1.35, 6.55]] as [number, number, number, number][]) {
+    const r = hipRoof(rw, 3.9, rh, MARBLE, { cornerLift: 1.2, curve: 1.2, fasciaColor: 0xb7ae9b, ornaments: false });
+    r.rotation.y = Math.PI / 2;
+    r.position.set(60, ry, rz);
+    g.add(r);
+  }
+  for (const sx of [-1, 1]) {
+    g.add(box(0.24, 1.05, 3.9, mat(GOLD), 60 + sx * 0.62, 6.98, 17));
+    g.add(box(0.3, 0.85, 3.3, mat(0x1f2c40), 60 + sx * 0.66, 7.08, 17));
+  }
+  // bronze horse on plinth
+  g.add(box(5.2, 0.5, 3.6, mat(0xb7ae9b), 49, 0, 17));
+  g.add(box(4.0, 2.0, 2.4, mat(0xd9d0bd), 49, 0.5, 17));
+  g.add(box(3.8, 0.18, 2.1, mat(MARBLE), 49, 2.5, 17));
+  const hb = mat(BRONZE);
+  g.add(sphere(1.0, hb, 49, 4.0, 17, 8, 6));
+  g.add(sphere(0.45, hb, 50.6, 4.95, 17, 6, 5));
+  g.add(beam(new THREE.Vector3(49.85, 4.25, 17), new THREE.Vector3(50.55, 4.85, 17), 0.24, 6, hb));
+  g.add(beam(new THREE.Vector3(49.55, 3.85, 17), new THREE.Vector3(50.0, 2.95, 17), 0.13, 5, hb));
+  g.add(sphere(0.3, mat(GOLD), 50.05, 2.85, 17, 6, 4));
+  g.add(beam(new THREE.Vector3(48.4, 3.85, 17), new THREE.Vector3(47.7, 3.35, 17), 0.13, 5, hb));
+  g.add(beam(new THREE.Vector3(48.4, 3.85, 17), new THREE.Vector3(48.1, 2.95, 17), 0.13, 5, hb));
+  // plaza trees and lamp posts
+  for (const sx of [-1, 1]) {
+    for (const zz of [64, 74]) {
+      const tx = sx * 22.5;
+      g.add(box(2.8, 0.8, 2.8, mat(0xb7ae9b), tx, 0, zz));
+      g.add(cyl(0.16, 0.24, 3.0, 6, mat(0x7a2c20), tx, 0.8, zz));
+      g.add(sphere(1.55, mat(0x3f6b3a), tx, 4.1, zz, 7, 5));
+      g.add(sphere(1.1, mat(0x557d48), tx - sx * 0.8, 4.9, zz + 0.4, 7, 5));
+    }
+    for (const zz of [64, 76, 88]) {
+      g.add(cyl(0.09, 0.14, 5.0, 6, mat(INK), sx * 18, 0, zz));
+      g.add(sphere(0.36, mat(0xffdf9e, { emissive: 0xffc66b, emissiveIntensity: 1.2 }), sx * 18, 5.15, zz, 6, 4));
+      lantern(g, sx * 18, 4.1, zz, 0.38);
+    }
+  }
+  // rear riverfront viewing deck
+  g.add(box(56, 2.2, 16, mat(0xb7ae9b), 0, 0, -36));
+  g.add(box(53, 0.12, 13, mat(PAVE_DARK), 0, 2.2, -36));
+  railing(g, 52, 12.6, 2.32, 0, -36, 0.95, WHITE, 2.4);
   return g;
 }
 
