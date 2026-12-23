@@ -941,7 +941,7 @@ export class Engine {
       structure: 0x7083a3,
     };
     for (const bridge of this.manifest.bridges) {
-      const group = buildBridge(bridge, this.manifest.crossing_geometry);
+      const group = buildBridge(bridge, this.manifest.crossing_geometry, this.manifest);
       const strip = group.userData.nightStrip as THREE.Mesh | undefined;
       if (strip) this.bridgeStrips.push(strip);
       const nm = group.userData.nightMaterials as Record<string, THREE.MeshLambertMaterial> | undefined;
@@ -959,7 +959,7 @@ export class Engine {
       });
       this.scene.add(group);
     }
-    this.staticColliders.push(...bridgeColliders(this.manifest.bridges, this.manifest.crossing_geometry));
+    this.staticColliders.push(...bridgeColliders(this.manifest.bridges, this.manifest.crossing_geometry, this.manifest));
 
     // landmarks
     this.landmarkLights = [];

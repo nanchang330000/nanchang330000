@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Collider } from './worldMath';
+import type { Manifest } from './contentTypes';
 
 export interface CrossingGeometry {
   bridge_deck_length_pad: number;
@@ -187,21 +188,172 @@ function materialSet(p: Palette): Record<string, THREE.Material> {
   };
 }
 
+type SideSpan = [number, number];
+type SideSpanMap = { '-1': SideSpan[]; '1': SideSpan[] };
+
+const PARAPET_GAP_MERGE_M = 20.0;
+const PARAPET_MIN_STUB_M = 10.0;
+const PARAPET_GAP_PAD_M = 1.5;
+
+function pointInRing(x: number, z: number, ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi || 1e-12) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function mergeRanges(ranges: SideSpan[], gapTol: number): SideSpan[] {
+  if (ranges.length === 0) return [];
+  const sorted = ranges.slice().sort((a, b) => a[0] - b[0]);
+  const out: SideSpan[] = [[sorted[0][0], sorted[0][1]]];
+  for (let i = 1; i < sorted.length; i++) {
+    const last = out[out.length - 1];
+    if (sorted[i][0] <= last[1] + gapTol) last[1] = Math.max(last[1], sorted[i][1]);
+    else out.push([sorted[i][0], sorted[i][1]]);
+  }
+  return out;
+}
+
+function subtractSpans(start: number, end: number, cuts: SideSpan[], minLen = PARAPET_MIN_STUB_M): SideSpan[] {
+  if (cuts.length === 0) return [[start, end]];
+  const out: SideSpan[] = [];
+  let cursor = start;
+  for (const [a, b] of cuts) {
+    if (b <= cursor || a >= end) continue;
+    if (a > cursor && a - cursor >= minLen) out.push([cursor, Math.min(a, end)]);
+    cursor = Math.max(cursor, b);
+    if (cursor >= end) break;
+  }
+  if (end - cursor >= minLen) out.push([cursor, end]);
+  return out;
+}
+
+/** Clip segment (u0,v0)-(u1,v1) to band |v - targetV| <= bandHalf; returns [uMin, uMax] or null. */
+function clipSegToBand(u0: number, v0: number, u1: number, v1: number, targetV: number, bandHalf: number): SideSpan | null {
+  const d0 = v0 - targetV;
+  const d1 = v1 - targetV;
+  const dv = d1 - d0;
+  let t0 = 0;
+  let t1 = 1;
+  if (Math.abs(dv) < 1e-9) {
+    if (Math.abs(d0) > bandHalf) return null;
+  } else {
+    const ta = (-bandHalf - d0) / dv;
+    const tb = (bandHalf - d0) / dv;
+    t0 = Math.max(t0, Math.min(ta, tb));
+    t1 = Math.min(t1, Math.max(ta, tb));
+    if (t0 > t1) return null;
+  }
+  const ua = u0 + (u1 - u0) * t0;
+  const ub = u0 + (u1 - u0) * t1;
+  return [Math.min(ua, ub), Math.max(ua, ub)];
+}
+
+/**
+ * Solid parapet/rail/sidewalk spans along each side of a bridge in local x coordinates.
+ * Over the river every span stays continuous; on landward approaches, gaps open wherever
+ * intersecting roads or ramps cross the deck edge so fences never slice through roads.
+ */
+export function bridgeSideSpans(
+  bridge: BridgeDef,
+  manifest?: Manifest,
+  geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY,
+): SideSpanMap {
+  const f = bridgeFrame(bridge, geom);
+  const halfLen = f.len / 2;
+  const full: SideSpanMap = { '-1': [[-halfLen, halfLen]], '1': [[-halfLen, halfLen]] };
+  if (!manifest || bridge.kind === 'tunnel') return full;
+
+  const waterRings = manifest.water?.river?.polygons ?? [];
+  let uWaterMin = Infinity;
+  let uWaterMax = -Infinity;
+  if (waterRings.length > 0) {
+    for (let lx = -halfLen; lx <= halfLen; lx += 4) {
+      for (const lv of [-f.half, 0, f.half]) {
+        const [wx, wz] = f.toWorld(lx, lv);
+        if (waterRings.some((ring) => pointInRing(wx, wz, ring))) {
+          if (lx < uWaterMin) uWaterMin = lx;
+          if (lx > uWaterMax) uWaterMax = lx;
+          break;
+        }
+      }
+    }
+  }
+  const hasWater = Number.isFinite(uWaterMin) && Number.isFinite(uWaterMax);
+  if (hasWater) {
+    uWaterMin -= 2.0;
+    uWaterMax += 2.0;
+  }
+
+  const out: SideSpanMap = { '-1': [], '1': [] };
+  for (const side of [-1, 1] as const) {
+    const targetV = side * f.half;
+    const rawGaps: SideSpan[] = [];
+    for (const road of manifest.roads) {
+      if (road.crossing_id || road.class === 'tunnel' || road.class === 'footway' || road.class === 'path') continue;
+      const bandHalf = road.width / 2 + (road.class === 'bridge' ? 0.8 : 2.8);
+      const pts = road.points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [u0, v0] = f.toLocal(pts[i][0], pts[i][1]);
+        const [u1, v1] = f.toLocal(pts[i + 1][0], pts[i + 1][1]);
+        const hit = clipSegToBand(u0, v0, u1, v1, targetV, bandHalf);
+        if (!hit) continue;
+        const a = Math.max(-halfLen, hit[0] - PARAPET_GAP_PAD_M);
+        const b = Math.min(halfLen, hit[1] + PARAPET_GAP_PAD_M);
+        if (b <= a) continue;
+        if (!hasWater) {
+          rawGaps.push([a, b]);
+        } else {
+          if (a < uWaterMin) rawGaps.push([a, Math.min(b, uWaterMin)]);
+          if (b > uWaterMax) rawGaps.push([Math.max(a, uWaterMax), b]);
+        }
+      }
+    }
+    const mergedGaps = mergeRanges(rawGaps.filter(([a, b]) => b - a > 0.2), PARAPET_GAP_MERGE_M);
+    const key = side < 0 ? '-1' : '1';
+    out[key] = subtractSpans(-halfLen, halfLen, mergedGaps);
+  }
+  return out;
+}
+
+function inAnySpan(x: number, spans: SideSpan[], pad = 0): boolean {
+  return spans.some(([a, b]) => x >= a + pad && x <= b - pad);
+}
+
 function addDeck(
   batch: GeoBatch, mats: Record<string, THREE.Material>, len: number, totalW: number,
-  opts: { lampSpacing?: number; parapetStyle?: 'solid' | 'balustrade'; lampDouble?: boolean } = {},
+  opts: { lampSpacing?: number; parapetStyle?: 'solid' | 'balustrade'; lampDouble?: boolean; sideSpans?: SideSpanMap } = {},
 ): number {
   const sidewalkW = Math.min(4.4, totalW * 0.078);
   const curbW = 0.26;
   const roadW = totalW - sidewalkW * 2 - curbW * 2;
   const half = totalW / 2;
-  // structural slab + asphalt carriageway + sidewalks
+  const halfLen = len / 2;
+  const spansOf = (side: -1 | 1): SideSpan[] => opts.sideSpans ? opts.sideSpans[side < 0 ? '-1' : '1'] : [[-halfLen, halfLen]];
+
+  // structural slab + asphalt carriageway
   batch.box(len, 0.72, totalW, mats.structure, 0, -0.34, 0);
   batch.box(len, 0.08, roadW, mats.asphalt, 0, 0.04, 0);
-  for (const side of [-1, 1]) {
-    const z = side * (half - sidewalkW / 2);
-    batch.box(len, 0.13, sidewalkW, mats.sidewalk, 0, 0.065, z);
-    batch.box(len, 0.17, curbW, mats.curb, 0, 0.075, side * (roadW / 2 + curbW / 2));
+  for (const side of [-1, 1] as const) {
+    const spans = spansOf(side);
+    const gaps = subtractSpans(-halfLen, halfLen, spans, 0.05);
+    const swZ = side * (half - sidewalkW / 2);
+    const curbZ = side * (roadW / 2 + curbW / 2);
+    for (const [a, b] of spans) {
+      const segLen = b - a;
+      const cx = (a + b) / 2;
+      batch.box(segLen, 0.13, sidewalkW, mats.sidewalk, cx, 0.065, swZ);
+      batch.box(segLen, 0.17, curbW, mats.curb, cx, 0.075, curbZ);
+    }
+    // Fill road openings flush with asphalt so intersecting roads have no kerb step.
+    const apronW = sidewalkW + curbW;
+    const apronZ = side * (roadW / 2 + apronW / 2);
+    for (const [a, b] of gaps) {
+      batch.box(b - a, 0.08, apronW, mats.asphalt, (a + b) / 2, 0.04, apronZ);
+    }
   }
   // double yellow centre + dashed white lane dividers (lifted cleanly above asphalt to stop z-fighting)
   for (const dz of [-0.22, 0.22]) batch.box(len, 0.025, 0.14, mats.yellow, 0, 0.105, dz);
@@ -209,40 +361,51 @@ function addDeck(
   const dashLen = 5.0;
   const dashPitch = 12.0;
   for (const z of laneOffsets) {
-    for (let x0 = -len / 2 + 6; x0 + dashLen <= len / 2 - 6; x0 += dashPitch) {
+    for (let x0 = -halfLen + 6; x0 + dashLen <= halfLen - 6; x0 += dashPitch) {
       batch.box(dashLen, 0.025, 0.11, mats.white, x0 + dashLen / 2, 0.105, z);
     }
   }
-  // edge lines
-  for (const side of [-1, 1]) batch.box(len, 0.025, 0.16, mats.white, 0, 0.105, side * (roadW / 2 - 0.9));
-
-  // parapets, rails, posts
-  for (const side of [-1, 1]) {
-    const z = side * (half - 0.34);
-    batch.box(len, 0.52, 0.42, mats.parapet, 0, 0.26, z);
-    batch.box(len, 0.14, 0.3, mats.rail, 0, 1.04, z);
-    const posts = Math.max(2, Math.round(len / 9));
-    for (let i = 0; i <= posts; i++) {
-      const x = -len / 2 + (i * len) / posts;
-      batch.box(0.34, 0.74, 0.36, i % 3 === 0 ? mats.accent : mats.curb, x, 0.78, z);
+  // edge lines break cleanly across landward road openings
+  for (const side of [-1, 1] as const) {
+    for (const [a, b] of spansOf(side)) {
+      if (b - a < 1.0) continue;
+      batch.box(b - a, 0.025, 0.16, mats.white, (a + b) / 2, 0.105, side * (roadW / 2 - 0.9));
     }
-    if (opts.parapetStyle === 'balustrade') {
-      const balusters = Math.round(len / 1.8);
-      for (let i = 1; i < balusters; i++) {
-        const x = -len / 2 + (i * len) / balusters;
-        batch.box(0.12, 0.44, 0.14, mats.parapet, x, 0.72, z);
+  }
+
+  // parapets, rails, posts (openings left clear wherever roads cross the landward approach)
+  for (const side of [-1, 1] as const) {
+    const z = side * (half - 0.34);
+    for (const [a, b] of spansOf(side)) {
+      const segLen = b - a;
+      const cx = (a + b) / 2;
+      batch.box(segLen, 0.52, 0.42, mats.parapet, cx, 0.26, z);
+      batch.box(segLen, 0.14, 0.3, mats.rail, cx, 1.04, z);
+      const posts = Math.max(1, Math.round(segLen / 9));
+      for (let i = 0; i <= posts; i++) {
+        const x = a + (i * segLen) / posts;
+        const isEnd = i === 0 || i === posts;
+        batch.box(0.34, 0.74, 0.36, isEnd || i % 3 === 0 ? mats.accent : mats.curb, x, 0.78, z);
+      }
+      if (opts.parapetStyle === 'balustrade') {
+        const balusters = Math.round(segLen / 1.8);
+        for (let i = 1; i < balusters; i++) {
+          const x = a + (i * segLen) / balusters;
+          batch.box(0.12, 0.44, 0.14, mats.parapet, x, 0.72, z);
+        }
       }
     }
   }
 
-  // lamp posts along both sidewalks
+  // lamp posts along solid spans only (kept clear of road openings)
   const spacing = opts.lampSpacing ?? 72;
   const lamps = Math.max(2, Math.round(len / spacing));
   let count = 0;
   for (let i = 0; i <= lamps; i++) {
-    const x = -len / 2 + 18 + (i * (len - 36)) / lamps;
-    const sides = i % 2 === 0 ? [1, -1] : opts.lampDouble ? [1, -1] : [1];
+    const x = -halfLen + 18 + (i * (len - 36)) / lamps;
+    const sides = i % 2 === 0 ? ([1, -1] as const) : opts.lampDouble ? ([1, -1] as const) : ([1] as const);
     for (const side of sides) {
+      if (!inAnySpan(x, spansOf(side), 2.0)) continue;
       const z = side * (half - 1.1);
       batch.cyl(0.07, 0.11, 5.2, 7, mats.lampPole, x, 2.72, z);
       const armDir = -side;
@@ -319,9 +482,13 @@ function addCableStay(
   return { pylons: towerXs.length, cables };
 }
 
-function buildBeamPiers(batch: GeoBatch, mats: Record<string, THREE.Material>, len: number, span: number, totalW: number): number {
+function buildBeamPiers(
+  batch: GeoBatch, mats: Record<string, THREE.Material>, _len: number, span: number, totalW: number,
+  sideSpans?: SideSpanMap,
+): number {
   const count = Math.max(3, Math.round(span / 118));
   const roadW = totalW - 2 * Math.min(4.4, totalW * 0.078) - 0.52;
+  const halfLen = _len / 2;
   let piers = 0;
   for (let i = 0; i < count; i++) {
     const x = -span / 2 + ((i + 1) * span) / (count + 1);
@@ -332,8 +499,10 @@ function buildBeamPiers(batch: GeoBatch, mats: Record<string, THREE.Material>, l
     }
     batch.box(3.1, 1.0, roadW * 0.76, mats.structure, x, -0.82, 0);
     batch.box(3.5, 0.35, roadW * 0.8, mats.parapet, x, -0.32, 0);
-    // paired railing pylons above the deck for rhythm
-    for (const side of [-1, 1]) {
+    // paired railing pylons above the deck for rhythm (only along solid parapet spans)
+    for (const side of [-1, 1] as const) {
+      const spans = sideSpans ? sideSpans[side < 0 ? '-1' : '1'] : [[-halfLen, halfLen] as SideSpan];
+      if (!inAnySpan(x, spans, 1.0)) continue;
       const z = side * (totalW / 2 - 0.34);
       batch.box(0.9, 1.85, 0.52, mats.parapet, x, 1.28, z);
       batch.box(1.15, 0.2, 0.6, mats.accent, x, 2.28, z);
@@ -467,7 +636,12 @@ function bridgeFrame(b: BridgeDef, geom: CrossingGeometry = DEFAULT_CROSSING_GEO
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
   const toWorld = (lx: number, lz: number): [number, number] => [cx + lx * cos + lz * sin, cz - lx * sin + lz * cos];
-  return { span, len, half, yaw, toWorld };
+  const toLocal = (wx: number, wz: number): [number, number] => {
+    const rx = wx - cx;
+    const rz = wz - cz;
+    return [rx * cos - rz * sin, rx * sin + rz * cos];
+  };
+  return { span, len, half, yaw, toWorld, toLocal };
 }
 
 /**
@@ -475,7 +649,11 @@ function bridgeFrame(b: BridgeDef, geom: CrossingGeometry = DEFAULT_CROSSING_GEO
  * parapets/rails (too tall to jump), deck lamp posts, and the tunnel approach
  * barrier walls, portal jambs, wing walls, gantry posts and portal lamp poles.
  */
-export function bridgeColliders(bridges: BridgeDef[], geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY): Collider[] {
+export function bridgeColliders(
+  bridges: BridgeDef[],
+  geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY,
+  manifest?: Manifest,
+): Collider[] {
   const out: Collider[] = [];
   for (const b of bridges) {
     const f = bridgeFrame(b, geom);
@@ -505,22 +683,33 @@ export function bridgeColliders(bridges: BridgeDef[], geom: CrossingGeometry = D
       continue;
     }
     const cable = b.id === 'br_bayidaqiao' || b.id === 'br_chaoyangdaqiao';
-    for (const side of [-1, 1]) {
-      // parapet + top rail at the deck edge
-      pushBox(0, side * (f.half - 0.34), f.len, 0.42, 1.12);
+    const sideSpans = bridgeSideSpans(b, manifest, geom);
+    for (const side of [-1, 1] as const) {
+      const spans = sideSpans[side < 0 ? '-1' : '1'];
+      for (const [a, bEnd] of spans) {
+        // parapet + top rail along each solid span (open at landward road crossings)
+        pushBox((a + bEnd) / 2, side * (f.half - 0.34), bEnd - a, 0.42, 1.12);
+      }
     }
     const spacing = cable ? 74 : 68;
     const lamps = Math.max(2, Math.round(f.len / spacing));
     for (let i = 0; i <= lamps; i++) {
       const lx = -f.len / 2 + 18 + (i * (f.len - 36)) / lamps;
-      const sides = i % 2 === 0 ? [1, -1] : cable ? [1, -1] : [1];
-      for (const side of sides) pushCircle(lx, side * (f.half - 1.1), 0.2, 5.3);
+      const sides = i % 2 === 0 ? ([1, -1] as const) : cable ? ([1, -1] as const) : ([1] as const);
+      for (const side of sides) {
+        if (!inAnySpan(lx, sideSpans[side < 0 ? '-1' : '1'], 2.0)) continue;
+        pushCircle(lx, side * (f.half - 1.1), 0.2, 5.3);
+      }
     }
   }
   return out;
 }
 
-export function buildBridge(bridge: BridgeDef, geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY): THREE.Group {
+export function buildBridge(
+  bridge: BridgeDef,
+  geom: CrossingGeometry = DEFAULT_CROSSING_GEOMETRY,
+  manifest?: Manifest,
+): THREE.Group {
   const group = new THREE.Group();
   group.name = `bridge_${bridge.id}`;
   const dx = bridge.x2 - bridge.x1;
@@ -540,10 +729,12 @@ export function buildBridge(bridge: BridgeDef, geom: CrossingGeometry = DEFAULT_
   if (bridge.kind === 'tunnel') {
     buildTunnelPortals(batch, mats, span, totalW, geom);
   } else {
+    const sideSpans = bridgeSideSpans(bridge, manifest, geom);
     meta.lamps = addDeck(batch, mats, len, totalW, {
       lampSpacing: meta.kind === 'cable' ? 74 : 68,
       parapetStyle: bridge.id === 'br_nanchangdaqiao' ? 'balustrade' : 'solid',
       lampDouble: meta.kind === 'cable',
+      sideSpans,
     });
     if (meta.kind === 'cable') {
       const style = bridge.id === 'br_bayidaqiao' ? 'h' : 'a';
@@ -552,7 +743,7 @@ export function buildBridge(bridge: BridgeDef, geom: CrossingGeometry = DEFAULT_
       meta.pylons = r.pylons;
       meta.cables = r.cables;
     } else {
-      meta.piers = buildBeamPiers(batch, mats, len, span, totalW);
+      meta.piers = buildBeamPiers(batch, mats, len, span, totalW, sideSpans);
     }
   }
   batch.finish(group);

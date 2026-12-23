@@ -1022,6 +1022,70 @@ function collectGeometricCrossings(manifest: Manifest): Map<number, ExtraBreak[]
 }
 
 /**
+ * Clip ground-road sidewalks, kerbs, and markings inside non-tunnel bridge decks
+ * so raised ground sidewalks do not protrude above bridge asphalt at approaches.
+ */
+function collectBridgeDeckBreaks(manifest: Manifest): Map<number, ExtraBreak[]> {
+  const out = new Map<number, ExtraBreak[]>();
+  const pad = manifest.crossing_geometry?.bridge_deck_length_pad ?? 80;
+  const decks = (manifest.bridges ?? []).filter((b) => b.kind !== 'tunnel').map((b) => {
+    const dx = b.x2 - b.x1;
+    const dz = b.z2 - b.z1;
+    const span = Math.hypot(dx, dz);
+    const yaw = -Math.atan2(dz, dx);
+    return {
+      cx: (b.x1 + b.x2) / 2,
+      cz: (b.z1 + b.z2) / 2,
+      cos: Math.cos(yaw),
+      sin: Math.sin(yaw),
+      halfLen: (span + pad) / 2 + 0.5,
+      halfW: b.half_width + 0.5,
+    };
+  });
+  if (decks.length === 0) return out;
+  const addBreak = (ri: number, s: number, half: number) => {
+    let list = out.get(ri);
+    if (!list) { list = []; out.set(ri, list); }
+    list.push({ s, half });
+  };
+  manifest.roads.forEach((road, ri) => {
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') return;
+    let s = 0;
+    for (let i = 0; i < road.points.length - 1; i++) {
+      const [x1, z1] = road.points[i];
+      const [x2, z2] = road.points[i + 1];
+      const segLen = Math.hypot(x2 - x1, z2 - z1);
+      if (segLen < 0.1) continue;
+      for (const dk of decks) {
+        const rx1 = x1 - dk.cx; const rz1 = z1 - dk.cz;
+        const rx2 = x2 - dk.cx; const rz2 = z2 - dk.cz;
+        const u0 = rx1 * dk.cos - rz1 * dk.sin; const v0 = rx1 * dk.sin + rz1 * dk.cos;
+        const u1 = rx2 * dk.cos - rz2 * dk.sin; const v1 = rx2 * dk.sin + rz2 * dk.cos;
+        let t0 = 0; let t1 = 1;
+        const du = u1 - u0; const dv = v1 - v0;
+        const clip = (p: number, q: number): boolean => {
+          if (Math.abs(p) < 1e-9) return q >= 0;
+          const r = q / p;
+          if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+          else { if (r < t0) return false; if (r < t1) t1 = r; }
+          return true;
+        };
+        if (
+          clip(-du, u0 + dk.halfLen) && clip(du, dk.halfLen - u0) &&
+          clip(-dv, v0 + dk.halfW) && clip(dv, dk.halfW - v0) && t1 > t0
+        ) {
+          const sa = s + t0 * segLen;
+          const sb = s + t1 * segLen;
+          addBreak(ri, (sa + sb) / 2, (sb - sa) / 2);
+        }
+      }
+      s += segLen;
+    }
+  });
+  return out;
+}
+
+/**
  * Straight road ribbons per class, each merged into one geometry with UVs for
  * the asphalt texture. Winding faces up so the road is visible from above.
  */
@@ -1096,6 +1160,7 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   const junctionMap = collectJunctions(manifest);
   const kerbBreakMap = collectKerbBreaks(manifest);
   const geoCrossings = collectGeometricCrossings(manifest);
+  const bridgeBreaks = collectBridgeDeckBreaks(manifest);
   const junctionKey = (x: number, z: number): string => `${Math.round(x / 2)},${Math.round(z / 2)}`;
 
   manifest.roads.forEach((road, ri) => {
@@ -1120,9 +1185,11 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
       junctionS.push({ s: f.s, maxHalf: jn.maxHalf });
     }
     const extraBreaks = geoCrossings.get(ri) ?? [];
+    const deckBreaks = bridgeBreaks.get(ri) ?? [];
     const kerbSkip: [number, number][] = [
       ...kerbBreakS.map((js): [number, number] => [js - hw - 2.4, js + hw + 2.4]),
       ...extraBreaks.map((eb): [number, number] => [eb.s - eb.half - 0.6, eb.s + eb.half + 0.6]),
+      ...deckBreaks.map((db): [number, number] => [db.s - db.half - 0.6, db.s + db.half + 0.6]),
     ];
     const skipRanges: [number, number][] = [
       ...junctionS.map(({ s: js, maxHalf }): [number, number] => {
@@ -1130,6 +1197,7 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
         return [js - clear, js + clear];
       }),
       ...extraBreaks.map((eb): [number, number] => [eb.s - eb.half, eb.s + eb.half]),
+      ...deckBreaks.map((db): [number, number] => [db.s - db.half, db.s + db.half]),
     ];
     const skipped = (s: number): boolean => skipRanges.some(([a, b]) => s > a && s < b);
     if (!isBridge) {
