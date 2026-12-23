@@ -296,43 +296,145 @@ export function makeFacadeGeometry(): THREE.BoxGeometry {
   return geo;
 }
 
-export interface WaterLook {
-  material: THREE.MeshPhongMaterial;
-  texture: THREE.CanvasTexture;
-}
-
-/** Animated ripple texture + glossy material for rivers and lakes. */
-export function createWaterLook(): WaterLook {
+/** High-frequency neutral grain + organic turf mottling multiplied over the ground map in world space. */
+export function createGroundDetailTexture(): THREE.CanvasTexture {
+  const size = 256;
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = size;
+  c.height = size;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 256, 256);
-  grad.addColorStop(0, '#5a97c0');
-  grad.addColorStop(0.5, '#4782ab');
-  grad.addColorStop(1, '#3f779f');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 46; i++) {
-    const x = h01(i * 5 + 1) * 256;
-    const y = h01(i * 5 + 2) * 256;
-    const len = 18 + h01(i * 5 + 3) * 70;
-    ctx.strokeStyle = `rgba(226,242,252,${0.08 + h01(i * 5 + 4) * 0.2})`;
-    ctx.lineWidth = 1 + h01(i * 5 + 5) * 1.6;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.quadraticCurveTo(x + len * 0.5, y - 3, x + len, y + 1);
-    ctx.stroke();
+  ctx.fillStyle = '#dcdcdc';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 320; i++) {
+    const x = h01(i * 5 + 1) * size;
+    const y = h01(i * 5 + 2) * size;
+    const r = 6 + h01(i * 5 + 3) * 18;
+    const bright = h01(i * 5 + 4) > 0.5;
+    ctx.fillStyle = bright ? 'rgba(255,255,255,0.14)' : 'rgba(130,136,128,0.14)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  for (let i = 0; i < 3600; i++) {
+    const x = h01(i * 11 + 7) * size;
+    const y = h01(i * 11 + 13) * size;
+    const v = h01(i * 11 + 17) > 0.5 ? 248 : 162;
+    ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
+    ctx.fillRect(x, y, 2, 2);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1 / 80, 1 / 80);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const material = new THREE.MeshPhongMaterial({
-    map: tex, color: 0xffffff, specular: 0xcfe6f5, shininess: 70,
-    transparent: true, opacity: 0.95,
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export interface WaterLook {
+  material: THREE.ShaderMaterial;
+  update(elapsed: number): void;
+  applyAtmosphere(opts: {
+    color: number;
+    specular: number;
+    skyHorizon: number;
+    sunOffset: [number, number, number];
+    fogColor: number;
+    fogNear: number;
+    fogFar: number;
+  }): void;
+  dispose(): void;
+}
+
+/** Lightweight GLSL river/lake water with dual-layer procedural ripples, Fresnel sky sheen and sun glint. */
+export function createWaterLook(): WaterLook {
+  const uniforms = {
+    uTime: { value: 0 },
+    uWaterColor: { value: new THREE.Color(0x4b93bf) },
+    uSpecular: { value: new THREE.Color(0xd9eefc) },
+    uSkyColor: { value: new THREE.Color(0xd9ecf7) },
+    uSunDir: { value: new THREE.Vector3(160, 220, 120).normalize() },
+    uFogColor: { value: new THREE.Color(0xcfe2f0) },
+    uFogNear: { value: 760 },
+    uFogFar: { value: 3300 },
+  };
+  const material = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    vertexShader: `
+      varying vec3 vWorldPos;
+      varying float vFogDepth;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vec4 mv = viewMatrix * wp;
+        vFogDepth = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform vec3 uWaterColor;
+      uniform vec3 uSpecular;
+      uniform vec3 uSkyColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uFogColor;
+      uniform float uFogNear;
+      uniform float uFogFar;
+      varying vec3 vWorldPos;
+      varying float vFogDepth;
+
+      float wave(vec2 p) {
+        float w = sin(p.x * 0.14 + uTime * 0.55) * cos(p.y * 0.11 - uTime * 0.42);
+        w += 0.5 * sin(p.x * 0.31 - p.y * 0.24 + uTime * 0.85);
+        w += 0.25 * cos(p.x * 0.67 + p.y * 0.53 - uTime * 1.15);
+        return w;
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+        float eps = 0.85;
+        float h = wave(p);
+        float hx = wave(p + vec2(eps, 0.0));
+        float hz = wave(p + vec2(0.0, eps));
+        vec3 N = normalize(vec3((h - hx) * 0.18, 1.0, (h - hz) * 0.18));
+
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+        float band = 0.92 + 0.08 * sin(p.x * 0.015 + p.y * 0.008 + uTime * 0.15);
+        vec3 baseCol = uWaterColor * (band + h * 0.045);
+        vec3 col = mix(baseCol, uSkyColor, mix(0.10, 0.64, fresnel));
+
+        vec3 H = normalize(uSunDir + V);
+        float glint = pow(max(dot(N, H), 0.0), 64.0) * 0.58;
+        col += uSpecular * glint;
+
+        float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
+        col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
+        gl_FragColor = vec4(col, 0.94);
+      }
+    `,
   });
-  return { material, texture: tex };
+  return {
+    material,
+    update: (elapsed) => {
+      uniforms.uTime.value = elapsed;
+    },
+    applyAtmosphere: (opts) => {
+      uniforms.uWaterColor.value.setHex(opts.color);
+      uniforms.uSpecular.value.setHex(opts.specular);
+      uniforms.uSkyColor.value.setHex(opts.skyHorizon);
+      uniforms.uSunDir.value.set(opts.sunOffset[0], opts.sunOffset[1], opts.sunOffset[2]).normalize();
+      uniforms.uFogColor.value.setHex(opts.fogColor);
+      uniforms.uFogNear.value = opts.fogNear;
+      uniforms.uFogFar.value = opts.fogFar;
+    },
+    dispose: () => {
+      material.dispose();
+    },
+  };
 }
 
 export interface RiverReflections {
@@ -451,6 +553,23 @@ export function buildRiverReflections(manifest: Manifest): RiverReflections {
 function coloredTree(parts: { geo: THREE.BufferGeometry; color: number }[]): THREE.BufferGeometry {
   const merged = mergeColored(parts.map((p) => p.geo), parts.map((p) => new THREE.Color(p.color)));
   parts.forEach((p) => p.geo.dispose());
+  // Bake gentle vertical AO + sunlit crown tint into vertex colours so canopies avoid flat plastic shading.
+  const pos = merged.attributes.position;
+  const col = merged.attributes.color;
+  let maxY = 1;
+  for (let i = 0; i < pos.count; i++) maxY = Math.max(maxY, pos.getY(i));
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y < 1.6) {
+      const trunkAO = 0.76 + 0.24 * Math.min(1, Math.max(0, y / 1.6));
+      col.setXYZ(i, col.getX(i) * trunkAO, col.getY(i) * trunkAO, col.getZ(i) * trunkAO);
+    } else {
+      const t = Math.min(1, (y - 1.6) / Math.max(0.5, maxY - 1.6));
+      const shade = 0.78 + 0.34 * t;
+      col.setXYZ(i, Math.min(1, col.getX(i) * shade * (0.98 + 0.05 * t)), Math.min(1, col.getY(i) * shade), Math.min(1, col.getZ(i) * shade * (1.02 - 0.04 * t)));
+    }
+  }
+  col.needsUpdate = true;
   return merged;
 }
 

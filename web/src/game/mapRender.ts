@@ -292,14 +292,19 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
 
   // ---- labels with collision avoidance ----
   if (!mini) {
-    const placed: { x: number; y: number; w: number; h: number }[] = [];
+    const compact = width < 460;
+    const placed: { x: number; y: number; w: number; h: number }[] = drawList.map((it) => {
+      const mr = markerRadius(it.p) + 2;
+      return { x: it.x - mr, y: it.y - mr, w: mr * 2, h: mr * 2 };
+    });
     const overlaps = (r: { x: number; y: number; w: number; h: number }): boolean =>
       placed.some((q) => r.x < q.x + q.w + 2 && r.x + r.w + 2 > q.x && r.y < q.y + q.h + 2 && r.y + r.h + 2 > q.y);
     const labels = visible
       .filter((it) => {
         if (it.p.id === o.selectedId || it.p.id === o.hoverId) return true;
         if (it.p.kind === 'bridge') return filter === 'bridge';
-        if (it.p.kind === 'street') return filter === 'street' || zoom >= 1.35;
+        if (it.p.kind === 'street') return filter === 'street' || (!compact && zoom >= 1.35);
+        if (compact) return it.p.major || (zoom >= 1.6 && labelPriority(it.p) >= 85);
         if (labelPriority(it.p) >= 75) return true;
         if (it.p.major) return true;
         return zoom >= 1.8 && (it.p.kind === 'food' || it.p.kind === 'fishing' || it.p.kind === 'riddle');

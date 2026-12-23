@@ -33,11 +33,23 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
   const p = vehiclePalette(vehicleId, kind);
   const group = new THREE.Group();
   group.name = `vehicle_${vehicleId ?? kind}`;
-  const mats = new Map<number, THREE.MeshLambertMaterial>();
+  const mats = new Map<number, THREE.MeshStandardMaterial>();
   const glowMats = new Map<number, THREE.MeshBasicMaterial>();
-  const mat = (color: number): THREE.MeshLambertMaterial => {
+  const mat = (color: number): THREE.MeshStandardMaterial => {
     let m = mats.get(color);
-    if (!m) { m = new THREE.MeshLambertMaterial({ color }); mats.set(color, m); }
+    if (!m) {
+      const isGlass = color === p.glass;
+      const isTire = color === 0x1f2226;
+      const isBody = color === p.body;
+      const isChrome = color === 0xc9c4b8 || color === 0xdfe8f5;
+      m = new THREE.MeshStandardMaterial({
+        color,
+        roughness: isGlass ? 0.14 : isBody ? 0.34 : isChrome ? 0.28 : isTire ? 0.92 : 0.68,
+        metalness: isGlass ? 0.55 : isChrome ? 0.65 : isBody ? 0.18 : 0.04,
+        envMapIntensity: isGlass ? 1.15 : isBody ? 0.72 : 0.35,
+      });
+      mats.set(color, m);
+    }
     return m;
   };
   const glow = (color: number): THREE.MeshBasicMaterial => {

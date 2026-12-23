@@ -177,8 +177,8 @@ function materialSet(p: Palette): Record<string, THREE.Material> {
     lampPole: lam(p.lampPole),
     accent: lam(p.accent),
     structure: lam(p.structure),
-    yellow: lam(0xe3bc4d),
-    white: lam(0xf0ede3),
+    yellow: lam(0xd6b14a),
+    white: lam(0xe2dfd5),
     beacon: basic(0xe8543e),
     lampGlow: basic(0xffdf9e),
     portalDark: lam(0x181b1f),
@@ -203,18 +203,18 @@ function addDeck(
     batch.box(len, 0.13, sidewalkW, mats.sidewalk, 0, 0.065, z);
     batch.box(len, 0.17, curbW, mats.curb, 0, 0.075, side * (roadW / 2 + curbW / 2));
   }
-  // double yellow centre + dashed white lane dividers
-  for (const dz of [-0.22, 0.22]) batch.box(len, 0.022, 0.14, mats.yellow, 0, 0.09, dz);
+  // double yellow centre + dashed white lane dividers (lifted cleanly above asphalt to stop z-fighting)
+  for (const dz of [-0.22, 0.22]) batch.box(len, 0.025, 0.14, mats.yellow, 0, 0.105, dz);
   const laneOffsets = [-roadW * 0.34, -roadW * 0.17, roadW * 0.17, roadW * 0.34];
   const dashLen = 5.0;
   const dashPitch = 12.0;
   for (const z of laneOffsets) {
     for (let x0 = -len / 2 + 6; x0 + dashLen <= len / 2 - 6; x0 += dashPitch) {
-      batch.box(dashLen, 0.022, 0.11, mats.white, x0 + dashLen / 2, 0.09, z);
+      batch.box(dashLen, 0.025, 0.11, mats.white, x0 + dashLen / 2, 0.105, z);
     }
   }
   // edge lines
-  for (const side of [-1, 1]) batch.box(len, 0.022, 0.16, mats.white, 0, 0.09, side * (roadW / 2 - 0.9));
+  for (const side of [-1, 1]) batch.box(len, 0.025, 0.16, mats.white, 0, 0.105, side * (roadW / 2 - 0.9));
 
   // parapets, rails, posts
   for (const side of [-1, 1]) {
@@ -310,7 +310,7 @@ function addCableStay(
           if (Math.abs(ax) > len / 2 - 20) return;
           const top = new THREE.Vector3(tx, height - 2.5 - idx * 1.3, topZ * 0.94);
           const bottom = new THREE.Vector3(ax, 0.95, side * anchorZ);
-          batch.beam(top, bottom, 0.085, 5, mats.cable);
+          batch.beam(top, bottom, 0.15, 5, mats.cable);
           cables++;
         });
       }

@@ -15,7 +15,7 @@ import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type 
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
-import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot } from './scenery';
+import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
 import {
   applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
 } from './atmosphere';
@@ -81,7 +81,7 @@ interface TileVisual {
   facadeMats?: THREE.MeshStandardMaterial[];
   pbrMats?: THREE.MeshStandardMaterial[];
   trees?: THREE.InstancedMesh[];
-  lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; spots: LampSpot[] };
+  lamps?: { pole: THREE.InstancedMesh; glow: THREE.Points; pool: THREE.InstancedMesh; spots: LampSpot[] };
   treePits?: THREE.InstancedMesh;
   props?: { meshes: THREE.InstancedMesh[]; spots: StreetPropSpot[] };
   shopfronts?: THREE.Mesh;
@@ -139,6 +139,9 @@ export class Engine {
   private lampGeo!: THREE.BufferGeometry;
   private lampMat!: THREE.MeshLambertMaterial;
   private lampGlowMat!: THREE.PointsMaterial;
+  private lampPoolGeo!: THREE.PlaneGeometry;
+  private lampPoolMat!: THREE.MeshBasicMaterial;
+  private lampPoolTex: THREE.CanvasTexture | null = null;
   private lampMap = new Map<string, LampSpot[]>();
   private streetMat!: THREE.MeshLambertMaterial;
   private propGeos!: Record<StreetPropKind, THREE.BufferGeometry>;
@@ -148,13 +151,13 @@ export class Engine {
   private curbIndex: ColliderIndex | null = null;
   private landuseTreeIndex: ColliderIndex | null = null;
   private shopfrontMat!: THREE.MeshLambertMaterial;
-  private waterTex: THREE.CanvasTexture | null = null;
-  private waterMat: THREE.MeshPhongMaterial | null = null;
+  private waterLook: WaterLook | null = null;
+  private groundDetailTex: THREE.CanvasTexture | null = null;
   private riverReflections: RiverReflections | null = null;
   private pendingMarkers: { x: number; z: number; color: number; radius: number }[] = [];
   private markerMeshes: THREE.InstancedMesh[] = [];
-  private groundMat: THREE.MeshLambertMaterial | null = null;
-  private roadMats: Record<string, THREE.MeshLambertMaterial> = {};
+  private groundMat: THREE.MeshStandardMaterial | null = null;
+  private roadMats: Record<string, THREE.MeshStandardMaterial> = {};
   private sky: THREE.Mesh | null = null;
   private skyDecor: SkyDecor | null = null;
   private hills: THREE.Mesh | null = null;
@@ -472,14 +475,18 @@ export class Engine {
     this.lampGeo?.dispose();
     this.lampMat?.dispose();
     this.lampGlowMat?.dispose();
+    this.lampPoolGeo?.dispose();
+    this.lampPoolMat?.dispose();
+    this.lampPoolTex?.dispose();
+    this.lampPoolTex = null;
     this.streetMat?.dispose();
     this.treePitGeo?.dispose();
     if (this.propGeos) Object.values(this.propGeos).forEach((g) => g.dispose());
     this.shopfrontMat?.dispose();
-    this.waterTex?.dispose();
-    this.waterTex = null;
-    this.waterMat?.dispose();
-    this.waterMat = null;
+    this.waterLook?.dispose();
+    this.waterLook = null;
+    this.groundDetailTex?.dispose();
+    this.groundDetailTex = null;
     this.groundMat?.map?.dispose();
     this.groundMat?.dispose();
     this.groundMat = null;
@@ -523,6 +530,11 @@ export class Engine {
     if (fog) {
       fog.far = this.qualityTier === 'low' ? 2200 : this.qualityTier === 'medium' ? 3000 : 3800;
       fog.near = fog.far * ATMOSPHERE_PRESETS[this.timeOfDay].fogNearRatio;
+      const p = ATMOSPHERE_PRESETS[this.timeOfDay];
+      this.waterLook?.applyAtmosphere({
+        color: p.waterColor, specular: p.waterSpecular, skyHorizon: p.sky.horizon,
+        sunOffset: p.sunOffset, fogColor: p.fogColor, fogNear: fog.near, fogFar: fog.far,
+      });
     }
     const wantShadow = this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].shadowsEnabled;
     if (this.renderer.shadowMap.enabled !== wantShadow) {
@@ -646,11 +658,20 @@ export class Engine {
     for (const cls of Object.keys(this.roadMats)) {
       this.roadMats[cls].color.setHex(cls === 'tunnel' ? 0x262b35 : p.roadTint);
     }
-    if (this.waterMat) {
-      this.waterMat.color.setHex(p.waterColor);
-      this.waterMat.specular.setHex(p.waterSpecular);
+    if (this.waterLook) {
+      const fogNear = fog ? fog.near : 760;
+      const fogFar = fog ? fog.far : 3300;
+      this.waterLook.applyAtmosphere({
+        color: p.waterColor, specular: p.waterSpecular, skyHorizon: p.sky.horizon,
+        sunOffset: p.sunOffset, fogColor: p.fogColor, fogNear, fogFar,
+      });
     }
     if (this.lampGlowMat) this.lampGlowMat.opacity = p.lampOpacity;
+    if (this.lampPoolMat) {
+      const poolOpacity = this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.32 : 0.58;
+      this.lampPoolMat.opacity = poolOpacity;
+      this.lampPoolMat.visible = poolOpacity > 0.01;
+    }
     for (const strip of this.bridgeStrips) {
       strip.visible = p.bridgeStripVisible;
     }
@@ -751,7 +772,30 @@ export class Engine {
     this.scene.add(this.hills);
 
     const groundTex = createZoneGroundTexture(this.manifest);
-    this.groundMat = new THREE.MeshLambertMaterial({ map: groundTex, color: ATMOSPHERE_PRESETS.day.groundTint });
+    const detailTex = createGroundDetailTexture();
+    this.groundDetailTex = detailTex;
+    this.groundMat = new THREE.MeshStandardMaterial({
+      map: groundTex,
+      color: ATMOSPHERE_PRESETS.day.groundTint,
+      roughness: 0.96,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+    });
+    this.groundMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uDetailMap = { value: detailTex };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorldPos;')
+        .replace(
+          '#include <worldpos_vertex>',
+          '#include <worldpos_vertex>\nvGroundWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vGroundWorldPos;')
+        .replace(
+          '#include <map_fragment>',
+          '#include <map_fragment>\nfloat gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.075).r;\ndiffuseColor.rgb *= mix(0.84, 1.08, gDetail);',
+        );
+    };
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(sx, sz),
       this.groundMat,
@@ -768,16 +812,16 @@ export class Engine {
     const sun = new THREE.DirectionalLight(dayP.sunColor, dayP.sunIntensity);
     sun.position.set(2029 + dayP.sunOffset[0], dayP.sunOffset[1], 2229 + dayP.sunOffset[2]);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 20;
     sun.shadow.camera.far = 650;
-    const sExt = 78;
+    const sExt = 64;
     sun.shadow.camera.left = -sExt;
     sun.shadow.camera.right = sExt;
     sun.shadow.camera.top = sExt;
     sun.shadow.camera.bottom = -sExt;
-    sun.shadow.bias = -0.0005;
-    sun.shadow.normalBias = 0.04;
+    sun.shadow.bias = -0.00035;
+    sun.shadow.normalBias = 0.025;
     this.scene.add(sun);
     this.scene.add(sun.target);
     this.sunLight = sun;
@@ -804,15 +848,20 @@ export class Engine {
     const plaza = this.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
     if (plaza) this.addTreeCluster(plaza.pos.x, plaza.pos.z, 54, 16, 0.95);
     const spawn = this.content.apartments[0].spawn;
-    this.addTreeCluster(spawn.x + 14, spawn.z - 12, 12, 5, 0.8);
-    this.addTreeCluster(spawn.x - 13, spawn.z - 17, 5.5, 3, 0.85);
-    this.addTreeCluster(spawn.x + 15, spawn.z - 19, 5, 3, 0.8);
+    this.addTreeCluster(spawn.x + 14, spawn.z - 12, 12, 5, 0.8, true);
+    this.addTreeCluster(spawn.x - 13, spawn.z - 17, 5.5, 3, 0.85, true);
+    this.addTreeCluster(spawn.x + 15, spawn.z - 19, 5, 3, 0.8, true);
 
     // water
     const waterLook = createWaterLook();
-    this.waterTex = waterLook.texture;
+    this.waterLook = waterLook;
     const waterMat = waterLook.material;
-    this.waterMat = waterMat;
+    const initFog = this.scene.fog as THREE.Fog | null;
+    waterLook.applyAtmosphere({
+      color: dayP.waterColor, specular: dayP.waterSpecular, skyHorizon: dayP.sky.horizon,
+      sunOffset: dayP.sunOffset, fogColor: dayP.fogColor,
+      fogNear: initFog ? initFog.near : 760, fogFar: initFog ? initFog.far : 3300,
+    });
     const addWater = (polygon: number[][] | number[][][]) => {
       const pts = polygon as number[][];
       const shape = new THREE.Shape();
@@ -832,10 +881,10 @@ export class Engine {
     // roads: one merged textured ribbon per class, with UVs for the asphalt map
     const asphalt = createAsphaltTexture();
     this.roadMats = {
-      arterial: new THREE.MeshLambertMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt }),
-      local: new THREE.MeshLambertMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt }),
-      bridge: new THREE.MeshLambertMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt }),
-      tunnel: new THREE.MeshLambertMaterial({ color: 0x262b35, map: asphalt }),
+      arterial: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.86, metalness: 0.05, envMapIntensity: 0.35 }),
+      local: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.32 }),
+      bridge: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.85, metalness: 0.06, envMapIntensity: 0.36 }),
+      tunnel: new THREE.MeshStandardMaterial({ color: 0x262b35, map: asphalt, roughness: 0.9, metalness: 0.04, envMapIntensity: 0.2 }),
     };
     const roadGeos = buildRoadRibbons(this.manifest);
     for (const cls of Object.keys(roadGeos) as ('arterial' | 'local' | 'bridge' | 'tunnel')[]) {
@@ -856,9 +905,16 @@ export class Engine {
     this.curbIndex = buildColliderIndex(surfaces.curbColliders);
     this.lampGeo = makeLampPoleGeometry();
     this.lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.lampPoolTex = createLampGlowTexture();
     this.lampGlowMat = new THREE.PointsMaterial({
-      map: createLampGlowTexture(), color: 0xffd58a, size: 6.4, sizeAttenuation: true,
-      transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending,
+      map: this.lampPoolTex, color: 0xffd58a, size: 3.0, sizeAttenuation: true,
+      transparent: true, opacity: 0.72, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.lampPoolGeo = new THREE.PlaneGeometry(11, 11);
+    this.lampPoolGeo.rotateX(-Math.PI / 2);
+    this.lampPoolMat = new THREE.MeshBasicMaterial({
+      map: this.lampPoolTex, color: 0xffca7a, transparent: true, opacity: 0,
+      visible: false, depthWrite: false, blending: THREE.AdditiveBlending,
     });
     this.lampMap = scatterLamps(this.manifest, this.content);
     this.shopfrontMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -1113,7 +1169,7 @@ export class Engine {
     const siteApt = this.content.apartments[0];
     const homeApt = resolveHomeApartment(this.content.apartments, this.store.saveState?.home.apartment_id) ?? siteApt;
     this.scene.add(buildApartmentSite(siteApt.spawn));
-    this.addMarker(siteApt.spawn.x, siteApt.spawn.z, 0xf2c14e, 4);
+    this.addMarker(siteApt.spawn.x, siteApt.spawn.z, 0xf2c14e, 2.2);
     this.interactables.push({
       id: homeApt.id, kind: 'apartment', title: homeApt.name, action: '查看住所',
       x: siteApt.spawn.x, z: siteApt.spawn.z, radius: 8, data: { apartment: homeApt },
@@ -1249,9 +1305,10 @@ export class Engine {
     }
   }
 
-  private addTreeCluster(cx: number, cz: number, radius: number, count: number, scale: number): void {
+  private addTreeCluster(cx: number, cz: number, radius: number, count: number, scale: number, withPit = false): void {
     const size = this.manifest.tile_size_m;
     const { cols, rows } = this.manifest.grid;
+    const spawn = this.content.apartments[0]?.spawn;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + 0.35;
       const r = radius * (0.88 + 0.12 * (((i * 37) % 10) / 10));
@@ -1259,11 +1316,12 @@ export class Engine {
       const z = cz + Math.sin(a) * r;
       if (!canStand(x, z, this.manifest)) continue;
       if (isNearRoad(x, z, this.manifest, Math.max(1.0, 0.8 * scale))) continue;
+      const onSpawnPlaza = withPit && spawn && x >= spawn.x - 21 && x <= spawn.x + 17 && z >= spawn.z - 22 && z <= spawn.z + 8;
       const col = Math.min(cols - 1, Math.max(0, Math.floor(x / size)));
       const row = Math.min(rows - 1, Math.max(0, Math.floor(z / size)));
       const key = `t_${col}_${row}`;
       const list = this.treeMap.get(key) ?? [];
-      list.push({ x, z, s: scale, r: i * 1.3 });
+      list.push({ x, z, s: scale, r: i * 1.3, pit: onSpawnPlaza || undefined });
       this.treeMap.set(key, list);
     }
   }
@@ -1276,15 +1334,15 @@ export class Engine {
     const items = this.pendingMarkers;
     this.pendingMarkers = [];
     if (items.length === 0) return;
-    // Batch all POI ground markers into 2 instanced meshes (ring + center disc).
-    const ringGeo = new THREE.RingGeometry(0.94, 1.0, 32);
+    // Batch all POI ground markers into 2 instanced meshes (subtle ring + center disc).
+    const ringGeo = new THREE.RingGeometry(0.955, 1.0, 48);
     ringGeo.rotateX(-Math.PI / 2);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false });
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.36, side: THREE.DoubleSide, depthWrite: false });
     const ringInst = new THREE.InstancedMesh(ringGeo, ringMat, items.length);
 
-    const discGeo = new THREE.CircleGeometry(0.94, 24);
+    const discGeo = new THREE.CircleGeometry(0.955, 32);
     discGeo.rotateX(-Math.PI / 2);
-    const discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08, depthWrite: false });
+    const discMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.04, depthWrite: false });
     const discInst = new THREE.InstancedMesh(discGeo, discMat, items.length);
 
     const dummy = new THREE.Object3D();
@@ -1790,6 +1848,7 @@ export class Engine {
       const lampSpots = (this.lampMap.get(key) ?? []).filter((l) => !doc.buildings.some((b) => spotHitsBuilding(l.x, l.z, 0.6, b)));
       if (lampSpots.length > 0) {
         const pole = new THREE.InstancedMesh(this.lampGeo, this.lampMat, lampSpots.length);
+        const pool = new THREE.InstancedMesh(this.lampPoolGeo, this.lampPoolMat, lampSpots.length);
         const glowPos = new Float32Array(lampSpots.length * 3);
         lampSpots.forEach((l, i) => {
           pos.set(l.x, 0.118, l.z);
@@ -1797,18 +1856,28 @@ export class Engine {
           scale.set(l.s, l.s, l.s);
           m.compose(pos, q, scale);
           pole.setMatrixAt(i, m);
-          glowPos[i * 3] = l.x + Math.cos(l.yaw) * 1.2 * l.s;
+          const gx = l.x + Math.cos(l.yaw) * 1.2 * l.s;
+          const gz = l.z - Math.sin(l.yaw) * 1.2 * l.s;
+          glowPos[i * 3] = gx;
           glowPos[i * 3 + 1] = 0.118 + 5.95 * l.s;
-          glowPos[i * 3 + 2] = l.z - Math.sin(l.yaw) * 1.2 * l.s;
+          glowPos[i * 3 + 2] = gz;
+          pos.set(gx, 0.128, gz);
+          q.identity();
+          scale.set(l.s, 1, l.s);
+          m.compose(pos, q, scale);
+          pool.setMatrixAt(i, m);
         });
         pole.instanceMatrix.needsUpdate = true;
         pole.computeBoundingSphere();
         pole.castShadow = true;
+        pool.instanceMatrix.needsUpdate = true;
+        pool.computeBoundingSphere();
+        pool.renderOrder = 1;
         const glowGeo = new THREE.BufferGeometry();
         glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
         const glow = new THREE.Points(glowGeo, this.lampGlowMat);
-        root.add(pole, glow);
-        lamps = { pole, glow, spots: lampSpots };
+        root.add(pole, glow, pool);
+        lamps = { pole, glow, pool, spots: lampSpots };
       }
       let propsVisual: TileVisual['props'];
       const propSpots = (this.propMap.get(key) ?? []).filter((p) => !doc.buildings.some((b) => spotHitsBuilding(p.x, p.z, 0.85, b)));
@@ -1900,6 +1969,7 @@ export class Engine {
         visual.props?.meshes.forEach((m) => m.dispose());
         visual.lamps?.pole.dispose();
         visual.lamps?.glow.geometry.dispose();
+        visual.lamps?.pool.dispose();
         visual.shopfronts?.geometry.dispose();
         this.tiles.delete(key);
       }
@@ -2715,10 +2785,7 @@ export class Engine {
     if (this.avatarKey() !== this.lookKey) this.applyUniformColor();
     if ((this.store.activeVehicleId ?? '') !== this.activeVehicleKey) this.rebuildVehicleMesh();
     this.adaptQuality(dt);
-    if (this.waterTex) {
-      this.waterTex.offset.x += dt * 0.006;
-      this.waterTex.offset.y += dt * 0.0025;
-    }
+    this.waterLook?.update(this.elapsed);
     if (this.sky) this.sky.position.copy(this.camera.position);
     this.skyDecor?.update(this.elapsed, this.camera.position);
     this.riverReflections?.update(this.elapsed);

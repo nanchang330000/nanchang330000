@@ -426,10 +426,10 @@ onBeforeUnmount(() => {
 .map-filter.active i { box-shadow: 0 0 0 1px rgba(255, 253, 248, .55); }
 .map-list {
   flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px;
-  padding-right: 4px; scroll-behavior: smooth;
+  padding: 2px 4px 10px 2px; scroll-behavior: smooth;
 }
 .map-row {
-  display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border-radius: 12px;
+  flex: none; display: flex; align-items: flex-start; gap: 9px; padding: 9px 10px; border-radius: 12px;
   border: 1px solid var(--line-soft); background: var(--surface); cursor: pointer;
   transition: border-color 150ms ease, background-color 150ms ease, box-shadow 160ms ease;
 }
