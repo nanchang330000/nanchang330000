@@ -264,6 +264,19 @@ describe('road junctions', () => {
     expect(stopLineQuad!.maxZ).toBeLessThan(0);
   });
 
+  it('does not paint zebra crossings at merge or split nodes', () => {
+    const manifest = flatManifest();
+    manifest.roads = [
+      { class: 'arterial', width: 14, points: [[100, 500], [500, 500], [900, 500]] },
+      { class: 'arterial', width: 14, points: [[500, 500], [700, 620]] },
+    ];
+    const surfaces = buildRoadSurfaces(manifest);
+    const pos = surfaces.markings.geometry.attributes.position;
+    // Zebra bars sit at y = 0.072 (above lane dashes at 0.070).
+    const bars = Array.from({ length: pos.count }, (_, i) => pos.getY(i)).filter((y) => Math.abs(y - 0.072) < 0.0005).length;
+    expect(bars).toBe(0);
+  });
+
   it('returns kerb colliders on both sides of an arterial and blocks ground-level crossing', () => {
     const manifest = flatManifest();
     manifest.roads = [{ class: 'arterial', width: 18, points: [[200, 1200], [2200, 1200]] }];

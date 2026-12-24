@@ -30,9 +30,9 @@ describe('road graph', () => {
     const horizontal = net.edges[0];
     const at = horizontal.frames.findIndex((f) => f.x === 500 && f.z === 500);
     expect(horizontal.junctionAt[at]).toBe(node);
-    // Paint clears the wider crossing carriageway; kerbs clear only this edge's half-width.
+    // Paint clears the wider crossing carriageway; kerbs clear the junction half-width plus its sidewalk.
     expect(horizontal.paintSkip).toContainEqual([400 - 15.4, 400 + 15.4]);
-    expect(horizontal.kerbSkip).toContainEqual([400 - 11.4, 400 + 11.4]);
+    expect(horizontal.kerbSkip).toContainEqual([400 - 11.8, 400 + 11.8]);
     // The 4 m local road never joins the junction map.
     expect(net.junctions.size).toBe(1);
   });
@@ -45,20 +45,57 @@ describe('road graph', () => {
     const net = roadNetwork(manifest);
     expect(net.junctions.size).toBe(0);
     const horizontal = net.edges[0];
-    // Crossing road half-width (6) plus 0.8 m clearance, centred on the 400 m station.
+    // Crossing road half-width (6) + 0.8 m paint margin; kerbs also clear its 2.8 m sidewalk.
     const paintH = horizontal.paintSkip.find(([a, b]) => a < 400 && b > 400)!;
     const kerbH = horizontal.kerbSkip.find(([a, b]) => a < 400 && b > 400)!;
     expect(paintH[0]).toBeCloseTo(393.2, 6);
     expect(paintH[1]).toBeCloseTo(406.8, 6);
-    expect(kerbH[0]).toBeCloseTo(392.6, 6);
-    expect(kerbH[1]).toBeCloseTo(407.4, 6);
+    expect(kerbH[0]).toBeCloseTo(391.2, 6);
+    expect(kerbH[1]).toBeCloseTo(408.8, 6);
     const vertical = net.edges[1];
     const paintV = vertical.paintSkip.find(([a, b]) => a < 400 && b > 400)!;
     const kerbV = vertical.kerbSkip.find(([a, b]) => a < 400 && b > 400)!;
     expect(paintV[0]).toBeCloseTo(392.2, 6);
     expect(paintV[1]).toBeCloseTo(407.8, 6);
-    expect(kerbV[0]).toBeCloseTo(391.6, 6);
-    expect(kerbV[1]).toBeCloseTo(408.4, 6);
+    expect(kerbV[0]).toBeCloseTo(390.2, 6);
+    expect(kerbV[1]).toBeCloseTo(409.8, 6);
+  });
+
+  it('widens sidewalk cuts at oblique crossings by 1/sin(angle)', () => {
+    // 30-degree un-noded crossing: the 8 m street spans 14 m along the host axis.
+    const manifest = miniManifest([
+      { class: 'arterial', width: 8, points: [[100, 500], [900, 500]] },
+      { class: 'arterial', width: 8, points: [[100, 326.795], [900, 788.675]] },
+    ]);
+    const horizontal = roadNetwork(manifest).edges[0];
+    const kerbH = horizontal.kerbSkip.find(([a, b]) => a < 300 && b > 300)!;
+    // (4 m half-width + 2.8 m sidewalk) / sin(30 deg) = 13.6 m along the host road.
+    expect(kerbH[0]).toBeCloseTo(300 - 13.6, 5);
+    expect(kerbH[1]).toBeCloseTo(300 + 13.6, 5);
+  });
+
+  it('cuts kerbs at un-noded crossings landing near a segment endpoint', () => {
+    // The crossing falls at the last vertex of the horizontal road's segment
+    // with no shared OSM node, so it must still be treated as an intersection.
+    const manifest = miniManifest([
+      { class: 'local', width: 8, points: [[100, 500], [399, 500], [900, 500]] },
+      { class: 'arterial', width: 12, points: [[399, 100], [399, 900]] },
+    ]);
+    const horizontal = roadNetwork(manifest).edges[0];
+    expect(horizontal.kerbSkip.some(([a, b]) => a < 299 && b > 299)).toBe(true);
+    const vertical = roadNetwork(manifest).edges[1];
+    expect(vertical.kerbSkip.some(([a, b]) => a < 400 && b > 400)).toBe(true);
+  });
+
+  it('suppresses sidewalks but keeps lane paint where two near-parallel roads overlap', () => {
+    const manifest = miniManifest([
+      { class: 'arterial', width: 14, points: [[100, 500], [400, 500], [900, 500]] },
+      { class: 'arterial', width: 14, points: [[100, 500], [400, 504], [900, 504]] },
+    ]);
+    const net = roadNetwork(manifest);
+    const first = net.edges[0];
+    expect(first.kerbSkip.some(([a, b]) => a < 350 && b > 350)).toBe(true);
+    expect(first.paintSkip.some(([a, b]) => a < 350 && b > 350)).toBe(false);
   });
 
   it('clips surface road break ranges inside bridge decks', () => {
@@ -73,7 +110,7 @@ describe('road graph', () => {
     const edge = roadNetwork(manifest).edges[0];
     // The 200 m deck spans the vertical road at station 400; the break clears half-width 10.5 m.
     expect(edge.paintSkip).toContainEqual([400 - 10.5, 400 + 10.5]);
-    expect(edge.kerbSkip).toContainEqual([400 - 11.1, 400 + 11.1]);
+    expect(edge.kerbSkip).toContainEqual([400 - 13.3, 400 + 13.3]);
   });
 
   it('restricts collectRoadNodes to accepted roads and is deterministic', () => {

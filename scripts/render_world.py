@@ -152,6 +152,44 @@ try {
       meta: g.userData.bridgeMeta, meshes: g.children.length, tris,
       box: box.getSize(new THREE.Vector3()).toArray(),
     };
+  } else if (mode === 'crossing') {
+    const mod = await import('/__bundle/landmarks.mjs');
+    const manifest = await (await fetch('/world-build/manifest.json')).json();
+    const bridge = manifest.bridges.find((b) => b.id === id);
+    if (!bridge) throw new Error('unknown crossing ' + id);
+    const cg = manifest.crossing_geometry;
+    const g = mod.buildBridge(bridge, cg, manifest);
+    target.add(g);
+    const ribbons = mod.buildRoadRibbons(manifest);
+    for (const geo of Object.values(ribbons)) {
+      const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0x55585c, side: THREE.DoubleSide }));
+      target.add(mesh);
+    }
+    const surfaces = mod.buildRoadSurfaces(manifest);
+    target.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
+    const viaducts = mod.buildViaducts(manifest);
+    if (viaducts) {
+      target.add(new THREE.Mesh(viaducts.deck, new THREE.MeshLambertMaterial({ color: 0x62666a, side: THREE.DoubleSide })));
+      target.add(new THREE.Mesh(viaducts.structure, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })));
+      if (viaducts.markings) target.add(new THREE.Mesh(viaducts.markings, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    }
+    const waterMat = new THREE.MeshLambertMaterial({ color: 0x4b8ab8, side: THREE.DoubleSide, transparent: true, opacity: 0.82 });
+    for (const poly of manifest.water.river.polygons) {
+      const shape = new THREE.Shape();
+      poly.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z); });
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, waterMat);
+      mesh.position.y = 0.008;
+      target.add(mesh);
+    }
+    const dx = bridge.x2 - bridge.x1;
+    const dz = bridge.z2 - bridge.z1;
+    box.setFromObject(g);
+    window.__stats = {
+      bridge: id, span: Math.round(Math.hypot(dx, dz)),
+      west: [bridge.x1, bridge.z1], east: [bridge.x2, bridge.z2],
+    };
   } else if (mode === 'greenery') {
     const mod = await import('/__bundle/landmarks.mjs');
     const showcase = mod.buildLawnShowcase();
@@ -437,7 +475,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="nc_render_"))
     bundle = tmp / "landmarks.mjs"
-    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "greenery", "street", "viaduct") for s in shots):
+    if any(s.split(":", 1)[0] in ("landmark", "vehicle", "interior", "site", "bridge", "crossing", "greenery", "street", "viaduct") for s in shots):
         entry = tmp / "entry.ts"
         entry.write_text(
             f'export {{ buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry }} from {json.dumps(str(WEB / "src/game/streetscape.ts"))};\n'
@@ -475,6 +513,12 @@ def main() -> int:
         elif mode == "bridge":
             # bridges span 600-900 m; frame the deck and pylons instead of fitting the empty box corners
             params += f"&fx=0&fz=0&radius={300 if ident == 'br_honggu_tunnel' else 360}"
+        elif mode == "crossing" and not args.focus:
+            manifest = json.loads((ROOT / "world-build/manifest.json").read_text(encoding="utf-8"))
+            br = next((b for b in manifest["bridges"] if b["id"] == ident), None)
+            if br:
+                end = "east" if args.view == "east" else "west"
+                params += f"&fx={br['x2' if end == 'east' else 'x1']}&fz={br['z2' if end == 'east' else 'z1']}&radius=260"
         queries.append((shot, mode, ident, params))
     def run_node_helper() -> int:
         node = shutil.which("node") or ""

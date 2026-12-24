@@ -499,6 +499,47 @@ class RoadOverlapTests(unittest.TestCase):
         got = sorted(((e["name"], e.get("layer")) for e in entries), key=lambda x: (x[0], x[1] or 0))
         self.assertEqual(got, [("无层桥", None), ("测试高架", 1), ("测试高架", 2)])
 
+    def test_derive_crossings_uses_each_end_latitude_in_lon_lat_order(self):
+        import fetch_osm
+        # Opposite carriageways at each end; west and east latitudes differ by 0.01 deg.
+        roads = [
+            {"name": "八一大桥", "bridge": True, "pts": [(115.84, 28.69), (115.86, 28.70)]},
+            {"name": "八一大桥", "bridge": True, "pts": [(115.84, 28.6901), (115.86, 28.7001)]},
+        ]
+        got = fetch_osm.derive_crossings(roads)["八一大桥"]
+        self.assertAlmostEqual(got["a"][0], 115.84, places=4)
+        self.assertAlmostEqual(got["a"][1], 28.69005, places=4)
+        self.assertAlmostEqual(got["b"][0], 115.86, places=4)
+        self.assertAlmostEqual(got["b"][1], 28.70005, places=4)
+
+    def test_crossing_approach_ways_kept_and_deck_covered_part_clipped(self):
+        import build_world as bw
+        def wpt(x, z):
+            return (bw.LON0 + x / bw.M_PER_DEG_LON, bw.LAT0 - z / bw.M_PER_DEG_LAT)
+        bridge = {"class": "trunk", "name": "测试大桥", "bridge": True, "layer": 1,
+                  "pts": [wpt(1000, 500), wpt(2000, 500)]}
+        approach = {"class": "primary", "name": "测试大桥",
+                    "pts": [wpt(0, 500), wpt(1300, 500)]}
+        zones = [(0, 1500, 500, -600, 600, 32, 0.0)]
+        entries = bw.regularize_osm_roads([bridge, approach], {"测试大桥"}, set(), zones)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["points"], [[0.0, 500.0], [900.0, 500.0]])
+
+    def test_close_collinear_road_gaps_without_bridging_water(self):
+        import build_world as bw
+        def wpt(x, z):
+            return (bw.LON0 + x / bw.M_PER_DEG_LON, bw.LAT0 - z / bw.M_PER_DEG_LAT)
+        a = {"class": "local", "name": "A", "pts": [wpt(0, 500), wpt(100, 500)]}
+        b = {"class": "local", "name": "B", "pts": [wpt(110, 500), wpt(210, 500)]}
+        c = {"class": "local", "name": "C", "pts": [wpt(310, 500), wpt(410, 500)]}
+        lake = [[280.0, 480.0], [340.0, 480.0], [340.0, 520.0], [280.0, 520.0]]
+        entries = bw.regularize_osm_roads(
+            [a, b, c], set(), set(), water_rings=[lake],
+        )
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0]["points"], [[0.0, 500.0], [210.0, 500.0]])
+        self.assertEqual(entries[1]["points"], [[310.0, 500.0], [410.0, 500.0]])
+
     def test_dedupe_water_and_drop_coarse_parents(self):
         import build_world as bw
         water, removed = bw.dedupe_water_polygons([

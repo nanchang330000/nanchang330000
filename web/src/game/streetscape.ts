@@ -3,7 +3,7 @@ import type { ContentPack, Manifest, Road } from './contentTypes';
 import { type BoxCollider, canStand, inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import { scatterTrees, type TreeSpot } from './scenery';
 import { WALKER_LOOPS } from './cityLife';
-import { frameAt, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
+import { frameAt, junctionArms, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
 import { isElevatedRoad } from './viaducts';
 
 export interface LampSpot { x: number; z: number; yaw: number; s: number }
@@ -1063,7 +1063,7 @@ function paintLanes(road: Road, frames: RoadFrame[], layout: LaneLayout, skipRan
 }
 
 /** Zebra crossings and approach-only stop lines placed outside the crossing carriageway. */
-function paintCrosswalks(edge: RoadEdge, layout: LaneLayout, mark: MarkBuffer): void {
+function paintCrosswalks(manifest: Manifest, ri: number, edge: RoadEdge, layout: LaneLayout, mark: MarkBuffer): void {
   const { road, frames, halfWidth: hw } = edge;
   const oneway = Boolean(road.oneway);
   if (!(road.width >= 10 || (oneway && road.width >= 8.5))) return;
@@ -1073,6 +1073,11 @@ function paintCrosswalks(edge: RoadEdge, layout: LaneLayout, mark: MarkBuffer): 
     const jn = edge.junctionAt[i];
     if (!jn || jn.maxHalf < 4) continue;
     const f = frames[i];
+    // Skip merge/split nodes: a zebra crossing needs a genuinely crossing arm from another road.
+    const crossed = junctionArms(manifest, jn).some(
+      ([ax, az, , armRi]) => armRi !== ri && Math.abs(f.tx * az - f.tz * ax) > 0.65,
+    );
+    if (!crossed) continue;
     for (const j of [i - 1, i + 1]) {
       if (j < 0 || j >= frames.length) continue;
       const nb = frames[j];
@@ -1116,7 +1121,7 @@ function paintCrosswalks(edge: RoadEdge, layout: LaneLayout, mark: MarkBuffer): 
   }
 }
 
-function addRoadEdge(edge: RoadEdge, buf: SurfaceBuffers): void {
+function addRoadEdge(manifest: Manifest, ri: number, edge: RoadEdge, buf: SurfaceBuffers): void {
   if (edge.cls === 'bridge') return;
   const { road, frames, halfWidth: hw, kerbSkip, paintSkip } = edge;
   addSidewalks(frames, hw, kerbSkip, buf);
@@ -1130,7 +1135,7 @@ function addRoadEdge(edge: RoadEdge, buf: SurfaceBuffers): void {
   if (road.width < 5.5) return;
   const layout = roadLaneLayout(road.width, Boolean(road.oneway));
   paintLanes(road, frames, layout, paintSkip, buf.mark);
-  paintCrosswalks(edge, layout, buf.mark);
+  paintCrosswalks(manifest, ri, edge, layout, buf.mark);
 }
 
 /**
@@ -1146,10 +1151,10 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
     curbColliders: [],
     mark: { pos: [], col: [], idx: [] },
   };
-  for (const edge of network.edges) {
-    if (edge.road.crossing_id || edge.cls === 'tunnel') continue;
-    addRoadEdge(edge, buf);
-  }
+  network.edges.forEach((edge, ri) => {
+    if (edge.road.crossing_id || edge.cls === 'tunnel') return;
+    addRoadEdge(manifest, ri, edge, buf);
+  });
   const { swPos, swUv, swIdx, kerbPos, kerbIdx, curbColliders, mark } = buf;
 
   // paved junction aprons: sit below the carriageway so roads cover the crossing lanes

@@ -160,7 +160,12 @@ export function continuationKeys(manifest: Manifest, nodes: Map<string, RoadNode
   return out;
 }
 
-interface Break { s: number; half: number }
+interface Break { s: number; half: number; kerbHalf: number }
+
+/** Sidewalk strip width + margin; used to clear kerbs across intersecting carriageways. */
+const KERB_CLEARANCE = 2.8;
+const MIN_CROSSING_SIN = 0.4;
+const MIN_CROSSING_ARM_SIN = 0.25;
 
 /**
  * Detect non-bridge/non-tunnel segment-segment crossings that do not share a
@@ -169,7 +174,7 @@ interface Break { s: number; half: number }
  */
 function collectGeometricCrossings(manifest: Manifest): Map<number, Break[]> {
   const out = new Map<number, Break[]>();
-  type Seg = { ri: number; hw: number; s0: number; x1: number; z1: number; x2: number; z2: number };
+  type Seg = { ri: number; hw: number; s0: number; ax: number; az: number; bx: number; bz: number };
   const segs: Seg[] = [];
   const cell = 50;
   const grid = new Map<string, number[]>();
@@ -183,7 +188,7 @@ function collectGeometricCrossings(manifest: Manifest): Map<number, Break[]> {
       const len = Math.hypot(x2 - x1, z2 - z1);
       if (len < 0.5) continue;
       const id = segs.length;
-      segs.push({ ri, hw, s0: s, x1, z1, x2, z2 });
+      segs.push({ ri, hw, s0: s, ax: x1, az: z1, bx: x2, bz: z2 });
       const x0c = Math.floor(Math.min(x1, x2) / cell);
       const x1c = Math.floor(Math.max(x1, x2) / cell);
       const z0c = Math.floor(Math.min(z1, z2) / cell);
@@ -199,10 +204,10 @@ function collectGeometricCrossings(manifest: Manifest): Map<number, Break[]> {
       s += len;
     }
   });
-  const addBreak = (ri: number, s: number, half: number) => {
+  const addBreak = (ri: number, s: number, half: number, kerbHalf: number) => {
     let list = out.get(ri);
     if (!list) { list = []; out.set(ri, list); }
-    list.push({ s, half });
+    list.push({ s, half, kerbHalf });
   };
   const checked = new Set<string>();
   for (const ids of grid.values()) {
@@ -214,21 +219,35 @@ function collectGeometricCrossings(manifest: Manifest): Map<number, Break[]> {
         const pk = ids[i] < ids[j] ? `${ids[i]},${ids[j]}` : `${ids[j]},${ids[i]}`;
         if (checked.has(pk)) continue;
         checked.add(pk);
-        const ax = a.x2 - a.x1;
-        const az = a.z2 - a.z1;
-        const bx = b.x2 - b.x1;
-        const bz = b.z2 - b.z1;
+        const ax = a.bx - a.ax;
+        const az = a.bz - a.az;
+        const bx = b.bx - b.ax;
+        const bz = b.bz - b.az;
         const denom = ax * bz - az * bx;
         if (Math.abs(denom) < 1e-6) continue;
-        const cx = b.x1 - a.x1;
-        const cz = b.z1 - a.z1;
+        const cx = b.ax - a.ax;
+        const cz = b.az - a.az;
         const t = (cx * bz - cz * bx) / denom;
         const u = (cx * az - cz * ax) / denom;
-        if (t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98) continue;
+        if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+        // Only shared-vertex junctions are handled by the junction pass; an
+        // intersection near a segment end with no shared node still needs a cut.
+        const nearEnd = t <= 0.02 || t >= 0.98 || u <= 0.02 || u >= 0.98;
+        if (nearEnd) {
+          const k = junctionNodeKey(a.ax + t * ax, a.az + t * az);
+          const ptsA = manifest.roads[a.ri].points;
+          const ptsB = manifest.roads[b.ri].points;
+          if (ptsA.some(([x, z]) => junctionNodeKey(x, z) === k)
+            && ptsB.some(([x, z]) => junctionNodeKey(x, z) === k)) continue;
+        }
         const la = Math.hypot(ax, az);
         const lb = Math.hypot(bx, bz);
-        addBreak(a.ri, a.s0 + t * la, b.hw + 0.8);
-        addBreak(b.ri, b.s0 + u * lb, a.hw + 0.8);
+        // At an oblique angle the crossing carriageway spans a wider station interval
+        // along the host road (width / sin(angle)), including its sidewalks.
+        const sin = Math.abs(denom) / (la * lb);
+        const oblique = 1 / Math.max(MIN_CROSSING_SIN, sin);
+        addBreak(a.ri, a.s0 + t * la, (b.hw + 0.8) * oblique, (b.hw + KERB_CLEARANCE) * oblique);
+        addBreak(b.ri, b.s0 + u * lb, (a.hw + 0.8) * oblique, (a.hw + KERB_CLEARANCE) * oblique);
       }
     }
   }
@@ -273,7 +292,7 @@ function collectBridgeDeckBreaks(manifest: Manifest): Map<number, Break[]> {
   const addBreak = (ri: number, s: number, half: number) => {
     let list = out.get(ri);
     if (!list) { list = []; out.set(ri, list); }
-    list.push({ s, half });
+    list.push({ s, half, kerbHalf: half + KERB_CLEARANCE });
   };
   manifest.roads.forEach((road, ri) => {
     if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') return;
@@ -312,6 +331,96 @@ function collectBridgeDeckBreaks(manifest: Manifest): Map<number, Break[]> {
   return out;
 }
 
+/**
+ * Detect stretches where two ground roads run nearly parallel with overlapping
+ * carriageways (OSM fork/split ways). Their sidewalks and paint would otherwise
+ * slice across the other road's asphalt as white stripes.
+ */
+function collectParallelOverlaps(manifest: Manifest): Map<number, Break[]> {
+  const out = new Map<number, Break[]>();
+  const cell = 40;
+  type Seg = { ri: number; x1: number; z1: number; x2: number; z2: number; tx: number; tz: number; hw: number };
+  const grid = new Map<string, Seg[]>();
+  const list = manifest.roads.map((road, ri) => ({ road, ri, frames: roadFrames(road.points) }));
+  for (const { road, ri, frames } of list) {
+    if (road.crossing_id || road.class === 'tunnel' || (road.class === 'bridge' && Math.round(road.layer ?? 0) >= 1)) continue;
+    for (let i = 0; i < frames.length - 1; i++) {
+      const a = frames[i]; const b = frames[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      const seg: Seg = { ri, x1: a.x, z1: a.z, x2: b.x, z2: b.z, tx: (b.x - a.x) / len, tz: (b.z - a.z) / len, hw: road.width / 2 };
+      for (let cx = Math.floor((Math.min(a.x, b.x) - seg.hw - 3) / cell); cx <= Math.floor((Math.max(a.x, b.x) + seg.hw + 3) / cell); cx++) {
+        for (let cz = Math.floor((Math.min(a.z, b.z) - seg.hw - 3) / cell); cz <= Math.floor((Math.max(a.z, b.z) + seg.hw + 3) / cell); cz++) {
+          const k = `${cx},${cz}`;
+          let bucket = grid.get(k);
+          if (!bucket) { bucket = []; grid.set(k, bucket); }
+          bucket.push(seg);
+        }
+      }
+    }
+  }
+  const interiorDistToSeg = (px: number, pz: number, s: Seg): number => {
+    const dx = s.x2 - s.x1; const dz = s.z2 - s.z1;
+    const l2 = dx * dx + dz * dz;
+    if (l2 < 1e-9) return Infinity;
+    const t = ((px - s.x1) * dx + (pz - s.z1) * dz) / l2;
+    if (t <= 0.02 || t >= 0.98) return Infinity;
+    return Math.hypot(px - (s.x1 + t * dx), pz - (s.z1 + t * dz));
+  };
+  for (const { road, ri, frames } of list) {
+    if (road.crossing_id || road.class === 'tunnel' || road.class === 'bridge') continue;
+    const stations: number[] = [];
+    const length = frames[frames.length - 1].s;
+    for (let s = 4; s <= length - 4; s += 4) {
+      const f = frameAt(frames, s);
+      const near = grid.get(`${Math.floor(f.x / cell)},${Math.floor(f.z / cell)}`) ?? [];
+      if (near.some((seg) => {
+        if (seg.ri === ri || Math.abs(f.tx * seg.tz - f.tz * seg.tx) >= 0.65) return false;
+        for (const side of [-1, 1]) {
+          for (const lat of [road.width / 2 + 0.1, road.width / 2 + 2.6]) {
+            const px = f.x + f.nx * side * lat;
+            const pz = f.z + f.nz * side * lat;
+            if (interiorDistToSeg(px, pz, seg) < seg.hw - 0.3) return true;
+          }
+        }
+        return false;
+      })) stations.push(s);
+    }
+    if (!stations.length) continue;
+    let a = stations[0]; let b = a;
+    const breaks: Break[] = [];
+    for (let i = 1; i < stations.length; i++) {
+      if (stations[i] - b > 8) {
+        breaks.push({ s: (a + b) / 2, half: (b - a) / 2 + 2.5, kerbHalf: (b - a) / 2 + 2.5 });
+        a = stations[i];
+      }
+      b = stations[i];
+    }
+    breaks.push({ s: (a + b) / 2, half: (b - a) / 2 + 2.5, kerbHalf: (b - a) / 2 + 2.5 });
+    out.set(ri, breaks);
+  }
+  return out;
+}
+
+/** Unit directions, half-widths and road indices of all arms leaving a shared junction node. */
+export function junctionArms(manifest: Manifest, node: RoadNode): [number, number, number, number][] {
+  const out: [number, number, number, number][] = [];
+  for (const ri of node.roads) {
+    const road = manifest.roads[ri];
+    const pts = road.points;
+    for (let i = 0; i < pts.length; i++) {
+      if (junctionNodeKey(pts[i][0], pts[i][1]) !== node.key) continue;
+      for (const j of [i - 1, i + 1]) {
+        if (j < 0 || j >= pts.length) continue;
+        const dx = pts[j][0] - pts[i][0];
+        const dz = pts[j][1] - pts[i][1];
+        const len = Math.hypot(dx, dz);
+        if (len > 0.2) out.push([dx / len, dz / len, road.width / 2, ri]);
+      }
+    }
+  }
+  return out;
+}
+
 const networkCache = new WeakMap<Manifest, RoadNetwork>();
 
 function normalizeClass(road: Road): RoadEdge['cls'] {
@@ -339,6 +448,22 @@ export function roadNetwork(manifest: Manifest): RoadNetwork {
   for (const [key, node] of rawKerbs) if (!continuations.has(key)) kerbNodes.set(key, node);
   const crossings = collectGeometricCrossings(manifest);
   const decks = collectBridgeDeckBreaks(manifest);
+  const overlaps = collectParallelOverlaps(manifest);
+  const arms = new Map<string, [number, number, number, number][]>();
+  const armsOf = (node: RoadNode): [number, number, number, number][] => {
+    let list = arms.get(node.key);
+    if (!list) { list = junctionArms(manifest, node); arms.set(node.key, list); }
+    return list;
+  };
+  const obliqueClearance = (f: RoadFrame, node: RoadNode, extra: number): number => {
+    let clear = node.maxHalf + extra;
+    for (const [ax, az, armHw] of armsOf(node)) {
+      const sin = Math.abs(f.tx * az - f.tz * ax);
+      if (sin < MIN_CROSSING_ARM_SIN) continue;
+      clear = Math.max(clear, (armHw + extra) / Math.max(MIN_CROSSING_SIN, sin));
+    }
+    return clear;
+  };
 
   const edges = manifest.roads.map((road, index): RoadEdge => {
     const frames = roadFrames(road.points);
@@ -357,7 +482,7 @@ export function roadNetwork(manifest: Manifest): RoadNetwork {
         if (!node || seenJunctions.has(key)) continue;
         seenJunctions.add(key);
         junctionAt[i] = node;
-        const clear = Math.max(halfWidth, node.maxHalf) + 6.4;
+        const clear = Math.max(obliqueClearance(f, node, 6.4), halfWidth + 6.4);
         paintSkip.push([f.s - clear, f.s + clear]);
       }
 
@@ -366,13 +491,20 @@ export function roadNetwork(manifest: Manifest): RoadNetwork {
         const key = junctionNodeKey(f.x, f.z);
         if (!kerbNodes.has(key) || seenKerbs.has(key)) continue;
         seenKerbs.add(key);
-        kerbSkip.push([f.s - halfWidth - 2.4, f.s + halfWidth + 2.4]);
+        const node = kerbNodes.get(key)!;
+        const clear = Math.max(obliqueClearance(f, node, KERB_CLEARANCE), halfWidth + KERB_CLEARANCE);
+        kerbSkip.push([f.s - clear, f.s + clear]);
       }
 
       const extra = [...(crossings.get(index) ?? []), ...(decks.get(index) ?? [])];
       for (const b of extra) {
         paintSkip.push([b.s - b.half, b.s + b.half]);
-        kerbSkip.push([b.s - b.half - 0.6, b.s + b.half + 0.6]);
+        kerbSkip.push([b.s - b.kerbHalf, b.s + b.kerbHalf]);
+      }
+      // Overlapping parallel carriageways keep their own lane paint; only shared
+      // sidewalks/kerbs that would slice across the neighbouring asphalt are dropped.
+      for (const b of overlaps.get(index) ?? []) {
+        kerbSkip.push([b.s - b.kerbHalf, b.s + b.kerbHalf]);
       }
     }
 

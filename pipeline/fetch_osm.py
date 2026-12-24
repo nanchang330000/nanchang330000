@@ -299,7 +299,7 @@ def fetch_water() -> list[dict]:
 
 
 def derive_crossings(roads: list[dict]) -> dict:
-    """Bridge/tunnel carriageways -> rough centre line endpoints (west->east)."""
+    """Bridge/tunnel carriageways -> centre line endpoints (west->east, [lon, lat])."""
     names = ["八一大桥", "南昌大桥", "朝阳大桥", "红谷隧道"]
     half_widths = {"八一大桥": 32.0, "南昌大桥": 34.0, "朝阳大桥": 28.0, "红谷隧道": 20.0}
     out = {}
@@ -313,15 +313,15 @@ def derive_crossings(roads: list[dict]) -> dict:
             pts.extend((p[0], p[1]) for p in r["pts"])
         if not pts:
             continue
-        west_pt = min(pts, key=lambda p: p[0])
-        east_pt = max(pts, key=lambda p: p[0])
-        mid_z = (west_pt[1] + east_pt[1]) / 2
-        # average latitude of carriageways near the west/east ends keeps the line straight
-        west_z = sum(p[1] for p in pts if abs(p[0] - west_pt[0]) < 0.0004) / max(1, sum(1 for p in pts if abs(p[0] - west_pt[0]) < 0.0004))
-        east_z = sum(p[1] for p in pts if abs(p[0] - east_pt[0]) < 0.0004) / max(1, sum(1 for p in pts if abs(p[0] - east_pt[0]) < 0.0004))
+        west_lon = min(p[0] for p in pts)
+        east_lon = max(p[0] for p in pts)
+        # Average parallel carriageways at each end so the centre line follows the real bridge axis.
+        tol = 0.0004
+        west = [p for p in pts if abs(p[0] - west_lon) < tol]
+        east = [p for p in pts if abs(p[0] - east_lon) < tol]
         out[name] = {
-            "a": [r5(mid_z if west_z != mid_z else west_z), r5(west_pt[0])],
-            "b": [r5(east_z), r5(east_pt[0])],
+            "a": [r5(sum(p[0] for p in west) / len(west)), r5(sum(p[1] for p in west) / len(west))],
+            "b": [r5(sum(p[0] for p in east) / len(east)), r5(sum(p[1] for p in east) / len(east))],
             "half_width": half_widths.get(name, 30.0),
         }
     return out

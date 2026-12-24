@@ -212,9 +212,9 @@
    "kind": "bridge",
    "stamp_id": "stamp_bridge_bayi",
    "trigger": {
-    "x1": 3085.5,
-    "z1": 1148.6,
-    "x2": 4762.3,
+    "x1": 3088.4,
+    "z1": 644.9,
+    "x2": 4761.4,
     "z2": 1644.6,
     "half_width": 32.0
    }
@@ -225,9 +225,9 @@
    "kind": "bridge",
    "stamp_id": "stamp_bridge_nanchang",
    "trigger": {
-    "x1": 1304.2,
-    "z1": 4654.6,
-    "x2": 3328.4,
+    "x1": 1307.2,
+    "z1": 4146.5,
+    "x2": 3326.4,
     "z2": 5162.8,
     "half_width": 34.0
    }
@@ -238,9 +238,9 @@
    "kind": "bridge",
    "stamp_id": "stamp_bridge_chaoyang",
    "trigger": {
-    "x1": 538.5,
-    "z1": 6414.8,
-    "x2": 2015.4,
+    "x1": 545.3,
+    "z1": 5858.9,
+    "x2": 2001.7,
     "z2": 6985.3,
     "half_width": 28.0
    }
@@ -251,9 +251,9 @@
    "kind": "tunnel",
    "stamp_id": "stamp_bridge_honggu",
    "trigger": {
-    "x1": 1135.5,
-    "z1": 2887.7,
-    "x2": 3741.0,
+    "x1": 1146.2,
+    "z1": 2533.0,
+    "x2": 3728.3,
     "z2": 3245.8,
     "half_width": 20.0
    }

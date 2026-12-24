@@ -510,20 +510,185 @@ def simplify_road_polyline(points: list[list[float]], pinned: set[int] | frozens
     return [list(points[k]) for k in range(n) if keep[k]]
 
 
+def clip_polyline_outside_rect(
+    points: list[tuple[float, float]], cx: float, cz: float,
+    u_min: float, u_max: float, half_w: float, yaw: float,
+) -> list[list[tuple[float, float]]]:
+    """Split a polyline around an oriented crossing deck/ramp rectangle, keeping only the outside parts."""
+    cos, sin = math.cos(yaw), math.sin(yaw)
+
+    def to_local(p: tuple[float, float]) -> tuple[float, float]:
+        rx, rz = p[0] - cx, p[1] - cz
+        return rx * cos - rz * sin, rx * sin + rz * cos
+
+    def to_world_uv(u: float, v: float) -> tuple[float, float]:
+        return cx + u * cos + v * sin, cz - u * sin + v * cos
+
+    pieces: list[list[tuple[float, float]]] = []
+    cur: list[tuple[float, float]] = []
+    for i in range(len(points) - 1):
+        p0, p1 = points[i], points[i + 1]
+        u0, v0 = to_local(p0)
+        u1, v1 = to_local(p1)
+        du, dv = u1 - u0, v1 - v0
+        t0, t1 = 0.0, 1.0
+        inside = True
+        for p, q in ((-du, u0 - u_min), (du, u_max - u0), (-dv, v0 + half_w), (dv, half_w - v0)):
+            if abs(p) < 1e-12:
+                if q < 0.0:
+                    inside = False
+                    break
+                continue
+            r = q / p
+            if p < 0.0:
+                if r > t1:
+                    inside = False
+                    break
+                if r > t0:
+                    t0 = r
+            else:
+                if r < t0:
+                    inside = False
+                    break
+                if r < t1:
+                    t1 = r
+        if not inside or t1 <= t0:
+            if not cur or math.hypot(cur[-1][0] - p0[0], cur[-1][1] - p0[1]) > 1e-6:
+                if len(cur) >= 2:
+                    pieces.append(cur)
+                cur = [p0, p1]
+            else:
+                cur.append(p1)
+            continue
+        if t0 > 1e-6:
+            exit_pt = to_world_uv(u0 + du * t0, v0 + dv * t0)
+            if not cur or math.hypot(cur[-1][0] - p0[0], cur[-1][1] - p0[1]) > 1e-6:
+                if len(cur) >= 2:
+                    pieces.append(cur)
+                cur = [p0, exit_pt]
+            else:
+                cur.append(exit_pt)
+        if len(cur) >= 2:
+            pieces.append(cur)
+        cur = []
+        if t1 < 1.0 - 1e-6:
+            cur = [to_world_uv(u0 + du * t1, v0 + dv * t1), p1]
+    if len(cur) >= 2:
+        pieces.append(cur)
+    return pieces
+
+
+def close_road_gaps(entries: list[dict], water_rings: list[list[list[float]]],
+                    crossing_zones: list[tuple], max_gap_m: float = 36.0,
+                    building_obbs: list[tuple[float, float, float, float, float]] = ()) -> int:
+    """Join near-miss collinear road ends left by OSM digitisation / rounding."""
+    cell = max_gap_m + 4.0
+    bgrid: dict[tuple[int, int], list[tuple[float, float, float, float, float]]] = {}
+    for obb in building_obbs:
+        cx, cz, w, d, _yaw = obb
+        rad = math.hypot(w, d) / 2 + 2.0
+        for gx in range(int(math.floor((cx - rad) / 50)), int(math.floor((cx + rad) / 50)) + 1):
+            for gz in range(int(math.floor((cz - rad) / 50)), int(math.floor((cz + rad) / 50)) + 1):
+                bgrid.setdefault((gx, gz), []).append(obb)
+    ends: list[tuple[float, float, int, int, float, float, str, int | None]] = []
+    degree: dict[tuple[float, float], set[int]] = {}
+    for ei, e in enumerate(entries):
+        pts = e["points"]
+        if len(pts) < 2:
+            continue
+        p0, p1 = pts[0], pts[-1]
+        q0, q1 = pts[1], pts[-2]
+        for vi, p, q in ((0, p0, q0), (-1, p1, q1)):
+            coord = (p[0], p[1])
+            degree.setdefault(coord, set()).add(ei)
+            dx, dz = p[0] - q[0], p[1] - q[1]
+            ln = math.hypot(dx, dz)
+            ends.append((p[0], p[1], ei, vi, dx / ln, dz / ln, e["class"], e.get("layer")))
+    grid: dict[tuple[int, int], list[int]] = {}
+    for i, (x, z, *_rest) in enumerate(ends):
+        grid.setdefault((int(math.floor(x / cell)), int(math.floor(z / cell))), []).append(i)
+
+    def blocked(x: float, z: float) -> bool:
+        if any(wm.point_in_ring(x, z, ring) for ring in water_rings):
+            return True
+        for _cid, cx, cz, u_min, u_max, half_w, yaw in crossing_zones:
+            cos, sin = math.cos(yaw), math.sin(yaw)
+            rx, rz = x - cx, z - cz
+            u = rx * cos - rz * sin
+            v = rx * sin + rz * cos
+            if u_min - 2.0 <= u <= u_max + 2.0 and abs(v) <= half_w + 2.0:
+                return True
+        for bx, bz, bw, bd, byaw in bgrid.get((int(math.floor(x / 50)), int(math.floor(z / 50))), ()):
+            if _box_circle_overlap((bx, bz, bw, bd, byaw), {"x": x, "z": z, "r": 1.5}):
+                return True
+        return False
+
+    candidates: list[tuple[float, int, int, float, float]] = []
+    for i, (x, z, ei, _vi, dx, dz, cls, layer) in enumerate(ends):
+        if len(degree[(x, z)]) > 1:
+            continue
+        cx, cz = int(math.floor(x / cell)), int(math.floor(z / cell))
+        for ox in (-1, 0, 1):
+            for oz in (-1, 0, 1):
+                for j in grid.get((cx + ox, cz + oz), []):
+                    if j <= i:
+                        continue
+                    x2, z2, ej, _vj, dx2, dz2, cls2, layer2 = ends[j]
+                    if ei == ej or len(degree[(x2, z2)]) > 1:
+                        continue
+                    if layer != layer2 or cls == "tunnel" or cls2 == "tunnel":
+                        continue
+                    if (cls == "bridge") != (cls2 == "bridge"):
+                        continue
+                    d = math.hypot(x2 - x, z2 - z)
+                    if d < 1.0 or d > max_gap_m:
+                        continue
+                    ux, uz = (x2 - x) / d, (z2 - z) / d
+                    if dx * ux + dz * uz < 0.82 or dx2 * (-ux) + dz2 * (-uz) < 0.82:
+                        continue
+                    if any(blocked(x + (x2 - x) * k / 4, z + (z2 - z) * k / 4) for k in range(5)):
+                        continue
+                    candidates.append((d, i, j))
+    candidates.sort(key=lambda c: c[0])
+    used: set[int] = set()
+    joined = 0
+    for _d, i, j in candidates:
+        if i in used or j in used:
+            continue
+        used.add(i)
+        used.add(j)
+        snap = [round((ends[i][0] + ends[j][0]) / 2, 1), round((ends[i][1] + ends[j][1]) / 2, 1)]
+        entries[ends[i][2]]["points"][ends[i][3]] = snap
+        entries[ends[j][2]]["points"][ends[j][3]] = snap
+        joined += 1
+    return joined
+
+
 def regularize_osm_roads(roads_raw: list[dict], crossing_names: set[str],
-                         dual_carriageways: set[int]) -> list[dict]:
+                         dual_carriageways: set[int],
+                         crossing_zones: list[tuple] = (),
+                         water_rings: list[list[list[float]]] = (),
+                         building_obbs: list[tuple[float, float, float, float, float]] = ()) -> list[dict]:
     """Clip, snap and simplify OSM road ways into a clean road network."""
     entries: list[dict] = []
     for idx, r in enumerate(roads_raw):
         name = (r.get("name") or "").strip()
-        if name in crossing_names:
-            continue
         cls, width, oneway, reverse_pts = resolve_road_spec(r, idx in dual_carriageways)
         raw_pts = [to_world(lon, lat) for lon, lat in (reversed(r["pts"]) if reverse_pts else r["pts"])]
         layer = None
         if cls == "bridge" and isinstance(r.get("layer"), int):
             layer = int(r["layer"])
-        for piece in clip_polyline_to_span(raw_pts):
+        pieces = clip_polyline_to_span(raw_pts)
+        if name in crossing_names:
+            # The procedural bridge deck / tunnel ramp replaces the named carriageways.
+            # Landward ground approaches named after the crossing are kept, minus the
+            # stretch covered by the deck so no duplicate raised road overlaps it.
+            if r.get("bridge") or r.get("tunnel"):
+                continue
+            for _cid, cx, cz, u_min, u_max, half_w, yaw in crossing_zones:
+                pieces = [part for piece in pieces
+                          for part in clip_polyline_outside_rect(piece, cx, cz, u_min, u_max, half_w, yaw)]
+        for piece in pieces:
             pts = _round_road_points(piece)
             if len(pts) < 2 or polyline_length(pts) < ROAD_MIN_LENGTH_M:
                 continue
@@ -548,6 +713,15 @@ def regularize_osm_roads(roads_raw: list[dict], crossing_names: set[str],
             entries[ei]["points"][vi] = snapped
     for e in entries:
         pts: list[list[float]] = []
+        for p in e["points"]:
+            if not pts or p != pts[-1]:
+                pts.append(p)
+        e["points"] = pts
+
+    close_road_gaps(entries, water_rings, crossing_zones, building_obbs=building_obbs)
+
+    for e in entries:
+        pts = []
         for p in e["points"]:
             if not pts or p != pts[-1]:
                 pts.append(p)
@@ -709,9 +883,44 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     water_doc = json.loads((DATA_DIR / "osm_water.json").read_text(encoding="utf-8"))
     meta = json.loads((DATA_DIR / "osm_meta.json").read_text(encoding="utf-8"))
 
+    deduped_water_raw, dup_water_removed = dedupe_water_polygons(water_doc["polygons"])
+    river_polys: list[list[list[float]]] = []
+    lakes: list[dict] = []
+    for p in deduped_water_raw:
+        if p["kind"] == "reservoir":
+            continue  # fountain basin and small garden reservoirs are not blocking water
+        pts = [to_world(lon, lat) for lon, lat in p["ring"]]
+        pts = clip_polygon(pts, 0.0, 0.0, SPAN_X, SPAN_Z)
+        if len(pts) < 3 or polygon_area(pts) < 300.0:
+            continue
+        poly = [[round(x, 1), round(z, 1)] for x, z in pts]
+        if p["kind"] == "river":
+            river_polys.append(poly)
+        else:
+            lakes.append({"name": p.get("name", ""), "kind": p.get("kind", "water"), "polygon": poly})
+    river_polys.sort(key=lambda poly: -polygon_area([(x, z) for x, z in poly]))
+    river_rings = [([(x, z) for x, z in rp], min(x for x, _ in rp), max(x for x, _ in rp),
+                    min(z for _, z in rp), max(z for _, z in rp)) for rp in river_polys]
+
     crossing_names = {c["name"] for c in content["crossings"]}
     dual_carriageways = detect_dual_carriageways(roads_doc["roads"], crossing_names)
-    osm_road_entries = regularize_osm_roads(roads_doc["roads"], crossing_names, dual_carriageways)
+    crossing_zones = wm.crossing_exclusion_zones(content["crossings"], wm.crossing_geometry_spec(), margin=-2.0)
+    building_obbs: list[tuple[float, float, float, float, float]] = []
+    for b in buildings_doc["buildings"]:
+        ring_w = [to_world(lon, lat) for lon, lat in b["ring"]]
+        ring_w = clip_polygon(ring_w, 2.0, 2.0, SPAN_X - 2.0, SPAN_Z - 2.0)
+        if len(ring_w) < 3 or polygon_area(ring_w) < 20.0:
+            continue
+        try:
+            obb = wm.oriented_box(ring_w)
+        except (AssertionError, ValueError):
+            continue
+        if obb[2] >= 3.0 and obb[3] >= 3.0:
+            building_obbs.append(obb)
+
+    water_rings = river_polys + [lk["polygon"] for lk in lakes]
+    osm_road_entries = regularize_osm_roads(roads_doc["roads"], crossing_names, dual_carriageways,
+                                            crossing_zones, water_rings, building_obbs)
     road_grid = build_surface_road_grid_from_entries(osm_road_entries)
 
     landmark_shapes = (
@@ -741,25 +950,6 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         exclusions.append((p["pos"]["x"], p["pos"]["z"], 8.0))
     spawn = content["apartments"][0]["spawn"]
     exclusions.append((spawn["x"], spawn["z"], 24.0))
-
-    deduped_water_raw, dup_water_removed = dedupe_water_polygons(water_doc["polygons"])
-    river_polys: list[list[list[float]]] = []
-    lakes: list[dict] = []
-    for p in deduped_water_raw:
-        if p["kind"] == "reservoir":
-            continue  # fountain basin and small garden reservoirs are not blocking water
-        pts = [to_world(lon, lat) for lon, lat in p["ring"]]
-        pts = clip_polygon(pts, 0.0, 0.0, SPAN_X, SPAN_Z)
-        if len(pts) < 3 or polygon_area(pts) < 300.0:
-            continue
-        poly = [[round(x, 1), round(z, 1)] for x, z in pts]
-        if p["kind"] == "river":
-            river_polys.append(poly)
-        else:
-            lakes.append({"name": p.get("name", ""), "kind": p.get("kind", "water"), "polygon": poly})
-    river_polys.sort(key=lambda poly: -polygon_area([(x, z) for x, z in poly]))
-    river_rings = [([(x, z) for x, z in rp], min(x for x, _ in rp), max(x for x, _ in rp),
-                    min(z for _, z in rp), max(z for _, z in rp)) for rp in river_polys]
 
     tiles: dict[str, list[dict]] = {f"t_{c}_{r}": [] for c in range(GRID_COLS) for r in range(GRID_ROWS)}
     road_rejected = 0
