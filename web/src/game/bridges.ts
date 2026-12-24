@@ -356,20 +356,20 @@ function addDeck(
     }
   }
   // double yellow centre + dashed white lane dividers (lifted cleanly above asphalt to stop z-fighting)
-  for (const dz of [-0.22, 0.22]) batch.box(len, 0.025, 0.14, mats.yellow, 0, 0.105, dz);
+  for (const dz of [-0.22, 0.22]) batch.box(len, 0.025, 0.14, mats.yellow, 0, 0.13, dz);
   const laneOffsets = [-roadW * 0.34, -roadW * 0.17, roadW * 0.17, roadW * 0.34];
   const dashLen = 5.0;
   const dashPitch = 12.0;
   for (const z of laneOffsets) {
     for (let x0 = -halfLen + 6; x0 + dashLen <= halfLen - 6; x0 += dashPitch) {
-      batch.box(dashLen, 0.025, 0.11, mats.white, x0 + dashLen / 2, 0.105, z);
+      batch.box(dashLen, 0.025, 0.11, mats.white, x0 + dashLen / 2, 0.13, z);
     }
   }
   // edge lines break cleanly across landward road openings
   for (const side of [-1, 1] as const) {
     for (const [a, b] of spansOf(side)) {
       if (b - a < 1.0) continue;
-      batch.box(b - a, 0.025, 0.16, mats.white, (a + b) / 2, 0.105, side * (roadW / 2 - 0.9));
+      batch.box(b - a, 0.025, 0.16, mats.white, (a + b) / 2, 0.13, side * (roadW / 2 - 0.9));
     }
   }
 

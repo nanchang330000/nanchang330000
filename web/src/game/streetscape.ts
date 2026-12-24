@@ -583,7 +583,7 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -630,7 +630,7 @@ export function createSidewalkTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -946,22 +946,22 @@ interface SurfaceBuffers {
 /** Road cross-section shared by ribbons, sidewalks, kerbs and curb colliders (metres). */
 const SECTION = {
   roadY: 0.045,
-  bridgeY: 0.054,
-  junctionDiscY: 0.044,
+  bridgeY: 0.066,
+  junctionDiscY: 0.020,
   sidewalkInset: 0.02,
   sidewalkOffset: 2.6,
   sidewalkY: 0.118,
   kerbInnerInset: 0.02,
   kerbOuterInset: 0.22,
   kerbFaceFootY: 0.02,
-  kerbTopY: 0.13,
+  kerbTopY: 0.158,
   curbColliderOffset: 0.12,
   curbColliderDepth: 0.2,
   curbColliderHeight: 0.12,
-  paintY: 0.068,
-  lanePaintY: 0.070,
-  crosswalkY: 0.072,
-  apronY: 0.021,
+  paintY: 0.094,
+  lanePaintY: 0.100,
+  crosswalkY: 0.106,
+  apronY: -0.005,
   junctionDiscPad: 1.2,
   apronPad: 4.0,
   junctionDiscUvScale: 10,
@@ -1209,7 +1209,7 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   mkGeo.computeVertexNormals();
   const markings = new THREE.Mesh(mkGeo, new THREE.MeshLambertMaterial({
     vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
   }));
   sidewalk.matrixAutoUpdate = false;
   curbs.matrixAutoUpdate = false;

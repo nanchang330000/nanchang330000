@@ -320,7 +320,7 @@ export class Engine {
     this.renderer.toneMappingExposure = ATMOSPHERE_PRESETS.day.exposure;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.camera = new THREE.PerspectiveCamera(62, (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight), 0.3, 5200);
+    this.camera = new THREE.PerspectiveCamera(62, (canvas.clientWidth || window.innerWidth) / (canvas.clientHeight || window.innerHeight), 0.6, 5200);
     this.scene.add(this.camera);
     this.scene.background = new THREE.Color(ATMOSPHERE_PRESETS.day.background);
     this.scene.fog = new THREE.Fog(ATMOSPHERE_PRESETS.day.fogColor, 760, 3300);
@@ -1083,7 +1083,7 @@ export class Engine {
       if (viaducts.markings) {
         this.scene.add(new THREE.Mesh(viaducts.markings, new THREE.MeshLambertMaterial({
           vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false,
-          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+          polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
         })));
       }
       this.staticColliders.push(...viaducts.colliders);
@@ -1684,11 +1684,21 @@ export class Engine {
 
   setFirstPerson(flag: boolean): void {
     this.firstPerson = flag;
+    this.syncCameraNear();
   }
 
   toggleFirstPerson(): boolean {
     this.firstPerson = !this.firstPerson;
+    this.syncCameraNear();
     return this.firstPerson;
+  }
+
+  /** Near plane closer in first-person (handlebars), farther in third-person for better depth precision. */
+  private syncCameraNear(): void {
+    const near = this.firstPerson ? 0.3 : 0.6;
+    if (Math.abs(this.camera.near - near) < 1e-4) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
   }
 
   private syncVehicleNightRig(): void {

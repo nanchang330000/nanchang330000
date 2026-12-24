@@ -334,7 +334,7 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
           for (let i = 0; i < frames.length - 1; i++) {
             const f1 = frames[i];
             const f2 = frames[i + 1];
-            pushMarkQuad(markings, f1, ys[i] + 0.03, f2, ys[i + 1] + 0.03, lat, 0.14, MARK_YELLOW);
+            pushMarkQuad(markings, f1, ys[i] + 0.055, f2, ys[i + 1] + 0.055, lat, 0.14, MARK_YELLOW);
           }
         }
       }
@@ -346,7 +346,7 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
         for (let s = 0; s + 4 <= length; s += 10) {
           const a = frameAt(frames, s);
           const b = frameAt(frames, Math.min(length, s + 4));
-          pushMarkQuad(markings, a, sampleElevation(profile, s) + 0.03, b, sampleElevation(profile, Math.min(length, s + 4)) + 0.03, lat, 0.14, MARK_WHITE);
+          pushMarkQuad(markings, a, sampleElevation(profile, s) + 0.055, b, sampleElevation(profile, Math.min(length, s + 4)) + 0.055, lat, 0.14, MARK_WHITE);
         }
       }
     }

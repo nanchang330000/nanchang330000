@@ -118,9 +118,10 @@ describe('ship world streetscape', () => {
     surfaces.curbs.geometry.computeBoundingBox();
     surfaces.sidewalk.geometry.computeBoundingBox();
     surfaces.markings.geometry.computeBoundingBox();
-    expect(surfaces.curbs.geometry.boundingBox!.max.y).toBeGreaterThan(0.1);
+    expect(surfaces.curbs.geometry.boundingBox!.max.y).toBeCloseTo(0.158, 3);
     expect(surfaces.sidewalk.geometry.boundingBox!.max.y).toBeCloseTo(0.118, 3);
-    expect(surfaces.markings.geometry.boundingBox!.min.y).toBeGreaterThan(0.05);
+    // Paint sits ~50 mm above the 45 mm carriageway to keep depth precision from z-fighting on phones.
+    expect(surfaces.markings.geometry.boundingBox!.min.y).toBeGreaterThan(0.09);
     expect(surfaces.sidewalk.matrixAutoUpdate).toBe(false);
     expect(surfaces.curbs.matrixAutoUpdate).toBe(false);
     expect(surfaces.markings.matrixAutoUpdate).toBe(false);
@@ -272,8 +273,8 @@ describe('road junctions', () => {
     ];
     const surfaces = buildRoadSurfaces(manifest);
     const pos = surfaces.markings.geometry.attributes.position;
-    // Zebra bars sit at y = 0.072 (above lane dashes at 0.070).
-    const bars = Array.from({ length: pos.count }, (_, i) => pos.getY(i)).filter((y) => Math.abs(y - 0.072) < 0.0005).length;
+    // Zebra bars sit at y = 0.106 (above lane dashes at 0.100).
+    const bars = Array.from({ length: pos.count }, (_, i) => pos.getY(i)).filter((y) => Math.abs(y - 0.106) < 0.0005).length;
     expect(bars).toBe(0);
   });
 
