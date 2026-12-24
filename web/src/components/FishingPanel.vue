@@ -803,7 +803,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-else-if="phase === 'intro'" class="fish-status">
           <b>夜色正好，江风微凉</b>
-          <small>点击水面或按 Space 提竿</small>
+          <small>{{ store.touchUi ? '点击水面提竿' : '点击水面或按 Space 提竿' }}</small>
         </div>
         <div v-else-if="phase === 'result'" class="fish-status">
           <b>收竿清点渔获</b>
@@ -854,7 +854,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <p>
-          <b>玩法：</b>一局 {{ ATTEMPTS }} 竿，每竿水面先有鱼影靠近，浮漂猛沉时按 <span class="keycap">Space</span> 或点击水面提竿。
+          <b>玩法：</b>一局 {{ ATTEMPTS }} 竿，每竿水面先有鱼影靠近，浮漂猛沉时<span v-if="store.touchUi">点击水面提竿</span><span v-else>按 <span class="keycap">Space</span> 或点击水面提竿</span>。
           起竿越快评价越高：{{ (FISHING_PERFECT_MS / 1000).toFixed(1) }} 秒内 <b>完美 +{{ FISHING_POINTS.perfect }}</b>，{{ (FISHING_GOOD_MS / 1000).toFixed(1) }} 秒内 <b>不错 +{{ FISHING_POINTS.good }}</b>，咬钩窗口内 <b>上鱼 +{{ FISHING_POINTS.ok }}</b>。
           鱼还没咬钩就提竿会惊跑它；{{ ATTEMPTS }} 条全中再 <b>+{{ FISHING_ALL_BONUS }}</b>。
         </p>

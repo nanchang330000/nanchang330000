@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "content_version": "576f81d4f967",
+ "content_version": "c525904167d4",
  "landmarks": [
   {
    "id": "lm_tengwangge",
@@ -85,7 +85,7 @@
    },
    "radius_m": 35,
    "interaction": "ferris",
-   "poi_text": "赣江西岸的摩天轮，高 160 米。按 E 登轮，看一江两岸灯光。",
+   "poi_text": "赣江西岸的摩天轮，高 160 米。走近即可登轮，看一江两岸灯光。",
    "tags": [
     "地标",
     "观景"

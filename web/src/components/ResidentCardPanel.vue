@@ -152,7 +152,7 @@ async function doLogout(): Promise<void> {
       <div class="panel-head">
         <div>
           <h2>洪城居民证</h2>
-          <div class="sub">{{ store.isLoggedIn ? '已领证 · 按 C 打开' : '游客模式 · 注册后领取居民号' }}</div>
+          <div class="sub">{{ store.isLoggedIn ? (store.touchUi ? '已领证' : '已领证 · 按 C 打开') : '游客模式 · 注册后领取居民号' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

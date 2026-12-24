@@ -75,7 +75,7 @@ function guide(spot: JournalSpot): void {
       <div class="panel-head">
         <div>
           <h2>洪城手记</h2>
-          <div class="sub">街头巷尾，走过才算数 · 已收录 {{ progress.count }} / {{ progress.total }} · 按 B 打开</div>
+          <div class="sub">街头巷尾，走过才算数 · 已收录 {{ progress.count }} / {{ progress.total }}{{ store.touchUi ? '' : ' · 按 B 打开' }}</div>
         </div>
         <button type="button" class="panel-close" aria-label="关闭" @click="emit('close')">×</button>
       </div>

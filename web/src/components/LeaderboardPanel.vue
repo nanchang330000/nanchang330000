@@ -96,13 +96,13 @@ onMounted(refresh);
       <div class="panel-head">
         <div>
           <h2>南昌榜单</h2>
-          <div class="sub">十桥打卡 · 拌粉速度 · 赣江夜钓 · 绳金塔灯谜 · 校友人气 · 校园联赛 · 按 L 打开</div>
+          <div class="sub">十桥打卡 · 拌粉速度 · 赣江夜钓 · 绳金塔灯谜 · 校友人气 · 校园联赛{{ store.touchUi ? '' : ' · 按 L 打开' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
 
       <div class="row between wrap" style="margin-bottom: 10px">
-        <div class="row wrap">
+        <div class="row wrap lb-tabs-row">
           <div class="tabs" style="margin-bottom: 0">
             <button v-for="t in tabs" :key="t.id" :class="{ active: tab === t.id }" @click="selectTab(t.id)">{{ t.label }}</button>
           </div>
@@ -242,4 +242,10 @@ onMounted(refresh);
 .league-season { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; }
 .league-season b { display: block; font-family: var(--serif); font-size: 19px; margin-top: 2px; }
 .league-h { margin: 14px 0 6px; font-size: 13px; letter-spacing: .04em; color: var(--ink2); }
+@media (max-width: 720px) {
+  .panel-head > div { min-width: 0; }
+  .lb-tabs-row { flex: 1 1 100%; min-width: 0; }
+  .lb-tabs-row .tabs { flex: 1 1 auto; min-width: 0; width: 100%; }
+  .lb-tabs-row .tabs button { flex: none; }
+}
 </style>

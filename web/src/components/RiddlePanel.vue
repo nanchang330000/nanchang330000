@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
 
       <div v-if="phase === 'intro'">
         <p>
-          <b>玩法：</b>一局 {{ total }} 道灯谜，共 {{ cfg.duration_s }} 秒。读题后按数字键 <span class="keycap">1</span> 到 <span class="keycap">4</span> 或直接点击选项作答，答对一题 <b>+{{ RIDDLE_POINTS }} 分</b>，答错不扣分但会亮出正确答案。全部答完或计时结束自动结算。
+          <b>玩法：</b>一局 {{ total }} 道灯谜，共 {{ cfg.duration_s }} 秒。<span v-if="store.touchUi">读题后直接点击选项作答</span><span v-else>读题后按数字键 <span class="keycap">1</span> 到 <span class="keycap">4</span> 或直接点击选项作答</span>，答对一题 <b>+{{ RIDDLE_POINTS }} 分</b>，答错不扣分但会亮出正确答案。全部答完或计时结束自动结算。
         </p>
         <div class="row wrap" style="margin-top: 8px">
           <span class="chip gold">满分 100 · S 级</span>

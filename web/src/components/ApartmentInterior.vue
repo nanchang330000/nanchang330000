@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
           <div class="interior-sub">{{ floor }} 层 · {{ sceneNote }}</div>
           <div v-if="apartment.tagline" class="interior-tagline">{{ apartment.tagline }}</div>
         </div>
-        <div class="interior-tip">拖动鼠标环视 · Esc 出门</div>
+        <div class="interior-tip">{{ store.touchUi ? '单指拖动环视 · 点「出门」离开' : '拖动鼠标环视 · Esc 出门' }}</div>
         <div class="interior-controls" @pointerdown.stop>
           <button class="ic-btn" @click.stop="cycleLights">灯光 · {{ lightLabel }}</button>
           <button class="ic-btn" :class="{ active: tvOn }" @click.stop="toggleTv">电视 · {{ tvOn ? '开' : '关' }}</button>

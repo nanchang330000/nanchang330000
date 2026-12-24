@@ -176,7 +176,7 @@ onBeforeUnmount(() => {
       <div class="panel-head">
         <div>
           <h2>街坊社交</h2>
-          <div class="sub">好友 · 私信 · 同乘 · 频道 · 按 F 打开</div>
+          <div class="sub">好友 · 私信 · 同乘 · 频道{{ store.touchUi ? '' : ' · 按 F 打开' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

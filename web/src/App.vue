@@ -61,6 +61,7 @@ const viewportH = ref(typeof window !== 'undefined' ? window.innerHeight : 800);
 const coarseMq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(pointer: coarse)') : null;
 const touchQueryForced = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('touch') === '1';
 const isCoarse = ref(touchQueryForced || !!coarseMq?.matches);
+store.touchUi = isCoarse.value;
 const mobileBlocked = computed(() => !mobileForced.value && isCoarse.value && viewportW.value < 900 && !touchQueryForced);
 const isCompactDock = computed(() => isCoarse.value || viewportW.value <= 520 || viewportH.value <= 500);
 const mobileMoreOpen = ref(false);
@@ -195,7 +196,7 @@ function questTarget(questId: string): { x: number; z: number; name: string } | 
 
 function guideToQuest(questId: string, closeAfter = false): void {
   if (questId === 'q_downstairs') {
-    store.toast('就在楼下：按 V 呼叫共享电单车，再按 E 上车', 'info');
+    store.toast(store.touchUi ? '就在楼下：点右下角「叫车」，靠近后点「跨上」上车' : '就在楼下：按 V 呼叫共享电单车，再按 E 上车', 'info');
     if (closeAfter) closePanel();
     return;
   }
@@ -208,7 +209,9 @@ function guideToQuest(questId: string, closeAfter = false): void {
   const d = Math.hypot(t.x - ui.minimap.x, t.z - ui.minimap.z);
   const dist = d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
   const fare = store.content?.economy.teleport_cost ?? 10;
-  const tip = d > 600 ? `，按 V 骑电单车更快（或按 M 花 ${fare} 洪城币传送）` : '';
+  const tip = d > 600
+    ? (store.touchUi ? `，点「叫车」骑电单车更快（或在地图花 ${fare} 洪城币传送）` : `，按 V 骑电单车更快（或按 M 花 ${fare} 洪城币传送）`)
+    : '';
   store.toast(`带路：${t.name} · ${dist}${tip}`, 'info');
   if (closeAfter) closePanel();
 }
@@ -489,13 +492,13 @@ function toggleCameraView(): void {
   if (!engine.value) return;
   const fp = engine.value.toggleFirstPerson();
   ui.firstPerson = fp;
-  store.toast(fp ? '已切换：第一人称视角（按 K 返回）' : '已切换：第三人称视角', 'info');
+  store.toast(fp ? (store.touchUi ? '已切换：第一人称视角' : '已切换：第一人称视角（按 K 返回）') : '已切换：第三人称视角', 'info');
 }
 function toggleAerialTour(): void {
   if (!engine.value) return;
   const on = engine.value.toggleTour();
   ui.touring = on;
-  store.toast(on ? '洪城巡游已开启（移动或按 U/Esc 退出）' : '已退出洪城巡游', 'info');
+  store.toast(on ? (store.touchUi ? '洪城巡游已开启（点「退出巡游」结束）' : '洪城巡游已开启（移动或按 U/Esc 退出）') : '已退出洪城巡游', 'info');
 }
 const currentTod = computed(() => normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
 
@@ -547,9 +550,9 @@ function handleSocial(kind: string, data: Record<string, unknown>): void {
   const nickname = String(data.nickname || '好友');
   const inviteId = String(data.invite_id || '');
   if (kind === 'dm') {
-    store.toast(`收到 ${nickname} 的私信，按 F 查看`, 'info');
+    store.toast(`收到 ${nickname} 的私信，${store.touchUi ? '点「更多 → 社交」查看' : '按 F 查看'}`, 'info');
   } else if (kind === 'friend_request') {
-    store.toast(`${nickname} 想加你为好友，按 F 查看`, 'info');
+    store.toast(`${nickname} 想加你为好友，${store.touchUi ? '点「更多 → 社交」查看' : '按 F 查看'}`, 'info');
   } else if (kind === 'friend_accepted') {
     store.toast(`${nickname} 已接受你的好友申请`, 'success');
   } else if (kind === 'ride_invite') {
@@ -795,6 +798,7 @@ function onViewportResize(): void {
 }
 function onCoarseChange(ev: MediaQueryListEvent): void {
   isCoarse.value = touchQueryForced || ev.matches;
+  store.touchUi = isCoarse.value;
 }
 function stopAerialTourFromTouch(): void {
   if (!engine.value) return;
@@ -1053,7 +1057,7 @@ function stopAerialTourFromTouch(): void {
 
       <!-- interaction prompt -->
       <div v-if="ui.prompt && !ui.panel && !ui.touring" class="hud-prompt">
-        <div v-if="isCoarse" class="prompt-pill">{{ ui.prompt.title }}</div>
+        <button v-if="isCoarse" type="button" class="prompt-pill" @click="engine?.onInteractKey()">{{ ui.prompt.title }}<span class="prompt-pill-act">点此交互</span></button>
         <button v-else type="button" class="prompt-box" @click="engine?.onInteractKey()">
           <span class="keycap">E</span>
           <span>{{ ui.prompt.action }} · {{ ui.prompt.title }}</span>
@@ -1350,7 +1354,7 @@ function stopAerialTourFromTouch(): void {
     <button type="button" @click="reloadPage">立即刷新</button>
   </div>
 
-  <TransitionGroup name="toast" tag="div" class="toasts">
+  <TransitionGroup name="toast" tag="div" class="toasts" :class="{ 'panel-open': !!ui.panel }">
     <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
   </TransitionGroup>
 </template>

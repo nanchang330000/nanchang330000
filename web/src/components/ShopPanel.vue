@@ -167,7 +167,7 @@ function enterApartment(apartment: Apartment): void {
               </div>
             </div>
           </div>
-          <p class="hint" style="margin-top: 12px">按 G 打开车库；站在楼下按 E 也能直接回家；已购软装会同时摆进 1802 与 2802 室内。</p>
+          <p class="hint" style="margin-top: 12px">{{ store.touchUi ? '点底部「车库」打开车库；站在楼下点「查看」也能直接回家' : '按 G 打开车库；站在楼下按 E 也能直接回家' }}；已购软装会同时摆进 1802 与 2802 室内。</p>
         </section>
       </div>
     </div>

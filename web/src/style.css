@@ -625,8 +625,14 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   background: rgba(22, 24, 28, .76); color: #fffdf8;
   border: 1px solid rgba(255, 253, 248, .22);
   font-size: 12px; font-weight: 700; white-space: nowrap;
+  font-family: inherit; cursor: pointer; appearance: none;
   backdrop-filter: blur(8px);
 }
+.prompt-pill-act {
+  font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+  background: rgba(242, 193, 78, .24); color: var(--lime);
+}
+.hud-prompt .prompt-pill { pointer-events: auto; }
 .mobile-more-backdrop {
   position: fixed; inset: 0; z-index: 48;
   background: rgba(22, 24, 28, .32); backdrop-filter: blur(3px);
@@ -1470,6 +1476,7 @@ button.list-item { width: 100%; text-align: left; }
 @media (max-width: 520px) {
   .hud.touch-hud .hud-prompt { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 140px); }
   .toasts { top: auto; bottom: calc(236px + env(safe-area-inset-bottom, 0px)); max-width: calc(100vw - 32px); }
+  .toasts.panel-open { top: 6px; bottom: auto; }
   .toast { font-size: 12px; padding: 6px 12px 6px 10px; }
 }
 

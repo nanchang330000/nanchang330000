@@ -190,7 +190,7 @@ onMounted(() => {
       <div class="panel-head">
         <div>
           <h2>近郊与共创</h2>
-          <div class="sub">近郊专线 · 社区作品 · 创作者投稿 · 按 T 打开</div>
+          <div class="sub">近郊专线 · 社区作品 · 创作者投稿{{ store.touchUi ? '' : ' · 按 T 打开' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

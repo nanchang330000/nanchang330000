@@ -136,6 +136,7 @@ export const useSessionStore = defineStore('session', {
     updateAvailable: false,
     latestMeta: null as Meta | null,
     lastMetaCheckAt: 0,
+    touchUi: false,
   }),
   getters: {
     isLoggedIn(state): boolean { return !!state.profile; },

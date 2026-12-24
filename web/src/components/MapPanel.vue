@@ -119,16 +119,48 @@ function localPoint(e: { clientX: number; clientY: number }): { x: number; y: nu
 }
 
 const drag = { active: false, moved: false, pointerId: 0, startX: 0, startY: 0, startCenter: { x: 0, z: 0 } };
+const activePointers = new Map<number, { x: number; y: number }>();
+let pinchState: { dist: number; zoom: number } | null = null;
+
+function zoomAtPoint(p: { x: number; y: number }, nextZoomRaw: number): void {
+  const m = rawManifest.value;
+  if (!m || !tf) return;
+  const nextZoom = Math.max(1, Math.min(6, nextZoomRaw));
+  if (Math.abs(nextZoom - zoom.value) < 0.001) return;
+  const wx = tf.wx(p.x);
+  const wz = tf.wz(p.y);
+  const fit = Math.min((size.w - 2 * PAD) / spanX(m), (size.h - 2 * PAD) / spanZ(m));
+  const scale = fit * nextZoom;
+  const cx = wx - (p.x - size.w / 2) / scale;
+  const cz = wz - (p.y - size.h / 2) / scale;
+  zoom.value = nextZoom;
+  center.value = nextZoom <= 1.001 ? null : clampMapCenter(cx, cz, spanX(m), spanZ(m), nextZoom, size.w, size.h, PAD);
+  hoverId.value = null;
+  hoverPos.value = null;
+  scheduleDraw();
+}
 
 function onPointerDown(e: PointerEvent): void {
-  if (e.button !== 0) return;
-  drag.active = true;
-  drag.moved = false;
-  drag.pointerId = e.pointerId;
-  drag.startX = e.clientX;
-  drag.startY = e.clientY;
-  drag.startCenter = { ...(center.value ?? worldCenter.value) };
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  if (activePointers.size === 2) {
+    const pts = [...activePointers.values()];
+    drag.active = false;
+    drag.moved = true;
+    drag.pointerId = -1;
+    pinchState = { dist: Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)), zoom: zoom.value };
+    return;
+  }
+  if (activePointers.size === 1) {
+    pinchState = null;
+    drag.active = true;
+    drag.moved = false;
+    drag.pointerId = e.pointerId;
+    drag.startX = e.clientX;
+    drag.startY = e.clientY;
+    drag.startCenter = { ...(center.value ?? worldCenter.value) };
+  }
 }
 
 function hitAt(p: { x: number; y: number }): MapPoi | null {
@@ -143,7 +175,19 @@ function onPointerMove(e: PointerEvent): void {
   const el = canvasEl.value;
   if (!el) return;
   const p = localPoint(e);
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2 && pinchState) {
+      const pts = [...activePointers.values()];
+      const dist = Math.max(1, Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y));
+      const midRaw = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      zoomAtPoint(localPoint({ clientX: midRaw.x, clientY: midRaw.y }), pinchState.zoom * (dist / pinchState.dist));
+      el.style.cursor = 'grabbing';
+      return;
+    }
+  }
   if (drag.active) {
+    if (e.pointerId !== drag.pointerId) return;
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) > 4) drag.moved = true;
@@ -170,7 +214,9 @@ function onPointerMove(e: PointerEvent): void {
 }
 
 function onPointerUp(e: PointerEvent): void {
-  if (!drag.active) return;
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) pinchState = null;
+  if (!drag.active || drag.pointerId !== e.pointerId) return;
   const wasDrag = drag.moved;
   drag.active = false;
   (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
@@ -191,24 +237,10 @@ function onPointerLeave(): void {
 }
 
 function onWheel(e: WheelEvent): void {
-  const m = rawManifest.value;
   const el = canvasEl.value;
-  if (!m || !el || !tf) return;
+  if (!el || !tf) return;
   const p = localPoint(e);
-  const oldZoom = zoom.value;
-  const nextZoom = Math.max(1, Math.min(6, oldZoom * (e.deltaY < 0 ? 1.25 : 0.8)));
-  if (Math.abs(nextZoom - oldZoom) < 0.01) return;
-  const wx = tf.wx(p.x);
-  const wz = tf.wz(p.y);
-  const fit = Math.min((size.w - 2 * PAD) / spanX(m), (size.h - 2 * PAD) / spanZ(m));
-  const scale = fit * nextZoom;
-  const cx = wx - (p.x - size.w / 2) / scale;
-  const cz = wz - (p.y - size.h / 2) / scale;
-  zoom.value = nextZoom;
-  center.value = nextZoom <= 1.001 ? null : clampMapCenter(cx, cz, spanX(m), spanZ(m), nextZoom, size.w, size.h, PAD);
-  hoverId.value = null;
-  hoverPos.value = null;
-  scheduleDraw();
+  zoomAtPoint(p, zoom.value * (e.deltaY < 0 ? 1.25 : 0.8));
 }
 
 function zoomBy(factor: number): void {
@@ -298,7 +330,7 @@ onBeforeUnmount(() => {
       <div class="panel-head">
         <div>
           <h2>南昌探索地图</h2>
-          <div class="sub">8.8 × 7.2 km 核心区 · 滚轮缩放 / 拖动平移 · 点标记选点 · 导航设为带路目标 · 传送直达景点（每次 {{ teleportCost }} 洪城币）</div>
+          <div class="sub">8.8 × 7.2 km 核心区 · {{ store.touchUi ? '双指缩放 / 单指拖动' : '滚轮缩放 / 拖动平移' }} · 点标记选点 · 导航设为带路目标 · 传送直达景点（每次 {{ teleportCost }} 洪城币）</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -329,7 +361,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <div class="map-stage-foot">
-            <span>{{ selectedPoi ? `已选：${selectedPoi.name} · ${selectedPoi.kindLabel}` : '点击地图标记或右侧列表查看地点' }}</span>
+            <span>{{ selectedPoi ? `已选：${selectedPoi.name} · ${selectedPoi.kindLabel}` : '点击地图标记或列表查看地点' }}</span>
             <span class="mono">{{ Math.round(zoom * 100) }}%</span>
           </div>
         </section>
@@ -470,13 +502,59 @@ onBeforeUnmount(() => {
 .map-empty { margin: 18px 0; text-align: center; color: var(--muted); font-size: 12.5px; }
 .map-side-foot { flex: none; font-size: 11px; color: var(--faint); padding: 0 2px; }
 @media (max-width: 860px) {
-  .panel.card.map-panel { --pad-x: 16px; }
-  .map-layout { grid-template-columns: 1fr; gap: 12px; }
-  .map-canvas-wrap { height: clamp(240px, 36vh, 320px); }
-  .map-side { height: auto; }
-  .map-list { max-height: 300px; }
+  .panel-layer { padding: 54px 10px 10px; }
+  .panel.card.map-panel {
+    --pad-x: 16px; --pad-y: 14px;
+    align-self: stretch; height: 100%; max-height: none;
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: var(--pad-y) var(--pad-x) 10px;
+  }
+  .map-panel .panel-head { flex: none; margin-bottom: 8px; padding-bottom: 8px; }
+  .map-panel .panel-head > div { flex: 1 1 auto; min-width: 0; }
+  .map-panel .panel-head h2 { font-size: 21px; line-height: 1.2; }
+  .map-panel .panel-head .sub {
+    margin-top: 3px; font-size: 11px; line-height: 1.4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .map-layout { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+  .map-stage { flex: none; min-width: 0; width: 100%; display: flex; flex-direction: column; }
+  .map-canvas-wrap { height: clamp(200px, 30vh, 260px); border-radius: 14px; }
+  .map-stage-foot { margin-top: 4px; font-size: 10.5px; line-height: 1.3; }
+  .map-stage-foot span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .map-side { flex: 1; min-height: 0; width: 100%; min-width: 0; height: auto; gap: 6px; }
+  .map-filters {
+    flex: none; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    gap: 5px; padding: 1px 2px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .map-filters::-webkit-scrollbar { display: none; }
+  .map-filter { flex: none; padding: 5px 9px; }
+  .map-list {
+    flex: 1; min-height: 0; max-height: none; overflow-y: auto;
+    gap: 6px; padding: 0 2px 4px; scroll-behavior: auto;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  }
+  .map-row { padding: 8px; gap: 8px; border-radius: 11px; }
+  .map-row-actions { gap: 3px; }
+  .map-nav-btn { min-height: 24px; padding: 2px 8px; font-size: 10.5px; }
+  .map-desc, .map-row.selected .map-desc { font-size: 11px; line-height: 1.45; -webkit-line-clamp: 1; }
+  .map-row-top b { font-size: 12.5px; }
+  .map-side-foot {
+    font-size: 10px; line-height: 1.3; padding: 0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .map-tools { left: 8px; top: 8px; gap: 4px; }
   .map-tools button { height: 30px; min-width: 30px; padding: 0 8px; }
-  .map-row-top b { font-size: 12.5px; }
+}
+@media (max-width: 860px) and (orientation: landscape) {
+  .panel-layer { padding: 8px 10px; }
+  .panel.card.map-panel { --pad-y: 10px; padding: var(--pad-y) var(--pad-x) 8px; }
+  .map-panel .panel-head { margin-bottom: 6px; padding-bottom: 6px; }
+  .map-layout {
+    display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: stretch; gap: 10px;
+  }
+  .map-stage { width: auto; min-height: 0; }
+  .map-canvas-wrap { flex: 1; height: auto; min-height: 0; }
+  .map-side { width: auto; min-height: 0; }
 }
 </style>

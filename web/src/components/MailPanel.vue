@@ -55,7 +55,7 @@ onMounted(() => {
       <div class="panel-head">
         <div>
           <h2>信箱</h2>
-          <div class="sub">城主来信与随信洪城币 · 按 N 打开</div>
+          <div class="sub">城主来信与随信洪城币{{ store.touchUi ? '' : ' · 按 N 打开' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

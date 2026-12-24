@@ -79,7 +79,7 @@ async function exportPassport(): Promise<void> {
       <div class="panel-head">
         <div>
           <h2>十桥护照</h2>
-          <div class="sub">已盖印章 {{ ownedCount }} / 6 · 走过一座桥，留下一个章 · 按 P 打开</div>
+          <div class="sub">已盖印章 {{ ownedCount }} / 6 · 走过一座桥，留下一个章{{ store.touchUi ? '' : ' · 按 P 打开' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>

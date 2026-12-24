@@ -170,7 +170,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
-        <p><b>玩法：</b>前 20 秒拌粉，依次按提示按下 <span class="keycap">F</span> <span class="keycap">G</span> <span class="keycap">H</span>（1.5 秒内命中得 12 分，按错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时按 <span class="keycap">Space</span> 起罐，命中 40 分。</p>
+        <p v-if="store.touchUi"><b>玩法：</b>前 20 秒拌粉，依次点按提示亮起的 <span class="keycap">F</span> / <span class="keycap">G</span> / <span class="keycap">H</span> 按钮（1.5 秒内命中得 12 分，点错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时点「起罐」，命中 40 分。</p>
+        <p v-else><b>玩法：</b>前 20 秒拌粉，依次按提示按下 <span class="keycap">F</span> <span class="keycap">G</span> <span class="keycap">H</span>（1.5 秒内命中得 12 分，按错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时按 <span class="keycap">Space</span> 起罐，命中 40 分。</p>
         <div class="row between" style="margin-top: 14px">
           <span class="hint">最高分：{{ store.bestScore || 0 }}</span>
           <button class="btn gold" @click="start">开火，过早！</button>
@@ -180,12 +181,12 @@ onBeforeUnmount(() => {
       <div v-else-if="phase === 'playing' || phase === 'submitting'" class="minigame-stage">
         <div class="mg-timer"><i :style="{ width: timePct + '%' }" /></div>
         <div class="row between" style="font-size: 12px; color: #9aa3ae">
-          <span>{{ soupPhase ? '瓦罐汤 · 看火候起罐' : '拌粉 · 跟着提示按键' }}</span>
+          <span>{{ soupPhase ? '瓦罐汤 · 看火候起罐' : (store.touchUi ? '拌粉 · 跟着提示点按钮' : '拌粉 · 跟着提示按键') }}</span>
           <span class="mono">{{ (remaining / 1000).toFixed(1) }}s</span>
         </div>
         <div class="mg-prompt">
           <div class="step">{{ activeName }}</div>
-          <div style="font-size: 12px; color: #b9c0c8">{{ S.activeStep >= 0 ? '按下 ' + (keys[S.activeStep] || 'F') : (soupPhase ? '指针进绿区时按 Space' : '等下一步…') }}</div>
+          <div style="font-size: 12px; color: #b9c0c8">{{ S.activeStep >= 0 ? (store.touchUi ? '点按 ' : '按下 ') + (keys[S.activeStep] || 'F') : (soupPhase ? (store.touchUi ? '指针进绿区时点「起罐」' : '指针进绿区时按 Space') : '等下一步…') }}</div>
         </div>
         <div class="mg-keys">
           <button v-for="(k, i) in keys" :key="i" class="mg-key"
@@ -199,7 +200,7 @@ onBeforeUnmount(() => {
           <div class="mg-soup"><i :style="{ left: S.soupPos + '%' }" /></div>
           <div class="row between">
             <span style="font-size: 12px; color: #b9c0c8">瓦罐汤火候：{{ S.soupState === 'pending' ? '等待起罐' : S.soupState === 'hit' ? '火候正好 +40' : S.soupState === 'partial' ? '差一点 +20' : '过火 0' }}</span>
-            <button class="btn gold sm" @click="pressSoup">Space 起罐</button>
+            <button class="btn gold sm" @click="pressSoup">{{ store.touchUi ? '起罐' : 'Space 起罐' }}</button>
           </div>
         </template>
       </div>

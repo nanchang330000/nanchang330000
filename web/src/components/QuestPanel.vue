@@ -66,7 +66,7 @@ onMounted(() => { void loadDaily(); });
       <div class="panel-head">
         <div>
           <h2>任务与委托</h2>
-          <div class="sub">新手 {{ doneCount }} / {{ quests.length }} · 每日签到与委托 · 按 J 打开</div>
+          <div class="sub">新手 {{ doneCount }} / {{ quests.length }} · 每日签到与委托{{ store.touchUi ? '' : ' · 按 J 打开' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
@@ -132,7 +132,7 @@ onMounted(() => { void loadDaily(); });
         </div>
       </div>
       <div class="row between wrap" style="margin-top: 12px; gap: 8px">
-        <span class="hint" style="flex: 1; min-width: 200px">点「带路」会在街面升起金色光柱并在小地图标记目标；靠近过早摊、地铁站、滕王阁、夜钓台与绳金塔灯谜台按 E 体验。</span>
+        <span class="hint" style="flex: 1; min-width: 200px">点「带路」会在街面升起金色光柱并在小地图标记目标；靠近过早摊、地铁站、滕王阁、夜钓台与绳金塔灯谜台{{ store.touchUi ? '点右下角主操作键体验。' : '按 E 体验。' }}</span>
         <button class="btn ghost sm" @click="emit('open-panel', 'itinerary')">查看南昌一日线</button>
       </div>
     </div>

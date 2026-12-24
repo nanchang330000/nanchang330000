@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
-        <p><b>玩法：</b>6 位客人依次上门，每位客人有 {{ (windowMs / 1000).toFixed(1) }} 秒。看清客人想吃的小吃，按对应数字键 <span class="keycap">1</span> 到 <span class="keycap">6</span> 或直接点按钮端上。端对一单 +{{ HIT_POINTS }} 分，端错或超时算过号；6 单全中再 +{{ ALL_BONUS }} 分。</p>
+        <p><b>玩法：</b>6 位客人依次上门，每位客人有 {{ (windowMs / 1000).toFixed(1) }} 秒。看清客人想吃的小吃，<span v-if="store.touchUi">点下方对应菜品按钮端上</span><span v-else>按对应数字键 <span class="keycap">1</span> 到 <span class="keycap">6</span> 或直接点按钮端上</span>。端对一单 +{{ HIT_POINTS }} 分，端错或超时算过号；6 单全中再 +{{ ALL_BONUS }} 分。</p>
         <div class="row between" style="margin-top: 14px">
           <span class="hint">最高分：{{ best || 0 }}</span>
           <button class="btn gold" @click="start">支摊，开张！</button>
@@ -215,14 +215,14 @@ onBeforeUnmount(() => {
       <div v-else-if="phase === 'playing' || phase === 'submitting'" class="minigame-stage">
         <div class="mg-timer"><i :style="{ width: timePct + '%' }" /></div>
         <div class="row between" style="font-size: 12px; color: #9aa3ae">
-          <span>夜市摊 · 按数字键上菜</span>
+          <span>{{ store.touchUi ? '夜市摊 · 点菜上菜' : '夜市摊 · 按数字键上菜' }}</span>
           <span class="mono">{{ (remaining / 1000).toFixed(1) }}s</span>
         </div>
         <div class="mg-prompt">
           <template v-if="activeFood">
             <div style="font-size: 12px; color: #b9c0c8; letter-spacing: .08em">第 {{ S.activeIdx + 1 }} 位客人想吃</div>
             <div class="step">{{ activeFood.name }}</div>
-            <div style="font-size: 12px; color: #b9c0c8">按数字键 <b class="mono" style="color: var(--lime)">{{ activeCustomer + 1 }}</b> 或点下方按钮</div>
+            <div style="font-size: 12px; color: #b9c0c8"><template v-if="store.touchUi">点下方「{{ activeFood.name }}」按钮端上</template><template v-else>按数字键 <b class="mono" style="color: var(--lime)">{{ activeCustomer + 1 }}</b> 或点下方按钮</template></div>
           </template>
           <template v-else>
             <div class="step" style="font-size: 28px; color: #cfd5dc">等客人上门…</div>
