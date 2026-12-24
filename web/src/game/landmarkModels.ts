@@ -354,10 +354,12 @@ export async function loadLandmarkModel(
   id: string,
   loader: GLTFLoader,
   baseUrl: string = import.meta.env.BASE_URL,
+  version?: string,
 ): Promise<THREE.Group | null> {
   const file = LANDMARK_MODEL_FILES[id];
   if (!file) return null;
-  const res = await fetch(`${baseUrl}${file}`, { cache: 'force-cache' });
+  const url = version ? `${baseUrl}${file}?v=${encodeURIComponent(version)}` : `${baseUrl}${file}`;
+  const res = await fetch(url, { cache: 'force-cache' });
   if (!res.ok) return null;
   const buffer = await res.arrayBuffer();
   const gltf = await loader.parseAsync(buffer, '');

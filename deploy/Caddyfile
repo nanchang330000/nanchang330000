@@ -16,7 +16,7 @@
 	@revalidate path /world/manifest.json /world/content.json
 	header @revalidate Cache-Control "no-cache"
 
-	@immutable path /assets/* /admin/assets/* /world/tiles/* /world/landuse.json
+	@immutable path /assets/* /admin/assets/* /world/tiles/* /world/landuse.json /models/*
 	header @immutable Cache-Control "public, max-age=31536000, immutable"
 
 	handle /admin {

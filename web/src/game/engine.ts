@@ -184,6 +184,7 @@ export class Engine {
   private envTex: THREE.Texture | null = null;
   private postFx: PostFxPipeline | null = null;
   private postFxLoading = false;
+  private postFxSizedForBloom = false;
   private timeOfDay: TimeOfDay = 'day';
   private shadowAnchor: [number, number] = [Number.NaN, Number.NaN];
   private elapsed = 0;
@@ -297,6 +298,8 @@ export class Engine {
     this.content = content;
     for (const t of manifest.tiles) this.tileMetaMap.set(t.id, t);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // Avoid synchronous getProgramInfoLog stalls in production; keep diagnostics in dev.
+    if (import.meta.env.PROD) this.renderer.debug.checkShaderErrors = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -322,6 +325,7 @@ export class Engine {
     this.prewarm();
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
     void this.loadLanduse();
+    if (this.qualityTier !== 'low' && !this.shouldUseBloom()) void this.ensurePostFx();
   }
 
   private loop = (t: number): void => {
@@ -350,7 +354,7 @@ export class Engine {
 
   private async attachLandmarkModel(id: string, lm: Landmark): Promise<void> {
     try {
-      const model = await loadLandmarkModel(id, this.getGltfLoader());
+      const model = await loadLandmarkModel(id, this.getGltfLoader(), import.meta.env.BASE_URL, this.manifest.world_version);
       if (!model || this.disposed) return;
       model.name = id;
       model.userData.isGlb = true;
@@ -490,6 +494,7 @@ export class Engine {
     this.markerMeshes = [];
     this.postFx?.dispose();
     this.postFx = null;
+    this.postFxSizedForBloom = false;
     this.envTex?.dispose();
     this.envTex = null;
     this.scene.environment = null;
@@ -634,9 +639,11 @@ export class Engine {
       });
     }
     this.syncShadowMode();
-    this.postFx?.resize(w, h, this.renderer.getPixelRatio());
-    if (this.shouldUseBloom()) void this.ensurePostFx();
-    this.postFx?.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
+    if (this.shouldUseBloom()) {
+      this.activatePostFxForBloom(ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength);
+    } else {
+      this.postFx?.setBloom(0);
+    }
     const lightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
     const allowLights = this.qualityTier !== 'low';
     for (const item of this.landmarkLights) {
@@ -681,12 +688,43 @@ export class Engine {
     void import('./postFx').then(({ createPostFx }) => {
       if (this.disposed) return;
       this.postFx = createPostFx(this.renderer, this.scene, this.camera);
-      this.postFx.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
+      if (this.shouldUseBloom()) {
+        this.postFxSizedForBloom = true;
+        this.postFx.setBloom(ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength);
+      } else {
+        this.postFxSizedForBloom = false;
+        this.postFx.setBloom(0);
+        this.warmPostFxShaders();
+      }
     }).catch(() => {
       // fall back to direct rendering if postprocessing fails to load
     }).finally(() => {
       this.postFxLoading = false;
     });
+  }
+
+  private activatePostFxForBloom(strength: number): void {
+    this.ensurePostFx();
+    if (!this.postFx) return;
+    if (!this.postFxSizedForBloom) {
+      const w = this.canvas.clientWidth || window.innerWidth;
+      const h = this.canvas.clientHeight || window.innerHeight;
+      this.postFx.resize(w, h, this.renderer.getPixelRatio());
+      this.postFxSizedForBloom = true;
+    }
+    this.postFx.setBloom(strength);
+  }
+
+  /** Compile bloom shaders once at 8x8 behind the boot splash so the first dusk/night switch is instant. */
+  private warmPostFxShaders(): void {
+    if (!this.postFx || this.booted || this.shouldUseBloom()) return;
+    try {
+      this.postFx.resize(8, 8, 1);
+      this.postFx.setBloom(0.25);
+      this.postFx.render();
+    } finally {
+      this.postFx.setBloom(0);
+    }
   }
 
   private bakeEnvironment(): void {
@@ -806,8 +844,7 @@ export class Engine {
     }
     this.applyLandmarkAtmosphere();
     if (this.shouldUseBloom()) {
-      this.ensurePostFx();
-      this.postFx?.setBloom(p.bloomStrength);
+      this.activatePostFxForBloom(p.bloomStrength);
     } else {
       this.postFx?.setBloom(0);
     }
@@ -1383,6 +1420,48 @@ export class Engine {
     return this.landuseDoc;
   }
 
+  private computeLanduseSync(doc: LanduseDoc, existingTrees: TreeSpot[]): { infill: InfillBuilding[]; spots: TreeSpot[] } {
+    const infill = generateInfillBuildings(this.manifest, doc, this.content);
+    const spots = scatterLanduseTrees(this.manifest, doc, existingTrees, 5200, infill);
+    return { infill, spots };
+  }
+
+  /**
+   * Infill placement and landuse tree scatter are pure CPU work (~270 ms); run
+   * them in a worker so boot and the first playable frame stay responsive.
+   */
+  private async computeLanduse(doc: LanduseDoc, existingTrees: TreeSpot[]): Promise<{ infill: InfillBuilding[]; spots: TreeSpot[] }> {
+    if (typeof Worker === 'undefined') return this.computeLanduseSync(doc, existingTrees);
+    try {
+      return await new Promise<{ infill: InfillBuilding[]; spots: TreeSpot[] }>((resolve, reject) => {
+        const worker = new Worker(new URL('./landuseWorker.ts', import.meta.url), { type: 'module' });
+        const finish = (err: Error | null, value?: { infill: InfillBuilding[]; spots: TreeSpot[] }): void => {
+          worker.terminate();
+          if (err) reject(err);
+          else resolve(value as { infill: InfillBuilding[]; spots: TreeSpot[] });
+        };
+        worker.onmessage = (ev: MessageEvent<{ ok: boolean; infill?: InfillBuilding[]; spots?: TreeSpot[]; error?: string }>) => {
+          const data = ev.data;
+          if (data?.ok && Array.isArray(data.infill) && Array.isArray(data.spots)) {
+            finish(null, { infill: data.infill, spots: data.spots });
+          } else {
+            finish(new Error(data?.error || 'landuse worker failed'));
+          }
+        };
+        worker.onerror = (ev) => finish(new Error(ev.message || 'landuse worker error'));
+        worker.postMessage({
+          manifest: this.manifest,
+          content: this.content,
+          doc,
+          existingTrees,
+          maxTrees: 5200,
+        });
+      });
+    } catch {
+      return this.computeLanduseSync(doc, existingTrees);
+    }
+  }
+
   private async loadLanduse(): Promise<void> {
     try {
       const doc = await this.fetchLanduse();
@@ -1395,9 +1474,11 @@ export class Engine {
         this.groundMat.needsUpdate = true;
         oldMap?.dispose();
       }
+      const existingTrees = [...this.treeMap.values()].flat();
+      const { infill, spots } = await this.computeLanduse(doc, existingTrees);
+      if (this.disposed) return;
       // Fill sparse residential/commercial/campus/industrial blocks with low-rise courtyard context buildings.
-      const infill = generateInfillBuildings(this.manifest, doc, this.content);
-      if (infill.length > 0 && !this.disposed && this.facadeGeo && this.facadeMat) {
+      if (infill.length > 0 && this.facadeGeo && this.facadeMat) {
         const visual = buildInfillMeshes(infill, this.facadeGeo, this.facadeMat);
         this.scene.add(visual.group);
         this.infillVisual = visual;
@@ -1412,8 +1493,6 @@ export class Engine {
       }
       // Populate real OSM mapped trees plus deterministic park/woodland groves in 3 instanced draw calls.
       if (this.treeGeos.length > 0) {
-        const existing = [...this.treeMap.values()].flat();
-        const spots = scatterLanduseTrees(this.manifest, doc, existing, 5200, infill);
         this.landuseTreeIndex = buildColliderIndex(spots.map(treeCollider), 32);
         if (spots.length > 0 && !this.disposed) {
           const variantCount = this.treeGeos.length;

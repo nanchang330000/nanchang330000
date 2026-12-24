@@ -540,7 +540,12 @@ func (h *Hub) broadcastPeers() {
 					}
 				}
 			}
-			sort.Slice(list, func(i, j int) bool { return list[i].dist < list[j].dist })
+			sort.Slice(list, func(i, j int) bool {
+				if list[i].dist != list[j].dist {
+					return list[i].dist < list[j].dist
+				}
+				return list[i].peer.ID < list[j].peer.ID
+			})
 			if len(list) > presenceMaxPeers {
 				list = list[:presenceMaxPeers]
 			}

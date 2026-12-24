@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -84,6 +85,57 @@ describe('city walkers', () => {
       expect(circleOverlaps(px, pz, 0.65, colliders)).toBe(false);
     }
     expect(Math.hypot(px - target.x, pz - target.z)).toBeGreaterThan(0.9);
+    walkers.dispose();
+  });
+
+  it('merges static walker meshes while keeping four animated limb pivots per walker', () => {
+    const walkers = buildCityWalkers();
+    const roots: THREE.Object3D[] = [];
+    walkers.group.traverse((o) => {
+      if (o.name.startsWith('walker_')) roots.push(o);
+    });
+    expect(roots.length).toBe(7);
+
+    const pivots: THREE.Group[] = [];
+    let totalMeshes = 0;
+    for (const root of roots) {
+      let walkerMeshes = 0;
+      root.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) walkerMeshes++;
+      });
+      // 1 shadow + merged static body + 1 merged mesh per limb pivot
+      expect(walkerMeshes).toBeLessThanOrEqual(8);
+      totalMeshes += walkerMeshes;
+
+      // Shadow stays directly on the root and is not flattened into the body.
+      const shadow = root.children.find((c) => (c as THREE.Mesh).isMesh) as THREE.Mesh | undefined;
+      expect(shadow).toBeTruthy();
+      expect(shadow!.rotation.x).toBeCloseTo(-Math.PI / 2, 6);
+      expect(shadow!.position.y).toBeCloseTo(0.03, 6);
+      expect((shadow!.material as THREE.MeshBasicMaterial).opacity).toBeCloseTo(0.22, 6);
+
+      const body = root.children.find((c) => c !== shadow) as THREE.Group;
+      const walkerPivots = body.children.filter((c) => c.userData.dynamic === true);
+      expect(walkerPivots.length).toBe(4);
+      for (const pivot of walkerPivots) {
+        let childMeshes = 0;
+        pivot.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) childMeshes++;
+        });
+        expect(childMeshes).toBeGreaterThanOrEqual(1);
+        pivots.push(pivot as THREE.Group);
+      }
+    }
+    // 7 walkers x (1 shadow + 1 body + 4 pivots) = 42 (was 119 individual meshes)
+    expect(totalMeshes).toBeLessThanOrEqual(56);
+    expect(totalMeshes).toBeLessThan(119);
+
+    const before = pivots.map((p) => p.rotation.x);
+    let t = 0;
+    for (let i = 0; i < 30; i++) { t += 1 / 60; walkers.update(t); }
+    const after = pivots.map((p) => p.rotation.x);
+    const changed = after.filter((angle, i) => Math.abs(angle - before[i]) > 1e-3).length;
+    expect(changed).toBe(pivots.length);
     walkers.dispose();
   });
 

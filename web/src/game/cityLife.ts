@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CircleCollider } from './worldMath';
+import { batchStaticLandmarkMeshes } from './landmarkModels';
 
 export type WalkerLook = 'uncle' | 'student' | 'auntie' | 'tourist' | 'hanfu' | 'jogger' | 'backpacker';
 
@@ -123,7 +124,12 @@ export function buildCityWalkers(): CityWalkers {
   const matCache = new Map<number, THREE.MeshLambertMaterial>();
   const mat = (color: number): THREE.MeshLambertMaterial => {
     let m = matCache.get(color);
-    if (!m) { m = new THREE.MeshLambertMaterial({ color }); matCache.set(color, m); materials.push(m); }
+    if (!m) {
+      m = new THREE.MeshLambertMaterial({ color });
+      m.userData.shared = true;
+      matCache.set(color, m);
+      materials.push(m);
+    }
     return m;
   };
   const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0a0d10, transparent: true, opacity: 0.22, depthWrite: false });
@@ -212,6 +218,8 @@ export function buildCityWalkers(): CityWalkers {
     // legs
     const legPivot = (side: -1 | 1): THREE.Group => {
       const p = new THREE.Group();
+      p.name = side < 0 ? 'legL' : 'legR';
+      p.userData.dynamic = true;
       p.position.set(side * 0.125, 0.78, 0);
       body.add(p);
       if (!look.robe) addMesh(gCap(0.08, 0.5, 4, 9), look.pants, 0, -0.34, 0, p);
@@ -225,6 +233,8 @@ export function buildCityWalkers(): CityWalkers {
     // arms
     const armPivot = (side: -1 | 1): THREE.Group => {
       const p = new THREE.Group();
+      p.name = side < 0 ? 'armL' : 'armR';
+      p.userData.dynamic = true;
       p.position.set(side * 0.31, 1.35, 0);
       body.add(p);
       const sleeveColor = look.sleeve ?? look.jacket;
@@ -234,6 +244,12 @@ export function buildCityWalkers(): CityWalkers {
     };
     const armL = armPivot(-1);
     const armR = armPivot(1);
+
+    // Merge the static torso/head/accessory meshes on the body while leaving
+    // the dynamic limb pivots (and the root shadow) intact, then merge the
+    // static meshes inside each animated pivot.
+    batchStaticLandmarkMeshes(body);
+    for (const pivot of [legL, legR, armL, armR]) batchStaticLandmarkMeshes(pivot);
 
     root.scale.setScalar(look.scale);
     group.add(root);
