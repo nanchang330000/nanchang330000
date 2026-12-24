@@ -21,6 +21,7 @@ import {
   applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
 } from './atmosphere';
 import type { PostFxPipeline } from './postFx';
+import { AUTO_COOLDOWN_MS, AUTO_DOWNGRADE_FPS, AUTO_FALLBACK_FPS, AUTO_UPGRADE_FPS, AUTO_WARMUP_MS, nextAutoTier, qualityProfile, type QualityMode, type QualityTier } from './quality';
 import {
   buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry,
   makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps, streetPropCollider,
@@ -193,8 +194,11 @@ export class Engine {
   private elapsed = 0;
   private waypoint: { x: number; z: number; label: string } | null = null;
   private beacon: THREE.Group | null = null;
-  private qualityMode: 'auto' | 'low' | 'medium' | 'high' = 'auto';
-  private qualityTier: 'low' | 'medium' | 'high' = 'medium';
+  private qualityMode: QualityMode = 'auto';
+  private qualityTier: QualityTier = 'medium';
+  private startedAt = 0;
+  private lastTierChangeAt = 0;
+  private highUpgradeBlockedUntil = 0;
   private treesVisible = true;
   private landuseTrees: THREE.InstancedMesh[] = [];
   private infillVisual: { group: THREE.Group; dispose(): void } | null = null;
@@ -310,7 +314,7 @@ export class Engine {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     // Avoid synchronous getProgramInfoLog stalls in production; keep diagnostics in dev.
     if (import.meta.env.PROD) this.renderer.debug.checkShaderErrors = false;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(qualityProfile('medium', window.devicePixelRatio || 1).pixelRatio);
     this.renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = ATMOSPHERE_PRESETS.day.exposure;
@@ -328,6 +332,7 @@ export class Engine {
     this.buildStaticWorld();
     this.initPlayer();
     this.bindInput();
+    this.startedAt = performance.now();
     this.setQuality(this.store.saveState?.settings.quality ?? 'auto');
     this.setTimeOfDay(normalizeTimeOfDay(this.store.saveState?.settings.timeOfDay ?? this.timeOfDay));
     this.lastT = performance.now();
@@ -614,22 +619,23 @@ export class Engine {
   // ---------- quality tiers & presence control ----------
 
   setQuality(mode: string): void {
-    const m = mode === 'low' || mode === 'medium' || mode === 'high' ? mode : 'auto';
+    const m: QualityMode = mode === 'low' || mode === 'medium' || mode === 'high' ? mode : 'auto';
     this.qualityMode = m;
-    if (m !== 'auto') this.qualityTier = m;
+    this.qualityTier = m === 'auto' ? 'medium' : m;
     this.lowFpsWindows = 0;
     this.highFpsWindows = 0;
+    this.lastTierChangeAt = performance.now();
+    this.highUpgradeBlockedUntil = 0;
     this.applyQualityTier();
   }
 
   private applyQualityTier(): void {
-    const baseDpr = window.devicePixelRatio || 1;
-    const cap = this.qualityTier === 'low' ? 0.72 : this.qualityTier === 'medium' ? 1.0 : 1.5;
-    this.renderer.setPixelRatio(Math.min(baseDpr, cap));
+    const profile = qualityProfile(this.qualityTier, window.devicePixelRatio || 1);
+    this.renderer.setPixelRatio(profile.pixelRatio);
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
-    this.treesVisible = this.qualityTier !== 'low';
+    this.treesVisible = profile.treesVisible;
     for (const m of this.landuseTrees) m.visible = this.treesVisible;
     for (const tile of this.tiles.values()) {
       tile.trees?.forEach((m) => { m.visible = this.treesVisible; });
@@ -637,7 +643,7 @@ export class Engine {
     }
     const fog = this.scene.fog as THREE.Fog | null;
     if (fog) {
-      fog.far = this.qualityTier === 'low' ? 2200 : this.qualityTier === 'medium' ? 3000 : 3800;
+      fog.far = profile.fogFar;
       fog.near = fog.far * ATMOSPHERE_PRESETS[this.timeOfDay].fogNearRatio;
       const p = ATMOSPHERE_PRESETS[this.timeOfDay];
       this.waterLook?.applyAtmosphere({
@@ -651,10 +657,10 @@ export class Engine {
     } else {
       this.postFx?.setBloom(0);
     }
-    const lightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
-    const allowLights = this.qualityTier !== 'low';
+    const nightMul = this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
+    const lightMul = nightMul * (this.qualityTier === 'low' ? 0.72 : 1);
     for (const item of this.landmarkLights) {
-      item.light.visible = allowLights;
+      item.light.visible = nightMul > 0.01;
       item.light.intensity = item.baseIntensity * lightMul;
     }
     this.syncVehicleNightRig();
@@ -713,12 +719,10 @@ export class Engine {
   private activatePostFxForBloom(strength: number): void {
     this.ensurePostFx();
     if (!this.postFx) return;
-    if (!this.postFxSizedForBloom) {
-      const w = this.canvas.clientWidth || window.innerWidth;
-      const h = this.canvas.clientHeight || window.innerHeight;
-      this.postFx.resize(w, h, this.renderer.getPixelRatio());
-      this.postFxSizedForBloom = true;
-    }
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    this.postFx.resize(w, h, this.renderer.getPixelRatio());
+    this.postFxSizedForBloom = true;
     this.postFx.setBloom(strength);
   }
 
@@ -832,11 +836,11 @@ export class Engine {
       else if (this.timeOfDay === 'dusk') bm.mat.color.setHex(bm.day).lerp(new THREE.Color(bm.night), 0.35);
       else bm.mat.color.setHex(bm.night);
     }
-    const uplightMul = this.qualityTier === 'low' || this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
-    const allowLights = this.qualityTier !== 'low';
+    const uplightMul = this.timeOfDay === 'day' ? 0 : this.timeOfDay === 'dusk' ? 0.55 : 1;
+    const uplightTrim = this.qualityTier === 'low' ? 0.72 : 1;
     for (const item of this.landmarkLights) {
-      item.light.visible = allowLights;
-      item.light.intensity = item.baseIntensity * uplightMul;
+      item.light.visible = uplightMul > 0.01;
+      item.light.intensity = item.baseIntensity * uplightMul * uplightTrim;
     }
     this.cityTraffic?.setNight(this.timeOfDay !== 'day');
     this.syncVehicleNightRig();
@@ -870,31 +874,39 @@ export class Engine {
 
   private adaptQuality(dt: number): void {
     if (this.qualityMode !== 'auto') return;
+    const now = performance.now();
+    // Ignore shader-compile and tile-streaming hitches right after boot or a tier switch.
+    if (now - this.startedAt < AUTO_WARMUP_MS || now - this.lastTierChangeAt < AUTO_COOLDOWN_MS) {
+      this.fpsAcc = 0;
+      this.fpsFrames = 0;
+      return;
+    }
     this.fpsAcc += dt;
     this.fpsFrames += 1;
     if (this.fpsAcc < 2) return;
     const fps = this.fpsFrames / this.fpsAcc;
     this.fpsAcc = 0;
     this.fpsFrames = 0;
-    if (fps < 44) {
+    const downCut = this.qualityTier === 'high' ? AUTO_DOWNGRADE_FPS : AUTO_FALLBACK_FPS;
+    const canUpgradeHigh = this.qualityTier !== 'medium' || now >= this.highUpgradeBlockedUntil;
+    if (fps < downCut) {
       this.highFpsWindows = 0;
       this.lowFpsWindows += 1;
-    } else if (fps > 57) {
+    } else if (fps > AUTO_UPGRADE_FPS && canUpgradeHigh) {
       this.lowFpsWindows = 0;
       this.highFpsWindows += 1;
     } else {
       this.lowFpsWindows = 0;
       this.highFpsWindows = 0;
     }
-    if (this.lowFpsWindows >= 2 && this.qualityTier !== 'low') {
-      this.qualityTier = this.qualityTier === 'high' ? 'medium' : 'low';
-      this.lowFpsWindows = 0;
-      this.applyQualityTier();
-    } else if (this.highFpsWindows >= 4 && this.qualityTier !== 'high') {
-      this.qualityTier = this.qualityTier === 'low' ? 'medium' : 'high';
-      this.highFpsWindows = 0;
-      this.applyQualityTier();
-    }
+    const next = nextAutoTier(this.qualityTier, this.lowFpsWindows, this.highFpsWindows);
+    if (!next) return;
+    if (this.qualityTier === 'high' && next === 'medium') this.highUpgradeBlockedUntil = now + 120000;
+    this.qualityTier = next;
+    this.lowFpsWindows = 0;
+    this.highFpsWindows = 0;
+    this.lastTierChangeAt = now;
+    this.applyQualityTier();
   }
 
   setPresenceSuspended(flag: boolean): void {
@@ -1685,9 +1697,9 @@ export class Engine {
     const effective = this.riding ? this.vehicleLightsOn : this.timeOfDay !== 'day';
     this.vehicleNightRig.visible = effective;
     if (this.vehicleHeadlight) {
-      const mul = this.qualityTier === 'low' || !effective ? 0 : this.timeOfDay === 'night' ? 1 : this.timeOfDay === 'dusk' ? 0.5 : 0.55;
+      const mul = !effective ? 0 : (this.timeOfDay === 'night' ? 1 : this.timeOfDay === 'dusk' ? 0.5 : 0.55) * (this.qualityTier === 'low' ? 0.72 : 1);
       this.vehicleHeadlight.intensity = 22 * mul;
-      this.vehicleHeadlight.visible = this.qualityTier !== 'low' && effective;
+      this.vehicleHeadlight.visible = effective;
     }
     this.cb.onVehicleState?.(this.getVehicleState());
   }
@@ -1888,7 +1900,7 @@ export class Engine {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
-    this.postFx?.resize(w, h, this.renderer.getPixelRatio());
+    if (this.postFx && this.shouldUseBloom()) this.postFx.resize(w, h, this.renderer.getPixelRatio());
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   };
@@ -2191,8 +2203,8 @@ export class Engine {
     const size = this.manifest.tile_size_m;
     const pc = Math.floor(this.pos.x / size);
     const pr = Math.floor(this.pos.z / size);
-    const loadR = this.qualityTier === 'low' ? 1 : 2;
-    const keepR = this.qualityTier === 'low' ? 2 : 3;
+    const loadR = 2;
+    const keepR = 3;
     // Queue missing tiles nearest-first and cap concurrent fetches to keep frame pacing smooth.
     const want: { c: number; r: number; d: number }[] = [];
     for (let dc = -loadR; dc <= loadR; dc++) {
