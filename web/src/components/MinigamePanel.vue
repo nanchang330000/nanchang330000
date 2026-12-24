@@ -35,6 +35,42 @@ const timePct = computed(() => Math.max(0, Math.min(100, (remaining.value / (cfg
 const soupPhase = computed(() => S.elapsedMs >= (cfg.value.duration_s - 10) * 1000);
 const activeName = computed(() => (S.activeStep >= 0 ? steps.value[S.activeStep] : (soupPhase.value ? '瓦罐汤' : '准备中…')));
 
+interface TouchStepPad {
+  key: string;       // underlying F/G/H key code passed to pressStep('Key' + key)
+  labels: string[];  // unique culinary step names bound to this key from cfg.steps & cfg.keys
+  active: boolean;   // true when S.activeStep maps to this key
+  state: 'pending' | 'hit' | 'partial' | 'miss'; // latest feedback state for this key
+}
+
+const touchPads = computed<TouchStepPad[]>(() => {
+  const seen = new Map<string, { labels: string[]; indices: number[] }>();
+  keys.value.forEach((rawKey, i) => {
+    const key = rawKey || 'F';
+    let entry = seen.get(key);
+    if (!entry) {
+      entry = { labels: [], indices: [] };
+      seen.set(key, entry);
+    }
+    const label = steps.value[i];
+    if (label && !entry.labels.includes(label)) entry.labels.push(label);
+    entry.indices.push(i);
+  });
+  const activeKey = S.activeStep >= 0 ? (keys.value[S.activeStep] ?? '') : '';
+  return Array.from(seen.entries()).map(([key, entry]) => {
+    let state: TouchStepPad['state'] = 'pending';
+    for (const idx of entry.indices) {
+      const st = S.steps[idx]?.state;
+      if (st && st !== 'pending') state = st;
+    }
+    return {
+      key,
+      labels: entry.labels,
+      active: activeKey !== '' && activeKey === key,
+      state,
+    };
+  });
+});
+
 function resetRound(): void {
   S.elapsedMs = 0;
   S.steps = steps.value.map(() => ({ state: 'pending' as const }));
@@ -170,7 +206,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
-        <p v-if="store.touchUi"><b>玩法：</b>前 20 秒拌粉，依次点按提示亮起的 <span class="keycap">F</span> / <span class="keycap">G</span> / <span class="keycap">H</span> 按钮（1.5 秒内命中得 12 分，点错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时点「起罐」，命中 40 分。</p>
+        <p v-if="store.touchUi"><b>玩法：</b>前 20 秒拌粉，看提示点按亮起的工序按钮（1.5 秒内命中得 12 分，点错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时点下方大大的「起罐」按钮，命中 40 分。</p>
         <p v-else><b>玩法：</b>前 20 秒拌粉，依次按提示按下 <span class="keycap">F</span> <span class="keycap">G</span> <span class="keycap">H</span>（1.5 秒内命中得 12 分，按错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时按 <span class="keycap">Space</span> 起罐，命中 40 分。</p>
         <div class="row between" style="margin-top: 14px">
           <span class="hint">最高分：{{ store.bestScore || 0 }}</span>
@@ -181,14 +217,30 @@ onBeforeUnmount(() => {
       <div v-else-if="phase === 'playing' || phase === 'submitting'" class="minigame-stage">
         <div class="mg-timer"><i :style="{ width: timePct + '%' }" /></div>
         <div class="row between" style="font-size: 12px; color: #9aa3ae">
-          <span>{{ soupPhase ? '瓦罐汤 · 看火候起罐' : (store.touchUi ? '拌粉 · 跟着提示点按钮' : '拌粉 · 跟着提示按键') }}</span>
+          <span>{{ soupPhase ? '瓦罐汤 · 看火候起罐' : (store.touchUi ? '拌粉 · 跟着提示点工序' : '拌粉 · 跟着提示按键') }}</span>
           <span class="mono">{{ (remaining / 1000).toFixed(1) }}s</span>
         </div>
         <div class="mg-prompt">
           <div class="step">{{ activeName }}</div>
-          <div style="font-size: 12px; color: #b9c0c8">{{ S.activeStep >= 0 ? (store.touchUi ? '点按 ' : '按下 ') + (keys[S.activeStep] || 'F') : (soupPhase ? (store.touchUi ? '指针进绿区时点「起罐」' : '指针进绿区时按 Space') : '等下一步…') }}</div>
+          <div style="font-size: 12px; color: #b9c0c8">{{ S.activeStep >= 0 ? (store.touchUi ? '点亮起的操作按钮' : '按下 ' + (keys[S.activeStep] || 'F')) : (soupPhase ? (store.touchUi ? '指针进绿区时点「起罐」' : '指针进绿区时按 Space') : '等下一步…') }}</div>
         </div>
-        <div class="mg-keys">
+        <div v-if="store.touchUi" class="mg-touch-pads">
+          <button
+            v-for="pad in touchPads"
+            :key="pad.key"
+            class="mg-touch-pad"
+            :class="{
+              active: pad.active,
+              right: !pad.active && pad.state === 'hit',
+              wrong: !pad.active && (pad.state === 'partial' || pad.state === 'miss'),
+            }"
+            @click="pressStep('Key' + pad.key)"
+          >
+            <span v-if="pad.active" class="mg-pad-badge">点按</span>
+            <span class="mg-pad-label">{{ pad.labels.join(' / ') }}</span>
+          </button>
+        </div>
+        <div v-else class="mg-keys">
           <button v-for="(k, i) in keys" :key="i" class="mg-key"
                   :class="{ right: S.steps[i]?.state === 'hit', wrong: S.steps[i]?.state === 'partial' || S.steps[i]?.state === 'miss' }"
                   @click="pressStep('Key' + k)">{{ k }}</button>
@@ -198,9 +250,22 @@ onBeforeUnmount(() => {
         </div>
         <template v-if="soupPhase">
           <div class="mg-soup"><i :style="{ left: S.soupPos + '%' }" /></div>
-          <div class="row between">
+          <template v-if="store.touchUi">
+            <div class="mg-soup-status">
+              瓦罐汤火候：{{ S.soupState === 'pending' ? '等待起罐' : S.soupState === 'hit' ? '火候正好 +40' : S.soupState === 'partial' ? '差一点 +20' : '过火 0' }}
+            </div>
+            <button
+              class="btn gold mg-soup-btn"
+              :class="{ done: S.soupState !== 'pending' }"
+              :disabled="S.soupState !== 'pending'"
+              @click="pressSoup"
+            >
+              {{ S.soupState === 'pending' ? '起罐' : (S.soupState === 'hit' ? '火候正好！+40' : S.soupState === 'partial' ? '差一点！+20' : '过火了 0') }}
+            </button>
+          </template>
+          <div v-else class="row between">
             <span style="font-size: 12px; color: #b9c0c8">瓦罐汤火候：{{ S.soupState === 'pending' ? '等待起罐' : S.soupState === 'hit' ? '火候正好 +40' : S.soupState === 'partial' ? '差一点 +20' : '过火 0' }}</span>
-            <button class="btn gold sm" @click="pressSoup">{{ store.touchUi ? '起罐' : 'Space 起罐' }}</button>
+            <button class="btn gold sm" @click="pressSoup">Space 起罐</button>
           </div>
         </template>
       </div>
@@ -229,3 +294,105 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.mg-touch-pads {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+.mg-touch-pad {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 60px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, .18);
+  background: rgba(255, 255, 255, .07);
+  color: var(--paper);
+  font-weight: 800;
+  font-size: 13.5px;
+  line-height: 1.25;
+  text-align: center;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.mg-touch-pad:active {
+  transform: scale(0.95);
+}
+.mg-pad-label {
+  word-break: keep-all;
+}
+.mg-pad-badge {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--ink);
+  font: 800 10px/1.1 var(--mono);
+  letter-spacing: .04em;
+  box-shadow: 0 2px 8px rgba(242, 193, 78, .45);
+  white-space: nowrap;
+}
+.mg-touch-pad.active {
+  border-color: var(--lime);
+  background: linear-gradient(180deg, rgba(242, 193, 78, .3), rgba(242, 193, 78, .14));
+  color: #fff6dc;
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, .38), 0 8px 20px rgba(242, 193, 78, .22);
+  animation: mg-pad-pulse 0.72s ease-in-out infinite alternate;
+}
+.mg-touch-pad.right {
+  border-color: var(--jade);
+  background: rgba(15, 122, 106, .34);
+  color: #c8f3e9;
+}
+.mg-touch-pad.wrong {
+  border-color: var(--coral);
+  background: rgba(200, 64, 46, .3);
+  color: #ffd3cb;
+}
+.mg-soup-status {
+  margin-bottom: 8px;
+  font-size: 12.5px;
+  color: #cfd5dc;
+  text-align: center;
+}
+.mg-soup-btn {
+  width: 100%;
+  min-height: 52px;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: .06em;
+  border-radius: 14px;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+.mg-soup-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+.mg-soup-btn.done {
+  opacity: .72;
+}
+@keyframes mg-pad-pulse {
+  from {
+    box-shadow: 0 0 0 2px rgba(242, 193, 78, .32), 0 6px 14px rgba(242, 193, 78, .18);
+  }
+  to {
+    box-shadow: 0 0 0 5px rgba(242, 193, 78, .58), 0 10px 26px rgba(242, 193, 78, .34);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mg-touch-pad.active {
+    animation: none;
+  }
+}
+</style>

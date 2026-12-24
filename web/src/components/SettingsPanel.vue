@@ -58,11 +58,11 @@ const touchKeys = [
       <div class="panel-head">
         <div>
           <h2>暂停与设置</h2>
-          <div class="sub">网上南昌 · NANCHANG ONLINE · {{ store.touchUi ? '点右上角 × 关闭' : '按 Esc 关闭' }}</div>
+          <div class="sub">网上南昌 · NANCHANG ONLINE{{ store.touchUi ? '' : ' · 按 Esc 关闭' }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
       </div>
-      <div class="row wrap" style="margin-bottom: 12px">
+      <div class="row wrap settings-jumps" style="margin-bottom: 12px">
         <button class="btn ghost sm" @click="emit('open-panel', 'shop')">车库与公寓</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'quests')">任务</button>
         <button class="btn ghost sm" @click="emit('open-panel', 'journal')">洪城手记</button>
@@ -100,16 +100,18 @@ const touchKeys = [
       </div>
       <p class="hint" style="margin-top: 8px">音乐为程序化江南五声音阶古筝感旋律，环境声为江风、鸟鸣与远处车流；首次点击或{{ store.touchUi ? '触摸' : '按键' }}后开始播放。</p>
       <h3>语音试听（{{ store.content?.voices.length ?? 0 }} 条）</h3>
-      <div class="row wrap">
-        <select v-model="previewId" class="voice-select">
-          <option v-for="v in store.content?.voices ?? []" :key="v.id" :value="v.id">{{ v.subtitle }}</option>
-        </select>
-        <button class="btn ghost sm" @click="previewVoice">播放</button>
-        <span class="hint">{{ previewStatus }}</span>
+      <div class="voice-preview">
+        <div class="voice-preview-controls">
+          <select v-model="previewId" class="voice-select">
+            <option v-for="v in store.content?.voices ?? []" :key="v.id" :value="v.id">{{ v.subtitle }}</option>
+          </select>
+          <button class="btn ghost sm" @click="previewVoice">播放</button>
+        </div>
+        <span v-if="previewStatus" class="hint">{{ previewStatus }}</span>
       </div>
       <template v-if="store.touchUi">
         <h3>触屏操作</h3>
-        <div class="keys-grid">
+        <div class="keys-grid settings-keys-touch">
           <div v-for="k in touchKeys" :key="k[0]" class="key-item">
             <span class="mono">{{ k[0] }}</span><span>{{ k[1] }}</span>
           </div>
@@ -124,7 +126,17 @@ const touchKeys = [
         </div>
       </template>
       <h3>关于</h3>
-      <p class="hint">{{ store.content?.attribution.osm }}<br />{{ store.content?.attribution.disclaimer }}<br />世界版本 {{ store.manifest?.world_version }} · 内容版本 {{ store.content?.content_version }} · 构建 {{ store.meta?.app_build }}</p>
+      <p class="hint">
+        {{ store.content?.attribution.osm }}<br />
+        {{ store.content?.attribution.disclaimer }}<br />
+        <span class="about-meta">
+          <span class="about-seg">世界版本 {{ store.manifest?.world_version }}</span>
+          <span class="about-sep" aria-hidden="true">·</span>
+          <span class="about-seg">内容版本 {{ store.content?.content_version }}</span>
+          <span class="about-sep" aria-hidden="true">·</span>
+          <span class="about-seg">构建 {{ store.meta?.app_build }}</span>
+        </span>
+      </p>
       <div class="row between" style="margin-top: 14px">
         <button class="btn ghost sm" @click="emit('close')">继续逛南昌</button>
         <button class="btn" @click="emit('open-panel', 'auth')">{{ store.isLoggedIn ? '切换账号' : '注册 / 登录' }}</button>

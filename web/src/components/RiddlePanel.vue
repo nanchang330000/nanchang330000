@@ -24,6 +24,7 @@ const riddles = computed(() => {
 });
 const total = computed(() => riddles.value.length);
 const best = computed(() => store.bestScoreOf('mg_riddle'));
+const TOUCH_MARKERS = ['A', 'B', 'C', 'D'];
 
 type Phase = 'intro' | 'playing' | 'submitting' | 'result' | 'error';
 const phase = ref<Phase>('intro');
@@ -294,7 +295,7 @@ onBeforeUnmount(() => {
                     }"
                     :disabled="S.locked"
                     @click="choose(i)">
-              <span class="riddle-key mono">{{ i + 1 }}</span>
+              <span class="riddle-key mono">{{ store.touchUi ? (TOUCH_MARKERS[i] ?? String(i + 1)) : i + 1 }}</span>
               <span>{{ opt }}</span>
             </button>
           </div>
@@ -350,8 +351,11 @@ onBeforeUnmount(() => {
 .riddle-night .l2 { animation-delay: -1.1s; }
 .riddle-night .l3 { animation-delay: -2.2s; }
 .riddle-night-title {
-  position: absolute; left: 14px; bottom: 30px; display: flex; flex-direction: column; gap: 2px;
-  color: #fff3da; text-shadow: 0 2px 10px rgba(0, 0, 0, .55); pointer-events: none;
+  position: absolute; left: 0; bottom: 0; right: 0; padding: 24px 16px 14px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: linear-gradient(90deg, rgba(16, 20, 38, .82) 0%, rgba(16, 20, 38, .48) 54%, transparent 86%),
+              linear-gradient(180deg, transparent 0%, rgba(16, 20, 38, .46) 100%);
+  color: #fff3da; text-shadow: 0 2px 10px rgba(0, 0, 0, .65); pointer-events: none;
 }
 .riddle-night-title b { font-family: var(--serif); font-size: 21px; letter-spacing: .08em; }
 .riddle-night-title small { font-size: 11px; color: rgba(255, 236, 205, .78); letter-spacing: .06em; }
@@ -381,11 +385,13 @@ onBeforeUnmount(() => {
 .riddle-options { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .riddle-option {
   display: flex; align-items: center; gap: 9px; text-align: left; cursor: pointer;
-  padding: 10px 12px; border-radius: 13px; border: 1px solid #e2d7c2;
+  min-height: 50px; padding: 10px 12px; border-radius: 13px; border: 1px solid #e2d7c2;
   background: #fffdf8; color: var(--ink); font-size: 14px; font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
   transition: border-color 140ms ease, background 140ms ease, transform 120ms ease;
 }
 .riddle-option:hover:not(:disabled) { border-color: #d9b464; transform: translateY(-1px); }
+.riddle-option:active:not(:disabled) { transform: scale(0.97); border-color: #d9b464; background: #fbf5e6; }
 .riddle-option:disabled { cursor: default; }
 .riddle-key {
   display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px;
@@ -414,6 +420,14 @@ onBeforeUnmount(() => {
 .riddle-review-q { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .riddle-review-row b { flex: none; color: var(--ink); }
 @keyframes riddle-sway { from { transform: rotate(-3.2deg); } to { transform: rotate(3.2deg); } }
+@media (max-width: 520px) {
+  .riddle-night { height: 92px; margin-bottom: 12px; }
+  .riddle-night-title { bottom: 0; padding: 20px 14px 12px; }
+  .riddle-night-title b { font-size: 18px; }
+  .riddle-card { padding: 14px 14px 12px; }
+  .riddle-prompt { font-size: 20px; margin: 8px 0 12px; }
+  .riddle-options { grid-template-columns: 1fr; gap: 8px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .riddle-night .lantern { animation: none; }
 }

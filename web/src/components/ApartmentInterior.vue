@@ -165,12 +165,14 @@ onBeforeUnmount(() => {
           <div v-if="apartment.tagline" class="interior-tagline">{{ apartment.tagline }}</div>
         </div>
         <div class="interior-tip">{{ store.touchUi ? '单指拖动环视 · 点「出门」离开' : '拖动鼠标环视 · Esc 出门' }}</div>
-        <div class="interior-controls" @pointerdown.stop>
-          <button class="ic-btn" @click.stop="cycleLights">灯光 · {{ lightLabel }}</button>
-          <button class="ic-btn" :class="{ active: tvOn }" @click.stop="toggleTv">电视 · {{ tvOn ? '开' : '关' }}</button>
-          <button v-if="hasGramophone" class="ic-btn" :class="{ active: musicOn }" @click.stop="toggleGramophone">留声机 · {{ musicOn ? '播放中' : '已停' }}</button>
+        <div class="interior-bottom-bar">
+          <div class="interior-controls" @pointerdown.stop>
+            <button class="ic-btn" @click.stop="cycleLights">灯光 · {{ lightLabel }}</button>
+            <button class="ic-btn" :class="{ active: tvOn }" @click.stop="toggleTv">电视 · {{ tvOn ? '开' : '关' }}</button>
+            <button v-if="hasGramophone" class="ic-btn" :class="{ active: musicOn }" @click.stop="toggleGramophone">留声机 · {{ musicOn ? '播放中' : '已停' }}</button>
+          </div>
+          <button class="btn gold sm interior-exit" @pointerdown.stop @click.stop="emit('close')">出门</button>
         </div>
-        <button class="btn gold sm interior-exit" @click.stop="emit('close')">出门</button>
       </div>
     </div>
   </div>
@@ -219,18 +221,26 @@ onBeforeUnmount(() => {
   background: rgba(15, 20, 25, .5); border: 1px solid rgba(251, 246, 234, .14);
   backdrop-filter: blur(8px); pointer-events: none;
 }
+.interior-bottom-bar {
+  position: absolute; left: 18px; right: 18px; bottom: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  pointer-events: none;
+}
 .interior-exit {
-  position: absolute; right: 18px; bottom: 16px;
+  flex: none;
+  pointer-events: auto;
   box-shadow: 0 8px 20px rgba(8, 11, 14, .35);
 }
 .interior-controls {
-  position: absolute; left: 18px; bottom: 16px; display: flex; gap: 7px; align-items: center;
+  display: flex; gap: 7px; align-items: center;
+  pointer-events: auto;
 }
 .ic-btn {
   padding: 6px 11px; border-radius: 999px; cursor: pointer;
   font: 600 11.5px/1 var(--mono); letter-spacing: .04em; color: rgba(251, 246, 234, .88);
   background: rgba(15, 20, 25, .55); border: 1px solid rgba(251, 246, 234, .18);
   backdrop-filter: blur(8px); transition: background 150ms ease, border-color 150ms ease;
+  -webkit-tap-highlight-color: transparent;
 }
 .ic-btn:hover { background: rgba(28, 36, 44, .72); border-color: rgba(251, 246, 234, .36); }
 .ic-btn.active { color: #ffe0a3; border-color: rgba(231, 185, 79, .55); }
@@ -240,7 +250,22 @@ onBeforeUnmount(() => {
   .interior-hud { left: 12px; top: 12px; padding: 10px 12px; }
   .interior-hud h2 { font-size: 20px; }
   .interior-tip { display: none; }
-  .interior-exit { right: 12px; bottom: 12px; }
-  .interior-controls { left: 12px; bottom: 56px; }
+  .interior-bottom-bar { left: 10px; right: 10px; bottom: 10px; gap: 8px; }
+  .interior-controls {
+    flex: 1; min-width: 0; gap: 6px;
+    overflow-x: auto; flex-wrap: nowrap;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .interior-controls::-webkit-scrollbar { display: none; }
+  .ic-btn {
+    flex: none; min-height: 40px; padding: 0 12px;
+    display: inline-flex; align-items: center; justify-content: center;
+    white-space: nowrap; font-size: 12px;
+  }
+  .interior-exit {
+    min-height: 40px; padding: 0 16px;
+    display: inline-flex; align-items: center; justify-content: center;
+    white-space: nowrap;
+  }
 }
 </style>

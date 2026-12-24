@@ -229,12 +229,12 @@ onBeforeUnmount(() => {
             <div style="font-size: 12px; color: #b9c0c8">已接待 {{ resolved }}/{{ S.states.length }} · 端对 {{ S.hits }} 单</div>
           </template>
         </div>
-        <div class="mg-food-grid">
+        <div class="mg-food-grid" :class="{ 'is-touch': store.touchUi }">
           <button v-for="(f, i) in foods" :key="f.id" class="mg-food"
                   :class="{ right: lastPick?.idx === i && lastPick.ok, wrong: lastPick?.idx === i && !lastPick.ok }"
                   @click="serve(i)">
-            <span class="mg-food-key mono">{{ i + 1 }}</span>
-            <span>{{ f.name }}</span>
+            <span v-if="!store.touchUi" class="mg-food-key mono">{{ i + 1 }}</span>
+            <span class="mg-food-name">{{ f.name }}</span>
           </button>
         </div>
         <div class="step-dots">
@@ -266,3 +266,73 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
+<style scoped>
+.mg-food {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 110ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+.mg-food:active {
+  transform: scale(0.95);
+}
+.mg-food.right {
+  background: rgba(15, 122, 106, .38);
+  border-color: var(--lime);
+  color: #fff3cc;
+  box-shadow: 0 0 0 2px rgba(242, 193, 78, .35);
+}
+.mg-food.wrong {
+  background: rgba(200, 64, 46, .42);
+  border-color: #ff8c7a;
+  color: #ffe3dd;
+  box-shadow: 0 0 0 2px rgba(200, 64, 46, .4);
+}
+.mg-food-grid.is-touch {
+  gap: 10px;
+}
+.mg-food-grid.is-touch .mg-food {
+  min-height: 52px;
+  padding: 10px 14px;
+  font-size: 14px;
+  border-left: 3px solid rgba(242, 193, 78, .55);
+  justify-content: flex-start;
+}
+.mg-food-grid.is-touch .mg-food.right {
+  border-left-color: var(--lime);
+}
+.mg-food-grid.is-touch .mg-food.wrong {
+  border-left-color: #ff8c7a;
+}
+.mg-food-grid.is-touch .mg-food-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.mg-food-grid.is-touch .mg-food-name::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--lime);
+  opacity: .75;
+  flex: none;
+}
+.mg-food-grid.is-touch .mg-food.right .mg-food-name::before {
+  background: #8ff0d8;
+  opacity: 1;
+}
+.mg-food-grid.is-touch .mg-food.wrong .mg-food-name::before {
+  background: #ff9c8e;
+  opacity: 1;
+}
+@media (max-width: 520px) {
+  .mg-food-grid {
+    gap: 10px;
+  }
+  .mg-food {
+    min-height: 52px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+  }
+}
+</style>

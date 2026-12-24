@@ -595,7 +595,7 @@ onBeforeUnmount(() => {
 }
 .touch-root.is-idle .joy-base,
 .touch-root.is-idle .touch-actions {
-  opacity: 0.34;
+  opacity: 0.62;
 }
 
 .joy-base {
@@ -603,9 +603,9 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 253, 248, 0.5);
-  background: radial-gradient(circle at 50% 40%, rgba(255, 253, 248, 0.16), rgba(22, 24, 28, 0.26) 72%);
-  box-shadow: inset 0 0 0 6px rgba(255, 253, 248, 0.06), 0 10px 24px rgba(0, 0, 0, 0.2);
+  border: 1.5px solid rgba(255, 253, 248, 0.72);
+  background: radial-gradient(circle at 50% 42%, rgba(24, 28, 34, 0.22), rgba(14, 16, 20, 0.44) 76%);
+  box-shadow: inset 0 0 0 6px rgba(255, 253, 248, 0.08), 0 10px 26px rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(6px);
   display: grid;
   place-items: center;
@@ -617,12 +617,12 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: -7px;
   border-radius: 50%;
-  border: 1.5px dashed rgba(255, 253, 248, 0.28);
+  border: 1.5px dashed rgba(255, 253, 248, 0.42);
   pointer-events: none;
 }
 .joy-base.is-active {
-  border-color: rgba(255, 253, 248, 0.78);
-  background: radial-gradient(circle at 50% 42%, rgba(255, 253, 248, 0.18), rgba(22, 24, 28, 0.34) 72%);
+  border-color: rgba(255, 253, 248, 0.88);
+  background: radial-gradient(circle at 50% 42%, rgba(24, 28, 34, 0.3), rgba(14, 16, 20, 0.52) 76%);
 }
 .joy-base.is-sprint {
   border-color: rgba(242, 193, 78, 0.95);
@@ -671,8 +671,8 @@ onBeforeUnmount(() => {
 .t-btn {
   position: absolute;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 253, 248, 0.42);
-  background: linear-gradient(180deg, rgba(32, 36, 42, 0.64), rgba(18, 20, 24, 0.5));
+  border: 1.5px solid rgba(255, 253, 248, 0.54);
+  background: linear-gradient(180deg, rgba(24, 28, 34, 0.72), rgba(14, 16, 20, 0.58));
   color: #fffdf8;
   backdrop-filter: blur(10px);
   display: flex;
@@ -762,8 +762,8 @@ onBeforeUnmount(() => {
   box-shadow: 0 10px 24px rgba(8, 70, 60, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.26), inset 0 -2px 4px rgba(0, 30, 26, 0.25);
 }
 .t-main.kind-vehicle {
-  background: linear-gradient(180deg, rgba(255, 253, 248, 0.32), rgba(255, 253, 248, 0.16));
-  border-color: rgba(255, 253, 248, 0.62);
+  background: linear-gradient(180deg, rgba(30, 34, 40, 0.8), rgba(16, 18, 22, 0.66));
+  border-color: rgba(255, 253, 248, 0.72);
   color: #fffdf8;
 }
 
@@ -814,8 +814,8 @@ onBeforeUnmount(() => {
   position: fixed;
   right: max(16px, env(safe-area-inset-right, 0px));
   bottom: calc(82px + env(safe-area-inset-bottom, 0px));
-  min-height: 38px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 0 18px;
   border-radius: 999px;
   border: 1px solid rgba(242, 193, 78, 0.42);
   background: linear-gradient(180deg, rgba(42, 46, 53, 0.92), rgba(22, 24, 28, 0.92));

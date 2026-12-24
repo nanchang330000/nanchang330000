@@ -831,7 +831,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
-        <div v-if="spotsSlots.length > 0" class="fish-slots">
+        <div v-if="spotsSlots.length > 0" class="fish-slots" :class="{ 'is-touch': store.touchUi }">
           <div class="fish-slots-head">
             <b>选个钓位</b>
             <span class="hint">不同钓位鱼情不同，每天换一波</span>
@@ -864,9 +864,9 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div v-else-if="phase === 'playing' || phase === 'submitting'" class="row between" style="margin-top: 10px">
-        <span class="hint">本局得分 <b class="mono" style="color: var(--ink)">{{ liveScore }}</b> · 已上鱼 {{ caught }}/{{ ATTEMPTS }}</span>
-        <button class="btn gold sm" :class="{ pulse: S.biteActive }" @click.stop="strike">{{ S.biteActive ? '提竿！' : '等待咬钩…' }}</button>
+      <div v-else-if="phase === 'playing' || phase === 'submitting'" class="row between fish-action-bar" :class="{ 'is-touch': store.touchUi }" style="margin-top: 10px">
+        <span class="hint fish-score-line">本局得分 <b class="mono" style="color: var(--ink)">{{ liveScore }}</b> · 已上鱼 {{ caught }}/{{ ATTEMPTS }}</span>
+        <button class="btn gold sm fish-strike-btn" :class="{ pulse: S.biteActive }" @click.stop="strike">{{ S.biteActive ? '提竿！' : '等待咬钩…' }}</button>
       </div>
 
       <div v-else-if="phase === 'result' && S.result">
@@ -890,7 +890,7 @@ onBeforeUnmount(() => {
             </p>
           </div>
         </div>
-        <div v-if="spotsSlots.length > 0" class="fish-slots fish-slots-compact">
+        <div v-if="spotsSlots.length > 0" class="fish-slots fish-slots-compact" :class="{ 'is-touch': store.touchUi }">
           <div class="fish-slot-list">
             <button
               v-for="sl in spotsSlots"
@@ -1015,9 +1015,33 @@ onBeforeUnmount(() => {
 .fish-slot-btn {
   padding: 5px 12px; border-radius: 999px; border: 1px solid #d8cfb9; background: #fffdf7;
   font: 600 12px/1.2 inherit; color: var(--ink); cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease, transform 110ms ease;
 }
+.fish-slot-btn:active { transform: scale(0.96); }
+.fish-slots.is-touch .fish-slot-btn { min-height: 40px; padding: 8px 14px; font-size: 13px; }
 .fish-slot-btn.active { border-color: var(--ink); background: #2b2f36; color: #fff6e0; }
+.fish-strike-btn { -webkit-tap-highlight-color: transparent; transition: transform 110ms ease, box-shadow 140ms ease; }
+.fish-strike-btn:active { transform: scale(0.96); }
+.fish-action-bar.is-touch {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.fish-action-bar.is-touch .fish-score-line {
+  text-align: center;
+}
+.fish-action-bar.is-touch .fish-strike-btn {
+  width: 100%;
+  min-height: 50px;
+  justify-content: center;
+  font-size: 15px;
+  font-weight: 900;
+  border-radius: 14px;
+}
+.fish-action-bar.is-touch .fish-strike-btn.pulse {
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, .48), 0 8px 20px rgba(242, 193, 78, .28);
+}
 .fish-slot-intro { margin: 7px 0 0; font-size: 12px; color: var(--muted); line-height: 1.55; }
 .fish-today { margin-top: 8px; }
 .fish-compendium { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #ddd3be; }
@@ -1049,4 +1073,23 @@ onBeforeUnmount(() => {
   100% { opacity: 0; transform: translate(-50%, -62%) scale(.98); }
 }
 @keyframes fish-pulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+@media (max-width: 520px) {
+  .fish-slot-btn { min-height: 40px; padding: 8px 14px; font-size: 13px; }
+  .fish-action-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+  .fish-action-bar .fish-score-line { text-align: center; }
+  .fish-action-bar .fish-strike-btn {
+    width: 100%; min-height: 50px; justify-content: center;
+    font-size: 15px; font-weight: 900; border-radius: 14px;
+  }
+  .fish-action-bar .fish-strike-btn.pulse {
+    box-shadow: 0 0 0 3px rgba(242, 193, 78, .48), 0 8px 20px rgba(242, 193, 78, .28);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fish-status.hot b,
+  .btn.pulse,
+  .fish-strike-btn.pulse {
+    animation: none;
+  }
+}
 </style>
