@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { accessorySet } from './avatar';
+import {
+  CAR_SEAT_LATERAL, accessorySet, rideHeightForVehicle, seatOffsetForVehicle,
+} from './avatar';
 import {
   DEFAULT_APPEARANCE, GENDER_OPTIONS, HAIR_COLOR_OPTIONS, HAIR_STYLE_OPTIONS, HEAD_SHAPE_OPTIONS,
   HEIGHT_OPTIONS, PANTS_OPTIONS, SKIN_OPTIONS, genderBuild, headScale, heightScale, normalizeAppearance,
@@ -53,5 +55,23 @@ describe('avatar appearance', () => {
       headShape: 'oval', gender: 'girl', height: 'tall',
     });
     expect(normalizeAppearance({ skin: 'unknown', hairStyle: 'mohawk', hairColor: 'neon', pants: 'plaid', headShape: 'x', gender: 'y', height: 'z' })).toEqual(DEFAULT_APPEARANCE);
+  });
+});
+
+describe('avatar vehicle mount math', () => {
+  it('computes positive seat offsets and ride heights for every vehicle kind', () => {
+    expect(CAR_SEAT_LATERAL).toBeGreaterThan(0.2);
+    expect(CAR_SEAT_LATERAL).toBeLessThan(0.45);
+    expect(seatOffsetForVehicle('car')).toBeCloseTo(0.22, 3);
+    expect(seatOffsetForVehicle('ebike')).toBeCloseTo(0.24, 3);
+    expect(seatOffsetForVehicle('bike')).toBeCloseTo(0.24, 3);
+    for (const kind of ['ebike', 'bike', 'car', 'passenger_two', 'passenger_car']) {
+      const petite = rideHeightForVehicle(kind, 0.93);
+      const std = rideHeightForVehicle(kind, 1.0);
+      const tall = rideHeightForVehicle(kind, 1.07);
+      expect(petite).toBeGreaterThanOrEqual(std);
+      expect(std).toBeGreaterThanOrEqual(tall);
+      expect(tall).toBeGreaterThanOrEqual(0.2);
+    }
   });
 });

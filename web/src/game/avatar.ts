@@ -39,10 +39,57 @@ const FACE_DTH = 1.30;
 const FACE_W = 768;
 const FACE_H = Math.round((FACE_W * FACE_DTH) / FACE_DPHI);
 
+export type AvatarMount = 'none' | 'ebike' | 'bike' | 'car' | 'passenger_two' | 'passenger_car';
+
+export const CAR_SEAT_LATERAL = 0.30;
+
+/** Forward vehicle offset so the saddle/seat lands under the rider's hips. */
+export function seatOffsetForVehicle(kind: string): number {
+  return kind === 'car' ? 0.22 : 0.24;
+}
+
+/** Avatar root Y offset for each vehicle mount so hips rest on the seat and feet stay clear of the floor. */
+export function rideHeightForVehicle(kind: string, hs = 1): number {
+  if (kind === 'car' || kind === 'passenger_car') return Math.max(0.24, 1.02 - 0.685 * hs);
+  if (kind === 'passenger_two') return Math.max(0.2, 0.96 - 0.685 * hs);
+  if (kind === 'bike') return Math.max(0.22, 1.04 - 0.685 * hs);
+  return Math.max(0.2, 1.00 - 0.685 * hs);
+}
+
 export interface Avatar {
   group: THREE.Group;
-  pose(time: number, anim: string, seated: boolean): void;
+  pose(time: number, anim: string, seatedOrMount: boolean | AvatarMount): void;
   dispose(): void;
+}
+
+function makeTaperedTube(
+  points: [number, number, number][],
+  radii: number[],
+  tubularSegs: number,
+  radialSegs: number,
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+  const geo = new THREE.TubeGeometry(curve, tubularSegs, 1, radialSegs, false);
+  const pos = geo.attributes.position;
+  const ringVerts = radialSegs + 1;
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    const center = curve.getPointAt(t);
+    const f = t * (radii.length - 1);
+    const lo = Math.floor(f);
+    const hi = Math.min(radii.length - 1, lo + 1);
+    const r = radii[lo] + (radii[hi] - radii[lo]) * (f - lo);
+    for (let j = 0; j < ringVerts; j++) {
+      const idx = i * ringVerts + j;
+      const dx = pos.getX(idx) - center.x;
+      const dy = pos.getY(idx) - center.y;
+      const dz = pos.getZ(idx) - center.z;
+      pos.setXYZ(idx, center.x + dx * r, center.y + dy * r, center.z + dz * r);
+    }
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
 }
 
 const G = {
@@ -65,24 +112,81 @@ const G = {
     ],
     44,
   ),
-  hemBand: new THREE.CylinderGeometry(0.395, 0.398, 0.075, 44, 1, true),
+  hemBand: new THREE.CylinderGeometry(0.394, 0.396, 0.072, 44, 1, true),
   collar: new THREE.TorusGeometry(0.185, 0.055, 14, 36),
   neck: new THREE.CylinderGeometry(0.1, 0.11, 0.16, 16),
-  hairCap: new THREE.SphereGeometry(0.36, 40, 20, 0, Math.PI * 2, 0, 0.70),
-  hairShell: new THREE.SphereGeometry(0.353, 44, 28, Math.PI / 2 + 1.0, Math.PI * 2 - 2.0, 0, 2.08),
+  hairCap: new THREE.SphereGeometry(0.362, 42, 22, 0, Math.PI * 2, 0, 0.90),
+  hairShell: new THREE.SphereGeometry(0.354, 44, 28, Math.PI / 2 + 1.05, Math.PI * 2 - 2.1, 0, 2.08),
   facePatch: new THREE.SphereGeometry(R_FACE, 28, 22, FACE_PHI0, FACE_DPHI, FACE_TH0, FACE_DTH),
-  upperArm: new THREE.CapsuleGeometry(0.10, 0.09, 6, 16),
-  sleeveBand: new THREE.CylinderGeometry(0.108, 0.108, 0.042, 22, 1, true),
-  forearm: new THREE.CapsuleGeometry(0.086, 0.07, 6, 16),
-  cuff: new THREE.CylinderGeometry(0.095, 0.09, 0.05, 20, 1, true),
-  thigh: new THREE.CapsuleGeometry(0.115, 0.10, 6, 16),
-  calf: new THREE.CapsuleGeometry(0.095, 0.105, 6, 18),
-  sock: new THREE.CylinderGeometry(0.092, 0.09, 0.07, 18, 1, true),
-  shoeUpper: new THREE.CapsuleGeometry(0.09, 0.13, 6, 18),
+  ahoge: makeTaperedTube(
+    [[0.0, 0.0, 0.0], [0.025, 0.085, 0.032], [0.078, 0.145, 0.025], [0.125, 0.128, -0.015]],
+    [0.028, 0.024, 0.016, 0.005],
+    14,
+    8,
+  ),
+  ponytail: makeTaperedTube(
+    [
+      [0.0, 0.24, -0.25],
+      [0.0, 0.31, -0.34],
+      [0.0, 0.27, -0.44],
+      [0.0, 0.12, -0.49],
+      [0.0, -0.10, -0.46],
+      [0.0, -0.28, -0.40],
+    ],
+    [0.095, 0.118, 0.132, 0.126, 0.086, 0.022],
+    24,
+    14,
+  ),
+  hairTie: new THREE.TorusGeometry(0.11, 0.032, 10, 24),
+  upperArm: new THREE.CapsuleGeometry(0.096, 0.125, 8, 18),
+  sleeveBand: new THREE.CylinderGeometry(0.104, 0.104, 0.036, 22, 1, true),
+  forearm: new THREE.CapsuleGeometry(0.088, 0.105, 8, 18),
+  cuff: new THREE.CylinderGeometry(0.095, 0.09, 0.048, 20, 1, true),
+  thigh: new THREE.CapsuleGeometry(0.112, 0.145, 8, 18),
+  calf: new THREE.CapsuleGeometry(0.098, 0.14, 8, 18),
+  sock: new THREE.CylinderGeometry(0.094, 0.092, 0.068, 18, 1, true),
+  shoeUpper: new THREE.CapsuleGeometry(0.088, 0.14, 8, 18),
+  shoeSole: new THREE.CapsuleGeometry(0.097, 0.15, 6, 18),
   pack: new THREE.CapsuleGeometry(0.185, 0.20, 8, 24),
   packBand: new THREE.TorusGeometry(0.193, 0.015, 10, 32),
+  packStrap: makeTaperedTube(
+    [
+      [0.0, 0.31, -0.30],
+      [0.0, 0.39, -0.14],
+      [0.0, 0.40, 0.08],
+      [0.0, 0.31, 0.275],
+      [0.0, 0.14, 0.316],
+      [0.0, -0.04, 0.312],
+    ],
+    [0.032, 0.030, 0.029, 0.028, 0.027, 0.026],
+    18,
+    8,
+  ),
   handle: new THREE.TorusGeometry(0.065, 0.016, 8, 20, Math.PI),
-  headband: new THREE.TorusGeometry(0.345, 0.03, 8, 24, Math.PI),
+  headband: new THREE.TorusGeometry(0.352, 0.032, 10, 28, Math.PI),
+  cupRing: new THREE.TorusGeometry(0.102, 0.022, 10, 22),
+  capCrown: new THREE.SphereGeometry(0.365, 36, 18, 0, Math.PI * 2, 0, 1.32),
+  capBrim: new THREE.CylinderGeometry(0.335, 0.35, 0.024, 28, 1, false, -0.92, 1.84),
+  lensFrame: new THREE.TorusGeometry(0.088, 0.014, 8, 22),
+  maskBody: new THREE.CylinderGeometry(0.344, 0.344, 0.165, 24, 1, true, -0.58, 1.16),
+  maskLoopR: makeTaperedTube(
+    [[0.185, -0.035, 0.285], [0.285, -0.015, 0.175], [0.328, 0.01, 0.048]],
+    [0.009, 0.0085, 0.0085],
+    10,
+    6,
+  ),
+  maskLoopL: makeTaperedTube(
+    [[-0.185, -0.035, 0.285], [-0.285, -0.015, 0.175], [-0.328, 0.01, 0.048]],
+    [0.009, 0.0085, 0.0085],
+    10,
+    6,
+  ),
+  scarfTail: makeTaperedTube(
+    [[0.0, 0.0, 0.0], [0.01, -0.14, 0.035], [0.018, -0.29, 0.022]],
+    [0.056, 0.060, 0.054],
+    10,
+    8,
+  ),
 };
 
 const matte = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -504,10 +608,13 @@ export function createAvatar(
   body.add(G.sphere, primaryShade, { pos: [0, U(1.4), -0.225], scale: [0.21, 0.11, 0.11] });
   body.add(G.neck, skinShade, { pos: [0, U(1.47), 0] });
   if (hasScarf) {
-    // 围巾：加厚一圈绕颈，前侧垂下一截
-    body.add(G.collar, '#c8402e', { pos: [0, U(1.435), 0.012], rot: [Math.PI / 2, 0, 0], scale: [1.16, 1.16, 1.6] });
-    body.add(G.box, '#c8402e', { pos: [0.16, U(1.24), 0.31], rot: [0.1, 0, 0.08], scale: [0.13, 0.34, 0.05] });
-    body.add(G.box, accent, { pos: [0.165, U(1.13), 0.325], rot: [0.1, 0, 0.08], scale: [0.135, 0.045, 0.055] });
+    // 围巾：加厚一圈绕颈，前侧自然垂下一截带撞色穗边
+    body.add(G.collar, '#c8402e', { pos: [0, U(1.438), 0.012], rot: [Math.PI / 2, 0, 0], scale: [1.14, 1.14, 1.55] });
+    body.add(G.scarfTail, '#c8402e', { pos: [0.145, U(1.37), 0.285], scale: [1.05, 1.0, 0.65] });
+    body.add(G.sphere, accent, { pos: [0.162, U(1.135), 0.302], scale: [0.068, 0.026, 0.04] });
+    for (const fx of [-0.034, 0, 0.034]) {
+      body.add(G.sphere, accent, { pos: [0.163 + fx, U(1.068), 0.298], scale: [0.014, 0.032, 0.014] });
+    }
   }
 
   body.rod([-0.072, U(1.438), 0.25], [-0.088, U(1.30), 0.322], 0.013, 0.013, CREAM);
@@ -515,17 +622,23 @@ export function createAvatar(
   body.add(G.sphere, DARK, { pos: [-0.088, U(1.292), 0.323], scale: [0.02, 0.024, 0.02] });
   body.add(G.sphere, DARK, { pos: [0.088, U(1.292), 0.323], scale: [0.02, 0.024, 0.02] });
 
+  let packMesh: THREE.Mesh | null = null;
   if (hasPack) {
-    body.add(G.pack, accent, { pos: [0, U(1.165), -0.415], scale: [1, 1, 0.6] });
-    body.add(G.sphere, accentShade, { pos: [0, U(1.045), -0.52], scale: [0.125, 0.15, 0.06] });
-    body.add(G.box, CREAM, { pos: [0, U(1.115), -0.572], scale: [0.15, 0.016, 0.018] });
-    body.add(G.packBand, CREAM, { pos: [0, U(1.235), -0.415], rot: [Math.PI / 2, 0, 0], scale: [1, 0.6, 1] });
-    body.add(G.box, DARK, { pos: [-0.075, U(1.235), -0.545], scale: [0.05, 0.05, 0.028] });
-    body.add(G.handle, accentShade, { pos: [0, U(1.44), -0.40] });
-  }
-  for (const sx of [-1, 1]) {
-    body.add(G.box, accentShade, { pos: [sx * 0.152, U(1.2), 0.305], rot: [-0.06, 0, 0], scale: [0.075, 0.36, 0.036] });
-    body.add(G.box, CREAM, { pos: [sx * 0.152, U(1.095), 0.321], rot: [-0.06, 0, 0], scale: [0.088, 0.05, 0.046] });
+    const pack = new Assembly();
+    pack.add(G.pack, accent, { pos: [0, U(1.165), -0.415], scale: [1, 1, 0.6] });
+    pack.add(G.sphere, accentShade, { pos: [0, U(1.045), -0.52], scale: [0.125, 0.15, 0.06] });
+    pack.add(G.box, CREAM, { pos: [0, U(1.115), -0.572], scale: [0.15, 0.016, 0.018] });
+    pack.add(G.packBand, CREAM, { pos: [0, U(1.235), -0.415], rot: [Math.PI / 2, 0, 0], scale: [1, 0.6, 1] });
+    pack.add(G.box, DARK, { pos: [-0.075, U(1.235), -0.545], scale: [0.05, 0.05, 0.028] });
+    pack.add(G.handle, accentShade, { pos: [0, U(1.44), -0.40] });
+    for (const sx of [-1, 1]) {
+      pack.add(G.packStrap, accentShade, { pos: [sx * 0.162, U(1.06), 0.0] });
+      pack.add(G.sphere, CREAM, { pos: [sx * 0.162, U(1.08), 0.322], scale: [0.034, 0.02, 0.018] });
+    }
+    const packGeo = pack.build();
+    owned.push(packGeo);
+    packMesh = addMesh(packGeo, matte, upper);
+    packMesh.scale.x = build.torsoScaleX;
   }
   const bodyGeo = body.build();
   owned.push(bodyGeo);
@@ -578,10 +691,10 @@ export function createAvatar(
     calf.add(G.calf, pantsHex, { pos: [0, -0.1475, 0] });
     calf.add(G.box, accent, { pos: [side * 0.092, -0.15, 0], scale: [0.016, 0.17, 0.045] });
     calf.add(G.sock, accent, { pos: [0, -0.30, 0] });
-    calf.add(G.shoeUpper, SHOE_UPPER, { pos: [0, -0.365, 0.052], rot: [Math.PI / 2, 0, 0] });
-    calf.add(G.box, accent, { pos: [0, -0.3, 0.08], rot: [-0.18, 0, 0], scale: [0.11, 0.03, 0.12] });
-    calf.add(G.box, SHOE_SOLE, { pos: [0, -0.437, 0.052], scale: [0.195, 0.058, 0.33] });
-    calf.add(G.box, accentShade, { pos: [0, -0.355, -0.082], scale: [0.085, 0.07, 0.03] });
+    calf.add(G.shoeUpper, SHOE_UPPER, { pos: [0, -0.365, 0.056], rot: [Math.PI / 2, 0, 0] });
+    calf.add(G.box, accent, { pos: [0, -0.305, 0.08], rot: [-0.18, 0, 0], scale: [0.105, 0.028, 0.115] });
+    calf.add(G.shoeSole, SHOE_SOLE, { pos: [0, -0.432, 0.056], rot: [Math.PI / 2, 0, 0], scale: [1.02, 1.0, 0.38] });
+    calf.add(G.sphere, accentShade, { pos: [0, -0.365, -0.078], scale: [0.052, 0.046, 0.028] });
     const calfGeo = calf.build();
     owned.push(calfGeo);
     addMesh(calfGeo, matte, knee);
@@ -600,10 +713,10 @@ export function createAvatar(
   const headAsm = new Assembly();
   headAsm.add(G.headSphere, skinColor, { pos: [0, hc, 0], scale: [0.33, 0.33, 0.33] });
   for (const sx of [-1, 1]) {
-    headAsm.add(G.sphere, skinShade, { pos: [sx * 0.322, H(1.735), -0.005], scale: [0.05, 0.075, 0.06] });
+    headAsm.add(G.sphere, skinShade, { pos: [sx * 0.328, H(1.735), 0.048], scale: [0.052, 0.072, 0.056] });
   }
-  headAsm.add(G.hairCap, hairHex, { pos: [0, hc + 0.005, -0.012] });
-  headAsm.add(G.hairShell, hairHex, { pos: [0, hc + 0.002, -0.008] });
+  headAsm.add(G.hairCap, hairHex, { pos: [0, hc + 0.006, -0.006] });
+  headAsm.add(G.hairShell, hairHex, { pos: [0, hc + 0.002, -0.01] });
 
   const lock = (delta: number, theta: number, sx: number, sy: number, sz: number, r = 0.325): void => {
     const dir = new THREE.Vector3(
@@ -639,47 +752,49 @@ export function createAvatar(
     lock(-1.22, 1.7, 0.052, 0.16, 0.05, 0.312);
     lock(1.22, 1.7, 0.052, 0.16, 0.05, 0.312);
   } else if (look.hairStyle === 'bun') {
-    // 丸子头：后上方盘一个发髻配发圈
-    headAsm.add(G.sphere, hairHex, { pos: [0, hc + 0.25, -0.32], scale: [0.19, 0.17, 0.17] });
-    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.26, -0.2], scale: [0.115, 0.05, 0.07] });
+    // 丸子头：后上方盘一个发髻配环形发圈
+    headAsm.add(G.hairTie, accent, { pos: [0, hc + 0.21, -0.255], rot: [0.78, 0, 0] });
+    headAsm.add(G.sphere, hairHex, { pos: [0, hc + 0.285, -0.325], scale: [0.185, 0.165, 0.165] });
   } else if (look.hairStyle === 'ponytail') {
-    // 高马尾：头顶收束，发尾垂到肩后
-    headAsm.add(G.sphere, hairHex, { pos: [0, hc + 0.3, -0.25], scale: [0.17, 0.16, 0.16] });
-    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.25, -0.36], scale: [0.095, 0.06, 0.07] });
-    headAsm.add(G.sphere, hairHex, { pos: [0, hc - 0.02, -0.45], scale: [0.15, 0.3, 0.13] });
+    // 高马尾：环形发圈收束，自然弧度垂到肩后
+    headAsm.add(G.hairTie, accent, { pos: [0, hc + 0.25, -0.275], rot: [0.92, 0, 0] });
+    headAsm.add(G.ponytail, hairHex, { pos: [0, hc, 0] });
   }
 
-  headAsm.rod([0.01, H(2.095), 0.015], [0.055, H(2.205), 0.05], 0.024, 0.016, hairHex);
-  headAsm.rod([0.055, H(2.205), 0.05], [0.105, H(2.24), 0.005], 0.016, 0.006, hairHex);
+  if (!hasHat) {
+    headAsm.add(G.ahoge, hairHex, { pos: [0.01, H(2.092), 0.012] });
+  }
 
   if (hasHat) {
-    // 棒球帽：帽冠与配色随校服主色，帽檐朝前
-    headAsm.add(G.sphere, primaryShade, { pos: [0, hc + 0.26, -0.02], scale: [0.36, 0.21, 0.36] });
-    headAsm.add(G.box, primaryShade, { pos: [0, hc + 0.19, 0.3], rot: [-0.12, 0, 0], scale: [0.46, 0.035, 0.3] });
-    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.475, -0.02], scale: [0.045, 0.026, 0.045] });
-    headAsm.add(G.box, accent, { pos: [0, hc + 0.31, 0.335], scale: [0.1, 0.05, 0.02] });
+    // 棒球帽：圆润帽冠贴合头顶，弧形帽檐朝前
+    headAsm.add(G.capCrown, primaryShade, { pos: [0, hc + 0.018, -0.008], scale: [1.07, 1.0, 1.07] });
+    headAsm.add(G.capBrim, primaryShade, { pos: [0, hc + 0.185, 0.165], rot: [0.22, 0, 0], scale: [0.95, 1.0, 0.96] });
+    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.39, -0.008], scale: [0.044, 0.025, 0.044] });
+    headAsm.add(G.sphere, accent, { pos: [0, hc + 0.252, 0.326], rot: [-0.46, 0, 0], scale: [0.056, 0.032, 0.015] });
   }
   if (hasGlasses) {
-    // 墨镜：镜片贴在面部前方，镜腿绕到耳侧
+    // 墨镜：圆框贴合面部前方，连接镜桥与弧形镜腿至耳侧
     for (const sx of [-1, 1]) {
-      headAsm.add(G.sphere, DARK, { pos: [sx * 0.118, H(1.775), 0.31], scale: [0.112, 0.064, 0.03] });
-      headAsm.add(G.box, DARK, { pos: [sx * 0.258, H(1.78), 0.17], scale: [0.02, 0.026, 0.26] });
+      const lx = sx * 0.118;
+      headAsm.add(G.sphere, DARK, { pos: [lx, H(1.765), 0.318], rot: [0, sx * -0.18, 0], scale: [0.092, 0.064, 0.022] });
+      headAsm.add(G.lensFrame, '#181614', { pos: [lx, H(1.765), 0.318], rot: [0, sx * -0.18, 0], scale: [1.08, 0.78, 0.9] });
+      headAsm.rod([sx * 0.205, H(1.768), 0.295], [sx * 0.322, H(1.764), 0.06], 0.011, 0.011, '#181614');
     }
-    headAsm.add(G.box, DARK, { pos: [0, H(1.79), 0.34], scale: [0.09, 0.022, 0.026] });
+    headAsm.rod([-0.038, H(1.768), 0.332], [0.038, H(1.768), 0.332], 0.011, 0.011, '#181614');
   }
   if (hasMask) {
-    // 口罩：遮住口鼻，两侧挂绳绕到耳后
-    headAsm.add(G.sphere, '#e6eff3', { pos: [0, H(1.615), 0.305], scale: [0.21, 0.095, 0.06] });
-    for (const sx of [-1, 1]) {
-      headAsm.add(G.box, '#cfdde3', { pos: [sx * 0.25, H(1.645), 0.17], scale: [0.022, 0.024, 0.24] });
-    }
+    // 口罩：贴合面部曲面的弧形罩体 + 两侧细挂绳绕到耳部
+    headAsm.add(G.maskBody, '#e9f2f6', { pos: [0, H(1.622), 0] });
+    headAsm.add(G.maskLoopR, '#cfdde3', { pos: [0, H(1.675), 0] });
+    headAsm.add(G.maskLoopL, '#cfdde3', { pos: [0, H(1.675), 0] });
   }
   if (hasHeadphones) {
-    // 头戴耳机：头梁跨过头顶，两侧耳罩包住耳朵
-    headAsm.add(G.headband, DARK, { pos: [0, hc, 0], scale: [1, 1, 1] });
+    // 头戴耳机：加厚头梁与双层软垫耳罩包裹耳部
+    headAsm.add(G.headband, DARK, { pos: [0, hc, 0.025], scale: [1, 1, 1] });
     for (const sx of [-1, 1]) {
-      headAsm.add(G.sphere, DARK, { pos: [sx * 0.35, hc, 0.0], scale: [0.065, 0.13, 0.13] });
-      headAsm.add(G.box, accent, { pos: [sx * 0.385, hc, 0], scale: [0.022, 0.14, 0.1] });
+      headAsm.add(G.sphere, DARK, { pos: [sx * 0.365, hc, 0.032], scale: [0.056, 0.125, 0.12] });
+      headAsm.add(G.cupRing, '#1c1a18', { pos: [sx * 0.345, hc, 0.032], rot: [0, Math.PI / 2, 0] });
+      headAsm.add(G.sphere, accent, { pos: [sx * 0.415, hc, 0.032], scale: [0.016, 0.088, 0.085] });
     }
   }
 
@@ -693,26 +808,107 @@ export function createAvatar(
   head.add(face);
 
   const restZ = 0.14;
-  const pose = (time: number, anim: string, seated: boolean): void => {
-    if (seated) {
-      // 骑行坐姿：臀部落在车座，上身前倾约 33°，双手握住车把，双脚踩在踏板上
-      const moving = anim === 'run';
-      const sway = moving ? Math.sin(time * 6.4) * 0.022 : Math.sin(time * 1.7) * 0.007;
-      const bob = moving ? Math.sin(time * 12.8) * 0.006 : 0;
-      group.position.y = bob;
+  const pose = (time: number, anim: string, seatedOrMount: boolean | AvatarMount): void => {
+    const mount: AvatarMount = typeof seatedOrMount === 'boolean'
+      ? (seatedOrMount ? 'ebike' : 'none')
+      : seatedOrMount;
+    if (packMesh) packMesh.visible = mount !== 'car' && mount !== 'passenger_car';
+
+    if (mount === 'car' || mount === 'passenger_car') {
+      // 汽车坐姿：背贴座椅靠背，双腿水平收在车内地板之上（不穿底盘），无骑行颠簸
+      const isDriver = mount === 'car';
+      group.position.y = 0;
       upper.position.y = HIP;
-      upper.rotation.set(0.58, 0, sway * 0.5);
-      head.rotation.set(-0.5, Math.sin(time * 0.8) * 0.05, -sway * 0.8);
+      upper.rotation.set(-0.06, 0, 0);
+      head.rotation.set(0.05, Math.sin(time * 0.65) * 0.04, 0);
       for (const [arm, side] of [[armL, -1], [armR, 1]] as const) {
-        arm.shoulder.rotation.set(-1.2 + sway * 0.25, 0, -side * 0.18);
-        arm.elbow.rotation.set(0.18, 0, 0);
+        if (isDriver) {
+          arm.shoulder.rotation.set(-0.92, 0, -side * 0.12);
+          arm.elbow.rotation.set(-0.36, 0, 0);
+        } else {
+          arm.shoulder.rotation.set(-0.48, 0, -side * 0.16);
+          arm.elbow.rotation.set(-0.82, 0, 0);
+        }
       }
       for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
-        leg.hip.rotation.set(-1.0, 0, side * 0.06);
-        leg.knee.rotation.set(1.22, 0, 0);
+        leg.hip.rotation.set(-1.42, 0, side * 0.05);
+        leg.knee.rotation.set(1.05, 0, 0);
       }
       return;
     }
+
+    if (mount === 'passenger_two') {
+      // 两轮后座乘客：端坐直背，双手轻收体侧，避免伸手穿过前座司机后背
+      const moving = anim === 'run' || anim === 'walk';
+      const bob = moving ? Math.sin(time * 10.5) * 0.008 : 0;
+      group.position.y = bob;
+      upper.position.y = HIP;
+      upper.rotation.set(-0.04, 0, 0);
+      head.rotation.set(0.04, Math.sin(time * 0.7) * 0.06, 0);
+      for (const [arm, side] of [[armL, -1], [armR, 1]] as const) {
+        arm.shoulder.rotation.set(-0.34, 0, -side * 0.18);
+        arm.elbow.rotation.set(-0.48, 0, 0);
+      }
+      for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
+        leg.hip.rotation.set(-1.12, 0, side * 0.14);
+        leg.knee.rotation.set(1.20, 0, 0);
+      }
+      return;
+    }
+
+    if (mount === 'ebike' || mount === 'bike') {
+      // 两轮骑姿：双手自然屈肘握把，电单车双脚落踏板，公路车移动时蹬踏，停车时左脚撑地
+      const isBike = mount === 'bike';
+      const moving = anim === 'run' || anim === 'walk';
+      const sway = moving ? Math.sin(time * 6.0) * (isBike ? 0.025 : 0.015) : Math.sin(time * 1.6) * 0.006;
+      const bob = moving ? Math.sin(time * 12.0) * (isBike ? 0.01 : 0.005) : 0;
+      const lean = isBike ? 0.54 : 0.46;
+      group.position.y = bob;
+      upper.position.y = HIP;
+      upper.rotation.set(lean, 0, sway * 0.45);
+      head.rotation.set(-lean * 0.85, Math.sin(time * 0.8) * 0.05, -sway * 0.7);
+      for (const [arm, side] of [[armL, -1], [armR, 1]] as const) {
+        arm.shoulder.rotation.set(isBike ? -0.92 : -0.84, 0, -side * 0.16);
+        arm.elbow.rotation.set(isBike ? -0.26 : -0.32, 0, 0);
+      }
+      if (!moving) {
+        // 停车时左脚轻撑地面，右脚留在踏板/脚蹬上
+        legL.hip.rotation.set(-0.18, 0, -0.22);
+        legL.knee.rotation.set(0.22, 0, 0);
+        legR.hip.rotation.set(-1.14, 0, 0.08);
+        legR.knee.rotation.set(1.24, 0, 0);
+      } else if (isBike) {
+        const pedal = Math.sin(time * 9.0) * 0.24;
+        legL.hip.rotation.set(-1.02 + pedal, 0, -0.07);
+        legL.knee.rotation.set(1.16 - pedal * 0.85, 0, 0);
+        legR.hip.rotation.set(-1.02 - pedal, 0, 0.07);
+        legR.knee.rotation.set(1.16 + pedal * 0.85, 0, 0);
+      } else {
+        for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
+          leg.hip.rotation.set(-1.16, 0, side * 0.08);
+          leg.knee.rotation.set(1.28, 0, 0);
+        }
+      }
+      return;
+    }
+
+    if (anim === 'jump') {
+      // 腾空跳跃：收膝、略前倾、双臂微张维持平衡
+      group.position.y = 0;
+      upper.position.y = HIP;
+      upper.rotation.set(0.14, 0, 0);
+      head.rotation.set(-0.08, 0, 0);
+      legL.hip.rotation.set(-0.62, 0, -0.06);
+      legL.knee.rotation.set(0.92, 0, 0);
+      legR.hip.rotation.set(-0.42, 0, 0.06);
+      legR.knee.rotation.set(0.76, 0, 0);
+      armL.shoulder.rotation.set(-0.52, 0, -0.44);
+      armR.shoulder.rotation.set(-0.34, 0, 0.44);
+      armL.elbow.rotation.set(-0.68, 0, 0);
+      armR.elbow.rotation.set(-0.62, 0, 0);
+      return;
+    }
+
     const climbing = anim === 'climb';
     const moving = anim === 'walk' || anim === 'run' || climbing;
     const running = anim === 'run';
@@ -752,25 +948,26 @@ export function createAvatar(
       armR.elbow.rotation.set(-0.62, 0, 0);
       return;
     }
-    const p = time * (running ? 12.5 : 9);
+    const p = time * (running ? 11.8 : 8.6);
     const s = Math.sin(p);
     const c = Math.cos(p);
-    const amp = running ? 0.95 : 0.55;
-    const kneeAmp = running ? 1.25 : 0.72;
-    const bob = (running ? 0.05 : 0.03) * Math.abs(s);
+    const amp = running ? 0.72 : 0.48;
+    const kneeAmp = running ? 1.02 : 0.62;
+    const kneeBase = running ? 0.16 : 0.06;
+    const bob = (running ? 0.045 : 0.026) * Math.abs(s);
     group.position.y = bob;
     upper.position.y = HIP;
-    upper.rotation.set(running ? 0.1 : 0.04, s * (running ? 0.12 : 0.07), 0);
-    head.rotation.set(running ? -0.06 : -0.02, -s * 0.06, 0);
+    upper.rotation.set(running ? 0.14 : 0.04, s * (running ? 0.1 : 0.06), 0);
+    head.rotation.set(running ? -0.09 : -0.02, -s * 0.05, 0);
     legL.hip.rotation.set(-s * amp, 0, 0);
     legR.hip.rotation.set(s * amp, 0, 0);
-    legL.knee.rotation.set(Math.max(0, c) * kneeAmp, 0, 0);
-    legR.knee.rotation.set(Math.max(0, -c) * kneeAmp, 0, 0);
-    const armAmp = running ? 0.8 : 0.45;
+    legL.knee.rotation.set(Math.max(0, c) * kneeAmp + Math.max(0, s) * kneeBase, 0, 0);
+    legR.knee.rotation.set(Math.max(0, -c) * kneeAmp + Math.max(0, -s) * kneeBase, 0, 0);
+    const armAmp = running ? 0.68 : 0.42;
     armL.shoulder.rotation.set(s * armAmp, 0, -restZ + (running ? 0.04 : 0));
     armR.shoulder.rotation.set(-s * armAmp, 0, restZ - (running ? 0.04 : 0));
-    const elbowBase = running ? 1.05 : 0.4;
-    const elbowExtra = running ? 0.25 : 0.1;
+    const elbowBase = running ? 0.98 : 0.36;
+    const elbowExtra = running ? 0.24 : 0.1;
     armL.elbow.rotation.set(-elbowBase - Math.max(0, -s) * elbowExtra, 0, 0);
     armR.elbow.rotation.set(-elbowBase - Math.max(0, s) * elbowExtra, 0, 0);
   };

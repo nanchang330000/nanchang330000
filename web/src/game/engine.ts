@@ -8,7 +8,7 @@ import { buildGreenery } from './greenery';
 import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
 import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
-import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
+import { accessorySet, CAR_SEAT_LATERAL, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, rideHeightForVehicle, seatOffsetForVehicle, type Avatar, type AvatarMount } from './avatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
@@ -227,17 +227,20 @@ export class Engine {
   private anim = 'idle';
   private riding = false;
   private vehicleReady = false;
-  private vehiclePos = { x: 0, z: 0 };
+  private vehiclePos = { x: 0, z: 0, y: 0, yaw: 0.8 };
   private vehicleMesh: THREE.Group | null = null;
   private vehicleNightRig: THREE.Group | null = null;
   private vehicleHeadlight: THREE.SpotLight | null = null;
   private cockpitMesh: THREE.Group | null = null;
   private vehicleKind = 'ebike';
+  private vehicleLean = 0;
+  private vehicleSteer = 0;
   private vehicleLightsOn = false;
   private vehicleLightsAuto = true;
   private bellAt = 0;
   private firstPerson = false;
   private tandemRiding = false;
+  private tandemKind: string | null = null;
   private tour = { active: false, startedAt: 0, manualPhase: -1 };
   private tourCurve: THREE.CatmullRomCurve3 | null = null;
   private tourLookCurve: THREE.CatmullRomCurve3 | null = null;
@@ -1702,6 +1705,8 @@ export class Engine {
 
     this.vehiclePos.x = this.pos.x + 2;
     this.vehiclePos.z = this.pos.z + 1;
+    this.vehiclePos.y = this.elevationAt(this.vehiclePos.x, this.vehiclePos.z).y;
+    this.vehiclePos.yaw = 0.8 + Math.PI / 2;
   }
 
   getPlayerLocation(): { x: number; z: number; yaw: number; y: number } {
@@ -2417,9 +2422,9 @@ export class Engine {
 
   private interact(): void {
     if (this.ferris.active) return;
+    if (this.riding) { this.dismount(); return; }
     const it = this.nearest;
     if (!it) return;
-    if (this.riding) { this.dismount(); return; }
     switch (it.kind) {
       case 'apartment': {
         const apt = resolveHomeApartment(this.content.apartments, this.store.saveState?.home.apartment_id);
@@ -2626,6 +2631,8 @@ export class Engine {
         if (circleOverlaps(px, pz, vr, [{ shape: 'circle', x: this.pos.x, z: this.pos.z, r: PLAYER_RADIUS, h: 2 }])) continue;
         this.vehiclePos.x = px;
         this.vehiclePos.z = pz;
+        this.vehiclePos.y = this.elevationAt(px, pz).y;
+        this.vehiclePos.yaw = this.yaw;
         return true;
       }
     }
@@ -3016,6 +3023,8 @@ export class Engine {
         vis.lookKey = lookKey;
       }
       const vehicleId = peer.vehicle && this.content.vehicles.some((v) => v.id === peer.vehicle) ? peer.vehicle : null;
+      const def = vehicleId ? this.content.vehicles.find((v) => v.id === vehicleId) : undefined;
+      const peerKind = def?.kind ?? 'ebike';
       if (vis.vehicleId !== vehicleId) {
         if (vis.vehicle) {
           vis.root.remove(vis.vehicle);
@@ -3024,9 +3033,8 @@ export class Engine {
         }
         vis.vehicleId = vehicleId;
         if (vehicleId) {
-          const def = this.content.vehicles.find((v) => v.id === vehicleId);
-          const vehicle = buildVehicleModel(def?.kind ?? 'ebike', vehicleId);
-          vehicle.position.set(0, 0, def?.kind === 'car' ? 0.18 : 0.24);
+          const vehicle = buildVehicleModel(peerKind, vehicleId);
+          vehicle.position.set(0, 0, seatOffsetForVehicle(peerKind));
           vehicle.rotation.y = -Math.PI / 2;
           vis.root.add(vehicle);
           vis.vehicle = vehicle;
@@ -3034,8 +3042,15 @@ export class Engine {
       }
       const riding = !!vehicleId;
       const hs = heightScale(look.height);
-      vis.avatarGroup.position.y = riding ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
-      vis.avatar?.pose(this.elapsed, peer.anim, riding);
+      const peerMount: AvatarMount = riding
+        ? (peerKind === 'car' ? 'car' : peerKind === 'bike' ? 'bike' : 'ebike')
+        : 'none';
+      vis.avatarGroup.position.set(
+        riding && peerKind === 'car' ? CAR_SEAT_LATERAL : 0,
+        riding ? rideHeightForVehicle(peerKind, hs) : 0,
+        0,
+      );
+      vis.avatar?.pose(this.elapsed, peer.anim, peerMount);
       vis.targetX = peer.x;
       vis.targetZ = peer.z;
       vis.targetYaw = peer.yaw;
@@ -3043,7 +3058,7 @@ export class Engine {
       vis.x += (vis.targetX - vis.x) * k;
       vis.z += (vis.targetZ - vis.z) * k;
       vis.yaw += (vis.targetYaw - vis.yaw) * k;
-      vis.root.position.set(vis.x, 0, vis.z);
+      vis.root.position.set(vis.x, this.elevationAt(vis.x, vis.z).y, vis.z);
       vis.root.rotation.y = vis.yaw;
     }
     for (const [id, vis] of this.peerVisuals) {
@@ -3392,20 +3407,25 @@ export class Engine {
 
   private handleMovement(dt: number): void {
     this.tandemRiding = false;
+    this.tandemKind = null;
     let speed = 1.8;
     let moving = false;
+    let braking = false;
+    let steerTarget = 0;
     if (this.followPeerId) {
       const peer = this.peers.get(this.followPeerId);
       if (peer) {
         const peerVeh = this.content.vehicles.find((v) => v.id === peer.vehicle);
-        const isCar = peerVeh?.kind === 'car';
+        const peerKind = peerVeh?.kind ?? 'ebike';
+        const isCar = peerKind === 'car';
         const fwdX = Math.sin(peer.yaw);
         const fwdZ = Math.cos(peer.yaw);
-        const rightX = Math.cos(peer.yaw);
-        const rightZ = -Math.sin(peer.yaw);
-        // Seat passenger right behind the rider on two-wheelers, or in the co-driver seat on cars.
-        const tx = peer.x + (isCar ? rightX * 0.42 + fwdX * 0.02 : -fwdX * 0.62);
-        const tz = peer.z + (isCar ? rightZ * 0.42 + fwdZ * 0.02 : -fwdZ * 0.62);
+        // Match handleMovement right-hand basis: at yaw=0 (+z forward), screen-right is -x.
+        const rightX = -Math.cos(peer.yaw);
+        const rightZ = Math.sin(peer.yaw);
+        // Seat passenger behind the rider on two-wheelers, or in the right-hand co-driver seat on cars.
+        const tx = peer.x + (isCar ? rightX * CAR_SEAT_LATERAL : -fwdX * 0.62);
+        const tz = peer.z + (isCar ? rightZ * CAR_SEAT_LATERAL : -fwdZ * 0.62);
         this.pos.x = tx;
         this.pos.z = tz;
         this.yaw = peer.yaw;
@@ -3413,6 +3433,7 @@ export class Engine {
         this.velY = 0;
         this.moving = false;
         this.tandemRiding = true;
+        this.tandemKind = peerKind;
       }
     }
     if (!this.tandemRiding) {
@@ -3442,7 +3463,7 @@ export class Engine {
       const sprint = shift || this.touchMove.sprint;
       const maxSpeed = this.riding ? this.currentVehicleSpeed() * (boost ? 1.25 : 1) : (sprint ? 7.8 : 3.8);
       const zone = this.dignityActiveZone();
-      const braking = this.riding && (this.touchBrake || this.keys.has('Space'));
+      braking = this.riding && (this.touchBrake || this.keys.has('Space'));
       const targetSpeed = len > 0 && !braking ? (zone ? Math.min(maxSpeed, zone.speed_limit_mps) : maxSpeed) * analog : 0;
       const accelRate = this.riding ? (braking ? 12 : (len > 0 ? 5.5 : 6.5)) : 14;
       this.curSpeed += (targetSpeed - this.curSpeed) * Math.min(1, accelRate * dt);
@@ -3470,6 +3491,7 @@ export class Engine {
           const deltaYaw = angleDiff(desiredYaw, this.yaw);
           const turnRate = this.riding ? 10 : 16;
           this.yaw += deltaYaw * Math.min(1, turnRate * dt);
+          steerTarget = Math.max(-1, Math.min(1, deltaYaw * 1.4));
         }
       } else {
         this.settleCollision();
@@ -3519,43 +3541,98 @@ export class Engine {
     const elevNow = this.elevationAt(this.pos.x, this.pos.z);
     this.groundY = elevNow.y;
     this.onRamp = elevNow.ramp;
-    this.anim = !moving ? 'idle' : (this.riding ? 'run' : (this.onRamp ? 'climb' : (speed > 4.6 ? 'run' : 'walk')));
+    const activeMount: AvatarMount = this.tandemRiding
+      ? (this.tandemKind === 'car' ? 'passenger_car' : 'passenger_two')
+      : (this.riding
+        ? (this.vehicleKind === 'car' ? 'car' : this.vehicleKind === 'bike' ? 'bike' : 'ebike')
+        : 'none');
+    const mountKind = this.tandemRiding ? (this.tandemKind ?? 'ebike') : this.vehicleKind;
+    const airborne = !this.riding && !this.tandemRiding && this.jumpY > 0.04;
+    this.anim = airborne
+      ? 'jump'
+      : !moving
+        ? 'idle'
+        : (this.riding ? 'run' : (this.onRamp ? 'climb' : (speed > 4.6 ? 'run' : 'walk')));
+
+    // Smooth steering angle and subtle two-wheeler corner lean.
+    const steerK = Math.min(1, dt * 9);
+    this.vehicleSteer += (steerTarget - this.vehicleSteer) * steerK;
+    const targetLean = this.riding && this.vehicleKind !== 'car'
+      ? -this.vehicleSteer * Math.min(1, speed / 5) * 0.20
+      : 0;
+    this.vehicleLean += (targetLean - this.vehicleLean) * steerK;
 
     // player & vehicle transforms
-    // The vehicle models face +x; rotate them so +x points along the rider's forward (+z at yaw 0)
-    // and nudge the bike/car forward so its seat sits under the rider's hips.
-    const seatOffset = this.vehicleKind === 'car' ? 0.18 : 0.24;
+    // Vehicle models face +x; rotate by yaw - PI/2 so +x aligns with forward (+z at yaw 0).
+    const seatOffset = seatOffsetForVehicle(mountKind);
     const hs = heightScale(this.store.appearance.height);
     const seated = this.riding || this.tandemRiding;
-    const rideHeight = seated ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
-    this.player.position.set(this.pos.x, this.groundY + this.jumpY + rideHeight, this.pos.z);
-    this.player.rotation.y = this.yaw;
-    this.avatar?.pose(this.elapsed, this.anim, seated);
+    const rideHeight = seated ? rideHeightForVehicle(activeMount, hs) : 0;
+    const fwdX = Math.sin(this.yaw);
+    const fwdZ = Math.cos(this.yaw);
+    const rightX = -Math.cos(this.yaw);
+    const rightZ = Math.sin(this.yaw);
+    const driverLat = this.riding && !this.tandemRiding && this.vehicleKind === 'car' ? -CAR_SEAT_LATERAL : 0;
+    this.player.position.set(
+      this.pos.x + rightX * driverLat,
+      this.groundY + this.jumpY + rideHeight,
+      this.pos.z + rightZ * driverLat,
+    );
+    this.player.rotation.set(0, this.yaw, this.vehicleLean * 0.65);
+    this.avatar?.pose(this.elapsed, this.anim, activeMount);
     if (this.vehicleMesh) {
       this.vehicleMesh.visible = this.vehicleReady;
       if (this.vehicleReady) {
         if (this.riding) {
-          const fwdX = Math.sin(this.yaw);
-          const fwdZ = Math.cos(this.yaw);
-          this.vehicleMesh.position.set(this.pos.x + fwdX * seatOffset, 0, this.pos.z + fwdZ * seatOffset);
-          this.vehicleMesh.rotation.y = this.yaw - Math.PI / 2;
+          this.vehicleMesh.position.set(
+            this.pos.x + fwdX * seatOffset,
+            this.groundY,
+            this.pos.z + fwdZ * seatOffset,
+          );
+          this.vehicleMesh.rotation.order = 'YXZ';
+          this.vehicleMesh.rotation.set(this.vehicleLean, this.yaw - Math.PI / 2, 0);
+          const wheels = this.vehicleMesh.userData.wheels as THREE.Object3D[] | undefined;
+          const wr = (this.vehicleMesh.userData.wheelRadius as number | undefined) ?? 0.32;
+          if (wheels && speed > 0.02) {
+            const spin = (speed * dt) / wr;
+            for (const w of wheels) w.rotation.z -= spin;
+          }
+          const brakes = this.vehicleMesh.userData.brakeLights as THREE.Mesh[] | undefined;
+          if (brakes) {
+            for (const b of brakes) {
+              const mat = b.material as THREE.MeshBasicMaterial;
+              if (mat?.color) {
+                mat.color.setHex(braking ? 0xff3b26 : (this.vehicleKind === 'car' ? 0xe8543e : 0xdf2f22));
+              }
+            }
+          }
         } else {
-          this.vehicleMesh.position.set(this.vehiclePos.x, 0, this.vehiclePos.z);
-          this.vehicleMesh.rotation.y = 0.8;
+          this.vehicleMesh.position.set(this.vehiclePos.x, this.vehiclePos.y, this.vehiclePos.z);
+          this.vehicleMesh.rotation.set(0, this.vehiclePos.yaw - Math.PI / 2, 0);
         }
       }
     }
 
     // camera follow: first-person driving/walking eye view or third-person boom with wall collision
-    if (this.cockpitMesh) this.cockpitMesh.visible = this.firstPerson && this.riding;
+    if (this.cockpitMesh) {
+      this.cockpitMesh.visible = this.firstPerson && this.riding;
+      const steer = this.cockpitMesh.userData.steering as THREE.Object3D | undefined;
+      if (steer) {
+        if (this.vehicleKind === 'car') steer.rotation.z = this.vehicleSteer * 0.45;
+        else steer.rotation.y = this.vehicleSteer * 0.16;
+      }
+    }
     if (this.firstPerson) {
-      const fwdX = Math.sin(this.camYaw);
-      const fwdZ = Math.cos(this.camYaw);
+      const cfwdX = Math.sin(this.camYaw);
+      const cfwdZ = Math.cos(this.camYaw);
+      const eyeLat = this.riding && this.vehicleKind === 'car' ? -CAR_SEAT_LATERAL : 0;
       const eyeY = this.groundY + (this.riding ? (this.vehicleKind === 'car' ? 1.52 : 1.72) : 1.78 + this.jumpY);
       const forwardPush = this.riding ? (this.vehicleKind === 'car' ? 0.65 : 0.35) : 0.15;
       const pitchOffset = Math.sin(Math.max(-0.35, Math.min(0.45, 0.18 - this.camPitch))) * 18;
-      this.camera.position.set(this.pos.x + fwdX * forwardPush, eyeY, this.pos.z + fwdZ * forwardPush);
-      this.camera.lookAt(this.pos.x + fwdX * 20, eyeY + pitchOffset, this.pos.z + fwdZ * 20);
+      const ex = this.pos.x + rightX * eyeLat + cfwdX * forwardPush;
+      const ez = this.pos.z + rightZ * eyeLat + cfwdZ * forwardPush;
+      this.camera.position.set(ex, eyeY, ez);
+      this.camera.lookAt(ex + cfwdX * 20, eyeY + pitchOffset, ez + cfwdZ * 20);
       if (this.player.visible) this.player.visible = false;
       if (this.blob && this.blob.visible) this.blob.visible = false;
       return;
