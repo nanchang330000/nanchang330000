@@ -278,7 +278,29 @@ export const useSessionStore = defineStore('session', {
       this.loadStep = 'meta';
       this.loadProgress = 4;
       try {
-        const meta = await api.meta();
+        const loadWorld = async (): Promise<{ manifest: Manifest; content: ContentPack }> => {
+          const [manifestRes, contentRes] = await Promise.all([
+            fetch(`${import.meta.env.BASE_URL}world/manifest.json`, { cache: 'no-cache' }),
+            fetch(`${import.meta.env.BASE_URL}world/content.json`, { cache: 'no-cache' }),
+          ]);
+          if (!manifestRes.ok || !contentRes.ok) throw new Error('世界数据加载失败');
+          const [manifest, content] = await Promise.all([
+            manifestRes.json() as Promise<Manifest>,
+            contentRes.json() as Promise<ContentPack>,
+          ]);
+          return { manifest, content };
+        };
+        let storedToken = '';
+        try { storedToken = localStorage.getItem('nc_guest_token_v1') || ''; } catch { /* storage unavailable */ }
+        const metaP = api.meta();
+        const worldP = loadWorld();
+        const guestP = !storedToken && typeof api.guest === 'function' ? api.guest() : Promise.resolve(null);
+        const meP = typeof api.me === 'function' ? api.me().catch(() => null) : Promise.resolve(null);
+        // Parallel starts must not become unhandled rejections when meta returns early (maintenance) or fails.
+        worldP.catch(() => undefined);
+        guestP.catch(() => undefined);
+
+        const meta = await metaP;
         this.meta = meta;
         this.latestMeta = meta;
         this.lastMetaCheckAt = Date.now();
@@ -291,13 +313,9 @@ export const useSessionStore = defineStore('session', {
         }
         this.loadProgress = 14;
         this.loadStep = 'world';
-        const [manifestRes, contentRes] = await Promise.all([
-          fetch(`${import.meta.env.BASE_URL}world/manifest.json`, { cache: 'no-store' }),
-          fetch(`${import.meta.env.BASE_URL}world/content.json`, { cache: 'no-store' }),
-        ]);
-        if (!manifestRes.ok || !contentRes.ok) throw new Error('世界数据加载失败');
-        this.manifest = (await manifestRes.json()) as Manifest;
-        this.content = (await contentRes.json()) as ContentPack;
+        const { manifest, content } = await worldP;
+        this.manifest = manifest;
+        this.content = content;
         this.loadProgress = 30;
         this.loadStep = 'save';
 
@@ -308,24 +326,21 @@ export const useSessionStore = defineStore('session', {
         }
         initAnalytics(this.anonId);
 
-        const storedToken = localStorage.getItem('nc_guest_token_v1') || '';
         if (storedToken) {
           this.guestToken = storedToken;
         } else {
-          const g = await api.guest();
-          this.guestToken = g.guest_token;
-          try { localStorage.setItem('nc_guest_token_v1', g.guest_token); } catch { /* ignore */ }
+          const g = await guestP;
+          if (g) {
+            this.guestToken = g.guest_token;
+            try { localStorage.setItem('nc_guest_token_v1', g.guest_token); } catch { /* ignore */ }
+          }
         }
 
         const storedGuest = await idbGet<GuestState>(guestStorageKey());
         this.guest = this.mergeGuestDefaults(storedGuest);
         this.loadProgress = 44;
 
-        try {
-          this.profile = await api.me();
-        } catch {
-          this.profile = null;
-        }
+        this.profile = await meP;
         this.loadProgress = 55;
         this.loadStep = 'ready';
         this.ready = true;

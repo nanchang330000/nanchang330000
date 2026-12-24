@@ -3,6 +3,9 @@ package server
 import (
 	"context"
 	"net/http"
+	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -48,7 +51,7 @@ func (s *Server) handleLeaderboards(c *gin.Context) {
 	bridgesEntries, bridgesMe := s.bridgeBoard(ctx, rid, bridgeStamps, schools)
 	breakfastEntries, breakfastMe := s.breakfastBoard(ctx, rid, "mg_breakfast", schools)
 	fishingEntries, fishingMe := s.breakfastBoard(ctx, rid, "mg_fishing", schools)
-	fishingWeeklyEntries, fishingWeeklyMe := s.fishingWeeklyBoard(ctx, rid, schools)
+	fishingWeeklyEntries, fishingWeeklyMe := s.fishingWeeklyBoardCached(ctx, rid, schools)
 	riddleEntries, riddleMe := s.breakfastBoard(ctx, rid, "mg_riddle", schools)
 	alumniEntries, alumniMe := s.alumniBoard(ctx, rid, schools)
 
@@ -94,6 +97,84 @@ func (s *Server) handleLeaderboards(c *gin.Context) {
 	})
 }
 
+// leaderboardCaches holds immutable per-board ranked snapshots. A cache hit
+// answers both the top-50 entries and the caller's own "me" lookup without
+// touching the database.
+type leaderboardCaches struct {
+	ranked keyedCache[*rankedBoard]
+	alumni keyedCache[*alumniSnapshot]
+}
+
+type leaderboardRow struct {
+	accountID  string
+	pos        int
+	nickname   string
+	titleID    string
+	uniformID  *string
+	residentNo string
+	value      int
+}
+
+type rankedBoard struct {
+	rows      []leaderboardRow
+	byAccount map[string]leaderboardRow
+}
+
+// loadRankedBoard loads the complete ranked table (not just the top 50) so
+// any resident's rank/value can be derived from the cached snapshot.
+func (s *Server) loadRankedBoard(ctx context.Context, query string, args ...any) (*rankedBoard, bool) {
+	if s.db == nil {
+		return nil, false
+	}
+	rows, err := s.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+	board := &rankedBoard{rows: []leaderboardRow{}, byAccount: map[string]leaderboardRow{}}
+	for rows.Next() {
+		var row leaderboardRow
+		if rows.Scan(&row.pos, &row.accountID, &row.nickname, &row.titleID, &row.uniformID, &row.residentNo, &row.value) == nil {
+			board.rows = append(board.rows, row)
+			board.byAccount[row.accountID] = row
+		}
+	}
+	if rows.Err() != nil {
+		return nil, false
+	}
+	return board, true
+}
+
+func boardEntries(board *rankedBoard, ok bool, schools map[string]schoolInfo) []gin.H {
+	entries := []gin.H{}
+	if !ok || board == nil {
+		return entries
+	}
+	limit := len(board.rows)
+	if limit > leaderboardLimit {
+		limit = leaderboardLimit
+	}
+	for _, row := range board.rows[:limit] {
+		entries = append(entries, gin.H{
+			"rank": row.pos, "nickname": row.nickname, "title_id": row.titleID, "uniform_id": row.uniformID,
+			"resident_no": row.residentNo, "school_name": schoolNameOf(schools, row.uniformID), "value": row.value,
+		})
+	}
+	return entries
+}
+
+func boardMe(board *rankedBoard, ok bool, rid string) gin.H {
+	me := gin.H{"rank": 0, "value": 0}
+	if !ok || board == nil || rid == "" {
+		return me
+	}
+	if row, found := board.byAccount[rid]; found {
+		me["rank"] = row.pos
+		me["value"] = row.value
+	}
+	return me
+}
+
 const bridgeBoardCTE = `WITH agg AS (
 		SELECT r.account_id, r.nickname, r.title_id, r.uniform_id, r.resident_no,
 		       count(sg.stamp_id)::int AS value, max(sg.granted_at) AS tie_at
@@ -108,34 +189,13 @@ const bridgeBoardCTE = `WITH agg AS (
 	)`
 
 func (s *Server) bridgeBoard(ctx context.Context, rid string, stampIDs []string, schools map[string]schoolInfo) ([]gin.H, gin.H) {
-	entries := []gin.H{}
-	rows, err := s.db.Query(ctx, bridgeBoardCTE+`
-		SELECT pos, nickname, title_id, uniform_id, resident_no, value
-		FROM ranked ORDER BY pos, resident_no LIMIT $2`, stampIDs, leaderboardLimit)
-	if err == nil {
-		for rows.Next() {
-			var pos, value int
-			var nickname, titleID, residentNo string
-			var uniformID *string
-			if rows.Scan(&pos, &nickname, &titleID, &uniformID, &residentNo, &value) == nil {
-				entries = append(entries, gin.H{
-					"rank": pos, "nickname": nickname, "title_id": titleID, "uniform_id": uniformID,
-					"resident_no": residentNo, "school_name": schoolNameOf(schools, uniformID), "value": value,
-				})
-			}
-		}
-		rows.Close()
-	}
-	me := gin.H{"rank": 0, "value": 0}
-	if rid != "" {
-		var pos, value int
-		err := s.db.QueryRow(ctx, bridgeBoardCTE+`
-			SELECT pos, value FROM ranked WHERE account_id = $2`, stampIDs, rid).Scan(&pos, &value)
-		if err == nil {
-			me = gin.H{"rank": pos, "value": value}
-		}
-	}
-	return entries, me
+	key := "bridges:" + strings.Join(stampIDs, ",")
+	board, ok := s.leaderboardCache.ranked.get(ctx, key, leaderboardTTL, func(ctx context.Context) (*rankedBoard, bool) {
+		return s.loadRankedBoard(ctx, bridgeBoardCTE+`
+			SELECT pos, account_id::text, nickname, title_id, uniform_id, resident_no, value
+			FROM ranked ORDER BY pos, resident_no`, stampIDs)
+	})
+	return boardEntries(board, ok, schools), boardMe(board, ok, rid)
 }
 
 const breakfastBoardCTE = `WITH ranked AS (
@@ -148,75 +208,133 @@ const breakfastBoardCTE = `WITH ranked AS (
 	)`
 
 func (s *Server) breakfastBoard(ctx context.Context, rid, gameID string, schools map[string]schoolInfo) ([]gin.H, gin.H) {
-	entries := []gin.H{}
-	rows, err := s.db.Query(ctx, breakfastBoardCTE+`
-		SELECT pos, nickname, title_id, uniform_id, resident_no, value
-		FROM ranked ORDER BY pos, resident_no LIMIT $2`, gameID, leaderboardLimit)
-	if err == nil {
-		for rows.Next() {
-			var pos, value int
-			var nickname, titleID, residentNo string
-			var uniformID *string
-			if rows.Scan(&pos, &nickname, &titleID, &uniformID, &residentNo, &value) == nil {
-				entries = append(entries, gin.H{
-					"rank": pos, "nickname": nickname, "title_id": titleID, "uniform_id": uniformID,
-					"resident_no": residentNo, "school_name": schoolNameOf(schools, uniformID), "value": value,
-				})
+	key := "game:" + gameID
+	board, ok := s.leaderboardCache.ranked.get(ctx, key, leaderboardTTL, func(ctx context.Context) (*rankedBoard, bool) {
+		return s.loadRankedBoard(ctx, breakfastBoardCTE+`
+			SELECT pos, account_id::text, nickname, title_id, uniform_id, resident_no, value
+			FROM ranked ORDER BY pos, resident_no`, gameID)
+	})
+	return boardEntries(board, ok, schools), boardMe(board, ok, rid)
+}
+
+// fishingWeeklyBoardCached mirrors fishing.go's weekly board over the cached
+// ranked snapshot, keyed by the current week start so a new week gets a fresh
+// board immediately.
+func (s *Server) fishingWeeklyBoardCached(ctx context.Context, rid string, schools map[string]schoolInfo) ([]gin.H, gin.H) {
+	weekStart := weekStartCST(time.Now())
+	key := "fishing_weekly:" + strconv.FormatInt(weekStart.Unix(), 10)
+	board, ok := s.leaderboardCache.ranked.get(ctx, key, leaderboardTTL, func(ctx context.Context) (*rankedBoard, bool) {
+		return s.loadRankedBoard(ctx, fishingWeeklyBoardCTE+`
+			SELECT pos, account_id::text, nickname, title_id, uniform_id, resident_no, value
+			FROM ranked ORDER BY pos, resident_no`, weekStart)
+	})
+	return boardEntries(board, ok, schools), boardMe(board, ok, rid)
+}
+
+type alumniRow struct {
+	rank      int
+	uniformID string
+	value     int
+}
+
+type alumniSnapshot struct {
+	entries         []alumniRow
+	rankByUniform   map[string]int
+	valueByUniform  map[string]int
+	residentUniform map[string]*string
+}
+
+// loadAlumniSnapshot loads every resident's uniform along with per-uniform
+// active counts so both the school entries and any resident's "me" shape are
+// derivable without another query.
+func (s *Server) loadAlumniSnapshot(ctx context.Context, schools map[string]schoolInfo) (*alumniSnapshot, bool) {
+	if s.db == nil {
+		return nil, false
+	}
+	rows, err := s.db.Query(ctx, `SELECT r.account_id::text, r.uniform_id, c.cnt
+		FROM residents r
+		LEFT JOIN (
+			SELECT r2.uniform_id, count(*)::int AS cnt
+			FROM residents r2 JOIN accounts a ON a.id = r2.account_id AND a.status = 'active'
+			WHERE r2.uniform_id IS NOT NULL
+			GROUP BY r2.uniform_id
+		) c ON c.uniform_id = r.uniform_id`)
+	if err != nil {
+		return nil, false
+	}
+	defer rows.Close()
+	residentUniform := map[string]*string{}
+	counts := map[string]int{}
+	for rows.Next() {
+		var accountID string
+		var uid *string
+		var cnt *int
+		if rows.Scan(&accountID, &uid, &cnt) != nil {
+			continue
+		}
+		var uidCopy *string
+		if uid != nil {
+			v := *uid
+			uidCopy = &v
+			if cnt != nil {
+				counts[v] = *cnt
 			}
 		}
-		rows.Close()
+		residentUniform[accountID] = uidCopy
 	}
-	me := gin.H{"rank": 0, "value": 0}
-	if rid != "" {
-		var pos, value int
-		err := s.db.QueryRow(ctx, breakfastBoardCTE+`
-			SELECT pos, value FROM ranked WHERE account_id = $2`, gameID, rid).Scan(&pos, &value)
-		if err == nil {
-			me = gin.H{"rank": pos, "value": value}
+	if rows.Err() != nil {
+		return nil, false
+	}
+	uids := make([]string, 0, len(counts))
+	for uid := range counts {
+		uids = append(uids, uid)
+	}
+	sort.Slice(uids, func(i, j int) bool {
+		if counts[uids[i]] != counts[uids[j]] {
+			return counts[uids[i]] > counts[uids[j]]
 		}
+		return uids[i] < uids[j]
+	})
+	snap := &alumniSnapshot{
+		entries:         []alumniRow{},
+		rankByUniform:   map[string]int{},
+		valueByUniform:  map[string]int{},
+		residentUniform: residentUniform,
 	}
-	return entries, me
+	for _, uid := range uids {
+		if _, known := schools[uid]; !known {
+			continue
+		}
+		rank := len(snap.entries) + 1
+		count := counts[uid]
+		snap.rankByUniform[uid] = rank
+		snap.valueByUniform[uid] = count
+		snap.entries = append(snap.entries, alumniRow{rank: rank, uniformID: uid, value: count})
+	}
+	return snap, true
 }
 
 func (s *Server) alumniBoard(ctx context.Context, rid string, schools map[string]schoolInfo) ([]gin.H, gin.H) {
+	snap, ok := s.leaderboardCache.alumni.get(ctx, "alumni", leaderboardTTL, func(ctx context.Context) (*alumniSnapshot, bool) {
+		return s.loadAlumniSnapshot(ctx, schools)
+	})
 	entries := []gin.H{}
-	rows, err := s.db.Query(ctx, `SELECT r.uniform_id, count(*)::int
-		FROM residents r JOIN accounts a ON a.id = r.account_id AND a.status = 'active'
-		WHERE r.uniform_id IS NOT NULL
-		GROUP BY r.uniform_id
-		ORDER BY count(*) DESC, r.uniform_id ASC`)
-	rankByUniform := map[string]int{}
-	valueByUniform := map[string]int{}
-	if err == nil {
-		for rows.Next() {
-			var uid string
-			var count int
-			if rows.Scan(&uid, &count) != nil {
-				continue
-			}
-			info, ok := schools[uid]
-			if !ok {
-				continue
-			}
-			rank := len(entries) + 1
-			rankByUniform[uid] = rank
-			valueByUniform[uid] = count
+	if ok && snap != nil {
+		for _, row := range snap.entries {
+			info := schools[row.uniformID]
 			entries = append(entries, gin.H{
-				"rank": rank, "uniform_id": uid, "school_name": info.name, "palette": info.palette, "value": count,
+				"rank": row.rank, "uniform_id": row.uniformID, "school_name": info.name, "palette": info.palette, "value": row.value,
 			})
 		}
-		rows.Close()
 	}
 	me := gin.H{"rank": 0, "value": 0, "uniform_id": "", "school_name": ""}
-	if rid != "" {
-		var uid *string
-		err := s.db.QueryRow(ctx, `SELECT uniform_id FROM residents WHERE account_id = $1`, rid).Scan(&uid)
-		if err == nil && uid != nil {
+	if ok && snap != nil && rid != "" {
+		if uid, found := snap.residentUniform[rid]; found && uid != nil {
 			me["uniform_id"] = *uid
 			me["school_name"] = schoolNameOf(schools, uid)
-			if rank, ok := rankByUniform[*uid]; ok {
+			if rank, exists := snap.rankByUniform[*uid]; exists {
 				me["rank"] = rank
-				me["value"] = valueByUniform[*uid]
+				me["value"] = snap.valueByUniform[*uid]
 			}
 		}
 	}

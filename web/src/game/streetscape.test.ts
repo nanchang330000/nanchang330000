@@ -405,6 +405,15 @@ describe('street furniture', () => {
     expect(propsOnRoad.slice(0, 10)).toEqual([]);
   });
 
+  it.skipIf(!hasWorld)('reuses precomputed trees and lamps with identical output', () => {
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const trees = scatterTrees(manifest);
+    const lamps = scatterLamps(manifest, content);
+    const reused = scatterStreetProps(manifest, content, { trees, lamps });
+    const fresh = scatterStreetProps(manifest, content);
+    expect([...reused.entries()]).toEqual([...fresh.entries()]);
+  });
+
   it('builds deterministic vertex-coloured geometry within the instancing triangle budget', () => {
     const lampA = makeLampPoleGeometry();
     const lampB = makeLampPoleGeometry();

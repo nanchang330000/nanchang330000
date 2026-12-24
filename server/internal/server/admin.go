@@ -464,6 +464,7 @@ func (s *Server) handleAdminSetFlag(c *gin.Context) {
 		return
 	}
 	_ = tag
+	s.invalidateFlags()
 	s.audit(ctx, s.db, adminIDFrom(c), "flag.set", "flag", key, nil, gin.H{"value": *req.Value})
 	c.JSON(http.StatusOK, gin.H{"key": key, "value": *req.Value})
 }

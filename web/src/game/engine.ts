@@ -117,6 +117,7 @@ export class Engine {
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private raf = 0;
+  private landuseDoc: Promise<LanduseDoc | null> | null = null;
   private lastT = 0;
   private disposed = false;
   private inputEnabled = true;
@@ -274,6 +275,8 @@ export class Engine {
   private presence: PresenceClient | null = null;
   private presenceCheckAt = 0;
   private presenceSendAt = 0;
+  private presenceLastKey = '';
+  private presenceLastSentAt = 0;
   private presenceStatus: PresenceStatus = 'disabled';
   private peers = new Map<string, PeerState>();
   private peerVisuals = new Map<string, PeerVisual>();
@@ -307,6 +310,8 @@ export class Engine {
   }
 
   start(): void {
+    this.getGltfLoader();
+    this.dracoLoader?.preload();
     this.buildStaticWorld();
     this.initPlayer();
     this.bindInput();
@@ -316,6 +321,7 @@ export class Engine {
     this.raf = requestAnimationFrame(this.loop);
     this.prewarm();
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
+    void this.loadLanduse();
   }
 
   private loop = (t: number): void => {
@@ -627,14 +633,7 @@ export class Engine {
         sunOffset: p.sunOffset, fogColor: p.fogColor, fogNear: fog.near, fogFar: fog.far,
       });
     }
-    const wantShadow = this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].shadowsEnabled;
-    if (this.renderer.shadowMap.enabled !== wantShadow) {
-      this.renderer.shadowMap.enabled = wantShadow;
-      this.renderer.shadowMap.needsUpdate = true;
-    }
-    if (this.sunLight) {
-      this.sunLight.castShadow = wantShadow;
-    }
+    this.syncShadowMode();
     this.postFx?.resize(w, h, this.renderer.getPixelRatio());
     if (this.shouldUseBloom()) void this.ensurePostFx();
     this.postFx?.setBloom(this.shouldUseBloom() ? ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength : 0);
@@ -645,6 +644,25 @@ export class Engine {
       item.light.intensity = item.baseIntensity * lightMul;
     }
     this.syncVehicleNightRig();
+  }
+
+  /**
+   * Keep the shadow program variant stable across times of day. At night the sun
+   * stays a shadow-casting light in the shader but its shadow intensity is zero
+   * and the map stops updating, so toggling night does not recompile every material.
+   */
+  private syncShadowMode(): void {
+    if (!this.sunLight) return;
+    const wantShadow = this.qualityTier !== 'low';
+    if (this.renderer.shadowMap.enabled !== wantShadow) {
+      this.renderer.shadowMap.enabled = wantShadow;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.sunLight.castShadow = wantShadow;
+    const shadowOn = wantShadow && ATMOSPHERE_PRESETS[this.timeOfDay].shadowsEnabled;
+    this.sunLight.shadow.intensity = shadowOn ? 1 : 0;
+    this.sunLight.shadow.autoUpdate = shadowOn;
+    if (shadowOn || !this.sunLight.shadow.map) this.sunLight.shadow.needsUpdate = true;
   }
 
   setTimeOfDay(mode: TimeOfDay): void {
@@ -739,9 +757,7 @@ export class Engine {
       this.fillLight.color.setHex(p.fillColor);
       this.fillLight.intensity = p.fillIntensity;
     }
-    const wantShadow = this.qualityTier !== 'low' && p.shadowsEnabled;
-    this.renderer.shadowMap.enabled = wantShadow;
-    this.renderer.shadowMap.needsUpdate = true;
+    this.syncShadowMode();
     this.shadowAnchor = [Number.NaN, Number.NaN];
     this.updateShadowAnchor(this.pos.x, this.pos.z);
 
@@ -937,10 +953,11 @@ export class Engine {
     this.treeGeos = makeTreeGeometries();
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.treeMap = scatterTrees(this.manifest);
+    this.lampMap = scatterLamps(this.manifest, this.content);
     this.streetMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.propGeos = makeStreetPropGeometries();
     this.treePitGeo = makeTreePitGeometry();
-    this.propMap = scatterStreetProps(this.manifest, this.content);
+    this.propMap = scatterStreetProps(this.manifest, this.content, { trees: this.treeMap, lamps: this.lampMap });
     const plaza = this.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
     if (plaza) this.addTreeCluster(plaza.pos.x, plaza.pos.z, 54, 16, 0.95);
     const spawn = this.content.apartments[0].spawn;
@@ -958,19 +975,22 @@ export class Engine {
       sunOffset: dayP.sunOffset, fogColor: dayP.fogColor,
       fogNear: initFog ? initFog.near : 760, fogFar: initFog ? initFog.far : 3300,
     });
-    const addWater = (polygon: number[][] | number[][][]) => {
-      const pts = polygon as number[][];
+    const shapes: THREE.Shape[] = [];
+    const addWater = (polygon: number[][]) => {
       const shape = new THREE.Shape();
-      pts.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z); });
-      const geo = new THREE.ShapeGeometry(shape);
+      polygon.forEach(([x, z], i) => { if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z); });
+      shapes.push(shape);
+    };
+    for (const poly of this.manifest.water.river.polygons) addWater(poly);
+    for (const lake of this.manifest.water.lakes) addWater(lake.polygon);
+    if (shapes.length > 0) {
+      const geo = new THREE.ShapeGeometry(shapes);
       geo.rotateX(-Math.PI / 2);
       const mesh = new THREE.Mesh(geo, waterMat);
       // Keep water above ground (-0.03) but below sidewalks (0.022), roads (0.045) and bridges (0.054).
       mesh.position.y = 0.008;
       this.scene.add(mesh);
-    };
-    for (const poly of this.manifest.water.river.polygons) addWater(poly);
-    for (const lake of this.manifest.water.lakes) addWater(lake.polygon);
+    }
     this.riverReflections = buildRiverReflections(this.manifest);
     this.scene.add(this.riverReflections.group);
 
@@ -1033,7 +1053,6 @@ export class Engine {
       map: this.lampPoolTex, color: 0xffca7a, transparent: true, opacity: 0,
       visible: false, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-    this.lampMap = scatterLamps(this.manifest, this.content);
     this.shopfrontMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.roadIndex = buildRoadIndex(this.manifest);
 
@@ -1305,7 +1324,7 @@ export class Engine {
     if (this.citySignals) this.scene.add(this.citySignals.group);
     this.cityTraffic = buildCityTraffic(this.manifest, 92, this.citySignals?.byNode);
     if (this.cityTraffic) this.scene.add(this.cityTraffic.group);
-    void this.loadLanduse();
+    void this.fetchLanduse();
 
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     this.staticColliders.push(...propColliders(this.content));
@@ -1354,13 +1373,20 @@ export class Engine {
     if (this.beacon) this.beacon.visible = false;
   }
 
+  private fetchLanduse(): Promise<LanduseDoc | null> {
+    if (!this.landuseDoc) {
+      const wv = encodeURIComponent(this.manifest.world_version || 'dev');
+      this.landuseDoc = fetch(`${import.meta.env.BASE_URL}world/landuse.json?v=${wv}`, { cache: 'force-cache' })
+        .then(async (resp) => (resp.ok ? resp.json() as Promise<LanduseDoc> : null))
+        .catch(() => null);
+    }
+    return this.landuseDoc;
+  }
+
   private async loadLanduse(): Promise<void> {
     try {
-      const wv = encodeURIComponent(this.manifest.world_version || 'dev');
-      const resp = await fetch(`${import.meta.env.BASE_URL}world/landuse.json?v=${wv}`, { cache: 'force-cache' });
-      if (!resp.ok || this.disposed) return;
-      const doc = (await resp.json()) as LanduseDoc;
-      if (this.disposed || !doc.areas || !doc.paths) return;
+      const doc = await this.fetchLanduse();
+      if (this.disposed || !doc || !doc.areas || !doc.paths) return;
       // Upgrade the 512 px base map to a crisp 2048 px OSM landuse + paths + building-pad ground map.
       if (this.groundMat) {
         const oldMap = this.groundMat.map;
@@ -2131,7 +2157,7 @@ export class Engine {
       if (loaded >= total) {
         this.bootFinishing = true;
         this.cb.onBootProgress?.(total, total);
-        setTimeout(() => this.finishBoot(), 320);
+        this.finishBoot();
         return;
       }
       // never trap the player behind the splash if one tile keeps failing
@@ -2668,6 +2694,8 @@ export class Engine {
       this.presenceCheckAt = now;
       const want = this.store.isLoggedIn && this.store.flags.presence_enabled !== false && !this.presenceSuspended;
       if (want && !this.presence) {
+        this.presenceLastKey = '';
+        this.presenceLastSentAt = 0;
         this.presence = new PresenceClient({
           onPeers: (peers) => {
             const selfId = this.store.profile?.account.id;
@@ -2702,15 +2730,22 @@ export class Engine {
     }
     if (this.presence && now - this.presenceSendAt >= 100) {
       this.presenceSendAt = now;
-      this.presenceSeq += 1;
-      this.presence.sendState({
+      const state = {
         x: Math.round(this.pos.x * 100) / 100, y: 0, z: Math.round(this.pos.z * 100) / 100,
         yaw: Math.round(this.yaw * 1000) / 1000, anim: this.anim,
         vehicle: (this.riding || this.followPeerId) ? this.store.activeVehicleId : null,
         uniform: this.store.activeUniformId,
         appearance: { ...this.store.appearance } as Record<string, string>,
         accessories: [...this.store.accessories],
-      });
+      };
+      const key = JSON.stringify(state);
+      // Moving players stream at 10 Hz; idle players send a 1 Hz heartbeat instead of identical frames.
+      if (key !== this.presenceLastKey || now - this.presenceLastSentAt >= 1000) {
+        this.presenceLastKey = key;
+        this.presenceLastSentAt = now;
+        this.presenceSeq += 1;
+        this.presence.sendState(state);
+      }
     }
   }
 

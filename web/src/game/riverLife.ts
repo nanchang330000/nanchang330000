@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
 import { inWater, spanX } from './worldMath';
+import { batchStaticLandmarkMeshes } from './landmarkModels';
 
 export interface RiverRouteDef {
   id: string;
@@ -272,6 +273,8 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     if (!route) continue;
     const g = def.kind === 'sail' ? buildSail(def.sailColor ?? 0xe7b94f) : buildWupeng();
     g.scale.setScalar(def.scale);
+    // Merge each boat's static hull/sail/lantern parts; boat Group transform stays animated.
+    batchStaticLandmarkMeshes(g);
     group.add(g);
     boats.push({ group: g, route, scale: def.scale });
   }
@@ -287,13 +290,17 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     const wingR = new THREE.Mesh(birdWingGeo, birdGrey);
     wingR.position.set(0, 0.02, 0.68);
     const pivotL = new THREE.Group();
+    pivotL.userData.dynamic = true;
     pivotL.position.set(0, 0.02, -0.02);
     pivotL.add(wingL);
     const pivotR = new THREE.Group();
+    pivotR.userData.dynamic = true;
     pivotR.position.set(0, 0.02, 0.02);
     pivotR.add(wingR);
     g.add(pivotL, pivotR);
     g.scale.setScalar(1.55);
+    // Merge body/beak; dynamic wing pivots stay intact so wings still flap individually.
+    batchStaticLandmarkMeshes(g);
     return { group: g, wings: [pivotL, pivotR] };
   };
   const birds: BirdItem[] = [];

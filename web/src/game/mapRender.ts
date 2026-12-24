@@ -23,6 +23,8 @@ export interface MapRenderOptions {
   /** Journal spot ids already recorded; discovered markers get a gold rim and check badge. */
   discovered?: readonly string[];
   dpr?: number;
+  /** Render only the static base layers; skip waypoint route/marker and player cone/marker. */
+  baseOnly?: boolean;
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -741,18 +743,175 @@ function drawMarker(
   if (dim) ctx.restore();
 }
 
-/** Draw the Nanchang city map on a 2D canvas; returns the world<->screen transform used. */
-export function drawCityMap(o: MapRenderOptions): MapTransform {
-  const { ctx, width, height, manifest, content, mini = false } = o;
-  const filter = o.filter ?? 'all';
+function mapLayout(o: MapRenderOptions): {
+  tf: MapTransform; mini: boolean; dpr: number; sxm: number; szm: number;
+} {
+  const mini = o.mini ?? false;
   const zoom = o.zoom ?? 1;
   const pad = o.pad ?? (mini ? 0 : 14);
   const center = o.center ?? { x: 0, z: 0 };
   const dpr = o.dpr ?? 1;
-  const sxm = spanX(manifest);
-  const szm = spanZ(manifest);
+  const sxm = spanX(o.manifest);
+  const szm = spanZ(o.manifest);
   const centerPoint = (center.x === 0 && center.z === 0) ? { x: sxm / 2, z: szm / 2 } : center;
-  const tf = createMapTransform(manifest, width, height, zoom, centerPoint, pad);
+  const tf = createMapTransform(o.manifest, o.width, o.height, zoom, centerPoint, pad);
+  return { tf, mini, dpr, sxm, szm };
+}
+
+/** Draw the dynamic overlay (waypoint route/marker + player view cone/marker) using the same transform as drawCityMap. */
+function paintCityMapOverlay(
+  ctx: CanvasRenderingContext2D,
+  tf: MapTransform,
+  mini: boolean,
+  width: number,
+  height: number,
+  player: MapRenderOptions['player'],
+  waypoint: MapRenderOptions['waypoint'],
+): void {
+  // Match the canvas state left by the base pass before the overlay is drawn.
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  // ---- waypoint route ----
+  if (waypoint) {
+    const wx = tf.sx(waypoint.x);
+    const wy = tf.sy(waypoint.z);
+    if (player) {
+      const px = tf.sx(player.x);
+      const py = tf.sy(player.z);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
+      ctx.lineWidth = mini ? 2.2 : 3.8;
+      ctx.strokeStyle = 'rgba(255, 253, 248, .9)';
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
+      ctx.lineWidth = mini ? 1.3 : 2.0;
+      ctx.strokeStyle = '#c8402e';
+      ctx.stroke();
+      ctx.restore();
+    }
+    const inView = wx >= 8 && wx <= width - 8 && wy >= 8 && wy <= height - 8;
+    if (!mini || inView) {
+      const d = mini ? 4.2 : 5.8;
+      ctx.save();
+      ctx.translate(wx, wy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#c8402e';
+      ctx.strokeStyle = '#fffdf8';
+      ctx.lineWidth = mini ? 1.4 : 2.0;
+      ctx.fillRect(-d, -d, d * 2, d * 2);
+      ctx.strokeRect(-d, -d, d * 2, d * 2);
+      ctx.restore();
+    } else if (mini) {
+      // Edge-clamped directional indicator when waypoint lies outside the minimap frame
+      const m = 11;
+      const cx = width / 2;
+      const cy = height / 2;
+      const ang = Math.atan2(wy - cy, wx - cx);
+      const tx = Math.abs(Math.cos(ang)) > 1e-4 ? ((width / 2 - m) / Math.abs(Math.cos(ang))) : 1e6;
+      const ty = Math.abs(Math.sin(ang)) > 1e-4 ? ((height / 2 - m) / Math.abs(Math.sin(ang))) : 1e6;
+      const k = Math.min(tx, ty);
+      const ex = cx + Math.cos(ang) * k;
+      const ey = cy + Math.sin(ang) * k;
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(6.5, 0);
+      ctx.lineTo(-4.5, -4.5);
+      ctx.lineTo(-2.5, 0);
+      ctx.lineTo(-4.5, 4.5);
+      ctx.closePath();
+      ctx.fillStyle = '#c8402e';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#fffdf8';
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (!mini && waypoint.name) {
+      ctx.font = '700 11px -apple-system, "PingFang SC", sans-serif';
+      const text = `带路 · ${waypoint.name}`;
+      const w = Math.ceil(ctx.measureText(text).width) + 16;
+      const x = Math.max(6, Math.min(width - w - 6, wx - w / 2));
+      const y = Math.max(6, wy - 36);
+      roundRect(ctx, x, y, w, 21, 7);
+      ctx.fillStyle = '#c8402e';
+      ctx.fill();
+      ctx.fillStyle = '#fff8ef';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, x + 8, y + 11);
+    }
+  }
+
+  // ---- player with directional FOV viewing cone ----
+  if (player) {
+    const px = tf.sx(player.x);
+    const py = tf.sy(player.z);
+    const big = mini ? 7.2 : 11;
+    const heading = Math.PI - player.yaw;
+
+    // Soft translucent view cone showing where the player is facing
+    const coneLen = mini ? 24 : 42;
+    const coneHalf = Math.PI * 0.16;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(heading);
+    const cg = ctx.createRadialGradient(0, 0, 2, 0, 0, coneLen);
+    cg.addColorStop(0, 'rgba(242, 193, 78, 0.36)');
+    cg.addColorStop(1, 'rgba(242, 193, 78, 0.0)');
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, coneLen, -Math.PI / 2 - coneHalf, -Math.PI / 2 + coneHalf);
+    ctx.closePath();
+    ctx.fillStyle = cg;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(px, py, big * 1.4, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(242, 193, 78, .18)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, big * 1.38, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(242, 193, 78, .75)';
+    ctx.lineWidth = mini ? 1.1 : 1.5;
+    ctx.stroke();
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(heading);
+    ctx.beginPath();
+    ctx.moveTo(0, -big);
+    ctx.lineTo(big * 0.7, big * 0.72);
+    ctx.lineTo(0, big * 0.34);
+    ctx.lineTo(-big * 0.7, big * 0.72);
+    ctx.closePath();
+    ctx.fillStyle = '#16181c';
+    ctx.fill();
+    ctx.strokeStyle = '#f2c14e';
+    ctx.lineWidth = mini ? 1.3 : 1.7;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** Draw only the dynamic overlay (waypoint route/marker + player cone/marker) with the same transform/styles as drawCityMap. */
+export function drawCityMapOverlay(o: MapRenderOptions): MapTransform {
+  const { tf, mini, dpr } = mapLayout(o);
+  o.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  paintCityMapOverlay(o.ctx, tf, mini, o.width, o.height, o.player, o.waypoint);
+  return tf;
+}
+
+/** Draw the Nanchang city map on a 2D canvas; returns the world<->screen transform used. */
+export function drawCityMap(o: MapRenderOptions): MapTransform {
+  const { ctx, width, height, manifest, content } = o;
+  const filter = o.filter ?? 'all';
+  const zoom = o.zoom ?? 1;
+  const { tf, mini, dpr, sxm, szm } = mapLayout(o);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
@@ -973,131 +1132,8 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
     }
   }
 
-  // ---- waypoint route ----
-  if (o.waypoint) {
-    const wx = tf.sx(o.waypoint.x);
-    const wy = tf.sy(o.waypoint.z);
-    if (o.player) {
-      const px = tf.sx(o.player.x);
-      const py = tf.sy(o.player.z);
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
-      ctx.lineWidth = mini ? 2.2 : 3.8;
-      ctx.strokeStyle = 'rgba(255, 253, 248, .9)';
-      ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
-      ctx.lineWidth = mini ? 1.3 : 2.0;
-      ctx.strokeStyle = '#c8402e';
-      ctx.stroke();
-      ctx.restore();
-    }
-    const inView = wx >= 8 && wx <= width - 8 && wy >= 8 && wy <= height - 8;
-    if (!mini || inView) {
-      const d = mini ? 4.2 : 5.8;
-      ctx.save();
-      ctx.translate(wx, wy);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#c8402e';
-      ctx.strokeStyle = '#fffdf8';
-      ctx.lineWidth = mini ? 1.4 : 2.0;
-      ctx.fillRect(-d, -d, d * 2, d * 2);
-      ctx.strokeRect(-d, -d, d * 2, d * 2);
-      ctx.restore();
-    } else if (mini) {
-      // Edge-clamped directional indicator when waypoint lies outside the minimap frame
-      const m = 11;
-      const cx = width / 2;
-      const cy = height / 2;
-      const ang = Math.atan2(wy - cy, wx - cx);
-      const tx = Math.abs(Math.cos(ang)) > 1e-4 ? ((width / 2 - m) / Math.abs(Math.cos(ang))) : 1e6;
-      const ty = Math.abs(Math.sin(ang)) > 1e-4 ? ((height / 2 - m) / Math.abs(Math.sin(ang))) : 1e6;
-      const k = Math.min(tx, ty);
-      const ex = cx + Math.cos(ang) * k;
-      const ey = cy + Math.sin(ang) * k;
-      ctx.save();
-      ctx.translate(ex, ey);
-      ctx.rotate(ang);
-      ctx.beginPath();
-      ctx.moveTo(6.5, 0);
-      ctx.lineTo(-4.5, -4.5);
-      ctx.lineTo(-2.5, 0);
-      ctx.lineTo(-4.5, 4.5);
-      ctx.closePath();
-      ctx.fillStyle = '#c8402e';
-      ctx.fill();
-      ctx.lineWidth = 1.4;
-      ctx.strokeStyle = '#fffdf8';
-      ctx.stroke();
-      ctx.restore();
-    }
-    if (!mini && o.waypoint.name) {
-      ctx.font = '700 11px -apple-system, "PingFang SC", sans-serif';
-      const text = `带路 · ${o.waypoint.name}`;
-      const w = Math.ceil(ctx.measureText(text).width) + 16;
-      const x = Math.max(6, Math.min(width - w - 6, wx - w / 2));
-      const y = Math.max(6, wy - 36);
-      roundRect(ctx, x, y, w, 21, 7);
-      ctx.fillStyle = '#c8402e';
-      ctx.fill();
-      ctx.fillStyle = '#fff8ef';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(text, x + 8, y + 11);
-    }
-  }
-
-  // ---- player with directional FOV viewing cone ----
-  if (o.player) {
-    const px = tf.sx(o.player.x);
-    const py = tf.sy(o.player.z);
-    const big = mini ? 7.2 : 11;
-    const heading = Math.PI - o.player.yaw;
-
-    // Soft translucent view cone showing where the player is facing
-    const coneLen = mini ? 24 : 42;
-    const coneHalf = Math.PI * 0.16;
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(heading);
-    const cg = ctx.createRadialGradient(0, 0, 2, 0, 0, coneLen);
-    cg.addColorStop(0, 'rgba(242, 193, 78, 0.36)');
-    cg.addColorStop(1, 'rgba(242, 193, 78, 0.0)');
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.arc(0, 0, coneLen, -Math.PI / 2 - coneHalf, -Math.PI / 2 + coneHalf);
-    ctx.closePath();
-    ctx.fillStyle = cg;
-    ctx.fill();
-    ctx.restore();
-
-    ctx.beginPath();
-    ctx.arc(px, py, big * 1.4, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(242, 193, 78, .18)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(px, py, big * 1.38, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(242, 193, 78, .75)';
-    ctx.lineWidth = mini ? 1.1 : 1.5;
-    ctx.stroke();
-
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(heading);
-    ctx.beginPath();
-    ctx.moveTo(0, -big);
-    ctx.lineTo(big * 0.7, big * 0.72);
-    ctx.lineTo(0, big * 0.34);
-    ctx.lineTo(-big * 0.7, big * 0.72);
-    ctx.closePath();
-    ctx.fillStyle = '#16181c';
-    ctx.fill();
-    ctx.strokeStyle = '#f2c14e';
-    ctx.lineWidth = mini ? 1.3 : 1.7;
-    ctx.stroke();
-    ctx.restore();
-  }
+  // ---- dynamic overlay: waypoint route/marker + player cone/marker ----
+  if (!o.baseOnly) paintCityMapOverlay(ctx, tf, mini, width, height, o.player, o.waypoint);
 
   // ---- chrome: north compass, properly sized scale bar, attribution ----
   if (!mini) {

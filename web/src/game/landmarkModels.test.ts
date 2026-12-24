@@ -327,9 +327,10 @@ describe('Blender hero landmark models', () => {
 
     let meshCount = 0;
     root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshCount++; });
-    // s1 + s2 merged into 1 static mesh; w1 + w2 stay untouched under wheel.
-    expect(meshCount).toBe(3);
-    expect(wheel.children).toHaveLength(2);
+    // s1 + s2 merge at the root; w1 + w2 merge inside the spinning wheel hook, which stays attached.
+    expect(meshCount).toBe(2);
+    expect(wheel.parent).toBe(root);
+    expect(wheel.children).toHaveLength(1);
   });
 
   it('merges compatible solid-color PBR materials via vertex colors while isolating emissive ones', () => {
@@ -354,6 +355,109 @@ describe('Blender hero landmark models', () => {
     const mergedSolid = meshes.find((m) => (m.material as THREE.MeshStandardMaterial).vertexColors);
     expect(mergedSolid).toBeTruthy();
     expect(mergedSolid?.geometry.attributes.color).toBeTruthy();
+  });
+
+  it('bakes procedural Lambert and Basic colors into vertex colors while skipping dynamic, individual and array-material meshes', () => {
+    const root = new THREE.Group();
+    const lamA = new THREE.MeshLambertMaterial({ name: 'lamA', color: 0xcc4422 });
+    const lamB = new THREE.MeshLambertMaterial({ name: 'lamB', color: 0x2244cc });
+    const basicA = new THREE.MeshBasicMaterial({ name: 'basicA', color: 0xffaa00 });
+    const basicB = new THREE.MeshBasicMaterial({ name: 'basicB', color: 0x00aaff });
+    const doubleSided = new THREE.MeshLambertMaterial({ color: 0x33aa55, side: THREE.DoubleSide });
+
+    const s1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lamA);
+    const s2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lamB);
+    s2.position.set(2, 0, 0);
+    const b1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), basicA);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), basicB);
+    b2.position.set(0, 2, 0);
+    const ds = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), doubleSided);
+
+    const individual = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    individual.userData.individual = true;
+    const arrayMat = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), [lamA, basicA]);
+
+    const wheel = new THREE.Group();
+    wheel.name = 'ferrisWheel';
+    wheel.userData.dynamic = true;
+    const w1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lamA);
+    const w2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lamB);
+    wheel.add(w1, w2);
+
+    const jets = new THREE.Group();
+    jets.userData.dynamic = true; // dynamic ancestor without a hook name
+    const j1 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lamA);
+    const j2 = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), lamB);
+    jets.add(j1, j2);
+
+    root.add(s1, s2, b1, b2, ds, individual, arrayMat, wheel, jets);
+    batchStaticLandmarkMeshes(root);
+
+    const topMeshes: THREE.Mesh[] = [];
+    root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.parent === root) topMeshes.push(m); });
+    // lamA+lamB merged, basicA+basicB merged, doubleSided separate, individual and arrayMat kept.
+    expect(topMeshes).toHaveLength(5);
+    const lamMerged = topMeshes.find((m) => {
+      const mat = m.material as THREE.MeshLambertMaterial;
+      return mat instanceof THREE.MeshLambertMaterial && mat.vertexColors && mat.side === THREE.FrontSide;
+    });
+    expect(lamMerged).toBeTruthy();
+    expect(lamMerged!.geometry.attributes.color).toBeTruthy();
+    const basicMerged = topMeshes.find((m) => {
+      const mat = m.material as THREE.MeshBasicMaterial;
+      return mat instanceof THREE.MeshBasicMaterial && mat.vertexColors;
+    });
+    expect(basicMerged).toBeTruthy();
+    expect(basicMerged!.geometry.attributes.color).toBeTruthy();
+    expect(topMeshes.some((m) => {
+      const mat = m.material as THREE.MeshLambertMaterial;
+      return mat instanceof THREE.MeshLambertMaterial && mat.side === THREE.DoubleSide;
+    })).toBe(true);
+    expect(individual.parent).toBe(root);
+    expect(arrayMat.parent).toBe(root);
+    expect(Array.isArray(arrayMat.material)).toBe(true);
+    expect(wheel.children).toHaveLength(1);
+    expect((wheel.children[0] as THREE.Mesh).isMesh).toBe(true);
+    expect(jets.children).toEqual([j1, j2]);
+
+    const colors = lamMerged!.geometry.attributes.color;
+    let hasRed = false;
+    let hasBlue = false;
+    for (let i = 0; i < colors.count; i++) {
+      const r = colors.getX(i);
+      const b = colors.getZ(i);
+      if (r > 0.5 && b < 0.2) hasRed = true;
+      if (b > 0.5 && r < 0.2) hasBlue = true;
+    }
+    expect(hasRed).toBe(true);
+    expect(hasBlue).toBe(true);
+  });
+
+  it('does not dispose shared cached materials or geometry still referenced by a kept mesh', () => {
+    const root = new THREE.Group();
+    const sharedMat = new THREE.MeshLambertMaterial({ color: 0x888888 });
+    sharedMat.userData.shared = true;
+    let sharedDisposed = false;
+    sharedMat.addEventListener('dispose', () => { sharedDisposed = true; });
+    const otherMat = new THREE.MeshLambertMaterial({ color: 0x444444 });
+    let otherDisposed = false;
+    otherMat.addEventListener('dispose', () => { otherDisposed = true; });
+    const sharedGeo = new THREE.BoxGeometry(1, 1, 1);
+    let sharedGeoDisposed = false;
+    sharedGeo.addEventListener('dispose', () => { sharedGeoDisposed = true; });
+
+    const individual = new THREE.Mesh(sharedGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }));
+    individual.userData.individual = true;
+    const normal = new THREE.Mesh(sharedGeo, sharedMat);
+    const second = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), otherMat);
+    root.add(individual, normal, second);
+
+    batchStaticLandmarkMeshes(root);
+
+    expect(sharedDisposed).toBe(false);
+    expect(sharedGeoDisposed).toBe(false);
+    expect(otherDisposed).toBe(true);
+    expect(individual.parent).toBe(root);
   });
 
   it('keeps procedural fallback runtime hooks in landmarks.ts', () => {

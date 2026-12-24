@@ -39,6 +39,10 @@ type Server struct {
 	worldVersion string
 	hub          *Hub
 	moderation   moderationCache
+
+	flagsCache       ttlCache[map[string]bool]
+	economyCache     ttlCache[float64]
+	leaderboardCache leaderboardCaches
 }
 
 func New(cfg config.Config, db *pgxpool.Pool, rdb *redis.Client, pack *content.Pack, worldVersion string) *Server {
@@ -449,41 +453,18 @@ func (s *Server) idempotent(c *gin.Context, fn func() (int, any)) {
 
 // ---------- feature flags ----------
 
-func (s *Server) flagBool(ctx context.Context, key string) bool {
-	var raw []byte
-	if err := s.db.QueryRow(ctx, `SELECT value FROM feature_flags WHERE key = $1`, key).Scan(&raw); err != nil {
-		return false
-	}
-	var b bool
-	if json.Unmarshal(raw, &b) != nil {
-		return false
-	}
-	return b
-}
-
-func (s *Server) chatEnabled(ctx context.Context) bool {
-	var raw []byte
-	if err := s.db.QueryRow(ctx, `SELECT value FROM feature_flags WHERE key = 'chat_enabled'`).Scan(&raw); err != nil {
-		return true
-	}
-	var b bool
-	if json.Unmarshal(raw, &b) != nil {
-		return true
-	}
-	return b
-}
-
-func (s *Server) allFlags(ctx context.Context) map[string]bool {
-	out := map[string]bool{
-		"presence_enabled": false, "fountain_event_enabled": false, "flag_ceremony_enabled": false,
-		"fireworks_enabled": false, "invite_required": false, "dignity_mode_enabled": false, "content_safety_api": false,
-		"maintenance_mode": false, "chat_enabled": true,
+// loadFlags reads the whole feature_flags table once. ok is false on a DB
+// error so callers keep their per-call fallback defaults.
+func (s *Server) loadFlags(ctx context.Context) (map[string]bool, bool) {
+	if s.db == nil {
+		return nil, false
 	}
 	rows, err := s.db.Query(ctx, `SELECT key, value FROM feature_flags`)
 	if err != nil {
-		return out
+		return nil, false
 	}
 	defer rows.Close()
+	out := map[string]bool{}
 	for rows.Next() {
 		var k string
 		var raw []byte
@@ -493,6 +474,56 @@ func (s *Server) allFlags(ctx context.Context) map[string]bool {
 				out[k] = b
 			}
 		}
+	}
+	if rows.Err() != nil {
+		return nil, false
+	}
+	return out, true
+}
+
+func (s *Server) cachedFlags(ctx context.Context) (map[string]bool, bool) {
+	return s.flagsCache.get(ctx, flagsTTL, s.loadFlags)
+}
+
+// invalidateFlags drops the cached feature flags after an admin write.
+func (s *Server) invalidateFlags() { s.flagsCache.invalidate() }
+
+func (s *Server) flagBool(ctx context.Context, key string) bool {
+	flags, ok := s.cachedFlags(ctx)
+	if !ok {
+		return false
+	}
+	return flags[key]
+}
+
+func (s *Server) chatEnabled(ctx context.Context) bool {
+	flags, ok := s.cachedFlags(ctx)
+	if !ok {
+		return true
+	}
+	v, exists := flags["chat_enabled"]
+	if !exists {
+		return true
+	}
+	return v
+}
+
+func defaultFlags() map[string]bool {
+	return map[string]bool{
+		"presence_enabled": false, "fountain_event_enabled": false, "flag_ceremony_enabled": false,
+		"fireworks_enabled": false, "invite_required": false, "dignity_mode_enabled": false, "content_safety_api": false,
+		"maintenance_mode": false, "chat_enabled": true,
+	}
+}
+
+func (s *Server) allFlags(ctx context.Context) map[string]bool {
+	out := defaultFlags()
+	flags, ok := s.cachedFlags(ctx)
+	if !ok {
+		return out
+	}
+	for k, v := range flags {
+		out[k] = v
 	}
 	return out
 }

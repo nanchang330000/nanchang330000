@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ContentPack, Manifest, Road } from './contentTypes';
 import { type BoxCollider, canStand, inWater, isNearRoad, spanX, spanZ } from './worldMath';
-import { scatterTrees } from './scenery';
+import { scatterTrees, type TreeSpot } from './scenery';
 import { WALKER_LOOPS } from './cityLife';
 import { frameAt, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
 import { isElevatedRoad } from './viaducts';
@@ -145,7 +145,11 @@ export function streetPropCollider(p: StreetPropSpot): BoxCollider {
  * lamps, trees, buildings (filtered again per tile in the engine), water and
  * walker loops.
  */
-export function scatterStreetProps(manifest: Manifest, content?: LampContent): Map<string, StreetPropSpot[]> {
+export function scatterStreetProps(
+  manifest: Manifest,
+  content?: LampContent,
+  precomputed?: { trees?: Map<string, TreeSpot[]>; lamps?: Map<string, LampSpot[]> },
+): Map<string, StreetPropSpot[]> {
   const out = new Map<string, StreetPropSpot[]>();
   const zones = content ? avoidZones(content) : [];
   for (const loop of WALKER_LOOPS) zones.push({ x: loop.cx, z: loop.cz, r: loop.r + 2.4 });
@@ -168,8 +172,8 @@ export function scatterStreetProps(manifest: Manifest, content?: LampContent): M
   const addClear = (x: number, z: number): void => {
     keepClear.add(cellKey(x, z, 4));
   };
-  for (const list of scatterTrees(manifest).values()) for (const t of list) addClear(t.x, t.z);
-  for (const list of scatterLamps(manifest, content).values()) for (const l of list) addClear(l.x, l.z);
+  for (const list of (precomputed?.trees ?? scatterTrees(manifest)).values()) for (const t of list) addClear(t.x, t.z);
+  for (const list of (precomputed?.lamps ?? scatterLamps(manifest, content)).values()) for (const l of list) addClear(l.x, l.z);
   const nearClear = (x: number, z: number): boolean => {
     const cx = Math.floor(x / 4);
     const cz = Math.floor(z / 4);

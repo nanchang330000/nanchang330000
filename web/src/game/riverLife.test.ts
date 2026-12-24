@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import * as THREE from 'three';
 import {
-  BIRD_FLOCK_DEFS, birdPoseAt, boatPoseAt, RIVER_ROUTE_DEFS, resolveBirdFlock, resolveRiverRoute, waterSpanAt,
+  BIRD_FLOCK_DEFS, birdPoseAt, boatPoseAt, buildRiverLife, RIVER_ROUTE_DEFS, resolveBirdFlock, resolveRiverRoute, waterSpanAt,
 } from './riverLife';
 import { inWater } from './worldMath';
 import type { Manifest } from './contentTypes';
@@ -59,5 +60,72 @@ describe('river life routes', () => {
         }
       }
     }
+  });
+});
+
+function countMeshes(root: THREE.Object3D): number {
+  let count = 0;
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) count++;
+  });
+  return count;
+}
+
+describe('river life batching', () => {
+  it.skipIf(!hasWorld)('batches static boat and bird parts while keeping animation live', () => {
+    const manifest = JSON.parse(fs.readFileSync(worldPath, 'utf8')) as Manifest;
+    const life = buildRiverLife(manifest);
+    const root = life.group;
+
+    const meshCount = countMeshes(root);
+    expect(meshCount).toBeLessThanOrEqual(80);
+
+    const expectedBoats = RIVER_ROUTE_DEFS.filter((def) => resolveRiverRoute(manifest, def) !== null).length;
+    const expectedBirds = BIRD_FLOCK_DEFS.reduce((sum, def) => {
+      const flock = resolveBirdFlock(manifest, def);
+      return sum + (flock ? flock.count : 0);
+    }, 0);
+    expect(expectedBoats).toBe(RIVER_ROUTE_DEFS.length);
+    expect(expectedBirds).toBe(17);
+
+    const isGroup = (o: THREE.Object3D): o is THREE.Group => (o as THREE.Group).isGroup === true;
+    const birdParents = root.children.filter((c) => c.children.some(isGroup));
+    const boatGroups = root.children.filter((c) => !c.children.some(isGroup));
+    expect(boatGroups).toHaveLength(expectedBoats);
+    expect(birdParents).toHaveLength(expectedBirds);
+
+    // Every bird keeps two live wing pivot groups, each holding a wing mesh.
+    for (const bird of birdParents) {
+      const pivots = bird.children.filter(isGroup) as THREE.Group[];
+      expect(pivots).toHaveLength(2);
+      for (const pivot of pivots) {
+        const wingMeshes = pivot.children.filter((c) => (c as THREE.Mesh).isMesh);
+        expect(wingMeshes.length).toBeGreaterThan(0);
+      }
+    }
+
+    const boatBefore = boatGroups.map((b) => ({
+      pos: b.position.clone(),
+      rotY: b.rotation.y,
+      rotX: b.rotation.x,
+    }));
+    const wingBefore = birdParents.map((b) => {
+      const pivots = b.children.filter(isGroup) as THREE.Group[];
+      return [pivots[0].rotation.x, pivots[1].rotation.x];
+    });
+
+    expect(() => life.update(5)).not.toThrow();
+
+    boatGroups.forEach((boat, i) => {
+      expect(boat.position.equals(boatBefore[i].pos)).toBe(false);
+      expect(boat.rotation.y).not.toBe(boatBefore[i].rotY);
+      expect(boat.rotation.x).not.toBe(boatBefore[i].rotX);
+    });
+    birdParents.forEach((bird, i) => {
+      const pivots = bird.children.filter(isGroup) as THREE.Group[];
+      expect(pivots[0].rotation.x).not.toBe(wingBefore[i][0]);
+      expect(pivots[1].rotation.x).not.toBe(wingBefore[i][1]);
+      expect(pivots[0].rotation.x).toBeCloseTo(-pivots[1].rotation.x);
+    });
   });
 });

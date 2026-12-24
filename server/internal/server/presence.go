@@ -132,6 +132,9 @@ type presenceClient struct {
 	lastMsg  time.Time
 	msgCount int
 	chatRate chatRateLimiter
+
+	lastPeersHash uint64
+	lastPeersSent time.Time
 }
 
 // trySend enqueues a frame without blocking. Holding mu guarantees the
@@ -544,9 +547,10 @@ func (h *Hub) broadcastPeers() {
 			if len(list) == 0 {
 				me.mu.Lock()
 				had := me.hadPeers
+				sent := !me.lastPeersSent.IsZero()
 				me.hadPeers = false
 				me.mu.Unlock()
-				if !had {
+				if !had && sent {
 					continue
 				}
 			} else {
@@ -558,10 +562,79 @@ func (h *Hub) broadcastPeers() {
 			for _, n := range list {
 				players = append(players, n.peer)
 			}
+			hash := hashPeerList(players)
+			me.mu.Lock()
+			skip := len(players) > 0 && me.lastPeersHash == hash && time.Since(me.lastPeersSent) < time.Second
+			if !skip {
+				me.lastPeersHash = hash
+				me.lastPeersSent = time.Now()
+			}
+			me.mu.Unlock()
+			if skip {
+				continue
+			}
 			payload, _ := json.Marshal(gin.H{"t": "peers", "ts": ts, "players": players})
 			me.trySend(payload)
 		}
 	}
+}
+
+// hashPeerList fingerprints the visible peer list so unchanged idle broadcasts can be skipped cheaply.
+func hashPeerList(players []peerState) uint64 {
+	h := uint64(1469598103934665603)
+	const prime = uint64(1099511628211)
+	addByte := func(b byte) {
+		h ^= uint64(b)
+		h *= prime
+	}
+	addStr := func(v string) {
+		for i := 0; i < len(v); i++ {
+			addByte(v[i])
+		}
+		addByte(0)
+	}
+	addU64 := func(v uint64) {
+		for i := 0; i < 8; i++ {
+			addByte(byte(v >> (8 * i)))
+		}
+	}
+	addF64 := func(v float64) { addU64(math.Float64bits(v)) }
+	for _, p := range players {
+		addStr(p.ID)
+		addStr(p.Nickname)
+		addStr(p.Anim)
+		addF64(p.X)
+		addF64(p.Y)
+		addF64(p.Z)
+		addF64(p.Yaw)
+		if p.Uniform != nil {
+			addStr(*p.Uniform)
+		} else {
+			addByte(0)
+		}
+		if p.Vehicle != nil {
+			addStr(*p.Vehicle)
+		} else {
+			addByte(0)
+		}
+		if len(p.Appearance) > 0 {
+			keys := make([]string, 0, len(p.Appearance))
+			for k := range p.Appearance {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				addStr(k)
+				addStr(p.Appearance[k])
+			}
+		}
+		addByte(0xfd)
+		for _, a := range p.Accessories {
+			addStr(a)
+		}
+		addByte(0xfe)
+	}
+	return h
 }
 
 func (s *Server) handlePresence(c *gin.Context) {

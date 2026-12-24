@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,16 +12,34 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (s *Server) currentEconomyMultiplier(c *gin.Context) float64 {
+func (s *Server) loadEconomyMultiplier(ctx context.Context) (float64, bool) {
+	if s.db == nil {
+		return 0, false
+	}
 	var raw []byte
-	if err := s.db.QueryRow(c.Request.Context(), `SELECT value FROM ops_settings WHERE key = 'economy_multiplier'`).Scan(&raw); err != nil {
-		return 1
+	if err := s.db.QueryRow(ctx, `SELECT value FROM ops_settings WHERE key = 'economy_multiplier'`).Scan(&raw); err != nil {
+		return 0, false
 	}
 	var m float64
 	if json.Unmarshal(raw, &m) != nil || m <= 0 {
+		return 1, true
+	}
+	return m, true
+}
+
+func (s *Server) economyMultiplier(ctx context.Context) float64 {
+	m, ok := s.economyCache.get(ctx, economyTTL, s.loadEconomyMultiplier)
+	if !ok {
 		return 1
 	}
 	return m
+}
+
+// invalidateEconomyMultiplier drops the cached multiplier after an admin write.
+func (s *Server) invalidateEconomyMultiplier() { s.economyCache.invalidate() }
+
+func (s *Server) currentEconomyMultiplier(c *gin.Context) float64 {
+	return s.economyMultiplier(c.Request.Context())
 }
 
 func (s *Server) handleAdminOpsSettings(c *gin.Context) {
@@ -59,6 +78,7 @@ func (s *Server) handleAdminUpdateOpsSettings(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
+	s.invalidateEconomyMultiplier()
 	c.JSON(http.StatusOK, gin.H{"economy_multiplier": *req.EconomyMultiplier})
 }
 

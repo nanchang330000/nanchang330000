@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { batchStaticLandmarkMeshes } from './landmarkModels';
 
 type Mat = THREE.MeshLambertMaterial;
 
@@ -37,6 +37,7 @@ function mat(color: number | string, opts: Record<string, unknown> = {}): Mat {
     let m = matCache.get(key);
     if (!m) {
       m = new THREE.MeshLambertMaterial({ color });
+      m.userData.shared = true;
       matCache.set(key, m);
     }
     return m;
@@ -51,6 +52,7 @@ function roofMat(color: number, opts: Record<string, unknown> = {}): Mat {
   let m = roofMatCache.get(key);
   if (!m) {
     m = new THREE.MeshLambertMaterial({ color, side: THREE.DoubleSide, ...opts });
+    m.userData.shared = true;
     roofMatCache.set(key, m);
   }
   return m;
@@ -466,62 +468,9 @@ function curtainWall(rx: number, ry: number, tone = 0): Mat {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   const m = new THREE.MeshLambertMaterial({ map: tex });
+  m.userData.shared = true;
   curtainCache.set(key, m);
   return m;
-}
-
-// ---------- merge static meshes by material ----------
-
-function mergeStatic(root: THREE.Object3D): void {
-  const buckets = new Map<string, { material: THREE.Material; geos: THREE.BufferGeometry[] }>();
-  const keep: THREE.Object3D[] = [];
-  for (const child of [...root.children]) {
-    if (child.userData.dynamic) {
-      mergeStatic(child);
-      keep.push(child);
-      continue;
-    }
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || child.userData.individual || Array.isArray(mesh.material)) {
-      keep.push(child);
-      continue;
-    }
-    mesh.updateMatrix();
-    let geo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
-    geo.applyMatrix4(mesh.matrix);
-    for (const name of Object.keys(geo.attributes)) {
-      if (name !== 'position' && name !== 'normal' && name !== 'uv') geo.deleteAttribute(name);
-    }
-    if (!geo.attributes.normal) geo.computeVertexNormals();
-    if (!geo.attributes.uv) {
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
-    }
-    const material = mesh.material as THREE.Material;
-    let bucket = buckets.get(material.uuid);
-    if (!bucket) {
-      bucket = { material, geos: [] };
-      buckets.set(material.uuid, bucket);
-    }
-    bucket.geos.push(geo);
-    mesh.geometry.dispose();
-  }
-  const merged: THREE.Mesh[] = [];
-  for (const { material, geos } of buckets.values()) {
-    if (geos.length === 1) {
-      merged.push(new THREE.Mesh(geos[0], material));
-      continue;
-    }
-    const combined = mergeGeometries(geos, false);
-    if (combined) {
-      merged.push(new THREE.Mesh(combined, material));
-      for (const geo of geos) geo.dispose();
-    } else {
-      for (const geo of geos) merged.push(new THREE.Mesh(geo, material));
-    }
-  }
-  root.clear();
-  for (const obj of keep) root.add(obj);
-  for (const mesh of merged) root.add(mesh);
 }
 
 // ---------- landmarks ----------
@@ -3924,7 +3873,7 @@ export function buildLandmark(id: string): THREE.Group | null {
   if (!fn) return null;
   const g = fn();
   g.name = id;
-  mergeStatic(g);
+  batchStaticLandmarkMeshes(g);
   return g;
 }
 
@@ -3940,7 +3889,7 @@ export function buildStall(): THREE.Group {
   const steam = cyl(0.5, 0.7, 1.8, 6, mat(0xffffff, { transparent: true, opacity: 0.55 }), -1.2, 2.2, 0.4);
   g.add(steam);
   g.add(cyl(0.9, 0.9, 0.5, 10, mat(0xc9b79a), -1.2, 2.2, 0.4));
-  return g;
+  return batchStaticLandmarkMeshes(g);
 }
 
 export function buildNightMarket(): THREE.Group {
@@ -3966,7 +3915,7 @@ export function buildNightMarket(): THREE.Group {
   awning2.rotation.y = Math.PI / 4;
   g.add(awning2);
   g.add(box(1.8, 0.7, 0.12, mat(RED), 0, 2.7, 1.55));
-  return g;
+  return batchStaticLandmarkMeshes(g);
 }
 
 export function buildCruiseDock(): THREE.Group {
@@ -3988,7 +3937,7 @@ export function buildCruiseDock(): THREE.Group {
   boat.add(cyl(0.08, 0.08, 1.2, 6, mat(INK), 1.4, 1.05, 0));
   boat.position.set(1.6, 0, 2.8);
   g.add(boat);
-  return g;
+  return batchStaticLandmarkMeshes(g);
 }
 
 export function buildFishingSpot(): THREE.Group {
@@ -4039,7 +3988,7 @@ export function buildFishingSpot(): THREE.Group {
   g.add(box(0.12, 0.9, 0.12, woodDark, -1.6, 0.5, 0.85));
   g.add(box(0.85, 0.5, 0.1, mat(WHITE), -1.6, 1.4, 0.85));
   g.add(box(0.85, 0.12, 0.11, mat(JADE), -1.6, 1.52, 0.85));
-  return g;
+  return batchStaticLandmarkMeshes(g);
 }
 
 export function buildRiddleStand(): THREE.Group {
@@ -4108,7 +4057,7 @@ export function buildRiddleStand(): THREE.Group {
     glow(0.18, lampMat, lx, 0.52, 1.35);
     glow(0.07, lampGlow, lx, 0.52, 1.45);
   }
-  return g;
+  return batchStaticLandmarkMeshes(g);
 }
 
 export function buildStationSign(lineColor: string): THREE.Group {
@@ -4119,5 +4068,5 @@ export function buildStationSign(lineColor: string): THREE.Group {
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.16, 6, 16), mat(0xffffff));
   ring.position.set(0, 4.26, 0.22);
   g.add(ring);
-  return g;
+  return batchStaticLandmarkMeshes(g);
 }
