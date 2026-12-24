@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   angleDiff,
-  clampJoystickOrigin,
   compactActionVerb,
   computeMoveInput,
   isPointerCancelledByDrag,
   resolveControlMode,
+  sampleJoystick,
   TOUCH_CONSTANTS,
-  updateJoystickFollow,
 } from './touchInput';
 
 describe('computeMoveInput', () => {
@@ -47,18 +46,45 @@ describe('computeMoveInput', () => {
   });
 });
 
-describe('updateJoystickFollow', () => {
-  it('keeps origin fixed when thumb stays within radius', () => {
-    const origin = { x: 100, y: 600 };
-    expect(updateJoystickFollow(origin, 130, 590, 52, 0.35)).toEqual(origin);
+describe('sampleJoystick', () => {
+  it('tracks the finger 1:1 for knob offset inside the travel radius', () => {
+    const sample = sampleJoystick(20, -15, 52);
+    expect(sample.knobX).toBeCloseTo(20, 5);
+    expect(sample.knobY).toBeCloseTo(-15, 5);
+    expect(sample.angleDeg).toBeCloseTo((Math.atan2(-15, 20) * 180) / Math.PI + 90, 5);
+    expect(sample.move.magnitude).toBeGreaterThan(0);
+    expect(sample.move.magnitude).toBeLessThan(1);
   });
 
-  it('pulls origin toward the thumb once outside the outer ring', () => {
-    const origin = { x: 100, y: 600 };
-    const next = updateJoystickFollow(origin, 200, 600, 52, 0.35);
-    // excess = (100 - 52) * 0.35 = 16.8
-    expect(next.x).toBeCloseTo(116.8, 3);
-    expect(next.y).toBeCloseTo(600, 3);
+  it('clamps the knob on the rim when the finger pushes past it', () => {
+    const sample = sampleJoystick(100, -100, 52);
+    expect(Math.hypot(sample.knobX, sample.knobY)).toBeCloseTo(52, 5);
+    expect(sample.knobX).toBeCloseTo((100 / Math.hypot(100, 100)) * 52, 5);
+    expect(sample.knobY).toBeCloseTo((-100 / Math.hypot(100, 100)) * 52, 5);
+    expect(sample.move.magnitude).toBeCloseTo(1, 5);
+    expect(sample.move.sprint).toBe(true);
+  });
+
+  it('drives forward y and sprint on an upward drag to the rim', () => {
+    const sample = sampleJoystick(0, -52, 52);
+    expect(sample.knobX).toBeCloseTo(0, 5);
+    expect(sample.knobY).toBeCloseTo(-52, 5);
+    expect(sample.angleDeg).toBeCloseTo(0, 5);
+    expect(sample.move.y).toBeCloseTo(1, 5);
+    expect(sample.move.x).toBeCloseTo(0, 5);
+    expect(sample.move.sprint).toBe(true);
+  });
+
+  it('returns a centered knob, zero angle and ZERO_MOVE for zero drag', () => {
+    const sample = sampleJoystick(0, 0, 52);
+    expect(sample.knobX).toBe(0);
+    expect(sample.knobY).toBe(0);
+    expect(sample.angleDeg).toBe(0);
+    expect(sample.move).toEqual({ x: 0, y: 0, magnitude: 0, sprint: false });
+  });
+
+  it('keeps the arc angle at zero inside the small-angle dead zone', () => {
+    expect(sampleJoystick(3, 0, 52).angleDeg).toBe(0);
   });
 });
 
@@ -84,11 +110,6 @@ describe('geometry & labels', () => {
   it('returns shortest signed angle delta across +-PI seam', () => {
     expect(angleDiff(-Math.PI + 0.1, Math.PI - 0.1)).toBeCloseTo(0.2, 5);
     expect(angleDiff(Math.PI - 0.1, -Math.PI + 0.1)).toBeCloseTo(-0.2, 5);
-  });
-
-  it('clamps floating joystick origin into safe viewport bounds', () => {
-    expect(clampJoystickOrigin(10, 900, 390, 844, 64, 160, 130)).toEqual({ x: 64, y: 714 });
-    expect(clampJoystickOrigin(380, 100, 390, 844, 64, 160, 130)).toEqual({ x: 326, y: 160 });
   });
 
   it('maps verbose action phrases to crisp 2-char verbs', () => {

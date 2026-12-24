@@ -508,7 +508,13 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
 .q-progress i.on { background: var(--jade); }
 .q-reward { display: inline-flex; align-items: center; gap: 5px; margin-top: 7px; font-size: 12px; font-weight: 700; color: var(--lime-ink); }
 .q-reward i { width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #ffe59b, var(--lime) 70%); border: 1px solid #b8891b; }
-.q-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.q-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.q-money { display: none; align-items: center; gap: 4px; font: 800 12px/1 var(--mono); color: var(--ink); white-space: nowrap; }
+.q-money::before {
+  content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ffe59b, var(--lime) 70%); border: 1px solid #b8891b;
+}
+.q-money small { font: 700 9px/1 var(--mono); color: var(--muted); letter-spacing: .04em; }
 .q-go {
   display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px; border-radius: var(--r-pill);
   border: 1px solid var(--ink); background: var(--lime); color: var(--ink); font-weight: 800; font-size: 12px;
@@ -639,6 +645,7 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   font-size: 11.5px; font-weight: 700;
 }
 .more-item svg { width: 19px; height: 19px; }
+.more-item small { font-size: 9.5px; font-weight: 700; color: var(--muted); text-align: center; line-height: 1.1; white-space: nowrap; }
 .more-item.gold { background: var(--lime-soft); border-color: #e4cf98; color: var(--ink); }
 .dock-compact {
   width: 100%; justify-content: space-around; gap: 4px;
@@ -1247,7 +1254,11 @@ button.list-item { width: 100%; text-align: left; }
 .hud.touch-hud .hud-topcenter { top: auto; bottom: calc(250px + env(safe-area-inset-bottom, 0px)); }
 .hud.touch-hud .hud-prompt { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); }
 .hud.touch-hud .minimap-wrap::after { content: "地图"; }
-.hud.touch-hud .quick-pill kbd { display: none; }
+.hud.touch-hud .brand-lockup,
+.hud.touch-hud .hud-quickbar,
+.hud.touch-hud .wallet-card,
+.hud.touch-hud .calendar-card,
+.hud.touch-hud .quest-card .q-actions .hint { display: none; }
 
 /* ---------- 3D touch HUD polish ---------- */
 .hud.touch-hud::before {
@@ -1265,42 +1276,23 @@ button.list-item { width: 100%; text-align: left; }
 .hud.touch-hud .minimap-wrap::after {
   background: rgba(22, 24, 28, .84); box-shadow: inset 0 0 0 1px rgba(242, 193, 78, .28);
 }
-.hud.touch-hud .quick-pill {
-  background: rgba(255, 253, 248, .86); border-color: rgba(255, 255, 255, .78);
-  box-shadow: 0 4px 14px rgba(16, 18, 21, .18), inset 0 1px 0 rgba(255, 255, 255, .6);
-  backdrop-filter: blur(12px);
-}
-@media (max-width: 520px) {
-  .hud.touch-hud .hud-quickbar { gap: 5px; max-width: 132px; }
-  .hud.touch-hud .quick-pill { height: 28px; padding: 0 9px; font-size: 11px; gap: 5px; }
-}
-.hud.touch-hud .quick-pill svg {
-  box-sizing: content-box; padding: 3px; border-radius: 50%;
-  background: var(--lime-soft); color: var(--lime-ink);
-}
-.hud.touch-hud .quick-pill:nth-child(2) svg { background: var(--jade-soft); color: var(--jade-ink); }
-.hud.touch-hud .quick-pill:nth-child(3) svg { background: #f9e0db; color: var(--coral); }
-.hud.touch-hud .quick-pill.active {
-  background: var(--ink); color: var(--paper); border-color: rgba(242, 193, 78, .35);
-  box-shadow: 0 6px 16px rgba(16, 18, 21, .3), inset 0 1px 0 rgba(255, 255, 255, .1);
-}
-.hud.touch-hud .quick-pill.active svg { background: rgba(242, 193, 78, .2); color: var(--lime); }
 .hud.touch-hud .hud-topright .card {
   background: rgba(255, 253, 248, .9); border-color: rgba(255, 255, 255, .78);
   box-shadow: 0 10px 26px rgba(16, 18, 21, .2), 0 1px 2px rgba(16, 18, 21, .08);
   backdrop-filter: blur(14px);
 }
-.hud.touch-hud .quest-card { border-radius: 16px; }
+.hud.touch-hud .quest-card { border-radius: 16px; padding: 7px 9px; }
 .hud.touch-hud .quest-card .label::before { box-shadow: 0 0 0 3px rgba(200, 64, 46, .16); }
+.hud.touch-hud .quest-card .q-top { flex-wrap: wrap; gap: 3px; }
+.hud.touch-hud .quest-card .label { white-space: nowrap; font-size: 10.5px; }
+.hud.touch-hud .quest-card .q-desc,
+.hud.touch-hud .quest-card .q-reward { display: none; }
+.hud.touch-hud .quest-card .q-title { font-size: 12.5px; margin: 3px 0 5px; }
+.hud.touch-hud .quest-card .q-actions { gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.hud.touch-hud .quest-card .q-go { padding: 3px 9px; font-size: 11px; }
+.hud.touch-hud .q-money { display: inline-flex; }
 .hud.touch-hud .q-progress i { background: rgba(22, 24, 28, .1); }
 .hud.touch-hud .q-progress i.on { background: var(--jade); }
-.hud.touch-hud .wallet-card { border-radius: 14px; }
-.hud.touch-hud .wallet-card .k { display: inline-flex; align-items: center; gap: 5px; }
-.hud.touch-hud .wallet-card .k::before {
-  content: ""; width: 12px; height: 12px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #ffe59b, var(--lime) 70%); border: 1px solid #b8891b;
-}
-.hud.touch-hud .wallet-card .v { color: var(--ink); letter-spacing: -.01em; }
 .hud.touch-hud .prompt-pill {
   display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px;
   font-size: 12.5px; font-weight: 800; letter-spacing: .01em;

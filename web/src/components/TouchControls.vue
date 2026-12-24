@@ -2,13 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import type { Engine, PromptInfo } from '../game/engine';
 import {
-  clampJoystickOrigin,
   compactActionVerb,
-  computeMoveInput,
   haptic,
   isPointerCancelledByDrag,
+  sampleJoystick,
   TOUCH_CONSTANTS,
-  updateJoystickFollow,
   ZERO_MOVE,
   type PlayControlMode,
   type Point2D,
@@ -32,19 +30,23 @@ const emit = defineEmits<{
 type ActionId = 'main' | 'jump' | 'top' | 'boost' | 'brake' | 'exit' | 'view';
 
 const joyZoneEl = ref<HTMLElement | null>(null);
+const joyBaseEl = ref<HTMLElement | null>(null);
+const joyKnobEl = ref<HTMLElement | null>(null);
 const lookZoneEl = ref<HTMLElement | null>(null);
 
 const joyState = reactive({
   active: false,
   pointerId: -1,
-  originX: 0,
-  originY: 0,
   knobX: 0,
   knobY: 0,
   angleDeg: 0,
   magnitude: 0,
   sprint: false,
 });
+
+// Captured from the fixed base on pointerdown; never follows the finger.
+let joyCenter: Point2D = { x: 0, y: 0 };
+let joyTravelRadius: number = TOUCH_CONSTANTS.JOY_RADIUS;
 
 const btnState = reactive<Record<ActionId, { active: boolean; cancelled: boolean; pointerId: number; ox: number; oy: number; radius: number }>>({
   main: { active: false, cancelled: false, pointerId: -1, ox: 0, oy: 0, radius: 29 },
@@ -99,6 +101,7 @@ function resetJoystick(): void {
   joyState.pointerId = -1;
   joyState.knobX = 0;
   joyState.knobY = 0;
+  joyState.angleDeg = 0;
   joyState.magnitude = 0;
   joyState.sprint = false;
   props.engine?.setTouchMove({ ...ZERO_MOVE });
@@ -131,55 +134,38 @@ watch(() => props.mode, (next) => {
   }
 });
 
-// ---------- left-half floating follow joystick ----------
+// ---------- fixed-base joystick ----------
 
 function onJoyDown(e: PointerEvent): void {
   if (!showPlayLayer.value || joyState.active) return;
   unlockAudio();
   wakeControls();
   e.preventDefault();
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const isLand = h <= 500;
-  const origin = clampJoystickOrigin(
-    e.clientX,
-    e.clientY,
-    w,
-    h,
-    TOUCH_CONSTANTS.JOY_RADIUS + 14,
-    isLand ? 96 : 150,
-    isLand ? 82 : 128,
-  );
+  const baseRect = joyBaseEl.value?.getBoundingClientRect();
+  const knobRect = joyKnobEl.value?.getBoundingClientRect();
+  if (baseRect) {
+    joyCenter = { x: baseRect.left + baseRect.width / 2, y: baseRect.top + baseRect.height / 2 };
+    joyTravelRadius = knobRect
+      ? Math.max(16, (baseRect.width - knobRect.width) / 2 - 1)
+      : TOUCH_CONSTANTS.JOY_RADIUS;
+  } else {
+    joyCenter = { x: e.clientX, y: e.clientY };
+    joyTravelRadius = TOUCH_CONSTANTS.JOY_RADIUS;
+  }
   joyState.active = true;
   joyState.pointerId = e.pointerId;
-  joyState.originX = origin.x;
-  joyState.originY = origin.y;
   joyZoneEl.value?.setPointerCapture?.(e.pointerId);
   applyJoyPoint(e.clientX, e.clientY);
 }
 
 function applyJoyPoint(px: number, py: number): void {
-  const nextOrigin = updateJoystickFollow(
-    { x: joyState.originX, y: joyState.originY },
-    px,
-    py,
-    TOUCH_CONSTANTS.JOY_RADIUS,
-    TOUCH_CONSTANTS.JOY_FOLLOW_RATIO,
-  );
-  joyState.originX = nextOrigin.x;
-  joyState.originY = nextOrigin.y;
-  const dx = px - joyState.originX;
-  const dy = py - joyState.originY;
-  const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, TOUCH_CONSTANTS.JOY_RADIUS);
-  const inv = dist > 0 ? clamped / dist : 0;
-  joyState.knobX = dx * inv;
-  joyState.knobY = dy * inv;
-  if (dist > 4) joyState.angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
-  const move = computeMoveInput(dx, dy, TOUCH_CONSTANTS.JOY_RADIUS);
-  joyState.magnitude = move.magnitude;
-  joyState.sprint = move.sprint;
-  props.engine?.setTouchMove(move);
+  const sample = sampleJoystick(px - joyCenter.x, py - joyCenter.y, joyTravelRadius);
+  joyState.knobX = sample.knobX;
+  joyState.knobY = sample.knobY;
+  joyState.angleDeg = sample.angleDeg;
+  joyState.magnitude = sample.move.magnitude;
+  joyState.sprint = sample.move.sprint;
+  props.engine?.setTouchMove(sample.move);
 }
 
 function onJoyMove(e: PointerEvent): void {
@@ -358,16 +344,6 @@ onBeforeUnmount(() => {
     <!-- capture layers sit below HUD cards/dock and action buttons -->
     <template v-if="showPlayLayer">
       <div
-        ref="joyZoneEl"
-        class="touch-zone touch-zone-move"
-        data-testid="touch-move-zone"
-        @pointerdown="onJoyDown"
-        @pointermove="onJoyMove"
-        @pointerup="onJoyUp"
-        @pointercancel="onJoyUp"
-        @lostpointercapture="onJoyUp"
-      />
-      <div
         ref="lookZoneEl"
         class="touch-zone touch-zone-look"
         data-testid="touch-look-zone"
@@ -378,27 +354,27 @@ onBeforeUnmount(() => {
         @lostpointercapture="onLookUp"
       />
 
-      <!-- resting joystick hint ring -->
-      <div v-if="!joyState.active" class="joy-rest" aria-hidden="true">
-        <span class="joy-rest-knob">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
-            <path d="M12 5v14M5 12h14" opacity="0.45" />
+      <div class="joy-anchor" aria-hidden="true">
+        <div
+          ref="joyZoneEl"
+          class="touch-zone touch-zone-move"
+          data-testid="touch-move-zone"
+          @pointerdown="onJoyDown"
+          @pointermove="onJoyMove"
+          @pointerup="onJoyUp"
+          @pointercancel="onJoyUp"
+          @lostpointercapture="onJoyUp"
+        />
+        <div ref="joyBaseEl" class="joy-base" :class="{ 'is-active': joyState.active, 'is-sprint': joyState.sprint }">
+          <svg v-if="joyState.magnitude > 0.05" class="joy-arc" viewBox="0 0 120 120" :style="{ transform: arcTransform }">
+            <path d="M 32 22 A 48 48 0 0 1 88 22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" />
           </svg>
-        </span>
-      </div>
-
-      <!-- floating Honor-of-Kings follow joystick -->
-      <div
-        v-else
-        class="joy-float"
-        :class="{ 'is-sprint': joyState.sprint }"
-        :style="{ left: joyState.originX + 'px', top: joyState.originY + 'px' }"
-        aria-hidden="true"
-      >
-        <svg v-if="joyState.magnitude > 0.05" class="joy-arc" viewBox="0 0 120 120" :style="{ transform: arcTransform }">
-          <path d="M 32 22 A 48 48 0 0 1 88 22" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" />
-        </svg>
-        <span class="joy-knob" :style="{ transform: `translate(${joyState.knobX}px, ${joyState.knobY}px)` }" />
+          <span ref="joyKnobEl" class="joy-knob" :style="{ transform: `translate(${joyState.knobX}px, ${joyState.knobY}px)` }">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14" opacity="0.45" />
+            </svg>
+          </span>
+        </div>
       </div>
     </template>
 
@@ -551,34 +527,38 @@ onBeforeUnmount(() => {
   pointer-events: auto;
   touch-action: none;
 }
-.touch-zone-move {
-  left: 0;
-  right: 52%;
-  top: 150px;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
-}
 .touch-zone-look {
-  left: 48%;
-  right: 0;
-  top: 136px;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  inset: 0;
+  z-index: 1;
+}
+.joy-anchor {
+  position: fixed;
+  left: max(22px, env(safe-area-inset-left, 0px));
+  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  width: 112px;
+  height: 112px;
+  z-index: 2;
+  pointer-events: none;
+}
+.joy-anchor .touch-zone-move {
+  position: absolute;
+  inset: -28px;
+  z-index: 1;
 }
 
-.joy-rest,
+.joy-base,
 .touch-actions {
   transition: opacity 260ms ease;
 }
-.touch-root.is-idle .joy-rest,
+.touch-root.is-idle .joy-base,
 .touch-root.is-idle .touch-actions {
   opacity: 0.34;
 }
 
-.joy-rest {
-  position: fixed;
-  left: max(22px, env(safe-area-inset-left, 0px));
-  bottom: calc(78px + env(safe-area-inset-bottom, 0px));
-  width: 104px;
-  height: 104px;
+.joy-base {
+  position: relative;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   border: 1.5px solid rgba(255, 253, 248, 0.5);
   background: radial-gradient(circle at 50% 40%, rgba(255, 253, 248, 0.16), rgba(22, 24, 28, 0.26) 72%);
@@ -587,59 +567,30 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   pointer-events: none;
+  transition: opacity 260ms ease, border-color 160ms ease, box-shadow 160ms ease;
 }
-.joy-rest::before {
+.joy-base::before {
   content: "";
   position: absolute;
   inset: -7px;
   border-radius: 50%;
   border: 1.5px dashed rgba(255, 253, 248, 0.28);
-}
-.touch-root.is-dignity .joy-rest {
-  border-color: rgba(111, 211, 184, 0.65);
-}
-.joy-rest-knob {
-  position: relative;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 36% 30%, rgba(255, 253, 248, 0.94), rgba(235, 228, 214, 0.62));
-  border: 1px solid rgba(255, 253, 248, 0.85);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.26), inset 0 -2px 4px rgba(22, 24, 28, 0.12);
-  display: grid;
-  place-items: center;
-  color: rgba(22, 24, 28, 0.62);
-}
-.joy-rest-knob svg {
-  width: 18px;
-  height: 18px;
-}
-
-.joy-float {
-  position: fixed;
-  width: 104px;
-  height: 104px;
-  margin-left: -52px;
-  margin-top: -52px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(255, 253, 248, 0.6);
-  background: radial-gradient(circle at 50% 42%, rgba(255, 253, 248, 0.14), rgba(22, 24, 28, 0.34) 72%);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22), inset 0 0 0 5px rgba(255, 253, 248, 0.06);
-  display: grid;
-  place-items: center;
   pointer-events: none;
 }
-.joy-float.is-sprint {
+.joy-base.is-active {
+  border-color: rgba(255, 253, 248, 0.78);
+  background: radial-gradient(circle at 50% 42%, rgba(255, 253, 248, 0.18), rgba(22, 24, 28, 0.34) 72%);
+}
+.joy-base.is-sprint {
   border-color: rgba(242, 193, 78, 0.95);
   box-shadow: 0 0 22px rgba(242, 193, 78, 0.34), inset 0 0 0 5px rgba(242, 193, 78, 0.12);
 }
-.touch-root.is-dignity .joy-float {
-  border-color: rgba(111, 211, 184, 0.85);
+.touch-root.is-dignity .joy-base {
+  border-color: rgba(111, 211, 184, 0.65);
 }
 .joy-arc {
   position: absolute;
-  inset: -8px;
+  inset: -4px;
   width: 120px;
   height: 120px;
   color: var(--lime, #f2c14e);
@@ -655,6 +606,13 @@ onBeforeUnmount(() => {
   background: radial-gradient(circle at 34% 28%, #fffdf8, #e9e1d2 72%);
   border: 1.5px solid rgba(22, 24, 28, 0.2);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32), inset 0 -3px 6px rgba(22, 24, 28, 0.12), inset 0 2px 2px rgba(255, 255, 255, 0.85);
+  display: grid;
+  place-items: center;
+  color: rgba(22, 24, 28, 0.62);
+}
+.joy-knob svg {
+  width: 18px;
+  height: 18px;
 }
 
 .touch-actions {
@@ -663,6 +621,7 @@ onBeforeUnmount(() => {
   bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   width: 132px;
   height: 140px;
+  z-index: 3;
   pointer-events: none;
 }
 
@@ -802,19 +761,19 @@ onBeforeUnmount(() => {
 }
 
 @media (max-height: 500px) {
-  .touch-zone-move {
-    top: 90px;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
-  }
-  .touch-zone-look {
-    top: 84px;
-    bottom: calc(56px + env(safe-area-inset-bottom, 0px));
-  }
-  .joy-rest {
+  .joy-anchor {
     left: max(18px, env(safe-area-inset-left, 0px));
     bottom: calc(66px + env(safe-area-inset-bottom, 0px));
-    width: 88px;
-    height: 88px;
+    width: 92px;
+    height: 92px;
+  }
+  .joy-anchor .touch-zone-move {
+    inset: -24px;
+  }
+  .joy-arc {
+    inset: -6px;
+    width: 104px;
+    height: 104px;
   }
   .touch-actions {
     bottom: calc(62px + env(safe-area-inset-bottom, 0px));

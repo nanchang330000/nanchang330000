@@ -865,6 +865,7 @@ function stopAerialTourFromTouch(): void {
             <div class="q-actions">
               <button class="q-go" @click.stop="guideToQuest(currentQuest.id)">{{ currentQuest.id === 'q_downstairs' ? '怎么去' : '带路' }}<span>→</span></button>
               <span class="hint">按 J 看全部</span>
+              <span class="q-money mono">{{ store.balance }}<small>HCC</small></span>
             </div>
           </template>
           <template v-else>
@@ -875,12 +876,14 @@ function stopAerialTourFromTouch(): void {
               <div class="q-actions">
                 <button class="q-go" @click.stop="guideToJournal()">带路<span>→</span></button>
                 <span class="hint">按 B 看手记</span>
+                <span class="q-money mono">{{ store.balance }}<small>HCC</small></span>
               </div>
             </template>
             <template v-else>
               <div class="q-desc">{{ journalSummary.total }} 处洪城风物已全部收录，继续自由逛南昌。</div>
               <div class="q-actions">
                 <span class="hint">按 B 看手记</span>
+                <span class="q-money mono">{{ store.balance }}<small>HCC</small></span>
               </div>
             </template>
           </template>
@@ -1014,6 +1017,43 @@ function stopAerialTourFromTouch(): void {
             <button class="more-item" @click="openPanel('settings')">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
               <span>设置</span>
+            </button>
+            <button
+              class="more-item"
+              :title="`切换时段（当前：${TIME_OF_DAY_LABELS[currentTod]}）`"
+              :aria-label="`切换时段（当前：${TIME_OF_DAY_LABELS[currentTod]}）`"
+              @click="mobileMoreOpen = false; cycleTimeOfDay()"
+            >
+              <svg v-if="currentTod === 'day'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+              <svg v-else-if="currentTod === 'dusk'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M4.9 8.9l2.1 2.1M19.1 8.9 17 11M2 17h20M7 17a5 5 0 0 1 10 0"/></svg>
+              <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+              <span>时段</span>
+              <small>{{ TIME_OF_DAY_LABELS[currentTod] }}</small>
+            </button>
+            <button
+              class="more-item"
+              :title="ui.firstPerson ? '切到第三人称' : '切到第一人称'"
+              :aria-label="ui.firstPerson ? '切到第三人称' : '切到第一人称'"
+              @click="mobileMoreOpen = false; toggleCameraView()"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>
+              <span>视角</span>
+              <small>{{ ui.firstPerson ? '第一人称' : '第三人称' }}</small>
+            </button>
+            <button
+              class="more-item"
+              :title="ui.touring ? '退出巡游' : '一键航拍洪城巡游'"
+              :aria-label="ui.touring ? '退出巡游' : '一键航拍洪城巡游'"
+              @click="mobileMoreOpen = false; toggleAerialTour()"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 9l8 6 8-6-8-6Z"/><path d="m4 15 8 6 8-6"/></svg>
+              <span>巡游</span>
+              <small>{{ ui.touring ? '进行中' : '一键航拍' }}</small>
+            </button>
+            <button class="more-item" title="城市活动日历" aria-label="城市活动日历" @click="openPanel('calendar')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+              <span>日历</span>
+              <small>城市活动</small>
             </button>
           </div>
         </div>

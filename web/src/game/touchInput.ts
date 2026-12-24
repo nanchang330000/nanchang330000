@@ -25,7 +25,6 @@ export const TOUCH_CONSTANTS = {
   JOY_RADIUS: 52,
   JOY_DEADZONE: 0.14,
   JOY_SPRINT_THRESHOLD: 0.85,
-  JOY_FOLLOW_RATIO: 0.35,
   LOOK_SENSITIVITY: 0.0045,
   PINCH_ZOOM_SENSITIVITY: 0.032,
   CANCEL_RADIUS_MULT: 1.4,
@@ -64,27 +63,25 @@ export function computeMoveInput(
   };
 }
 
-/**
- * Honor-of-Kings style joystick follow: once the thumb pushes outside the outer
- * ring, pull the base center toward the thumb so quick reversals stay effortless.
- */
-export function updateJoystickFollow(
-  origin: Point2D,
-  px: number,
-  py: number,
-  radius: number = TOUCH_CONSTANTS.JOY_RADIUS,
-  followRatio: number = TOUCH_CONSTANTS.JOY_FOLLOW_RATIO,
-): Point2D {
-  const dx = px - origin.x;
-  const dy = py - origin.y;
+export interface JoystickSample {
+  /** Knob offset from the fixed base center, clamped inside travelRadius. */
+  knobX: number;
+  knobY: number;
+  /** Arc rotation in degrees; 0 when the finger is at rest. */
+  angleDeg: number;
+  move: MoveInput;
+}
+
+/** Sample a fixed-center joystick: knob tracks the finger 1:1 up to the rim. */
+export function sampleJoystick(dx: number, dy: number, travelRadius: number): JoystickSample {
+  const safeR = Math.max(1, travelRadius);
   const dist = Math.hypot(dx, dy);
-  if (dist <= radius) return origin;
-  const excess = (dist - radius) * Math.max(0, Math.min(1, followRatio));
-  const inv = 1 / dist;
-  return {
-    x: origin.x + dx * inv * excess,
-    y: origin.y + dy * inv * excess,
-  };
+  const clamped = Math.min(dist, safeR);
+  const inv = dist > 0 ? clamped / dist : 0;
+  const knobX = dx * inv;
+  const knobY = dy * inv;
+  const angleDeg = dist > 4 ? (Math.atan2(dy, dx) * 180) / Math.PI + 90 : 0;
+  return { knobX, knobY, angleDeg, move: computeMoveInput(dx, dy, safeR) };
 }
 
 /** Single-source mode selector driving HUD visibility and button sets. */
@@ -119,22 +116,6 @@ export function angleDiff(target: number, current: number): number {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return d;
-}
-
-/** Clamp a floating joystick origin cleanly inside viewport safe bounds. */
-export function clampJoystickOrigin(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  padX: number,
-  padTop: number,
-  padBottom: number,
-): Point2D {
-  return {
-    x: Math.max(padX, Math.min(Math.max(padX, width - padX), x)),
-    y: Math.max(padTop, Math.min(Math.max(padTop, height - padBottom), y)),
-  };
 }
 
 /** Map a verbose interaction action into a crisp 2-char button verb for mobile circles. */
