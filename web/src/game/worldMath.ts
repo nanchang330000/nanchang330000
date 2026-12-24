@@ -214,10 +214,60 @@ export function isRestorableLocation(x: number, z: number, manifest: Manifest): 
 
 export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number }
 export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number }
-export type Collider = BoxCollider | CircleCollider;
+/** Exact concave footprint (world-space ring) used for OSM buildings so alleys and notches stay walkable. */
+export interface PolyCollider { shape: 'poly'; x: number; z: number; w: number; d: number; h: number; yaw?: number; pts: number[][] }
+export type Collider = BoxCollider | CircleCollider | PolyCollider;
 
 export function isCircleCollider(c: Collider): c is CircleCollider {
   return c.shape === 'circle';
+}
+
+export function isPolyCollider(c: Collider): c is PolyCollider {
+  return c.shape === 'poly';
+}
+
+interface PolyHit { d2: number; qx: number; qz: number; nx: number; nz: number; inside: boolean }
+
+function polyCell(x: number, z: number, pts: number[][], radius: number): PolyHit | null {
+  let best = Infinity;
+  let qx = x;
+  let qz = z;
+  let bi = 0;
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[(i + 1) % n];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 1e-9 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const cx = ax + t * dx;
+    const cz = az + t * dz;
+    const d2 = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+    if (d2 < best) {
+      best = d2;
+      qx = cx;
+      qz = cz;
+      bi = i;
+    }
+  }
+  const inside = pointInPolygon(x, z, pts);
+  if (!inside && best >= radius * radius) return null;
+  const [ax, az] = pts[bi];
+  const [bx, bz] = pts[(bi + 1) % n];
+  const ex = bx - ax;
+  const ez = bz - az;
+  const el = Math.hypot(ex, ez) || 1;
+  let nx = ez / el;
+  let nz = -ex / el;
+  const mx = (ax + bx) / 2;
+  const mz = (az + bz) / 2;
+  if (pointInPolygon(mx + nx * 0.01, mz + nz * 0.01, pts)) {
+    nx = -nx;
+    nz = -nz;
+  }
+  return { d2: best, qx, qz, nx, nz, inside };
 }
 
 function boxCell(x: number, z: number, c: BoxCollider, radius: number): { lx: number; lz: number; cos: number; sin: number; d2: number } | null {
@@ -246,6 +296,11 @@ function circleHitsCollider(x: number, z: number, radius: number, c: Collider): 
     const dz = z - c.z;
     const min = radius + c.r;
     return dx * dx + dz * dz < min * min - 1e-7;
+  }
+  if (isPolyCollider(c)) {
+    const hit = polyCell(x, z, c.pts, radius);
+    if (!hit) return false;
+    return hit.inside || hit.d2 < radius * radius - 1e-7;
   }
   const hit = boxCell(x, z, c, radius);
   return !!hit && hit.d2 < radius * radius - 1e-7;
@@ -320,6 +375,16 @@ function colliderAabb(c: Collider): ColliderGrid {
   if (isCircleCollider(c)) {
     return { x0: c.x - c.r, x1: c.x + c.r, z0: c.z - c.r, z1: c.z + c.r };
   }
+  if (isPolyCollider(c)) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (const [px, pz] of c.pts) {
+      if (px < x0) x0 = px;
+      if (px > x1) x1 = px;
+      if (pz < z0) z0 = pz;
+      if (pz > z1) z1 = pz;
+    }
+    return { x0, x1, z0, z1 };
+  }
   const yaw = c.yaw ?? 0;
   const cos = Math.abs(Math.cos(yaw));
   const sin = Math.abs(Math.sin(yaw));
@@ -380,6 +445,35 @@ export function pushCircleOut(x: number, z: number, radius: number, colliders: C
         moved = true;
         continue;
       }
+      if (isPolyCollider(c)) {
+        const hit = polyCell(px, pz, c.pts, radius);
+        if (!hit) continue;
+        if (hit.inside) {
+          const dx = hit.qx - px;
+          const dz = hit.qz - pz;
+          const d = Math.hypot(dx, dz);
+          if (d > 1e-6) {
+            px = hit.qx + (dx / d) * radius;
+            pz = hit.qz + (dz / d) * radius;
+          } else {
+            px = hit.qx + hit.nx * radius;
+            pz = hit.qz + hit.nz * radius;
+          }
+        } else {
+          const dx = px - hit.qx;
+          const dz = pz - hit.qz;
+          const d = Math.hypot(dx, dz);
+          if (d > 1e-6) {
+            px = hit.qx + (dx / d) * radius;
+            pz = hit.qz + (dz / d) * radius;
+          } else {
+            px = hit.qx + hit.nx * radius;
+            pz = hit.qz + hit.nz * radius;
+          }
+        }
+        moved = true;
+        continue;
+      }
       const cos = Math.cos(c.yaw ?? 0);
       const sin = Math.sin(c.yaw ?? 0);
       const dx = px - c.x;
@@ -433,25 +527,33 @@ export function pushCircleOut(x: number, z: number, radius: number, colliders: C
   return { x: px, z: pz };
 }
 
-export interface MoveResult { x: number; z: number; blocked: boolean }
+export interface MoveResult { x: number; z: number; blocked: boolean; y: number }
 
 /**
  * Moves a circle from (prevX,prevZ) toward (targetX,targetZ) in small substeps.
  * Never ends inside a collider or outside standable ground; slides along walls by
  * retrying the X and Z axes separately when the full step is blocked.
+ * When heightAt is given the feet follow the ground height (stairs, decks) and
+ * steps up/down larger than maxRise/maxDrop are rejected like a wall.
  */
 export function resolveGroundMove(
   prevX: number, prevZ: number, targetX: number, targetZ: number,
   radius: number, manifest: Manifest, colliders: Collider[], maxStep = 0.3, feetY = 0,
+  heightAt?: (x: number, z: number) => number, maxRise = 0.6, maxDrop = 0.85,
 ): MoveResult {
-  const ok = (x: number, z: number): boolean => canStand(x, z, manifest) && !circleOverlaps(x, z, radius, colliders, feetY);
+  const hasH = !!heightAt;
+  let ground = hasH ? heightAt(prevX, prevZ) : 0;
+  const feetFor = (g: number): number => (hasH ? feetY + g : feetY);
+  const ok = (x: number, z: number, g: number): boolean => canStand(x, z, manifest) && !circleOverlaps(x, z, radius, colliders, feetFor(g));
+  const canLevel = (g: number): boolean => !hasH || (g - ground <= maxRise + 1e-6 && ground - g <= maxDrop + 1e-6);
   const dx = targetX - prevX;
   const dz = targetZ - prevZ;
   const len = Math.hypot(dx, dz);
   if (len < 1e-9) {
-    const pushed = pushCircleOut(prevX, prevZ, radius, colliders, 4, feetY);
-    if (ok(pushed.x, pushed.z)) return { x: pushed.x, z: pushed.z, blocked: false };
-    return { x: prevX, z: prevZ, blocked: false };
+    const pushed = pushCircleOut(prevX, prevZ, radius, colliders, 4, feetFor(ground));
+    const g2 = hasH ? heightAt(pushed.x, pushed.z) : 0;
+    if (canLevel(g2) && ok(pushed.x, pushed.z, g2)) return { x: pushed.x, z: pushed.z, blocked: false, y: g2 };
+    return { x: prevX, z: prevZ, blocked: false, y: ground };
   }
   const steps = Math.max(1, Math.ceil(len / maxStep));
   const sx = dx / steps;
@@ -460,16 +562,19 @@ export function resolveGroundMove(
   let cz = prevZ;
   let blocked = false;
   for (let i = 0; i < steps; i++) {
-    const full = pushCircleOut(cx + sx, cz + sz, radius, colliders, 4, feetY);
-    if (ok(full.x, full.z)) { cx = full.x; cz = full.z; continue; }
+    const full = pushCircleOut(cx + sx, cz + sz, radius, colliders, 4, feetFor(ground));
+    const gf = hasH ? heightAt(full.x, full.z) : 0;
+    if (canLevel(gf) && ok(full.x, full.z, gf)) { cx = full.x; cz = full.z; ground = gf; continue; }
     let moved = false;
-    const ax = pushCircleOut(cx + sx, cz, radius, colliders, 4, feetY);
-    if (ok(ax.x, ax.z)) { cx = ax.x; cz = ax.z; moved = true; }
-    const az = pushCircleOut(cx, cz + sz, radius, colliders, 4, feetY);
-    if (ok(az.x, az.z)) { cx = az.x; cz = az.z; moved = true; }
+    const ax = pushCircleOut(cx + sx, cz, radius, colliders, 4, feetFor(ground));
+    const gx = hasH ? heightAt(ax.x, ax.z) : 0;
+    if (canLevel(gx) && ok(ax.x, ax.z, gx)) { cx = ax.x; cz = ax.z; ground = gx; moved = true; }
+    const az = pushCircleOut(cx, cz + sz, radius, colliders, 4, feetFor(ground));
+    const gz = hasH ? heightAt(az.x, az.z) : 0;
+    if (canLevel(gz) && ok(az.x, az.z, gz)) { cx = az.x; cz = az.z; ground = gz; moved = true; }
     if (!moved) blocked = true;
   }
-  return { x: cx, z: cz, blocked };
+  return { x: cx, z: cz, blocked, y: ground };
 }
 
 export function zoneAt(x: number, z: number, zones: DignityZone[]): DignityZone | null {

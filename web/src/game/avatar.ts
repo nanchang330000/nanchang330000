@@ -713,7 +713,8 @@ export function createAvatar(
       }
       return;
     }
-    const moving = anim === 'walk' || anim === 'run';
+    const climbing = anim === 'climb';
+    const moving = anim === 'walk' || anim === 'run' || climbing;
     const running = anim === 'run';
     if (!moving) {
       const breath = Math.sin(time * 1.8);
@@ -730,6 +731,25 @@ export function createAvatar(
       legL.knee.rotation.set(0, 0, 0);
       legR.hip.rotation.set(0, 0, 0);
       legR.knee.rotation.set(0, 0, 0);
+      return;
+    }
+    if (climbing) {
+      // climbing stairs: slower cadence, higher knee lift, forward lean, hands raised a little
+      const p = time * 7.4;
+      const s = Math.sin(p);
+      const c = Math.cos(p);
+      group.position.y = 0.02 * Math.abs(s);
+      upper.position.y = HIP;
+      upper.rotation.set(0.15, s * 0.05, 0);
+      head.rotation.set(-0.05, -s * 0.04, 0);
+      legL.hip.rotation.set(-s * 0.5, 0, 0);
+      legR.hip.rotation.set(s * 0.5, 0, 0);
+      legL.knee.rotation.set(Math.max(0, c) * 1.0 + 0.18, 0, 0);
+      legR.knee.rotation.set(Math.max(0, -c) * 1.0 + 0.18, 0, 0);
+      armL.shoulder.rotation.set(s * 0.34, 0, -restZ);
+      armR.shoulder.rotation.set(-s * 0.34, 0, restZ);
+      armL.elbow.rotation.set(-0.62, 0, 0);
+      armR.elbow.rotation.set(-0.62, 0, 0);
       return;
     }
     const p = time * (running ? 12.5 : 9);

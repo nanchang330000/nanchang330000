@@ -1066,6 +1066,21 @@ def place_axis(build_fn, s: float, l: float = 0.0, yaw_off: float = 0.0, sx: flo
 
 
 COLLIDERS: list[dict] = []
+SURFACES: list[dict] = []
+
+
+def surf_platform(s0: float, s1: float, l0: float, l1: float, y: float) -> None:
+    x, z = ap((s0 + s1) / 2.0, (l0 + l1) / 2.0)
+    SURFACES.append({"type": "platform", "x": round(x, 2), "z": round(z, 2),
+                     "w": round(abs(s1 - s0), 2), "d": round(abs(l1 - l0), 2), "yaw": round(AXIS, 4), "y": round(y, 2)})
+
+
+def surf_ramp(s0: float, s1: float, l0: float, l1: float, y0: float, y1: float) -> None:
+    assert s1 > s0
+    x, z = ap((s0 + s1) / 2.0, (l0 + l1) / 2.0)
+    SURFACES.append({"type": "ramp", "x": round(x, 2), "z": round(z, 2),
+                     "w": round(s1 - s0, 2), "d": round(abs(l1 - l0), 2), "yaw": round(AXIS, 4),
+                     "y0": round(y0, 2), "y1": round(y1, 2)})
 
 
 def col_box(x: float, z: float, w: float, d: float, h: float, yaw: float = 0.0) -> None:
@@ -1874,6 +1889,7 @@ def riverfront() -> None:
             off = -0.35
             box(MAT_WHITE, sl + 0.1, 0.15, 0.22, smx + px * off, 1.14, smz + pz * off, yaw)
             box(MAT_WHITE, sl + 0.1, 0.11, 0.16, smx + px * off, 0.72, smz + pz * off, yaw)
+            col_box(smx + px * off, smz + pz * off, sl + 0.1, 0.34, 1.45, yaw)
             n = max(1, int(round(sl / 3.2)))
             for k in range(n + 1):
                 t = k / n
@@ -2494,10 +2510,36 @@ def build() -> None:
         return nx, y, nz
     transform_all(main_xf)
 
-    # main terrace collider (rotated 56 x 56 m, h 9.5) + porch
-    col_box(0.0, 0.0, 56.6, 56.6, 9.5, AXIS)
-    pxp, pzp = ap(16.0)
-    col_box(pxp, pzp, 8.2, 12.0, 6.2, AXIS)
+    # ---------- terrace collision: walkable east stairs and upper terrace, solids elsewhere ----------
+    def cb(s: float, l: float, w: float, d: float, h: float) -> None:
+        cx_, cz_ = ap(s, l)
+        col_box(cx_, cz_, w, d, h, AXIS)
+
+    # lower base up to the landing; upper tier up to the terrace top (both clear once feet rise above them)
+    cb(0.0, 0.0, 56.2, 56.8, 3.92)
+    cb(-0.45, 0.0, 45.7, 48.0, 9.50)
+    # tower body and east porch
+    cb(0.0, 0.0, 22.4, 27.9, 58.4)
+    cb(14.6, 0.0, 8.2, 8.4, 28.0)
+    # upper terrace balustrades (west, north, south and the two east segments flanking the stairs)
+    cb(-21.7, 0.0, 0.5, 45.6, 10.75)
+    cb(0.0, -22.8, 43.4, 0.5, 10.75)
+    cb(0.0, 22.8, 43.4, 0.5, 10.75)
+    cb(23.0, -16.4, 0.5, 13.2, 10.75)
+    cb(23.0, 16.4, 0.5, 13.2, 10.75)
+    # staircase cheeks and the exposed landing edges
+    for side in (-1, 1):
+        cb(29.3, side * 9.35, 13.6, 0.45, 10.6)
+        cb(44.3, side * 7.25, 16.4, 0.45, 4.55)
+        cb(36.15, side * 8.3, 0.4, 2.0, 4.6)
+    # bronze ding standing on the upper terrace
+    dxp, dzp = ap(20.6)
+    col_circle(dxp, dzp, 1.05, 12.0)
+    # walkable surfaces: upper flight, landing, lower flight, upper terrace
+    surf_ramp(22.5, 34.8, -8.8, 8.8, 9.55, 4.05)
+    surf_platform(34.8, 36.1, -9.1, 9.1, 4.05)
+    surf_ramp(36.1, 52.42, -6.9, 6.9, 4.05, 0.03)
+    surf_platform(-23.6, 22.6, -24.2, 24.2, 9.55)
 
     # ---------- core complex & entrances ----------
     plaza_and_core()
@@ -2562,19 +2604,20 @@ def build() -> None:
     layout = {
         "approach": [round(ax, 2), round(az, 2)],
         "shapes": COLLIDERS,
+        "surfaces": SURFACES,
         "footbridges": [
-            {"id": "fb_tengwangge_jiuqu", "landmark_id": "lm_tengwangge", "width": 3.0,
+            {"id": "fb_tengwangge_jiuqu", "landmark_id": "lm_tengwangge", "width": 1.4,
              "points": [[6.1, -77.2], [11.5, -91.1], [21.7, -89.4], [21.3, -85.9], [24.0, -84.2],
                         [26.8, -85.3], [31.3, -79.8], [32.9, -82.3], [36.6, -80.5], [37.6, -90.5]]},
-            {"id": "fb_tengwangge_pier", "landmark_id": "lm_tengwangge", "width": 7.0,
+            {"id": "fb_tengwangge_pier", "landmark_id": "lm_tengwangge", "width": 4.8,
              "points": [[-49.6, 70.0], [-54.0, 70.0]]},
-            {"id": "fb_tengwangge_step_n", "landmark_id": "lm_tengwangge", "width": 2.8,
+            {"id": "fb_tengwangge_step_n", "landmark_id": "lm_tengwangge", "width": 1.5,
              "points": [[-28.0, -52.0], [-31.0, -52.0]]},
-            {"id": "fb_tengwangge_step_s", "landmark_id": "lm_tengwangge", "width": 2.8,
+            {"id": "fb_tengwangge_step_s", "landmark_id": "lm_tengwangge", "width": 1.5,
              "points": [[-47.1, 48.0], [-50.1, 48.0]]},
-            {"id": "fb_tengwangge_deck_n", "landmark_id": "lm_tengwangge", "width": 7.2,
+            {"id": "fb_tengwangge_deck_n", "landmark_id": "lm_tengwangge", "width": 5.6,
              "points": [[-29.8, -30.0], [-36.7, -30.0]]},
-            {"id": "fb_tengwangge_deck_s", "landmark_id": "lm_tengwangge", "width": 7.2,
+            {"id": "fb_tengwangge_deck_s", "landmark_id": "lm_tengwangge", "width": 5.6,
              "points": [[-43.1, 29.0], [-50.1, 29.0]]},
         ],
     }

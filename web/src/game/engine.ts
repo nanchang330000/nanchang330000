@@ -7,14 +7,15 @@ import { buildBridge, bridgeColliders } from './bridges';
 import { buildGreenery } from './greenery';
 import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
-import { landmarkColliders, landmarkInteractRadius, propColliders, treeCollider, vehicleCollider } from './collision';
+import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
 import { accessorySet, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, type Avatar } from './avatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
-import { playVoice, resolveVoiceUrl, unlockAudio } from './audio';
+import { playTone, playVoice, resolveVoiceUrl, unlockAudio } from './audio';
+import { createTeleportFx, TELEPORT_CHARGE_S, type TeleportFx } from './teleportFx';
 import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
 import {
   applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
@@ -75,6 +76,7 @@ export interface EngineCallbacks {
   onLocation?(loc: { x: number; z: number; yaw: number }): void;
   onTourChange?(active: boolean): void;
   onControlMode?(mode: PlayControlMode): void;
+  onTeleportFlash?(kind: 'charge' | 'arrival'): void;
 }
 
 interface TileVisual {
@@ -107,7 +109,7 @@ interface PeerVisual {
 }
 
 const FERRIS_MS = 12000;
-const PLAYER_RADIUS = 0.65;
+const PLAYER_RADIUS = 0.45;
 
 export class Engine {
   private store = useSessionStore();
@@ -244,6 +246,11 @@ export class Engine {
   private fireworksGroup: THREE.Group | null = null;
   private fireworksBursts: { points: THREE.Points; mat: THREE.PointsMaterial; offset: number }[] = [];
   private fireworks = { previewUntil: 0, attendedKey: '', inRadiusSince: 0 };
+  private tpFx: TeleportFx | null = null;
+  private tpPending: { x: number; z: number; yaw?: number; t: number } | null = null;
+  private groundY = 0;
+  private onRamp = false;
+  private elevationSites: { x: number; z: number; surfaces: LandmarkSurface[] }[] = [];
   private eventHintShown = '';
   private ferrisWheel: THREE.Group | null = null;
   private ferris = { active: false, startedAt: 0, savedX: 0, savedZ: 0 };
@@ -463,6 +470,12 @@ export class Engine {
       this.riverReflections.dispose();
       this.riverReflections = null;
     }
+    if (this.tpFx) {
+      this.scene.remove(this.tpFx.group);
+      this.tpFx.dispose();
+      this.tpFx = null;
+    }
+    this.tpPending = null;
     for (const m of this.markerMeshes) {
       this.scene.remove(m);
       m.geometry.dispose();
@@ -848,6 +861,11 @@ export class Engine {
     this.scene.add(this.skyDecor.group);
     this.hills = buildHorizonHills(sx / 2, sz / 2);
     this.scene.add(this.hills);
+    this.tpFx = createTeleportFx();
+    this.scene.add(this.tpFx.group);
+    this.elevationSites = this.content.landmarks
+      .map((lm) => ({ x: lm.pos.x, z: lm.pos.z, surfaces: landmarkSurfaces(lm.id) }))
+      .filter((site) => site.surfaces.length > 0);
 
     const groundTex = createZoneGroundTexture(this.manifest);
     const detailTex = createGroundDetailTexture();
@@ -1506,8 +1524,8 @@ export class Engine {
     this.vehiclePos.z = this.pos.z + 1;
   }
 
-  getPlayerLocation(): { x: number; z: number; yaw: number } {
-    return { x: this.pos.x, z: this.pos.z, yaw: this.yaw };
+  getPlayerLocation(): { x: number; z: number; yaw: number; y: number } {
+    return { x: this.pos.x, z: this.pos.z, yaw: this.yaw, y: this.groundY };
   }
 
   private applyUniformColor(): void {
@@ -2021,7 +2039,7 @@ export class Engine {
           root.add(shopfronts);
         }
       }
-      const tileColliders: Collider[] = [...doc.buildings];
+      const tileColliders: Collider[] = doc.buildings.map(buildingCollider);
       for (const tr of spots) tileColliders.push(treeCollider(tr));
       for (const lp of lampSpots) tileColliders.push({ shape: 'circle', x: lp.x, z: lp.z, r: 0.2, h: 5.6 });
       for (const sp of propSpots) tileColliders.push(streetPropCollider(sp));
@@ -2382,7 +2400,7 @@ export class Engine {
         }
         for (const b of t.buildings) {
           const reach = Math.hypot(b.w, b.d) / 2 + 4;
-          if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(b);
+          if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(buildingCollider(b));
         }
         const trees = this.treeMap.get(key);
         if (trees) {
@@ -2420,7 +2438,7 @@ export class Engine {
           if (!list) continue;
           for (const b of list) {
             const reach = Math.hypot(b.w, b.d) / 2 + 4;
-            if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(b);
+            if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(buildingCollider(b));
           }
         }
       }
@@ -2436,10 +2454,23 @@ export class Engine {
     return out;
   }
 
+  private elevationAt(x: number, z: number): { y: number; ramp: boolean } {
+    let bestY = 0;
+    let ramp = false;
+    for (const site of this.elevationSites) {
+      const hit = surfaceElevation(site.surfaces, x - site.x, z - site.z);
+      if (hit && hit.y > bestY) {
+        bestY = hit.y;
+        ramp = hit.ramp;
+      }
+    }
+    return { y: bestY, ramp: bestY > 0.01 && ramp };
+  }
+
   /** Push the player out of any solid that appeared around them (tile load, teleport, etc.). */
   private settleCollision(): void {
     const r = this.playerRadius();
-    const feetY = this.riding ? this.jumpY : Math.max(this.jumpY, 0.13);
+    const feetY = this.groundY + (this.riding ? this.jumpY : Math.max(this.jumpY, 0.13));
     const near = this.nearbyColliders(this.pos.x, this.pos.z);
     if (!circleOverlaps(this.pos.x, this.pos.z, r, near, feetY)) return;
     const pushed = pushCircleOut(this.pos.x, this.pos.z, r, near, 4, feetY);
@@ -2463,6 +2494,7 @@ export class Engine {
   }
 
   teleportTo(x: number, z: number, yaw?: number): void {
+    this.tpPending = null;
     if (this.tour.active || this.tour.manualPhase !== -1) this.stopTour();
     if (this.ferris.active) this.skipFerris();
     if (this.riding) this.dismount(true);
@@ -2471,9 +2503,13 @@ export class Engine {
     this.pos.z = z;
     this.jumpY = 0;
     this.velY = 0;
+    this.groundY = this.elevationAt(x, z).y;
+    this.onRamp = false;
     this.settleCollision();
+    this.groundY = this.elevationAt(this.pos.x, this.pos.z).y;
     this.updateStreaming(performance.now(), true);
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
+    this.playTeleportArrival();
     if (typeof yaw === 'number' && Number.isFinite(yaw)) {
       this.camYaw = yaw;
       this.yaw = yaw;
@@ -2491,6 +2527,30 @@ export class Engine {
       this.camYaw = faceYaw;
       this.yaw = faceYaw;
     }
+  }
+
+  /** Charged teleport: rune charge at the current spot, then the instant swap and arrival burst. */
+  teleportSkillTo(x: number, z: number, yaw?: number): void {
+    if (!this.tpFx) {
+      this.teleportTo(x, z, yaw);
+      return;
+    }
+    this.tpPending = { x, z, yaw, t: 0 };
+    this.curSpeed = 0;
+    this.tpFx.charge(this.pos.x, this.pos.z);
+    this.cb.onTeleportFlash?.('charge');
+    playTone(523.25, 70, 'triangle', 0.045);
+    window.setTimeout(() => playTone(659.25, 80, 'triangle', 0.045), 75);
+    window.setTimeout(() => playTone(783.99, 90, 'triangle', 0.045), 150);
+    window.setTimeout(() => playTone(1046.5, 130, 'triangle', 0.05), 230);
+  }
+
+  private playTeleportArrival(): void {
+    if (!this.tpFx) return;
+    this.tpFx.burst(this.pos.x, this.pos.z);
+    this.cb.onTeleportFlash?.('arrival');
+    playTone(1318.5, 90, 'sine', 0.05);
+    playTone(1760, 140, 'sine', 0.045);
   }
 
   isSpotClear(x: number, z: number, radius: number): boolean {
@@ -2576,7 +2636,9 @@ export class Engine {
     this.ferris.active = false;
     this.pos.x = this.ferris.savedX;
     this.pos.z = this.ferris.savedZ;
+    this.groundY = this.elevationAt(this.pos.x, this.pos.z).y;
     this.settleCollision();
+    this.groundY = this.elevationAt(this.pos.x, this.pos.z).y;
     this.cb.onFerris(false);
   }
 
@@ -2890,6 +2952,15 @@ export class Engine {
 
   private update(dt: number, now: number): void {
     this.elapsed += dt;
+    if (this.tpPending) {
+      this.tpPending.t += dt;
+      if (this.tpPending.t >= TELEPORT_CHARGE_S) {
+        const p = this.tpPending;
+        this.tpPending = null;
+        this.teleportTo(p.x, p.z, p.yaw);
+      }
+    }
+    this.tpFx?.update(dt);
     if (now - this.landmarkCheckAt > 400) {
       this.landmarkCheckAt = now;
       if (this.tour.active || this.ferris.active) this.ensureLandmarkModels(this.camera.position.x, this.camera.position.z);
@@ -2913,7 +2984,7 @@ export class Engine {
       this.beacon.children[2].rotation.y += dt * 1.4;
     }
     if (this.blob) {
-      this.blob.position.set(this.pos.x, 0.058, this.pos.z);
+      this.blob.position.set(this.pos.x, this.groundY + 0.058, this.pos.z);
       const s = Math.max(0.55, 1 - this.jumpY * 0.22);
       this.blob.scale.set(s, s, 1);
     }
@@ -3077,16 +3148,17 @@ export class Engine {
       }
     }
     if (!this.tandemRiding) {
-      const up = this.keys.has('KeyW') || this.keys.has('ArrowUp');
-      const down = this.keys.has('KeyS') || this.keys.has('ArrowDown');
-      const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
-      const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+      const tpLock = !!this.tpPending;
+      const up = !tpLock && (this.keys.has('KeyW') || this.keys.has('ArrowUp'));
+      const down = !tpLock && (this.keys.has('KeyS') || this.keys.has('ArrowDown'));
+      const left = !tpLock && (this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
+      const right = !tpLock && (this.keys.has('KeyD') || this.keys.has('ArrowRight'));
       const kbdX = (right ? 1 : 0) - (left ? 1 : 0);
       const kbdY = (up ? 1 : 0) - (down ? 1 : 0);
       const kbdLen = Math.hypot(kbdX, kbdY);
-      const inX = kbdLen > 0 ? kbdX / kbdLen : this.touchMove.x;
-      const inY = kbdLen > 0 ? kbdY / kbdLen : this.touchMove.y;
-      const analog = kbdLen > 0 ? 1 : this.touchMove.magnitude;
+      const inX = kbdLen > 0 ? kbdX / kbdLen : (tpLock ? 0 : this.touchMove.x);
+      const inY = kbdLen > 0 ? kbdY / kbdLen : (tpLock ? 0 : this.touchMove.y);
+      const analog = tpLock ? 0 : (kbdLen > 0 ? 1 : this.touchMove.magnitude);
       moving = analog > 0.02;
       const fx = Math.sin(this.camYaw);
       const fz = Math.cos(this.camYaw);
@@ -3119,7 +3191,10 @@ export class Engine {
         const nx = this.pos.x + mx * speed * dt;
         const nz = this.pos.z + mz * speed * dt;
         const walkFeetY = this.riding ? this.jumpY : Math.max(this.jumpY, 0.13);
-        const moved = resolveGroundMove(this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, walkFeetY);
+        const moved = resolveGroundMove(
+          this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, walkFeetY,
+          (hx, hz) => this.elevationAt(hx, hz).y, this.riding ? 0.04 : 0.6, this.riding ? 0.04 : 0.85,
+        );
         this.pos.x = moved.x;
         this.pos.z = moved.z;
         if (len > 0 && !braking) {
@@ -3173,7 +3248,10 @@ export class Engine {
 
       this.moving = len > 0;
     }
-    this.anim = !moving ? 'idle' : (this.riding || speed > 3.5 ? 'run' : 'walk');
+    const elevNow = this.elevationAt(this.pos.x, this.pos.z);
+    this.groundY = elevNow.y;
+    this.onRamp = elevNow.ramp;
+    this.anim = !moving ? 'idle' : (this.riding ? 'run' : (this.onRamp ? 'climb' : (speed > 4.6 ? 'run' : 'walk')));
 
     // player & vehicle transforms
     // The vehicle models face +x; rotate them so +x points along the rider's forward (+z at yaw 0)
@@ -3182,7 +3260,7 @@ export class Engine {
     const hs = heightScale(this.store.appearance.height);
     const seated = this.riding || this.tandemRiding;
     const rideHeight = seated ? Math.max(0.2, 1.005 - 0.685 * hs) : 0;
-    this.player.position.set(this.pos.x, this.jumpY + rideHeight, this.pos.z);
+    this.player.position.set(this.pos.x, this.groundY + this.jumpY + rideHeight, this.pos.z);
     this.player.rotation.y = this.yaw;
     this.avatar?.pose(this.elapsed, this.anim, seated);
     if (this.vehicleMesh) {
@@ -3205,7 +3283,7 @@ export class Engine {
     if (this.firstPerson) {
       const fwdX = Math.sin(this.camYaw);
       const fwdZ = Math.cos(this.camYaw);
-      const eyeY = this.riding ? (this.vehicleKind === 'car' ? 1.52 : 1.72) : 1.78 + this.jumpY;
+      const eyeY = this.groundY + (this.riding ? (this.vehicleKind === 'car' ? 1.52 : 1.72) : 1.78 + this.jumpY);
       const forwardPush = this.riding ? (this.vehicleKind === 'car' ? 0.65 : 0.35) : 0.15;
       const pitchOffset = Math.sin(Math.max(-0.35, Math.min(0.45, 0.18 - this.camPitch))) * 18;
       this.camera.position.set(this.pos.x + fwdX * forwardPush, eyeY, this.pos.z + fwdZ * forwardPush);
@@ -3214,19 +3292,20 @@ export class Engine {
       if (this.blob && this.blob.visible) this.blob.visible = false;
       return;
     }
-    // Subtle dynamic FOV punch when riding at speed.
-    const wantFov = this.riding && !this.tandemRiding ? this.baseFov + Math.min(8, this.curSpeed * 0.36) : this.baseFov;
-    if (Math.abs(this.camera.fov - wantFov) > 0.05) {
-      this.camera.fov += (wantFov - this.camera.fov) * Math.min(1, 5 * dt);
+    // Subtle dynamic FOV punch when riding at speed, plus the teleport charge/burst kick.
+    const tpKick = this.tpFx ? this.tpFx.fovKick() : 0;
+    const wantFov = (this.riding && !this.tandemRiding ? this.baseFov + Math.min(8, this.curSpeed * 0.36) : this.baseFov) + tpKick;
+    if (Math.abs(this.camera.fov - wantFov) > 0.05 || Math.abs(tpKick) > 0.05) {
+      this.camera.fov += (wantFov - this.camera.fov) * Math.min(1, (Math.abs(tpKick) > 0.05 ? 16 : 5) * dt);
       this.camera.updateProjectionMatrix();
     }
-    const target = this.camTarget.set(this.pos.x, 1.7 + this.jumpY, this.pos.z);
+    const target = this.camTarget.set(this.pos.x, this.groundY + 1.7 + this.jumpY, this.pos.z);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
     const dirX = -Math.sin(this.camYaw) * cp;
     const dirZ = -Math.cos(this.camYaw) * cp;
     const occluders = this.nearbyColliders(this.pos.x, this.pos.z, false)
-      .filter((c) => c.h >= 3.2 && (c.shape !== 'circle' || c.r >= 0.45));
+      .filter((c) => c.h - this.groundY >= 3.2 && (c.shape !== 'circle' || c.r >= 0.45));
     const boom = clampCameraBoom(target.x, target.y, target.z, dirX, sp, dirZ, this.camDist, occluders, 0.42);
     this.camera.position.set(target.x + dirX * boom, target.y + sp * boom, target.z + dirZ * boom);
     this.camera.lookAt(target);
@@ -3243,6 +3322,7 @@ export class Engine {
   }
 
   onInteractKey(): void {
+    if (this.tpPending) return;
     if (this.tryMountNearVehicle()) {
       this.mount();
       return;

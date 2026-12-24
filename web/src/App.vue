@@ -323,6 +323,8 @@ function onMetroArrived(exit: { x: number; z: number }): void {
 
 const teleportTileBuildings = new Map<string, TileBuilding[]>();
 const teleporting = ref(false);
+const teleportFlashKey = ref(0);
+const teleportFlashKind = ref<'charge' | 'arrival'>('charge');
 
 async function onMapTeleport(poi: MapPoi): Promise<void> {
   const eng = engine.value;
@@ -368,7 +370,7 @@ async function onMapTeleport(poi: MapPoi): Promise<void> {
     }
     const paid = await store.payTeleport(poi.id, target.x, target.z);
     clearWaypoint();
-    eng.teleportTo(target.x, target.z);
+    eng.teleportSkillTo(target.x, target.z);
     closePanel();
     store.toast(`已传送至 ${poi.name}（花费 ${paid.cost} 洪城币）`, 'success');
   } catch (e) {
@@ -588,6 +590,10 @@ async function startEngine(): Promise<void> {
     onLocation: (loc) => { store.rememberLocation(loc.x, loc.z, loc.yaw); },
     onTourChange: (active) => { ui.touring = active; },
     onControlMode: (mode) => { ui.controlMode = mode; },
+    onTeleportFlash: (kind) => {
+      teleportFlashKind.value = kind;
+      teleportFlashKey.value = Date.now();
+    },
     onWaypointReached: (label) => {
       ui.waypoint = null;
       store.toast('已到达 ' + label, 'success');
@@ -615,6 +621,7 @@ async function startEngine(): Promise<void> {
   (window as unknown as { __nc?: unknown }).__nc = {
     openPanel,
     teleportTo: (x: number, z: number) => eng.teleportTo(x, z),
+    teleportSkillTo: (x: number, z: number) => eng.teleportSkillTo(x, z),
     setView: (yaw: number, pitch?: number, dist?: number) => eng.setView(yaw, pitch, dist),
     setTimeOfDay: (tod: 'day' | 'dusk' | 'night') => {
       store.updateSave((s) => { s.settings = { ...s.settings, timeOfDay: tod }; });
@@ -776,6 +783,14 @@ function stopAerialTourFromTouch(): void {
 
   <template v-else>
     <canvas ref="canvasEl" class="scene-canvas" />
+    <div
+      v-if="teleportFlashKey"
+      :key="teleportFlashKey"
+      class="teleport-flash"
+      :class="{ 'is-charge': teleportFlashKind === 'charge' }"
+      aria-hidden="true"
+      @animationend="teleportFlashKey = 0"
+    />
 
     <SplashScreen v-if="!booted" variant="booting" :progress="bootPercent" :tiles="bootProgress" />
 

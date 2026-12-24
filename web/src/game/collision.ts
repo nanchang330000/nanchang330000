@@ -1,5 +1,5 @@
 import rawCollisionTable from '../../../content/landmark_colliders.json';
-import type { ContentPack, Landmark } from './contentTypes';
+import type { ContentPack, Landmark, TileBuilding } from './contentTypes';
 import type { BoxCollider, CircleCollider, Collider } from './worldMath';
 import { spawnSiteProps } from './apartmentSite';
 
@@ -8,11 +8,21 @@ const B = (x: number, z: number, w: number, d: number, h = 3, yaw?: number): Box
 const C = (x: number, z: number, r: number, h = 3): CircleCollider => ({ shape: 'circle', x, z, r, h });
 
 
+export interface LandmarkSurface {
+  type: 'platform' | 'ramp';
+  /** Local box centre relative to the landmark position. */
+  x: number; z: number; w: number; d: number; yaw?: number;
+  /** Platform height, or ramp heights at local x = -w/2 (y0) and +w/2 (y1). */
+  y?: number; y0?: number; y1?: number;
+}
+
 export interface LandmarkCollisionSpec {
   /** Local walk-to / interact target outside the solid geometry. */
   approach: [number, number];
   /** Local solid footprints; coordinates are relative to the landmark position. */
   shapes: Collider[];
+  /** Walkable raised surfaces (stairs, decks) whose ground height replaces flat y=0. */
+  surfaces?: LandmarkSurface[];
 }
 
 interface CollisionTable { schema_version: number; landmarks: Record<string, LandmarkCollisionSpec> }
@@ -26,6 +36,49 @@ export function landmarkColliders(id: string, ox: number, oz: number): Collider[
   return spec.shapes.map((s) => (s.shape === 'circle'
     ? { shape: 'circle', x: s.x + ox, z: s.z + oz, r: s.r, h: s.h }
     : { shape: 'box', x: s.x + ox, z: s.z + oz, w: s.w, d: s.d, h: s.h, yaw: s.yaw }));
+}
+
+export function landmarkSurfaces(id: string): LandmarkSurface[] {
+  return LANDMARK_COLLISIONS[id]?.surfaces ?? [];
+}
+
+/** Height of the highest walkable surface containing a landmark-local point, or null on flat ground. */
+export function surfaceElevation(surfaces: LandmarkSurface[], lx: number, lz: number): { y: number; ramp: boolean } | null {
+  let best: { y: number; ramp: boolean } | null = null;
+  for (const sf of surfaces) {
+    const yaw = sf.yaw ?? 0;
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const dx = lx - sf.x;
+    const dz = lz - sf.z;
+    const bx = dx * cos - dz * sin;
+    const bz = dx * sin + dz * cos;
+    if (Math.abs(bx) > sf.w / 2 || Math.abs(bz) > sf.d / 2) continue;
+    let y: number;
+    if (sf.type === 'ramp') {
+      const t = (bx + sf.w / 2) / Math.max(1e-6, sf.w);
+      const y0 = sf.y0 ?? 0;
+      y = y0 + ((sf.y1 ?? 0) - y0) * Math.max(0, Math.min(1, t));
+    } else {
+      y = sf.y ?? 0;
+    }
+    if (!best || y > best.y) best = { y, ramp: sf.type === 'ramp' };
+  }
+  return best;
+}
+
+export function landmarkElevationAt(id: string, ox: number, oz: number, x: number, z: number): { y: number; ramp: boolean } | null {
+  const surfaces = LANDMARK_COLLISIONS[id]?.surfaces;
+  if (!surfaces || !surfaces.length) return null;
+  return surfaceElevation(surfaces, x - ox, z - oz);
+}
+
+/** Tile buildings collide with their exact footprint ring when present, so concave notches and alleys stay open. */
+export function buildingCollider(b: TileBuilding): Collider {
+  if (b.foot && b.foot.length >= 3) {
+    return { shape: 'poly', x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, yaw: b.yaw, pts: b.foot };
+  }
+  return { shape: 'box', x: b.x, z: b.z, w: b.w, d: b.d, h: b.h, yaw: b.yaw };
 }
 
 export function landmarkApproach(id: string, ox: number, oz: number): { x: number; z: number } | null {

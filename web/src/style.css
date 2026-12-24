@@ -39,6 +39,29 @@ input, select, textarea { font-family: inherit; color: var(--ink); caret-color: 
 
 .scene-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
 
+/* ---------- teleport flash ---------- */
+.teleport-flash {
+  position: fixed; inset: 0; z-index: 38; pointer-events: none; mix-blend-mode: screen;
+  background:
+    radial-gradient(circle at 50% 56%, rgba(255, 250, 232, .78) 0%, rgba(255, 222, 150, .44) 15%, rgba(140, 232, 255, .22) 36%, rgba(24, 48, 74, 0) 64%),
+    repeating-conic-gradient(from 0deg at 50% 56%, rgba(255, 240, 200, 0) 0deg 7deg, rgba(255, 240, 200, .09) 7deg 8deg);
+  animation: tp-flash 620ms cubic-bezier(.16, .8, .3, 1) forwards;
+}
+.teleport-flash.is-charge {
+  background: radial-gradient(circle at 50% 58%, rgba(178, 246, 255, .28) 0%, rgba(255, 224, 150, .2) 24%, rgba(20, 40, 60, 0) 58%);
+  animation: tp-charge 420ms ease-out forwards;
+}
+@keyframes tp-flash {
+  0% { opacity: 0; transform: scale(1.12); }
+  14% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+@keyframes tp-charge {
+  0% { opacity: 0; }
+  60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
 /* ---------- game splash（落霞天际线入城页） ---------- */
 .fade-screen {
   position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
