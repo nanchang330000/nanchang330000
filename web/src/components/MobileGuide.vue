@@ -74,12 +74,25 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
           <div class="brand-en">NANCHANG ONLINE</div>
         </div>
       </div>
-      <span class="chip gold">手机 2D 导览</span>
+      <button class="mg-account" type="button" @click="emit('open-panel', store.isLoggedIn ? 'resident' : 'auth')">{{ store.isLoggedIn ? '居民证' : '注册 / 登录' }}</button>
     </header>
     <div class="mg-hero">
       <h1>一座可以进去过日子的南昌</h1>
-      <p>先用 2D 地图认路，也可以直接进入 3D 触控逛城。</p>
+      <p>不用先注册，游客也能直接进 3D 城市逛。</p>
     </div>
+
+    <section class="mg-enter" aria-label="进入游戏">
+      <div class="mg-enter-head">
+        <span class="chip gold">游客可直接进入</span>
+        <span class="mg-enter-meta">3D 逛城 · 无需注册</span>
+      </div>
+      <h2>直接进南昌逛一逛</h2>
+      <p>手机触控摇杆移动，划屏转视角。想保存居民证、印章和探索进度，进入后再注册也可以。</p>
+      <button class="mg-enter-btn" type="button" @click="emit('continue')">
+        <span>进入游戏</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </button>
+    </section>
 
     <section class="card mg-map-card">
       <div v-if="store.manifest && store.content" class="mg-map-wrap">
@@ -98,7 +111,6 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
     </section>
 
     <section class="mg-quick">
-      <button class="btn gold" @click="emit('open-panel', 'resident')">{{ store.isLoggedIn ? '居民证' : '注册 / 登录' }}</button>
       <button class="btn ghost" @click="emit('open-panel', 'passport')">十桥护照</button>
       <button class="btn ghost" @click="emit('open-panel', 'leaderboard')">排行榜</button>
       <button class="btn ghost" @click="emit('open-panel', 'itinerary')">一日线</button>
@@ -121,11 +133,11 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
         <div class="mg-guest">
           <span class="mg-guest-seal">游</span>
           <div>
-            <b>游客模式</b>
-            <p class="hint">在手机上也能注册领取 15 位居民号，随时查看居民证与十桥护照。</p>
+            <b>游客模式就能玩</b>
+            <p class="hint">注册只用于保存居民证、印章和进度，可以晚点再说。</p>
           </div>
         </div>
-        <button class="btn sm jade" @click="emit('open-panel', 'auth')">注册 / 登录领居民证</button>
+        <button class="btn sm ghost" @click="emit('open-panel', 'auth')">注册 / 登录（可选）</button>
       </template>
     </section>
 
@@ -144,11 +156,6 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       </div>
     </section>
 
-    <section class="card mg-desktop">
-      <h3>想在 3D 城市里走一走？</h3>
-      <p class="hint">已支持触控摇杆、划屏转视角与双指缩放。若设备性能有限，也可留在 2D 导览认路。</p>
-      <button class="btn gold sm" @click="emit('continue')">进入 3D 逛城（支持触控）</button>
-    </section>
     <p class="hint mg-attr">{{ store.content?.attribution.osm }}<br />{{ store.content?.attribution.disclaimer }}</p>
   </div>
 </template>

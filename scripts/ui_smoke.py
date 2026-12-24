@@ -286,11 +286,14 @@ def main():
         guide_ready = False
         for _ in range(40):
             mpage.wait_for_timeout(300)
-            if "手机 2D 导览" in mpage.locator("body").inner_text():
+            if mpage.locator(".mg-enter-btn").count() > 0 and "进入游戏" in mpage.locator("body").inner_text():
                 guide_ready = True
                 break
         check("mobile 2D guide renders instead of 3D", guide_ready and mpage.locator("canvas.scene-canvas").count() == 0)
         guide_text = mpage.locator("body").inner_text()
+        enter_box = mpage.locator(".mg-enter-btn").bounding_box()
+        map_box = mpage.locator(".mg-map-card").bounding_box()
+        check("mobile guide primary entry visible first screen", bool(enter_box and map_box and enter_box["y"] >= 0 and enter_box["y"] + enter_box["height"] <= 844 and enter_box["y"] + enter_box["height"] <= map_box["y"]))
         check("mobile guide lists POIs and distance", mpage.locator(".mg-pois .list-item").count() > 0 and "距公寓" in guide_text, guide_text[:200])
         mpage.locator(".mg-pois .tabs button", has_text="夜市").click()
         mpage.wait_for_timeout(300)
@@ -302,11 +305,14 @@ def main():
         mpage.locator(".mg-pois .tabs button", has_text="游船").click()
         mpage.wait_for_timeout(300)
         check("mobile guide has cruise tab", "滕王阁码头" in mpage.locator(".mg-pois").inner_text())
-        mpage.locator(".mg-quick button", has_text="注册 / 登录").click()
+        mpage.locator(".mg-account").click()
         mpage.wait_for_timeout(400)
-        check("mobile guide opens auth panel", mpage.locator(".panel").count() > 0 and "注册 / 登录" in mpage.locator(".panel").inner_text())
+        check("mobile guide opens auth panel", mpage.locator(".panel").count() > 0 and "领取洪城居民证" in mpage.locator(".panel").inner_text())
         mpage.locator(".panel-close").first.click()
         mpage.wait_for_timeout(200)
+        mpage.locator(".mg-enter-btn").click()
+        mpage.wait_for_selector(".hud.touch-hud", timeout=30000)
+        check("mobile guest enters 3D without auth", mpage.locator(".panel").count() == 0 and mpage.locator(".joy-base").count() == 1)
         check("mobile guide no page errors", len(merrs) == 0, merrs[:3])
         mctx.close()
         browser.close()

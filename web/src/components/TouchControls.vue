@@ -20,6 +20,8 @@ const props = defineProps<{
   firstPerson: boolean;
   dignityActive: boolean;
   touring: boolean;
+  vehicleLightsOn: boolean;
+  vehicleKind: string;
 }>();
 
 const emit = defineEmits<{
@@ -27,7 +29,7 @@ const emit = defineEmits<{
   (e: 'stop-tour'): void;
 }>();
 
-type ActionId = 'main' | 'jump' | 'top' | 'boost' | 'brake' | 'exit' | 'view';
+type ActionId = 'main' | 'jump' | 'top' | 'boost' | 'brake' | 'exit' | 'view' | 'light' | 'bell';
 
 const joyZoneEl = ref<HTMLElement | null>(null);
 const joyBaseEl = ref<HTMLElement | null>(null);
@@ -56,6 +58,8 @@ const btnState = reactive<Record<ActionId, { active: boolean; cancelled: boolean
   brake: { active: false, cancelled: false, pointerId: -1, ox: 0, oy: 0, radius: 22 },
   exit: { active: false, cancelled: false, pointerId: -1, ox: 0, oy: 0, radius: 21 },
   view: { active: false, cancelled: false, pointerId: -1, ox: 0, oy: 0, radius: 18 },
+  light: { active: false, cancelled: false, pointerId: -1, ox: 0, oy: 0, radius: 20 },
+  bell: { active: false, cancelled: false, pointerId: -1, ox: 0, oy: 0, radius: 20 },
 });
 
 const lookPointers = new Map<number, Point2D>();
@@ -301,6 +305,12 @@ function commitAction(id: ActionId): void {
   } else if (id === 'view') {
     emit('toggle-view');
     haptic(8);
+  } else if (id === 'light') {
+    props.engine.toggleVehicleLights();
+    haptic(10);
+  } else if (id === 'bell') {
+    props.engine.ringVehicleBell();
+    haptic(12);
   }
 }
 
@@ -496,6 +506,39 @@ onBeforeUnmount(() => {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z"/></svg>
           <small>加速</small>
         </button>
+
+        <button
+          type="button"
+          class="t-btn t-sat t-sat-light"
+          :class="{ active: btnState.light.active, cancelled: btnState.light.cancelled, 'is-on': vehicleLightsOn }"
+          :aria-label="vehicleLightsOn ? '关闭车灯' : '打开车灯'"
+          :aria-pressed="vehicleLightsOn"
+          data-testid="touch-light"
+          @pointerdown="onBtnDown('light', 20, $event)"
+          @pointermove="onBtnMove('light', $event)"
+          @pointerup="onBtnUp('light', $event)"
+          @pointercancel="onBtnCancel('light', $event)"
+          @lostpointercapture="onBtnCancel('light', $event)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.2 1.1 2V16h5v-.2c0-.8.5-1.5 1.1-2A6 6 0 0 0 12 3Z"/></svg>
+          <small>车灯</small>
+        </button>
+
+        <button
+          type="button"
+          class="t-btn t-sat t-sat-bell"
+          :class="{ active: btnState.bell.active, cancelled: btnState.bell.cancelled }"
+          :aria-label="vehicleKind === 'car' ? '按喇叭' : '按车铃'"
+          data-testid="touch-bell"
+          @pointerdown="onBtnDown('bell', 20, $event)"
+          @pointermove="onBtnMove('bell', $event)"
+          @pointerup="onBtnUp('bell', $event)"
+          @pointercancel="onBtnCancel('bell', $event)"
+          @lostpointercapture="onBtnCancel('bell', $event)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+          <small>{{ vehicleKind === 'car' ? '喇叭' : '车铃' }}</small>
+        </button>
       </template>
     </div>
 
@@ -619,7 +662,7 @@ onBeforeUnmount(() => {
   position: fixed;
   right: max(18px, env(safe-area-inset-right, 0px));
   bottom: calc(74px + env(safe-area-inset-bottom, 0px));
-  width: 132px;
+  width: 176px;
   height: 140px;
   z-index: 3;
   pointer-events: none;
@@ -667,6 +710,18 @@ onBeforeUnmount(() => {
   opacity: 0.45;
   background: rgba(200, 64, 46, 0.55);
   border-color: rgba(255, 190, 180, 0.7);
+}
+.t-btn.is-on {
+  background: linear-gradient(180deg, #f8d273, var(--lime, #f2c14e) 58%, #e2ae37);
+  border-color: rgba(22, 24, 28, 0.78);
+  color: #16181c;
+  box-shadow: 0 8px 20px rgba(184, 137, 27, 0.42), 0 0 16px rgba(242, 193, 78, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 4px rgba(120, 80, 0, 0.18);
+}
+.t-btn.is-on svg {
+  filter: none;
+}
+.t-btn.is-on small {
+  text-shadow: none;
 }
 
 .t-main {
@@ -742,6 +797,18 @@ onBeforeUnmount(() => {
 .t-brake {
   background: linear-gradient(180deg, rgba(44, 48, 55, 0.82), rgba(22, 24, 28, 0.74));
 }
+.t-sat-light {
+  right: 114px;
+  bottom: 60px;
+  width: 44px;
+  height: 44px;
+}
+.t-sat-bell {
+  right: 114px;
+  bottom: 10px;
+  width: 44px;
+  height: 44px;
+}
 
 .touch-tour-exit {
   position: fixed;
@@ -777,6 +844,13 @@ onBeforeUnmount(() => {
   }
   .touch-actions {
     bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 360px) {
+  .t-sat-light,
+  .t-sat-bell {
+    right: 96px;
   }
 }
 </style>

@@ -103,3 +103,15 @@ export function playTone(freq: number, durationMs = 110, type: OscillatorType = 
     /* ignore */
   }
 }
+
+/** Two-tone bike bell chime. Silently ignored without audio. */
+export function playBikeBell(): void {
+  playTone(1568, 110, 'sine', 0.075);
+  window.setTimeout(() => playTone(2093, 150, 'sine', 0.06), 95);
+}
+
+/** Short low two-tone horn for cars. Silently ignored without audio. */
+export function playVehicleHorn(): void {
+  playTone(392, 200, 'sawtooth', 0.04);
+  playTone(523.25, 200, 'square', 0.025);
+}

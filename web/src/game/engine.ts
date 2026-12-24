@@ -14,7 +14,7 @@ import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
 import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
-import { playTone, playVoice, resolveVoiceUrl, unlockAudio } from './audio';
+import { playBikeBell, playTone, playVehicleHorn, playVoice, resolveVoiceUrl, unlockAudio } from './audio';
 import { createTeleportFx, TELEPORT_CHARGE_S, type TeleportFx } from './teleportFx';
 import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
 import {
@@ -52,6 +52,7 @@ export interface Interactable {
 }
 
 export interface PromptInfo { title: string; action: string }
+export interface VehicleState { name: string; kind: string; lightsOn: boolean; lightsAuto: boolean }
 export interface ScreenPeer { id: string; nickname: string; sx: number; sy: number; distance: number }
 export interface MinimapState { x: number; z: number; yaw: number; nav?: { dist: number; angle: number } | null }
 export interface EngineCallbacks {
@@ -77,6 +78,7 @@ export interface EngineCallbacks {
   onTourChange?(active: boolean): void;
   onControlMode?(mode: PlayControlMode): void;
   onTeleportFlash?(kind: 'charge' | 'arrival'): void;
+  onVehicleState?(state: VehicleState): void;
 }
 
 interface TileVisual {
@@ -110,6 +112,9 @@ interface PeerVisual {
 
 const FERRIS_MS = 12000;
 const PLAYER_RADIUS = 0.45;
+const CAMERA_DIST_MIN = 3.5;
+const CAMERA_DIST_MAX = 40;
+const CAMERA_AVOID_OFFSETS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, Math.PI / 2, -Math.PI / 2, 2, -2, 2.5, -2.5, Math.PI] as const;
 
 export class Engine {
   private store = useSessionStore();
@@ -208,6 +213,8 @@ export class Engine {
   private camYaw = 0;
   private camPitch = 0.32;
   private camDist = 9;
+  private camBoom = 9;
+  private camAvoidYaw = 0;
   private jumpY = 0;
   private velY = 0;
   private anim = 'idle';
@@ -219,6 +226,9 @@ export class Engine {
   private vehicleHeadlight: THREE.SpotLight | null = null;
   private cockpitMesh: THREE.Group | null = null;
   private vehicleKind = 'ebike';
+  private vehicleLightsOn = false;
+  private vehicleLightsAuto = true;
+  private bellAt = 0;
   private firstPerson = false;
   private tandemRiding = false;
   private tour = { active: false, startedAt: 0, manualPhase: -1 };
@@ -557,7 +567,7 @@ export class Engine {
 
   zoomBy(deltaDist: number): void {
     if (!this.inputEnabled) return;
-    this.camDist = Math.max(3.5, Math.min(14, this.camDist + deltaDist));
+    this.camDist = Math.max(CAMERA_DIST_MIN, Math.min(CAMERA_DIST_MAX, this.camDist + deltaDist));
   }
 
   recenterCamera(): void {
@@ -1674,13 +1684,42 @@ export class Engine {
 
   private syncVehicleNightRig(): void {
     if (!this.vehicleNightRig) return;
-    const active = this.timeOfDay !== 'day';
-    this.vehicleNightRig.visible = active;
+    if (this.vehicleLightsAuto) this.vehicleLightsOn = this.timeOfDay !== 'day';
+    const effective = this.riding ? this.vehicleLightsOn : this.timeOfDay !== 'day';
+    this.vehicleNightRig.visible = effective;
     if (this.vehicleHeadlight) {
-      const mul = this.qualityTier === 'low' || !active ? 0 : this.timeOfDay === 'dusk' ? 0.5 : 1;
+      const mul = this.qualityTier === 'low' || !effective ? 0 : this.timeOfDay === 'night' ? 1 : this.timeOfDay === 'dusk' ? 0.5 : 0.55;
       this.vehicleHeadlight.intensity = 22 * mul;
-      this.vehicleHeadlight.visible = this.qualityTier !== 'low';
+      this.vehicleHeadlight.visible = this.qualityTier !== 'low' && effective;
     }
+    this.cb.onVehicleState?.(this.getVehicleState());
+  }
+
+  getVehicleState(): VehicleState {
+    return {
+      name: this.currentVehicleName(),
+      kind: this.vehicleKind,
+      lightsOn: this.riding ? this.vehicleLightsOn : this.timeOfDay !== 'day',
+      lightsAuto: this.vehicleLightsAuto,
+    };
+  }
+
+  toggleVehicleLights(): boolean {
+    if (!this.riding) return false;
+    this.vehicleLightsAuto = false;
+    this.vehicleLightsOn = !this.vehicleLightsOn;
+    this.syncVehicleNightRig();
+    this.store.toast(this.vehicleLightsOn ? '车灯已打开' : '车灯已关闭', 'info');
+    return this.vehicleLightsOn;
+  }
+
+  ringVehicleBell(): void {
+    if (!this.riding || !this.vehicleReady) return;
+    const now = performance.now();
+    if (now - this.bellAt < 180) return;
+    this.bellAt = now;
+    if (this.vehicleKind === 'car') playVehicleHorn();
+    else playBikeBell();
   }
 
   private rebuildVehicleMesh(): void {
@@ -1766,6 +1805,8 @@ export class Engine {
     g.add(nightRig);
     this.vehicleNightRig = nightRig;
     this.vehicleHeadlight = spot;
+    this.vehicleLightsAuto = true;
+    this.vehicleLightsOn = this.timeOfDay !== 'day';
     this.syncVehicleNightRig();
     this.vehicleMesh = g;
     this.scene.add(g);
@@ -1804,6 +1845,8 @@ export class Engine {
       case 'KeyN': this.cb.onOpenPanel('mail'); break;
       case 'KeyF': this.cb.onOpenPanel('social'); break;
       case 'KeyT': this.cb.onOpenPanel('creator'); break;
+      case 'KeyX': if (this.riding) this.toggleVehicleLights(); break;
+      case 'KeyR': if (this.riding) this.ringVehicleBell(); break;
       case 'Escape':
         if (this.tour.active) this.stopTour();
         else this.cb.onOpenPanel('settings');
@@ -1828,7 +1871,7 @@ export class Engine {
   private onMouseUp = (): void => { this.dragging = false; };
   private onWheel = (e: WheelEvent): void => {
     if (!this.inputEnabled) return;
-    this.camDist = Math.max(3.5, Math.min(14, this.camDist + e.deltaY * 0.01));
+    this.camDist = Math.max(CAMERA_DIST_MIN, Math.min(CAMERA_DIST_MAX, this.camDist + e.deltaY * 0.01));
   };
   private onPointerLockChange = (): void => { this.pointerLocked = document.pointerLockElement === this.canvas; };
   private requestPointerLockSafe(): void {
@@ -2442,6 +2485,8 @@ export class Engine {
     const zone = this.dignityActiveZone();
     if (zone) { this.store.toast('庄重区内请步行，不使用载具', 'warn'); return; }
     this.riding = true;
+    this.vehicleLightsAuto = true;
+    this.syncVehicleNightRig();
     this.settleCollision();
     void this.completeDownstairsOnce();
   }
@@ -2449,6 +2494,8 @@ export class Engine {
   private dismount(auto = false): void {
     if (!this.riding) return;
     this.riding = false;
+    this.vehicleLightsAuto = true;
+    this.syncVehicleNightRig();
     // place the vehicle a couple of metres to the side, on free ground
     this.placeVehicleNear();
     this.settleCollision();
@@ -2606,6 +2653,7 @@ export class Engine {
     this.followPeerId = null;
     this.pos.x = x;
     this.pos.z = z;
+    this.camAvoidYaw = 0;
     this.jumpY = 0;
     this.velY = 0;
     this.groundY = this.elevationAt(x, z).y;
@@ -2665,7 +2713,11 @@ export class Engine {
   setView(yaw: number, pitch?: number, dist?: number): void {
     this.camYaw = yaw;
     if (typeof pitch === 'number') this.camPitch = Math.max(0.04, Math.min(1.15, pitch));
-    if (typeof dist === 'number') this.camDist = Math.max(3.5, Math.min(40, dist));
+    if (typeof dist === 'number') this.camDist = Math.max(CAMERA_DIST_MIN, Math.min(CAMERA_DIST_MAX, dist));
+  }
+
+  getView(): { yaw: number; pitch: number; dist: number; boom: number; avoidYaw: number; playerVisible: boolean } {
+    return { yaw: this.camYaw, pitch: this.camPitch, dist: this.camDist, boom: this.camBoom, avoidYaw: this.camAvoidYaw, playerVisible: this.player.visible };
   }
 
   startRidingWith(peerId: string, x?: number, z?: number): void {
@@ -3288,7 +3340,7 @@ export class Engine {
       const sprint = shift || this.touchMove.sprint;
       const maxSpeed = this.riding ? this.currentVehicleSpeed() * (boost ? 1.25 : 1) : (sprint ? 7.8 : 3.8);
       const zone = this.dignityActiveZone();
-      const braking = this.riding && this.touchBrake;
+      const braking = this.riding && (this.touchBrake || this.keys.has('Space'));
       const targetSpeed = len > 0 && !braking ? (zone ? Math.min(maxSpeed, zone.speed_limit_mps) : maxSpeed) * analog : 0;
       const accelRate = this.riding ? (braking ? 12 : (len > 0 ? 5.5 : 6.5)) : 14;
       this.curSpeed += (targetSpeed - this.curSpeed) * Math.min(1, accelRate * dt);
@@ -3416,17 +3468,34 @@ export class Engine {
     const target = this.camTarget.set(this.pos.x, this.groundY + 1.7 + this.jumpY, this.pos.z);
     const cp = Math.cos(this.camPitch);
     const sp = Math.sin(this.camPitch);
-    const dirX = -Math.sin(this.camYaw) * cp;
-    const dirZ = -Math.cos(this.camYaw) * cp;
     const occluders = this.nearbyColliders(this.pos.x, this.pos.z, false)
       .filter((c) => c.h - this.groundY >= 3.2 && (c.shape !== 'circle' || c.r >= 0.45));
-    const boom = clampCameraBoom(target.x, target.y, target.z, dirX, sp, dirZ, this.camDist, occluders, 0.42);
-    this.camera.position.set(target.x + dirX * boom, target.y + sp * boom, target.z + dirZ * boom);
+    // If the desired camera angle is blocked, swing around the player to the nearest clear angle
+    // instead of pulling the camera inside the avatar or hiding it.
+    const neededBoom = Math.min(this.camDist, 4.5);
+    let targetAvoid = 0;
+    let bestAvoid = 0;
+    let bestClear = -1;
+    for (const offset of CAMERA_AVOID_OFFSETS) {
+      const yaw = this.camYaw + offset;
+      const ax = -Math.sin(yaw) * cp;
+      const az = -Math.cos(yaw) * cp;
+      const clear = clampCameraBoom(target.x, target.y, target.z, ax, sp, az, this.camDist, occluders, 0.42);
+      if (clear > bestClear) { bestClear = clear; bestAvoid = offset; }
+      if (clear >= neededBoom) { targetAvoid = offset; break; }
+    }
+    if (bestClear < neededBoom) targetAvoid = bestAvoid;
+    this.camAvoidYaw += angleDiff(targetAvoid, this.camAvoidYaw) * Math.min(1, 14 * dt);
+    if (Math.abs(this.camAvoidYaw) < 0.002 && targetAvoid === 0) this.camAvoidYaw = 0;
+    const viewYaw = this.camYaw + this.camAvoidYaw;
+    const vx = -Math.sin(viewYaw) * cp;
+    const vz = -Math.cos(viewYaw) * cp;
+    const boom = clampCameraBoom(target.x, target.y, target.z, vx, sp, vz, this.camDist, occluders, 0.42);
+    this.camBoom = boom;
+    this.camera.position.set(target.x + vx * boom, target.y + sp * boom, target.z + vz * boom);
     this.camera.lookAt(target);
-    // when the boom is squeezed against a wall, fall back to a shoulder view without the avatar blocking it
-    const showPlayer = boom >= 1.9;
-    if (this.player.visible !== showPlayer) this.player.visible = showPlayer;
-    if (this.blob && this.blob.visible !== showPlayer) this.blob.visible = showPlayer;
+    if (!this.player.visible) this.player.visible = true;
+    if (this.blob && !this.blob.visible) this.blob.visible = true;
   }
 
   // mount the parked vehicle on E when not standing on an interactable

@@ -64,6 +64,13 @@ const isCoarse = ref(touchQueryForced || !!coarseMq?.matches);
 const mobileBlocked = computed(() => !mobileForced.value && isCoarse.value && viewportW.value < 900 && !touchQueryForced);
 const isCompactDock = computed(() => isCoarse.value || viewportW.value <= 520 || viewportH.value <= 500);
 const mobileMoreOpen = ref(false);
+const mobileTopOpen = ref(false);
+const topCurtainDragging = ref(false);
+const topCurtainProgress = ref(0);
+let topCurtainStartY = 0;
+let topCurtainStartProgress = 0;
+let topCurtainMoved = false;
+let topCurtainSuppressClickUntil = 0;
 const nowTick = ref(Date.now());
 const reportReason = ref('nickname');
 const reportDetail = ref('');
@@ -78,6 +85,8 @@ const ui = reactive({
   firstPerson: false,
   touring: false,
   controlMode: 'on_foot' as PlayControlMode,
+  vehicleLightsOn: false,
+  vehicleKind: 'ebike',
   prompt: null as PromptInfo | null,
   minimap: { x: 0, z: 0, yaw: 0 } as MinimapState,
   dignity: null as DignityZone | null,
@@ -315,6 +324,49 @@ watch(() => store.saveState?.settings.timeOfDay, (tod) => {
 });
 watch(() => [store.saveState?.settings.music, store.saveState?.settings.ambient, booted.value] as const, () => {
   syncSoundscape();
+});
+
+function setTopCurtain(open: boolean): void {
+  mobileTopOpen.value = open;
+  topCurtainProgress.value = open ? 1 : 0;
+}
+function onTopCurtainClick(): void {
+  if (performance.now() < topCurtainSuppressClickUntil) return;
+  setTopCurtain(!mobileTopOpen.value);
+}
+function onTopCurtainDown(e: PointerEvent): void {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
+  topCurtainDragging.value = true;
+  topCurtainMoved = false;
+  topCurtainStartY = e.clientY;
+  topCurtainStartProgress = topCurtainProgress.value;
+}
+function onTopCurtainMove(e: PointerEvent): void {
+  if (!topCurtainDragging.value) return;
+  const dy = e.clientY - topCurtainStartY;
+  if (!topCurtainMoved && Math.abs(dy) > 6) topCurtainMoved = true;
+  if (!topCurtainMoved) return;
+  e.preventDefault();
+  topCurtainProgress.value = Math.min(1, Math.max(0, topCurtainStartProgress + dy / 112));
+}
+function onTopCurtainUp(e: PointerEvent): void {
+  if (!topCurtainDragging.value) return;
+  topCurtainDragging.value = false;
+  const target = e.currentTarget as HTMLElement | null;
+  if (target?.hasPointerCapture?.(e.pointerId)) target.releasePointerCapture(e.pointerId);
+  if (!topCurtainMoved) return;
+  topCurtainSuppressClickUntil = performance.now() + 350;
+  setTopCurtain(topCurtainProgress.value >= 0.35);
+}
+function onTopCurtainCancel(): void {
+  if (!topCurtainDragging.value) return;
+  topCurtainDragging.value = false;
+  setTopCurtain(mobileTopOpen.value);
+}
+
+watch(() => ui.controlMode, (mode) => {
+  if (mode !== 'on_foot') setTopCurtain(false);
 });
 
 function onMetroArrived(exit: { x: number; z: number }): void {
@@ -590,6 +642,7 @@ async function startEngine(): Promise<void> {
     onLocation: (loc) => { store.rememberLocation(loc.x, loc.z, loc.yaw); },
     onTourChange: (active) => { ui.touring = active; },
     onControlMode: (mode) => { ui.controlMode = mode; },
+    onVehicleState: (s) => { ui.vehicleLightsOn = s.lightsOn; ui.vehicleKind = s.kind; },
     onTeleportFlash: (kind) => {
       teleportFlashKind.value = kind;
       teleportFlashKey.value = Date.now();
@@ -634,8 +687,10 @@ async function startEngine(): Promise<void> {
     callVehicle: () => eng.toggleVehicle(),
     previewFireworks: (seconds?: number) => eng.previewFireworks(seconds ?? 8),
     getLocation: () => eng.getPlayerLocation(),
+    getView: () => eng.getView(),
     getSoundscape: () => soundscapeStatus(),
     getControlMode: () => eng.getControlMode(),
+    getVehicleState: () => eng.getVehicleState(),
     isNearVehicle: () => eng.isNearVehicle(),
     isTouchUi: () => isCoarse.value,
   };
@@ -803,11 +858,37 @@ function stopAerialTourFromTouch(): void {
         :first-person="ui.firstPerson"
         :dignity-active="!!ui.dignity"
         :touring="ui.touring"
+        :vehicle-lights-on="ui.vehicleLightsOn"
+        :vehicle-kind="ui.vehicleKind"
         @toggle-view="toggleCameraView"
         @stop-tour="stopAerialTourFromTouch"
       />
-      <!-- top-left brand + minimap -->
-      <div class="hud-topleft">
+      <div class="hud-curtain" :class="{ 'is-open': mobileTopOpen, 'is-dragging': topCurtainDragging }" :style="{ '--curtain-progress': topCurtainProgress }">
+        <button
+          type="button"
+          class="hud-curtain-tab"
+          :aria-expanded="mobileTopOpen"
+          aria-controls="hud-curtain-body"
+          :aria-label="mobileTopOpen ? '收起顶部地图和任务' : '展开顶部地图和任务'"
+          data-testid="hud-curtain-tab"
+          @click="onTopCurtainClick"
+          @pointerdown="onTopCurtainDown"
+          @pointermove="onTopCurtainMove"
+          @pointerup="onTopCurtainUp"
+          @pointercancel="onTopCurtainCancel"
+          @lostpointercapture="onTopCurtainCancel"
+        >
+          <span class="curtain-cap left" aria-hidden="true"></span>
+          <span class="curtain-plaque">
+            <span class="curtain-label">{{ mobileTopOpen ? '收起卷帘' : '地图 · 任务' }}</span>
+            <svg class="curtain-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </span>
+          <span class="curtain-cap right" aria-hidden="true"></span>
+          <span class="curtain-tassel" aria-hidden="true"></span>
+        </button>
+        <div id="hud-curtain-body" class="hud-curtain-body">
+          <!-- top-left brand + minimap -->
+          <div class="hud-topleft">
         <div class="brand-lockup">
           <span class="brand-seal">昌</span>
           <div>
@@ -899,6 +980,9 @@ function stopAerialTourFromTouch(): void {
             <small>{{ nextEvent.active ? '进行中 · 还剩 ' + formatCountdown(nextEvent.endsInMs) : formatCountdown(nextEvent.ms) + ' 后开始' }}</small>
           </span>
         </button>
+      </div>
+          <span class="curtain-hem" aria-hidden="true"></span>
+        </div>
       </div>
 
       <!-- top-center announcements & event hint -->
@@ -1141,6 +1225,8 @@ function stopAerialTourFromTouch(): void {
         <span class="kb"><b>Shift</b>加速</span>
         <span class="kb"><b>E</b>交互</span>
         <span class="kb"><b>V</b>载具</span>
+        <span class="kb"><b>X</b>车灯</span>
+        <span class="kb"><b>R</b>车铃</span>
         <span class="kb"><b>H</b>隐藏界面</span>
       </div>
 
