@@ -54,9 +54,9 @@ describe('park lawns and planting beds', () => {
       expect(q, lawn.id).toBeGreaterThan(0.35);
       expect(q, lawn.id).toBeLessThan(0.85);
       expect(tree.v, lawn.id).toBeGreaterThanOrEqual(0);
-      expect(tree.v, lawn.id).toBeLessThan(3);
+      expect(tree.v, lawn.id).toBeLessThan(6);
     });
-    expect(new Set(LAWN_TREES.map((t) => t.v))).toEqual(new Set([0, 1, 2]));
+    expect(new Set(LAWN_TREES.map((t) => t.v))).toEqual(new Set([0, 1, 2, 3, 4, 5]));
   });
 
   it('builds grass patches and flower beds with finite, deterministic geometry', () => {

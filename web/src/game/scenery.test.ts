@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { makeTreeGeometries, scatterTrees } from './scenery';
+import { makeTreeGeometries, makeTreeLeafGeometries, scatterTrees } from './scenery';
 import { LAWN_TREES } from './greenery';
 import { distToSegment } from './worldMath';
 import { roadNetwork } from './roadNetwork';
@@ -12,11 +12,11 @@ const hasWorld = fs.existsSync(manifestPath);
 const manifest = hasWorld ? (JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest) : null;
 
 describe('tree models', () => {
-  it('provides three deterministic, detailed species with vertex colours', () => {
+  it('provides six deterministic, detailed species with vertex colours', () => {
     const a = makeTreeGeometries();
     const b = makeTreeGeometries();
-    expect(a.length).toBe(3);
-    expect(b.length).toBe(3);
+    expect(a.length).toBe(6);
+    expect(b.length).toBe(6);
     const triCounts: number[] = [];
     for (let i = 0; i < a.length; i++) {
       const pos = a[i].attributes.position;
@@ -40,11 +40,48 @@ describe('tree models', () => {
       expect(tris, `variant ${i}`).toBeGreaterThan(150);
       triCounts.push(tris);
       a[i].computeBoundingBox();
-      if (i === 0) expect(a[i].boundingBox!.max.y).toBeGreaterThan(4.5);
       if (i === 1) expect(a[i].boundingBox!.max.y).toBeGreaterThan(6);
-      if (i === 2) expect(a[i].boundingBox!.max.y).toBeGreaterThan(4);
+      else expect(a[i].boundingBox!.max.y).toBeGreaterThan(3.2);
     }
     expect(Math.max(...triCounts)).toBeLessThan(900);
+  });
+
+  it('builds deterministic alpha leaf-card layers with atlas UVs and a combined triangle budget', () => {
+    const cores = makeTreeGeometries();
+    const leaves = makeTreeLeafGeometries();
+    const again = makeTreeLeafGeometries();
+    expect(leaves.length).toBe(6);
+    for (let i = 0; i < leaves.length; i++) {
+      const pos = leaves[i].attributes.position;
+      const uv = leaves[i].attributes.uv;
+      const col = leaves[i].attributes.color;
+      expect(pos, `leaf ${i} positions`).toBeTruthy();
+      expect(uv, `leaf ${i} atlas UVs`).toBeTruthy();
+      expect(col, `leaf ${i} vertex colors`).toBeTruthy();
+      expect(uv.count).toBe(pos.count);
+      expect(col.count).toBe(pos.count);
+      const other = again[i].attributes.position;
+      let sum = 0, otherSum = 0;
+      for (let v = 0; v < pos.count; v++) {
+        const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
+        expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)).toBe(true);
+        sum += x + y * 1.3 + z * 2.1;
+        otherSum += other.getX(v) + other.getY(v) * 1.3 + other.getZ(v) * 2.1;
+        const u = uv.getX(v), w = uv.getY(v);
+        expect(u).toBeGreaterThanOrEqual(0);
+        expect(u).toBeLessThanOrEqual(1);
+        expect(w).toBeGreaterThanOrEqual(0);
+        expect(w).toBeLessThanOrEqual(1);
+      }
+      expect(Math.round(sum * 1000)).toBe(Math.round(otherSum * 1000));
+      const leafTris = (leaves[i].index ? leaves[i].index!.count : pos.count) / 3;
+      const coreTris = (cores[i].index ? cores[i].index!.count : cores[i].attributes.position.count) / 3;
+      expect(leafTris, `leaf ${i} triangle count`).toBeGreaterThan(40);
+      // Leaf cards are 2-triangle quads; ~170 cards plus branch skeleton stays under 1.1k triangles.
+      expect(coreTris + leafTris, `variant ${i} combined triangles`).toBeLessThan(1100);
+      leaves[i].computeBoundingBox();
+      expect(leaves[i].boundingBox!.max.y).toBeGreaterThan(i === 1 ? 6 : 3.2);
+    }
   });
 
   it('scatters avenue and park trees deterministically into tiles', () => {
@@ -61,12 +98,12 @@ describe('tree models', () => {
         expect(other[i]).toEqual(spots[i]);
         expect(Number.isFinite(spots[i].x) && Number.isFinite(spots[i].z)).toBe(true);
         expect(spots[i].v).toBeGreaterThanOrEqual(0);
-        expect(spots[i].v).toBeLessThan(3);
+        expect(spots[i].v).toBeLessThan(6);
         variants.add(spots[i].v!);
       }
     }
     expect(total).toBeGreaterThan(100);
-    expect(variants).toEqual(new Set([0, 1, 2]));
+    expect(variants).toEqual(new Set([0, 1, 2, 3, 4, 5]));
     const all = [...first.values()].flat();
     expect(all.filter((t) => t.pit).length).toBeGreaterThan(100);
     for (const tree of LAWN_TREES) {

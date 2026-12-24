@@ -16,7 +16,7 @@ import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playBikeBell, playTone, playVehicleHorn, playVoice, resolveVoiceUrl, unlockAudio } from './audio';
 import { createTeleportFx, TELEPORT_CHARGE_S, type TeleportFx } from './teleportFx';
-import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
+import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createTreeAtlasTexture, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, makeTreeLeafGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
 import {
   applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
 } from './atmosphere';
@@ -151,7 +151,11 @@ export class Engine {
   private facadeGeo!: THREE.BoxGeometry;
   private facadeMat!: THREE.MeshLambertMaterial;
   private treeGeos: THREE.BufferGeometry[] = [];
+  private treeLeafGeos: THREE.BufferGeometry[] = [];
   private treeMat!: THREE.MeshLambertMaterial;
+  private treeLeafMat!: THREE.MeshLambertMaterial;
+  private treeLeafDepthMat: THREE.MeshDepthMaterial | null = null;
+  private treeAtlas: THREE.Texture | null = null;
   private treeMap = new Map<string, TreeSpot[]>();
   private lampGeo!: THREE.BufferGeometry;
   private lampMat!: THREE.MeshLambertMaterial;
@@ -522,7 +526,14 @@ export class Engine {
     }
     this.treeGeos.forEach((g) => g.dispose());
     this.treeGeos = [];
+    this.treeLeafGeos.forEach((g) => g.dispose());
+    this.treeLeafGeos = [];
+    this.treeAtlas?.dispose();
+    this.treeAtlas = null;
     this.treeMat?.dispose();
+    this.treeLeafMat?.dispose();
+    this.treeLeafDepthMat?.dispose();
+    this.treeLeafDepthMat = null;
     this.lampGeo?.dispose();
     this.lampMat?.dispose();
     this.lampGlowMat?.dispose();
@@ -1007,7 +1018,15 @@ export class Engine {
       emissiveIntensity: 0,
     });
     this.treeGeos = makeTreeGeometries();
-    this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.treeLeafGeos = makeTreeLeafGeometries();
+    this.treeAtlas = typeof document !== 'undefined' ? createTreeAtlasTexture() : null;
+    this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.treeAtlas ?? undefined });
+    this.treeLeafMat = new THREE.MeshLambertMaterial({
+      vertexColors: true, map: this.treeAtlas ?? undefined, alphaTest: 0.28, side: THREE.DoubleSide,
+    });
+    this.treeLeafDepthMat = new THREE.MeshDepthMaterial({
+      depthPacking: THREE.RGBADepthPacking, map: this.treeAtlas ?? undefined, alphaTest: 0.28,
+    });
     this.treeMap = scatterTrees(this.manifest);
     this.lampMap = scatterLamps(this.manifest, this.content);
     this.streetMat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -1541,6 +1560,23 @@ export class Engine {
             mesh.visible = this.treesVisible;
             this.scene.add(mesh);
             this.landuseTrees.push(mesh);
+            const leafGeo = this.treeLeafGeos[vi];
+            if (leafGeo) {
+              const leaf = new THREE.InstancedMesh(leafGeo, this.treeLeafMat, list.length);
+              list.forEach((t, i) => {
+                pos.set(t.x, 0.02, t.z);
+                q.setFromEuler(e.set(0, t.r, 0));
+                scale.set(t.s, t.s, t.s);
+                mat.compose(pos, q, scale);
+                leaf.setMatrixAt(i, mat);
+              });
+              leaf.instanceMatrix.needsUpdate = true;
+              leaf.computeBoundingSphere();
+              leaf.receiveShadow = false;
+              leaf.visible = this.treesVisible;
+              this.scene.add(leaf);
+              this.landuseTrees.push(leaf);
+            }
           });
         }
       }
@@ -2103,6 +2139,25 @@ export class Engine {
           mesh.visible = this.treesVisible;
           root.add(mesh);
           trees!.push(mesh);
+          const leafGeo = this.treeLeafGeos[vi];
+          if (leafGeo) {
+            const leaf = new THREE.InstancedMesh(leafGeo, this.treeLeafMat, list.length);
+            list.forEach((t, i) => {
+              pos.set(t.x, t.pit ? 0.024 : 0.02, t.z);
+              q.setFromEuler(e.set(0, t.r, 0));
+              scale.set(t.s, t.s, t.s);
+              m.compose(pos, q, scale);
+              leaf.setMatrixAt(i, m);
+            });
+            leaf.instanceMatrix.needsUpdate = true;
+            leaf.computeBoundingSphere();
+            leaf.castShadow = true;
+            leaf.receiveShadow = false;
+            if (this.treeLeafDepthMat) leaf.customDepthMaterial = this.treeLeafDepthMat;
+            leaf.visible = this.treesVisible;
+            root.add(leaf);
+            trees!.push(leaf);
+          }
         });
       }
       let treePits: THREE.InstancedMesh | undefined;

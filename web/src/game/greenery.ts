@@ -58,7 +58,7 @@ export const LAWN_TREES: GreenTreeSpot[] = LAWNS.map((lawn, i) => ({
   z: round1(lawn.z + lawn.rz * 0.2444),
   s: 1.04 + (i % 3) * 0.09,
   r: round1(i * 1.37),
-  v: i % 3,
+  v: [0, 3, 2, 4, 1, 5, 0, 2, 1, 3, 0, 5][i % 12],
 }));
 
 function h01(seed: number): number {

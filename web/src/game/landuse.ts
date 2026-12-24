@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
-import type { TreeSpot } from './scenery';
+import { pickTreeVariant, type TreeSpot } from './scenery';
 import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import { PARK_ZONES } from './greenery';
 
@@ -396,7 +396,7 @@ export function scatterLanduseTrees(
       z: Math.round(z * 10) / 10,
       s: 0.78 + h01(seed * 13 + 5) * 0.62,
       r: h01(seed * 17 + 9) * Math.PI * 2,
-      v: Math.floor(h01(seed * 19 + 11) * 3) % 3,
+      v: pickTreeVariant(h01(seed * 19 + 11)),
       pit: false,
     });
     return true;
