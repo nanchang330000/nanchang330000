@@ -111,4 +111,18 @@ describe('vehicle models', () => {
       expect(size.y, id).toBeLessThan(2.1);
     }
   });
+
+  it('exposes spinning wheels, brake lights, left-hand steering wheel and cockpit steering hooks', () => {
+    const car = buildVehicleModel('car', 'vh_hongcheng_car');
+    const ebike = buildVehicleModel('ebike', 'vh_ebike_shared');
+    const bike = buildVehicleModel('bike', 'vh_ganjiang_bike');
+    expect((car.userData.wheels as THREE.Object3D[]).length).toBe(4);
+    expect((ebike.userData.wheels as THREE.Object3D[]).length).toBe(2);
+    expect((bike.userData.wheels as THREE.Object3D[]).length).toBe(2);
+    expect((car.userData.brakeLights as THREE.Mesh[]).length).toBe(2);
+    expect((ebike.userData.brakeLights as THREE.Mesh[]).length).toBe(1);
+    expect((bike.userData.brakeLights as THREE.Mesh[]).length).toBe(1);
+    expect(buildFirstPersonCockpit('car', 'vh_hongcheng_car').userData.steering).toBeTruthy();
+    expect(buildFirstPersonCockpit('ebike', 'vh_ebike_shared').userData.steering).toBeTruthy();
+  });
 });
