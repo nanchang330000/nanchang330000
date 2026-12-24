@@ -175,7 +175,7 @@ async function doLogout(): Promise<void> {
         </div>
       </template>
 
-      <h3>校服与形象（15 所高校）</h3>
+      <h3>校服与形象（{{ uniformList.length }} 所高校）</h3>
       <div class="tryon-grid">
         <AvatarPreview
           :primary="previewPalette[0] || DEFAULT_PRIMARY"

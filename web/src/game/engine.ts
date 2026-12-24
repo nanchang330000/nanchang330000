@@ -128,14 +128,12 @@ export class Engine {
   private inputEnabled = true;
   private keys = new Set<string>();
   private dragging = false;
-  private pointerLocked = false;
   private touchMove: MoveInput = { ...ZERO_MOVE };
   private touchBoost = false;
   private touchBrake = false;
   private jumpBufferUntil = 0;
   private lastLookInputAt = 0;
   private lastControlMode: PlayControlMode | '' = '';
-  private lastCanvasPointerType = 'mouse';
 
   private manifest!: Manifest;
   private content!: ContentPack;
@@ -251,6 +249,8 @@ export class Engine {
   private journalSpots: JournalSpot[] = [];
   private journalAt = 0;
   private journalPending = new Set<string>();
+  private discoveryToastQueue: { name: string; reward: number }[] = [];
+  private discoveryToastTimer: ReturnType<typeof setTimeout> | null = null;
   private landmarkGroups = new Map<string, THREE.Group>();
   private landmarkModelsRequested = new Set<string>();
   private landmarkCheckAt = 0;
@@ -404,6 +404,7 @@ export class Engine {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    if (this.discoveryToastTimer) clearTimeout(this.discoveryToastTimer);
     this.unbindInput();
     this.presence?.close();
     this.presence = null;
@@ -608,10 +609,6 @@ export class Engine {
 
   dismountVehicle(): void {
     this.dismount(false);
-  }
-
-  refreshInputFocus(): void {
-    if (this.inputEnabled) this.requestPointerLockSafe();
   }
 
   // ---------- quality tiers & presence control ----------
@@ -1858,29 +1855,19 @@ export class Engine {
   private onKeyUp = (e: KeyboardEvent): void => { this.keys.delete(e.code); };
   private onBlur = (): void => { this.keys.clear(); this.clearTouchInput(); };
   private onMouseMove = (e: MouseEvent): void => {
-    if (!this.inputEnabled) return;
-    if (!this.pointerLocked && !this.dragging) return;
+    if (!this.inputEnabled || !this.dragging) return;
     const dx = e.movementX ?? 0;
     const dy = e.movementY ?? 0;
     this.camYaw -= dx * 0.0026;
     this.camPitch = Math.max(0.06, Math.min(1.15, this.camPitch + dy * 0.0022));
     this.lastLookInputAt = performance.now();
   };
-  private onCanvasPointerDown = (e: PointerEvent): void => { this.lastCanvasPointerType = e.pointerType || 'mouse'; };
   private onMouseDown = (e: MouseEvent): void => { if (e.button === 0) this.dragging = true; };
   private onMouseUp = (): void => { this.dragging = false; };
   private onWheel = (e: WheelEvent): void => {
     if (!this.inputEnabled) return;
     this.camDist = Math.max(CAMERA_DIST_MIN, Math.min(CAMERA_DIST_MAX, this.camDist + e.deltaY * 0.01));
   };
-  private onPointerLockChange = (): void => { this.pointerLocked = document.pointerLockElement === this.canvas; };
-  private requestPointerLockSafe(): void {
-    if (this.pointerLocked) return;
-    try {
-      const maybe = (this.canvas as HTMLCanvasElement & { requestPointerLock?: () => Promise<void> | void }).requestPointerLock?.();
-      if (maybe && typeof (maybe as Promise<void>).catch === 'function') (maybe as Promise<void>).catch(() => undefined);
-    } catch { /* pointer lock is optional */ }
-  }
 
   private greeted = false;
 
@@ -1896,7 +1883,6 @@ export class Engine {
       this.greeted = true;
       this.playVoiceById('voice_event_04');
     }
-    if (this.lastCanvasPointerType !== 'touch') this.requestPointerLockSafe();
   };
   private onResize = (): void => {
     const w = this.canvas.clientWidth || window.innerWidth;
@@ -1924,13 +1910,11 @@ export class Engine {
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
-    this.canvas.addEventListener('pointerdown', this.onCanvasPointerDown);
     this.canvas.addEventListener('mousedown', this.onMouseDown);
     this.canvas.addEventListener('wheel', this.onWheel, { passive: true });
     this.canvas.addEventListener('click', this.onCanvasClick);
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
-    document.addEventListener('pointerlockchange', this.onPointerLockChange);
     window.addEventListener('resize', this.onResize);
   }
 
@@ -1940,15 +1924,12 @@ export class Engine {
     window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
-    this.canvas.removeEventListener('pointerdown', this.onCanvasPointerDown);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('wheel', this.onWheel);
     this.canvas.removeEventListener('click', this.onCanvasClick);
     this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onContextRestored);
-    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     window.removeEventListener('resize', this.onResize);
-    if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
   }
 
   // ---------- tiles & streaming ----------
@@ -2422,6 +2403,23 @@ export class Engine {
     if (q) this.store.toast(`任务完成：${q.title}，奖励 ${q.reward} 洪城币`, 'success');
   }
 
+  private queueDiscoveryToast(name: string, reward: number): void {
+    this.discoveryToastQueue.push({ name, reward });
+    if (this.discoveryToastTimer) return;
+    this.discoveryToastTimer = setTimeout(() => {
+      this.discoveryToastTimer = null;
+      const items = this.discoveryToastQueue.splice(0);
+      const total = items.reduce((sum, it) => sum + it.reward, 0);
+      const bonus = total > 0 ? `，洪城币 +${total}` : '';
+      this.store.toast(
+        items.length === 1
+          ? `洪城手记收录：${items[0].name}${bonus}`
+          : `洪城手记收录 ${items.length} 处：${items.slice(0, 2).map((it) => it.name).join('、')}${items.length > 2 ? ' 等' : ''}${bonus}`,
+        'success',
+      );
+    }, 320);
+  }
+
   /** Record a journal spot the player walked into; failures stay silent and are retried on the next tick. */
   private tryDiscover(spotId: string): void {
     if (this.store.discoveries.includes(spotId) || this.journalPending.has(spotId)) return;
@@ -2429,8 +2427,7 @@ export class Engine {
     const spot = this.journalSpots.find((s) => s.id === spotId);
     void this.store.discoverSpot(spotId).then((res) => {
       if (!res.discovered) return;
-      const reward = res.reward > 0 ? `，洪城币 +${res.reward}` : '';
-      this.store.toast(`洪城手记收录：${spot?.name ?? spotId}${reward}`, 'success');
+      this.queueDiscoveryToast(spot?.name ?? spotId, res.reward);
       if (res.unlockedTitle) {
         const title = this.content.titles.find((t) => t.id === res.unlockedTitle);
         if (title) this.store.toast(`解锁称号：${title.name}`, 'success');

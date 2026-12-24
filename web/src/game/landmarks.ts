@@ -3877,18 +3877,73 @@ export function buildLandmark(id: string): THREE.Group | null {
   return g;
 }
 
+let breakfastSignMat: THREE.MeshLambertMaterial | null = null;
+function stallSignMaterial(): THREE.MeshLambertMaterial {
+  if (breakfastSignMat) return breakfastSignMat;
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 112;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#8e2b20';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.strokeStyle = '#f2c14e';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(7, 7, c.width - 14, c.height - 14);
+  ctx.fillStyle = '#f7df9c';
+  ctx.font = 'bold 58px "PingFang SC", "Noto Sans CJK SC", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('拌粉 · 瓦罐汤', c.width / 2, c.height / 2 + 2);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  breakfastSignMat = new THREE.MeshLambertMaterial({ map: tex });
+  breakfastSignMat.userData.shared = true;
+  return breakfastSignMat;
+}
+
 export function buildStall(): THREE.Group {
   const g = new THREE.Group();
-  const body = box(4.2, 2.2, 2.6, mat(0xf3e9d2), 0, 0, 0);
-  const counter = box(4.6, 0.9, 0.8, mat(0x8a5a32), 0, 0, 1.5);
-  const awning = new THREE.Mesh(new THREE.ConeGeometry(3.8, 1.6, 4), mat(RED));
-  awning.position.y = 3.4;
+  const cream = mat(0xf3e9d2);
+  const wood = mat(0x8a5a32);
+  const woodDark = mat(0x5c3c22);
+  const clay = mat(0xc9b79a);
+  const brass = mat(GOLD);
+  g.add(box(4.2, 2.2, 1.7, cream, 0, 0, -0.55));
+  g.add(box(4.6, 0.9, 0.8, wood, 0, 0, 1.5));
+  for (const x of [-1.3, 0, 1.3]) g.add(box(0.12, 0.78, 0.06, woodDark, x, 0.06, 1.92));
+  // canopy with gold valance and hanging lanterns
+  const awning = new THREE.Mesh(new THREE.ConeGeometry(3.8, 1.25, 4), mat(RED));
+  awning.position.y = 3.55;
   awning.rotation.y = Math.PI / 4;
-  g.add(body, counter, awning);
+  g.add(awning);
+  g.add(box(5.0, 0.14, 0.08, brass, 0, 2.82, 1.96));
+  for (const x of [-1.85, 1.85]) {
+    g.add(cyl(0.02, 0.02, 0.34, 5, woodDark, x, 2.48, 1.86));
+    g.add(sphere(0.15, mat(0xe35032), x, 2.34, 1.86, 8, 6));
+    g.add(cyl(0.02, 0.02, 0.16, 5, brass, x, 2.08, 1.86));
+  }
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.58), stallSignMaterial());
+  sign.position.set(0, 2.45, 1.36);
+  g.add(sign);
+  // soup pot, steamer, bowls and chopsticks on the counter
+  g.add(cyl(0.42, 0.36, 0.44, 10, clay, -1.25, 0.9, 1.5));
+  g.add(cyl(0.36, 0.36, 0.18, 10, woodDark, 0.55, 0.9, 1.5));
+  g.add(cyl(0.18, 0.13, 0.11, 8, mat(WHITE), 1.45, 0.9, 1.48));
+  g.add(cyl(0.18, 0.13, 0.11, 8, mat(WHITE), -0.35, 0.9, 1.52));
+  g.add(cyl(0.07, 0.06, 0.26, 6, woodDark, 1.85, 0.9, 1.45));
+  // vendor behind the counter
+  g.add(box(0.52, 0.95, 0.3, mat(0x3e6f62), 0, 0.55, 0.62));
+  g.add(box(0.4, 0.75, 0.06, mat(WHITE), 0, 0.82, 0.79));
+  g.add(sphere(0.19, mat(0xd8a57a), 0, 1.74, 0.62, 10, 8));
+  g.add(box(0.42, 0.08, 0.34, mat(WHITE), 0, 1.9, 0.62));
+  // two low stools in front of the stall
+  for (const x of [-1.35, 1.35]) {
+    g.add(cyl(0.22, 0.22, 0.06, 8, wood, x, 0.42, 2.45));
+    g.add(cyl(0.05, 0.06, 0.42, 6, woodDark, x, 0, 2.45));
+  }
   // steam puffs
-  const steam = cyl(0.5, 0.7, 1.8, 6, mat(0xffffff, { transparent: true, opacity: 0.55 }), -1.2, 2.2, 0.4);
+  const steam = cyl(0.5, 0.7, 1.6, 6, mat(0xffffff, { transparent: true, opacity: 0.55 }), -1.25, 1.2, 1.45);
   g.add(steam);
-  g.add(cyl(0.9, 0.9, 0.5, 10, mat(0xc9b79a), -1.2, 2.2, 0.4));
   return batchStaticLandmarkMeshes(g);
 }
 

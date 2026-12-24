@@ -209,10 +209,11 @@ export const useSessionStore = defineStore('session', {
       trackEvent(name, props);
     },
     toast(text: string, kind: Toast['kind'] = 'info'): void {
+      if (this.toasts.some((t) => t.text === text && t.kind === kind)) return;
       const id = toastSeq++;
       this.toasts.push({ id, text, kind });
       if (this.toasts.length > 3) this.toasts = this.toasts.slice(-3);
-      setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); }, 3200);
+      setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); }, 2600);
     },
     dismissAnnouncement(id: string): void {
       this.dismissedAnnouncements.push(id);

@@ -14,7 +14,9 @@ const progress = ref(0);
 const subtitle = ref('');
 const targetName = ref('');
 const rewardText = ref('');
+const skipWaitS = ref(0);
 let timers: ReturnType<typeof setTimeout>[] = [];
+let skipInterval: ReturnType<typeof setInterval> | null = null;
 let raf = 0;
 let session: { rideId: string; from: string; to: string; startedAt: number; durationS: number; minSeconds: number } | null = null;
 
@@ -27,11 +29,14 @@ const destinations = computed<Destination[]>(() => props.cruise.segments
 function clearTimers(): void {
   timers.forEach((t) => clearTimeout(t));
   timers = [];
+  if (skipInterval) clearInterval(skipInterval);
+  skipInterval = null;
   cancelAnimationFrame(raf);
 }
 
 async function go(dest: Destination): Promise<void> {
   clearTimers();
+  skipWaitS.value = 0;
   errorText.value = '';
   targetName.value = dest.dock.name;
   phase.value = 'waiting';
@@ -60,12 +65,21 @@ async function go(dest: Destination): Promise<void> {
 }
 
 function skipAnimation(): void {
-  if (!session || phase.value === 'done') return;
+  if (!session || phase.value === 'done' || skipWaitS.value > 0) return;
   clearTimers();
   phase.value = 'riding';
   progress.value = 1;
   const elapsed = Date.now() - session.startedAt;
   const wait = Math.max(0, session.minSeconds * 1000 - elapsed);
+  if (wait <= 0) { void arrive(); return; }
+  skipWaitS.value = Math.ceil(wait / 1000);
+  skipInterval = setInterval(() => {
+    skipWaitS.value = Math.max(0, skipWaitS.value - 1);
+    if (skipWaitS.value === 0 && skipInterval) {
+      clearInterval(skipInterval);
+      skipInterval = null;
+    }
+  }, 1000);
   timers.push(setTimeout(() => { void arrive(); }, wait));
 }
 
@@ -74,6 +88,8 @@ async function arrive(): Promise<void> {
   const cur = session;
   try {
     const res = await store.completeCruise(cur.rideId, cur.from, cur.to, cur.startedAt);
+    skipWaitS.value = 0;
+    if (skipInterval) { clearInterval(skipInterval); skipInterval = null; }
     phase.value = 'done';
     progress.value = 1;
     rewardText.value = res.daily_first && res.reward > 0
@@ -146,8 +162,8 @@ onBeforeUnmount(clearTimers);
       </div>
 
       <div v-if="phase === 'waiting' || phase === 'riding'" class="row between" style="margin-top: 12px">
-        <span class="hint">可跳过动画，到岸判定仍按真实时间计算</span>
-        <button class="btn ghost sm" @click="skipAnimation">跳过动画</button>
+        <span class="hint">{{ skipWaitS > 0 ? `已跳过动画 · 到岸判定还需 ${skipWaitS} 秒` : '可跳过动画，到岸判定仍按真实时间计算' }}</span>
+        <button class="btn ghost sm" :disabled="skipWaitS > 0" @click="skipAnimation">{{ skipWaitS > 0 ? '等待靠岸' : '跳过动画' }}</button>
       </div>
     </div>
   </div>

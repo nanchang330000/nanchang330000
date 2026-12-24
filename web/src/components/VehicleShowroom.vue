@@ -41,6 +41,11 @@ function mountModel(): void {
   }
   model = buildVehicleModel(props.kind, props.vehicleId);
   pivot.add(model);
+  if (camera) {
+    const dist = props.kind === 'car' ? 5.4 : 3.4;
+    camera.position.set(dist * 0.72, dist * 0.38, dist * 0.74);
+    camera.lookAt(0, props.kind === 'car' ? 0.85 : 0.72, 0);
+  }
 }
 
 function resize(): void {

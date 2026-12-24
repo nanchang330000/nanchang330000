@@ -169,7 +169,7 @@ export function generateInfillBuildings(
   manifest: Manifest,
   doc: LanduseDoc,
   content?: InfillContent,
-  maxBuildings = 1400,
+  maxBuildings = 2200,
 ): InfillBuilding[] {
   const sx = spanX(manifest);
   const sz = spanZ(manifest);
@@ -367,14 +367,14 @@ export function generateInfillBuildings(
     }
     const stepU = (cfg.wMin + cfg.wMax) / 2 + 8.5;
     const stepV = (cfg.dMin + cfg.dMax) / 2 + 12.5;
-    const blockCap = Math.min(24, Math.max(2, Math.floor(blk.area / 1500)));
+    const blockCap = Math.min(32, Math.max(2, Math.floor(blk.area / 1300)));
     let added = 0;
     for (let v = vMin + cfg.dMax * 0.7; v <= vMax - cfg.dMax * 0.7 && added < blockCap; v += stepV) {
       for (let u = uMin + cfg.wMax * 0.6; u <= uMax - cfg.wMax * 0.6 && added < blockCap; u += stepU) {
         if (out.length >= maxBuildings) break;
         seq++;
-        // Small organic skip (18%) keeps courtyards and pocket greens breathing naturally.
-        if (h01(seq * 23 + 3) < 0.18) continue;
+        // Small organic skip (12%) keeps courtyards and pocket greens breathing naturally.
+        if (h01(seq * 23 + 3) < 0.12) continue;
         const w = Math.round((cfg.wMin + h01(seq * 7 + 1) * (cfg.wMax - cfg.wMin)) * 10) / 10;
         const d = Math.round((cfg.dMin + h01(seq * 11 + 5) * (cfg.dMax - cfg.dMin)) * 10) / 10;
         const h = Math.round((cfg.hMin + h01(seq * 13 + 7) * (cfg.hMax - cfg.hMin)) * 10) / 10;

@@ -22,9 +22,22 @@ const ownership = computed(() => {
     decor: ownedDecor, decorTotal: decorItems.value.length,
   };
 });
-function vehicleDesc(kind?: string): string {
-  if (kind === 'car') return '原创小型车，街机手感';
-  if (kind === 'bike') return '人力公路车，轻快省道，发力踩踏';
+const VEHICLE_DESC: Record<string, string> = {
+  vh_ebike_shared: '街边扫码即骑，通勤代步够用',
+  vh_ebike_personal: '自带车筐的小电驴，菜场巷口都能钻',
+  vh_hongcheng_car: '方头方脑的洪城小皮卡，上桥跑得快',
+  vh_ganjiang_bike: '轻量化公路车，蹬起来省道又省电',
+  vh_banfen_delivery: '后座绑着保温箱，送拌粉不洒汤',
+  vh_hongcheng_gt: '黑白熊猫涂装的电动小钢炮，起步灵敏',
+  vh_ganjiang_cruiser: '长续航巡航电摩，跨江通勤中途不充电',
+  vh_hongcheng_xl: '加长车身的家用轿车，带家人过桥不挤',
+  vh_hongdu_rs: '低趴小轿跑，开着有轰鸣声',
+  vh_yuzhang_gt: '豫章旗舰 GT，街面回头率最高',
+};
+function vehicleDesc(vehicle?: { id: string; kind?: string }): string {
+  if (vehicle && VEHICLE_DESC[vehicle.id]) return VEHICLE_DESC[vehicle.id];
+  if (vehicle?.kind === 'car') return '原创小型车，街机手感';
+  if (vehicle?.kind === 'bike') return '人力公路车，轻快省道，发力踩踏';
   return '电单车，穿街走巷最方便';
 }
 const selectedVehicleId = ref(store.activeVehicleId || store.content?.vehicles[0]?.id || '');
@@ -93,7 +106,7 @@ function enterApartment(apartment: Apartment): void {
           <div class="garage-stage-meta">
             <div>
               <div class="garage-vehicle-name">{{ previewVehicle?.name }}</div>
-              <div class="muted garage-vehicle-desc">{{ vehicleDesc(previewVehicle?.kind) }}</div>
+              <div class="muted garage-vehicle-desc">{{ vehicleDesc(previewVehicle ?? undefined) }}</div>
             </div>
             <span class="chip">{{ previewVehicle?.max_speed_kmh }} km/h</span>
           </div>
@@ -110,7 +123,7 @@ function enterApartment(apartment: Apartment): void {
             >
               <div>
                 <div style="font-weight: 800">{{ v.name }} <span class="chip">{{ v.max_speed_kmh }} km/h</span></div>
-                <div class="muted" style="font-size: 12px">{{ vehicleDesc(v.kind) }}</div>
+                <div class="muted" style="font-size: 12px">{{ vehicleDesc(v) }}</div>
               </div>
               <div class="garage-actions">
                 <template v-if="owned(v.id, 'vehicle')">

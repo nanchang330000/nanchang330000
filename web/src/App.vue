@@ -207,7 +207,9 @@ function guideToQuest(questId: string, closeAfter = false): void {
   setWaypoint(t.x, t.z, t.name);
   const d = Math.hypot(t.x - ui.minimap.x, t.z - ui.minimap.z);
   const dist = d >= 1000 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d)} m`;
-  store.toast(`带路：${t.name} · ${dist}${d > 600 ? '，骑上电单车更快' : ''}`, 'info');
+  const fare = store.content?.economy.teleport_cost ?? 10;
+  const tip = d > 600 ? `，按 V 骑电单车更快（或按 M 花 ${fare} 洪城币传送）` : '';
+  store.toast(`带路：${t.name} · ${dist}${tip}`, 'info');
   if (closeAfter) closePanel();
 }
 
@@ -307,13 +309,11 @@ function openPanel(panel: string, payload?: unknown): void {
 function closePanel(): void {
   ui.panel = '';
   ui.payload = null;
-  try { engine.value?.refreshInputFocus(); } catch { /* ignore */ }
 }
 
 watch(() => ui.panel, (p) => {
   engine.value?.setPanelOpen(!!p);
   engine.value?.setPresenceSuspended(p === 'metro');
-  if (p && document.pointerLockElement) document.exitPointerLock?.();
 });
 
 watch(() => store.saveState?.settings.quality, (q) => {
@@ -715,7 +715,6 @@ watch(() => store.maintenance, (on, was) => {
     }
     stopSoundscape();
     booted.value = false;
-    if (document.pointerLockElement) document.exitPointerLock?.();
     return;
   }
   if (was) window.location.reload();

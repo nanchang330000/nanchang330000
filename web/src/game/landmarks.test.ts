@@ -157,7 +157,7 @@ describe('procedural landmark batching', () => {
   describe('standalone venue builders', () => {
     type VenueBuilder = () => THREE.Group;
     const VENUES: { name: string; build: VenueBuilder; maxMeshes: number; triangles: number; size: [number, number, number] }[] = [
-      { name: 'buildStall', build: buildStall, maxMeshes: 2, triangles: 96, size: [5.37, 4.2, 5.37] },
+      { name: 'buildStall', build: buildStall, maxMeshes: 3, triangles: 802, size: [5.37, 4.2, 5.37] },
       { name: 'buildNightMarket', build: buildNightMarket, maxMeshes: 2, triangles: 764, size: [8.85, 4.35, 5.52] },
       { name: 'buildCruiseDock', build: buildCruiseDock, maxMeshes: 1, triangles: 180, size: [9.0, 3.95, 5.43] },
       { name: 'buildFishingSpot', build: buildFishingSpot, maxMeshes: 2, triangles: 756, size: [5.25, 4.07, 5.2] },
@@ -205,8 +205,8 @@ describe('procedural landmark batching', () => {
         expect(g.userData).toEqual({});
         totalMeshes += stats.meshes;
       }
-      // 134 meshes before batching across all six venues.
-      expect(totalMeshes).toBeLessThanOrEqual(10);
+      // 138 meshes before batching across all six venues.
+      expect(totalMeshes).toBeLessThanOrEqual(11);
     });
 
     it('keeps the transparent steam detail on the breakfast stall', () => {
@@ -216,10 +216,10 @@ describe('procedural landmark batching', () => {
       const mat = steam!.material as THREE.MeshLambertMaterial;
       expect(mat.opacity).toBeCloseTo(0.55, 2);
       expect(steam!.geometry.attributes.position.count).toBeGreaterThan(0);
-      // Rendered after the opaque counter/body/awning batch.
+      // Rendered after the opaque counter/body/awning batch and sign plane.
       const opaque = meshesOf(g).filter((mesh) => mesh !== steam);
-      expect(opaque).toHaveLength(1);
-      expect((opaque[0].material as THREE.MeshLambertMaterial).transparent).toBe(false);
+      expect(opaque).toHaveLength(2);
+      expect(opaque.every((mesh) => (mesh.material as THREE.MeshLambertMaterial).transparent === false)).toBe(true);
     });
 
     it('preserves emissive-looking MeshBasic lantern materials as separate lit buckets', () => {

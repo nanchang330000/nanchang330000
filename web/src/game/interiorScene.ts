@@ -37,7 +37,7 @@ export interface InteriorModel {
 /** First-person sleeves and hands parented to the camera. */
 export function buildFirstPersonArms(cam: THREE.PerspectiveCamera): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
-  const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x263445 });
+  const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x1f5f56 });
   const skinMat = new THREE.MeshLambertMaterial({ color: 0xd39b72 });
   const mats = [sleeveMat, skinMat];
   const geos: THREE.BufferGeometry[] = [];
@@ -50,13 +50,13 @@ export function buildFirstPersonArms(cam: THREE.PerspectiveCamera): { group: THR
   };
   for (const side of [-1, 1]) {
     const arm = new THREE.Group();
-    const sleeve = add(arm, new THREE.CapsuleGeometry(0.098, 0.56, 5, 12), sleeveMat, side * 0.03, 0.02, -0.27);
+    const sleeve = add(arm, new THREE.CapsuleGeometry(0.072, 0.44, 5, 12), sleeveMat, side * 0.03, 0.02, -0.27);
     sleeve.rotation.x = -(Math.PI / 2 - 0.42);
-    const hand = add(arm, new THREE.SphereGeometry(0.078, 14, 12), skinMat, side * 0.03, 0.175, -0.63);
+    const hand = add(arm, new THREE.SphereGeometry(0.064, 14, 12), skinMat, side * 0.03, 0.15, -0.55);
     hand.scale.set(0.92, 0.66, 1.1);
-    const thumb = add(arm, new THREE.CapsuleGeometry(0.024, 0.05, 3, 8), skinMat, side * -0.045, 0.175, -0.64);
+    const thumb = add(arm, new THREE.CapsuleGeometry(0.02, 0.045, 3, 8), skinMat, side * -0.042, 0.15, -0.56);
     thumb.rotation.z = side * 0.7;
-    arm.position.set(side * 0.37, -0.37, -0.16);
+    arm.position.set(side * 0.46, -0.52, -0.32);
     arm.rotation.z = side * 0.24;
     arm.rotation.y = side * -0.14;
     group.add(arm);
