@@ -1,6 +1,7 @@
 import type { ContentPack, Manifest } from './contentTypes';
 import { spanX, spanZ } from './worldMath';
 import {
+  clampMapCenter as clampModelMapCenter,
   collectMapPois, createMapTransform, labelPriority, POI_STYLE,
   type MapFilter, type MapPoi, type MapTransform,
 } from './mapModel';
@@ -13,6 +14,7 @@ export interface MapRenderOptions {
   content: ContentPack;
   filter?: MapFilter;
   zoom?: number;
+  followPlayer?: boolean;
   center?: { x: number; z: number };
   pad?: number;
   mini?: boolean;
@@ -25,6 +27,27 @@ export interface MapRenderOptions {
   dpr?: number;
   /** Render only the static base layers; skip waypoint route/marker and player cone/marker. */
   baseOnly?: boolean;
+}
+
+/** Clamp a camera target so the viewport hugs the city bounds without exposing empty margins. */
+export function clampMapCenter(
+  manifest: Manifest,
+  width: number,
+  height: number,
+  zoom: number,
+  pad: number,
+  target: { x: number; z: number },
+): { x: number; z: number } {
+  return clampModelMapCenter(
+    target.x,
+    target.z,
+    spanX(manifest),
+    spanZ(manifest),
+    zoom,
+    width,
+    height,
+    pad,
+  );
 }
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
@@ -121,19 +144,30 @@ function drawWaterBody(
   ctx.restore();
 }
 
-/** Cartographic elevated bridge / underground tunnel rendering with shadows, abutments, pylons, and rotated labels. */
+interface PendingCrossingLabel {
+  name: string;
+  x1: number; y1: number; x2: number; y2: number;
+  len: number; w: number;
+  isTunnel: boolean;
+  accentColor: string;
+  textColor: string;
+}
+
+/** Cartographic elevated bridge / underground tunnel rendering; returns deferred label specs so labels paint above markers without clipping. */
 function drawCrossings(
   ctx: CanvasRenderingContext2D,
   bridges: Manifest['bridges'],
   tf: MapTransform,
   mini: boolean,
-  width: number,
-  height: number,
+  zoom: number,
   showLabels: boolean,
-): { x: number; y: number; w: number; h: number }[] {
-  const placedLabels: { x: number; y: number; w: number; h: number }[] = [];
+): PendingCrossingLabel[] {
+  const pending: PendingCrossingLabel[] = [];
+
   for (const br of bridges) {
     const isTunnel = br.kind === 'tunnel' || br.name.includes('隧道');
+    const isCable = br.id === 'br_bayidaqiao' || br.id === 'br_chaoyangdaqiao';
+    const isBayi = br.id === 'br_bayidaqiao';
     const x1 = tf.sx(br.x1);
     const y1 = tf.sy(br.z1);
     const x2 = tf.sx(br.x2);
@@ -146,69 +180,137 @@ function drawCrossings(
     const uy = dy / len;
     const nx = -uy;
     const ny = ux;
-    const w = Math.min(mini ? 5.6 : 11.5, Math.max(mini ? 2.8 : 4.2, br.half_width * 2 * tf.scale * 0.92));
+
+    if (mini) {
+      const w = Math.min(4.0, Math.max(2.0, br.half_width * 2 * tf.scale * 0.72));
+      const miniColor = isBayi ? '#b84638' : isCable ? '#bd7a38' : '#7d786f';
+      ctx.save();
+      ctx.lineCap = 'round';
+      if (isTunnel) {
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#4772bf';
+        ctx.setLineDash([3, 2.5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const [px, py] of [[x1, y1], [x2, y2]]) {
+          ctx.beginPath();
+          ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+          ctx.fillStyle = '#fffdf8';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(px, py, 1.6, 0, Math.PI * 2);
+          ctx.fillStyle = '#3561b3';
+          ctx.fill();
+        }
+      } else {
+        // 1. Subtle cool water shadow
+        ctx.beginPath();
+        ctx.moveTo(x1 + 0.8, y1 + 1.3);
+        ctx.lineTo(x2 + 0.8, y2 + 1.3);
+        ctx.lineWidth = w + 1.3;
+        ctx.strokeStyle = 'rgba(20, 48, 72, 0.16)';
+        ctx.stroke();
+
+        // 2. Crisp ivory-white deck casing
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.lineWidth = w + 1.3;
+        ctx.strokeStyle = '#fffdf8';
+        ctx.stroke();
+
+        // 3. Clean refined structural accent fill
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+        ctx.lineWidth = w;
+        ctx.strokeStyle = miniColor;
+        ctx.stroke();
+
+        // 4. Delicate circular pylon pips for cable-stayed bridges
+        if (isCable) {
+          for (const t of [0.328, 0.672]) {
+            const px = x1 + dx * t;
+            const py = y1 + dy * t;
+            ctx.beginPath();
+            ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+            ctx.fillStyle = '#fffdf8';
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(px, py, 1.6, 0, Math.PI * 2);
+            ctx.fillStyle = miniColor;
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+
+      // Defer subtle horizontal haloed bridge micro-labels on radar minimap (zoom >= 1.8) until after markers
+      if (zoom >= 1.8 && len >= 24) {
+        pending.push({
+          name: br.name, x1, y1, x2, y2, len, w, isTunnel,
+          accentColor: isTunnel ? '#3668c4' : miniColor,
+          textColor: isTunnel ? 'rgba(42, 82, 158, 0.88)' : 'rgba(74, 48, 36, 0.88)',
+        });
+      }
+      continue;
+    }
+
+    const w = Math.min(11.5, Math.max(4.2, br.half_width * 2 * tf.scale * 0.92));
+    const casingColor = isBayi ? '#a2352a' : isCable ? '#9b5a24' : '#6f6659';
 
     if (isTunnel) {
       // Soft blue underground corridor casing
       ctx.save();
       ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-      ctx.lineWidth = w + (mini ? 2.6 : 5.2);
+      ctx.lineWidth = w + 5.2;
       ctx.strokeStyle = 'rgba(47, 98, 201, 0.16)';
       ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
       ctx.lineWidth = w * 0.62;
       ctx.strokeStyle = '#3668c4';
-      ctx.setLineDash(mini ? [3.5, 3] : [6.5, 4.5]);
+      ctx.setLineDash([6.5, 4.5]);
       ctx.stroke();
       ctx.setLineDash([]);
       // Distinct portal mouth ticks at both entrances
-      const cap = w * 0.85 + (mini ? 1.0 : 2.2);
+      const cap = w * 0.85 + 2.2;
       for (const [px, py] of [[x1, y1], [x2, y2]]) {
         ctx.beginPath();
         ctx.moveTo(px - nx * cap, py - ny * cap);
         ctx.lineTo(px + nx * cap, py + ny * cap);
-        ctx.lineWidth = mini ? 2.6 : 4.4;
+        ctx.lineWidth = 4.4;
         ctx.strokeStyle = '#fffdf8';
         ctx.stroke();
-        ctx.lineWidth = mini ? 1.5 : 2.6;
+        ctx.lineWidth = 2.6;
         ctx.strokeStyle = '#2452a6';
         ctx.stroke();
       }
       ctx.restore();
     } else {
-      const isCable = br.id === 'br_bayidaqiao' || br.id === 'br_chaoyangdaqiao';
-      const isBayi = br.id === 'br_bayidaqiao';
-      const casingColor = isBayi ? '#a2352a' : isCable ? '#9b5a24' : '#6f6659';
-      const shadowOffX = mini ? 1.1 : 1.8;
-      const shadowOffY = mini ? 1.6 : 2.8;
-
       ctx.save();
       ctx.lineCap = 'butt';
       // 1. Offset drop shadow beneath the elevated bridge deck
       ctx.beginPath();
-      ctx.moveTo(x1 + shadowOffX, y1 + shadowOffY);
-      ctx.lineTo(x2 + shadowOffX, y2 + shadowOffY);
-      ctx.lineWidth = w + (mini ? 2.0 : 4.0);
-      ctx.strokeStyle = 'rgba(22, 42, 62, 0.24)';
+      ctx.moveTo(x1 + 1.8, y1 + 2.8);
+      ctx.lineTo(x2 + 1.8, y2 + 2.8);
+      ctx.lineWidth = w + 3.6;
+      ctx.strokeStyle = 'rgba(22, 42, 62, 0.22)';
       ctx.stroke();
 
-      // 2. Flared masonry abutment wings at both land ends
-      const flareLen = mini ? 2.5 : 5.5;
-      const flareW = w * 0.5 + (mini ? 1.6 : 3.2);
+      // 2. Refined masonry abutment wings at both land ends
+      const flareLen = 4.4;
+      const flareW = w * 0.5 + 2.2;
       const drawAbutment = (ax: number, ay: number, dir: number): void => {
         const bx = ax + ux * dir * flareLen;
         const by = ay + uy * dir * flareLen;
         ctx.beginPath();
         ctx.moveTo(ax - nx * flareW, ay - ny * flareW);
         ctx.lineTo(ax + nx * flareW, ay + ny * flareW);
-        ctx.lineTo(bx + nx * (w * 0.5 + 1.0), by + ny * (w * 0.5 + 1.0));
-        ctx.lineTo(bx - nx * (w * 0.5 + 1.0), by - ny * (w * 0.5 + 1.0));
+        ctx.lineTo(bx + nx * (w * 0.5 + 0.8), by + ny * (w * 0.5 + 0.8));
+        ctx.lineTo(bx - nx * (w * 0.5 + 0.8), by - ny * (w * 0.5 + 0.8));
         ctx.closePath();
         ctx.fillStyle = '#fffdf8';
         ctx.fill();
         ctx.strokeStyle = casingColor;
-        ctx.lineWidth = mini ? 0.8 : 1.2;
+        ctx.lineWidth = 1.1;
         ctx.stroke();
       };
       drawAbutment(x1, y1, 1);
@@ -216,59 +318,56 @@ function drawCrossings(
 
       // 3. Outer white halo + colored structural girder casing + asphalt deck
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-      ctx.lineWidth = w + (mini ? 2.2 : 4.0);
+      ctx.lineWidth = w + 3.8;
       ctx.strokeStyle = '#fffdf8';
       ctx.stroke();
 
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-      ctx.lineWidth = w + (mini ? 1.0 : 2.1);
+      ctx.lineWidth = w + 2.0;
       ctx.strokeStyle = casingColor;
       ctx.stroke();
 
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-      ctx.lineWidth = Math.max(1.2, w - (mini ? 0.6 : 1.0));
+      ctx.lineWidth = Math.max(1.2, w - 1.0);
       ctx.strokeStyle = '#4f5358';
       ctx.stroke();
 
       // 4. Subtle dashed golden center divider line
-      if (!mini || w >= 3.2) {
-        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
-        ctx.lineWidth = mini ? 0.7 : 1.15;
-        ctx.strokeStyle = 'rgba(242, 193, 78, 0.9)';
-        ctx.setLineDash(mini ? [3, 2.5] : [5, 4]);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+      ctx.lineWidth = 1.15;
+      ctx.strokeStyle = 'rgba(242, 193, 78, 0.9)';
+      ctx.setLineDash([5, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
 
       // 5. Pylon towers (cable-stay) or pier ticks (beam bridge) matching real bridge type
       if (isCable) {
         for (const t of [0.328, 0.672]) {
           const px = x1 + dx * t;
           const py = y1 + dy * t;
-          const halfSpan = w * 0.5 + (mini ? 1.3 : 2.8);
-          // Crossbar pylon symbol perpendicular to the deck
+          const halfSpan = w * 0.5 + 2.6;
           ctx.beginPath();
           ctx.moveTo(px - nx * halfSpan, py - ny * halfSpan);
           ctx.lineTo(px + nx * halfSpan, py + ny * halfSpan);
-          ctx.lineWidth = mini ? 2.4 : 4.4;
+          ctx.lineWidth = 4.2;
           ctx.lineCap = 'round';
           ctx.strokeStyle = '#fffdf8';
           ctx.stroke();
-          ctx.lineWidth = mini ? 1.3 : 2.4;
+          ctx.lineWidth = 2.3;
           ctx.strokeStyle = isBayi ? '#c8402e' : '#d18a3a';
           ctx.stroke();
         }
       } else {
-        const piers = mini ? 3 : 5;
+        const piers = 5;
         for (let i = 1; i <= piers; i++) {
           const t = i / (piers + 1);
           const px = x1 + dx * t;
           const py = y1 + dy * t;
-          const tick = w * 0.5 + (mini ? 0.9 : 1.8);
+          const tick = w * 0.5 + 1.6;
           ctx.beginPath();
           ctx.moveTo(px - nx * tick, py - ny * tick);
           ctx.lineTo(px + nx * tick, py + ny * tick);
-          ctx.lineWidth = mini ? 1.1 : 1.8;
+          ctx.lineWidth = 1.6;
           ctx.strokeStyle = '#d8cfc0';
           ctx.stroke();
         }
@@ -276,50 +375,128 @@ function drawCrossings(
       ctx.restore();
     }
 
-    // 6. Rotated haloed bridge name label on full map
+    // Defer horizontal rounded pill tag until after markers so pins never clip text
     if (showLabels && len >= 38) {
-      let angle = Math.atan2(dy, dx);
-      if (angle > Math.PI / 2) angle -= Math.PI;
-      if (angle < -Math.PI / 2) angle += Math.PI;
-      const mx = (x1 + x2) / 2;
-      const my = (y1 + y2) / 2;
-      const offset = w * 0.5 + 10.5;
-      const ox = -Math.sin(angle) * offset;
-      const oy = Math.cos(angle) * offset;
-      // Place label slightly above/north of the bridge span
-      const lx = mx + (oy < 0 ? ox : -ox);
-      const ly = my + (oy < 0 ? oy : -oy);
-      if (lx > 18 && lx < width - 18 && ly > 18 && ly < height - 18) {
-        const lw = br.name.length * 11 + 8;
-        const rect = { x: lx - lw / 2, y: ly - 7, w: lw, h: 14 };
-        if (!placedLabels.some((q) => rect.x < q.x + q.w && rect.x + rect.w > q.x && rect.y < q.y + q.h && rect.y + rect.h > q.y)) {
-          placedLabels.push(rect);
-          ctx.save();
-          ctx.translate(lx, ly);
-          ctx.rotate(angle);
-          ctx.font = '700 10.5px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.lineWidth = 3.5;
-          ctx.lineJoin = 'round';
-          ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
-          ctx.strokeText(br.name, 0, 0);
-          ctx.fillStyle = isTunnel ? '#214d9f' : '#6c2920';
-          ctx.fillText(br.name, 0, 0);
-          ctx.restore();
-        }
-      }
+      pending.push({
+        name: br.name, x1, y1, x2, y2, len, w, isTunnel,
+        accentColor: isTunnel ? '#3668c4' : casingColor,
+        textColor: isTunnel ? '#214d9f' : '#2c2420',
+      });
     }
   }
-  return placedLabels;
+  return pending;
+}
+
+function drawCrossingLabels(
+  ctx: CanvasRenderingContext2D,
+  items: PendingCrossingLabel[],
+  mini: boolean,
+  width: number,
+  height: number,
+  placed: { x: number; y: number; w: number; h: number }[],
+): void {
+  const overlaps = (rect: { x: number; y: number; w: number; h: number }, pad = 3): boolean =>
+    placed.some((q) => rect.x < q.x + q.w + pad && rect.x + rect.w + pad > q.x && rect.y < q.y + q.h + pad && rect.y + rect.h + pad > q.y);
+
+  for (const it of items) {
+    const mx = (it.x1 + it.x2) / 2;
+    const my = (it.y1 + it.y2) / 2;
+    if (mini) {
+      ctx.save();
+      ctx.font = '600 9px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
+      const tw = ctx.measureText(it.name).width;
+      const rw = tw + 4;
+      const rh = 11;
+      const offs = [-(it.w * 0.5 + 8.5), it.w * 0.5 + 8.5];
+      let ly: number | null = null;
+      for (const dy of offs) {
+        const rect = { x: mx - rw / 2, y: my + dy - rh / 2, w: rw, h: rh };
+        if (rect.x < 10 || rect.x + rect.w > width - 10 || rect.y < 14 || rect.y + rect.h > height - 10) continue;
+        if (overlaps(rect, 2)) continue;
+        placed.push(rect);
+        ly = my + dy;
+        break;
+      }
+      if (ly !== null) {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 2.8;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
+        ctx.strokeText(it.name, mx, ly);
+        ctx.fillStyle = it.textColor;
+        ctx.fillText(it.name, mx, ly);
+      }
+      ctx.restore();
+      continue;
+    }
+
+    ctx.save();
+    ctx.font = '700 10.5px -apple-system, "PingFang SC", "Hiragino Sans GB", sans-serif';
+    const tw = ctx.measureText(it.name).width;
+    const dotR = 2.6;
+    const padL = 7;
+    const padR = 7;
+    const gap = 5;
+    const pillW = Math.ceil(padL + dotR * 2 + gap + tw + padR);
+    const pillH = 18;
+    const northOff = it.w * 0.5 + 15;
+    const candidates: [number, number][] = [
+      [mx - pillW / 2, my - northOff - pillH / 2],
+      [mx - pillW / 2, my + northOff - pillH / 2],
+      [mx - pillW - 10, my - pillH / 2],
+      [mx + 10, my - pillH / 2],
+      [mx - pillW * 0.72, my - northOff - pillH / 2],
+      [mx - pillW * 0.28, my + northOff - pillH / 2],
+    ];
+    let chosen: { x: number; y: number; w: number; h: number } | null = null;
+    for (const [rx, ry] of candidates) {
+      const rect = { x: rx, y: ry, w: pillW, h: pillH };
+      if (rect.x < 10 || rect.x + rect.w > width - 10 || rect.y < 54 || rect.y + rect.h > height - 38) continue;
+      if (overlaps(rect, 3)) continue;
+      chosen = rect;
+      break;
+    }
+    if (!chosen) {
+      // Fallback: keep major bridge labels visible without clipping outside the viewport
+      const fx = Math.max(10, Math.min(width - pillW - 10, mx - pillW / 2));
+      const fy = Math.max(54, Math.min(height - pillH - 38, my - northOff - pillH / 2));
+      chosen = { x: fx, y: fy, w: pillW, h: pillH };
+    }
+    placed.push(chosen);
+    ctx.save();
+    ctx.shadowColor = 'rgba(22, 24, 28, 0.14)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 1;
+    roundRect(ctx, chosen.x, chosen.y, chosen.w, chosen.h, 9);
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.94)';
+    ctx.fill();
+    ctx.restore();
+    roundRect(ctx, chosen.x, chosen.y, chosen.w, chosen.h, 9);
+    ctx.strokeStyle = 'rgba(22, 24, 28, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const cy = chosen.y + chosen.h / 2;
+    ctx.beginPath();
+    ctx.arc(chosen.x + padL + dotR, cy, dotR, 0, Math.PI * 2);
+    ctx.fillStyle = it.accentColor;
+    ctx.fill();
+
+    ctx.fillStyle = it.textColor;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(it.name, chosen.x + padL + dotR * 2 + gap, cy + 0.5);
+    ctx.restore();
+  }
 }
 
 /** Crisp Canvas2D vector pictograms (centered at 0,0 inside radius s) for every POI & landmark. */
-function drawPoiGlyph(ctx: CanvasRenderingContext2D, poi: MapPoi, s: number): void {
+function drawPoiGlyph(ctx: CanvasRenderingContext2D, poi: MapPoi, s: number, mini = false): void {
   ctx.save();
   ctx.fillStyle = '#fffdf8';
   ctx.strokeStyle = '#fffdf8';
-  ctx.lineWidth = Math.max(1.1, s * 0.2);
+  ctx.lineWidth = Math.max(mini ? 0.75 : 1.1, s * 0.2);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
@@ -587,50 +764,101 @@ function drawTeardropPin(
 
 function drawMarker(
   ctx: CanvasRenderingContext2D, poi: MapPoi, px: number, py: number, radius: number,
-  selected: boolean, hovered: boolean, mini: boolean, found: boolean | null,
+  selected: boolean, hovered: boolean, mini: boolean, zoom: number, found: boolean | null,
 ): void {
   const style = POI_STYLE[poi.kind];
   const r = radius + (selected ? 2.4 : hovered ? 1.4 : 0);
 
   if (mini) {
+    const radar = zoom >= 1.8;
+    // Tier-1 landmarks: crisp circular badge with real miniature vector glyph
     if (poi.kind === 'landmark' && poi.major) {
-      // Crisp rotated diamond pin for Tier-1 landmarks on minimap
-      const d = r + 1.4;
       ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = 'rgba(22, 24, 28, 0.22)';
-      ctx.fillRect(-d + 0.8, -d + 1.2, d * 2, d * 2);
-      ctx.fillStyle = '#fffdf8';
-      ctx.fillRect(-d, -d, d * 2, d * 2);
-      ctx.fillStyle = style.color;
-      const inner = r - 0.1;
-      ctx.fillRect(-inner, -inner, inner * 2, inner * 2);
-      ctx.fillStyle = '#f2c14e';
+      ctx.shadowColor = 'rgba(20, 42, 60, 0.22)';
+      ctx.shadowBlur = 3.5;
+      ctx.shadowOffsetY = 1;
       ctx.beginPath();
-      ctx.arc(0, 0, Math.max(1.0, r * 0.34), 0, Math.PI * 2);
+      ctx.arc(px, py, r + 1.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#fffdf8';
       ctx.fill();
       ctx.restore();
-      return;
-    }
-    ctx.save();
-    if (poi.kind === 'street' || poi.kind === 'market' || poi.kind === 'cruise') {
-      roundRect(ctx, px - r - 1.2, py - r - 1.2, (r + 1.2) * 2, (r + 1.2) * 2, 1.8);
-      ctx.fillStyle = 'rgba(255, 253, 248, .94)';
-      ctx.fill();
-      roundRect(ctx, px - r, py - r, r * 2, r * 2, 1.2);
-      ctx.fillStyle = style.color;
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.arc(px, py, r + 1.1, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 253, 248, .9)';
-      ctx.fill();
       ctx.beginPath();
       ctx.arc(px, py, r, 0, Math.PI * 2);
       ctx.fillStyle = style.color;
       ctx.fill();
+      ctx.save();
+      ctx.translate(px, py);
+      drawPoiGlyph(ctx, poi, r * 0.64, true);
+      ctx.restore();
+      return;
     }
+    // Metro stations: crisp subtle ring dot on both overview & radar
+    if (poi.kind === 'metro') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fillStyle = '#fffdf8';
+      ctx.fill();
+      ctx.lineWidth = radar ? 1.35 : 1.1;
+      ctx.strokeStyle = style.color;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    // Secondary landmarks, streets, markets, cruises
+    if (poi.kind === 'street' || poi.kind === 'market' || poi.kind === 'cruise' || poi.kind === 'landmark') {
+      ctx.save();
+      const isSquircle = poi.kind === 'street' || poi.kind === 'market';
+      if (radar) {
+        const rim = r + 1.1;
+        ctx.shadowColor = 'rgba(20, 42, 60, 0.16)';
+        ctx.shadowBlur = 2.5;
+        ctx.shadowOffsetY = 0.8;
+        if (isSquircle) {
+          roundRect(ctx, px - rim, py - rim, rim * 2, rim * 2, rim * 0.56);
+          ctx.fillStyle = '#fffdf8';
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+          roundRect(ctx, px - r, py - r, r * 2, r * 2, r * 0.48);
+          ctx.fillStyle = style.color;
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(px, py, rim, 0, Math.PI * 2);
+          ctx.fillStyle = '#fffdf8';
+          ctx.fill();
+          ctx.shadowColor = 'transparent';
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fillStyle = style.color;
+          ctx.fill();
+        }
+        ctx.translate(px, py);
+        drawPoiGlyph(ctx, poi, r * 0.62, true);
+      } else {
+        // Overview: compact clean pill-dot with crisp white rim
+        ctx.beginPath();
+        ctx.arc(px, py, r + 1.0, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 253, 248, 0.94)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fillStyle = style.color;
+        ctx.fill();
+      }
+      ctx.restore();
+      return;
+    }
+    // Utility dots on radar (food / fishing / riddle)
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(px, py, r + 0.95, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 253, 248, 0.92)';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = style.color;
+    ctx.fill();
     ctx.restore();
     return;
   }
@@ -744,18 +972,21 @@ function drawMarker(
 }
 
 function mapLayout(o: MapRenderOptions): {
-  tf: MapTransform; mini: boolean; dpr: number; sxm: number; szm: number;
+  tf: MapTransform; mini: boolean; zoom: number; dpr: number; sxm: number; szm: number;
 } {
   const mini = o.mini ?? false;
-  const zoom = o.zoom ?? 1;
+  const followPlayer = o.followPlayer ?? false;
+  const zoom = o.zoom ?? (followPlayer ? 2.3 : 1);
   const pad = o.pad ?? (mini ? 0 : 14);
-  const center = o.center ?? { x: 0, z: 0 };
   const dpr = o.dpr ?? 1;
   const sxm = spanX(o.manifest);
   const szm = spanZ(o.manifest);
-  const centerPoint = (center.x === 0 && center.z === 0) ? { x: sxm / 2, z: szm / 2 } : center;
+  const rawCenter = o.center ?? (followPlayer && o.player ? { x: o.player.x, z: o.player.z } : undefined);
+  const centerPoint = (!rawCenter || (!followPlayer && rawCenter.x === 0 && rawCenter.z === 0))
+    ? { x: sxm / 2, z: szm / 2 }
+    : clampMapCenter(o.manifest, o.width, o.height, zoom, pad, rawCenter);
   const tf = createMapTransform(o.manifest, o.width, o.height, zoom, centerPoint, pad);
-  return { tf, mini, dpr, sxm, szm };
+  return { tf, mini, zoom, dpr, sxm, szm };
 }
 
 /** Draw the dynamic overlay (waypoint route/marker + player view cone/marker) using the same transform as drawCityMap. */
@@ -850,18 +1081,19 @@ function paintCityMapOverlay(
   if (player) {
     const px = tf.sx(player.x);
     const py = tf.sy(player.z);
-    const big = mini ? 7.2 : 11;
+    const big = mini ? 6.2 : 11;
     const heading = Math.PI - player.yaw;
 
-    // Soft translucent view cone showing where the player is facing
-    const coneLen = mini ? 24 : 42;
+    // Refined translucent teal-gold view cone showing where the player is facing
+    const coneLen = mini ? 22 : 42;
     const coneHalf = Math.PI * 0.16;
     ctx.save();
     ctx.translate(px, py);
     ctx.rotate(heading);
     const cg = ctx.createRadialGradient(0, 0, 2, 0, 0, coneLen);
-    cg.addColorStop(0, 'rgba(242, 193, 78, 0.36)');
-    cg.addColorStop(1, 'rgba(242, 193, 78, 0.0)');
+    cg.addColorStop(0, 'rgba(15, 122, 106, 0.24)');
+    cg.addColorStop(0.6, 'rgba(212, 178, 86, 0.08)');
+    cg.addColorStop(1, 'rgba(15, 122, 106, 0.0)');
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, coneLen, -Math.PI / 2 - coneHalf, -Math.PI / 2 + coneHalf);
@@ -871,13 +1103,13 @@ function paintCityMapOverlay(
     ctx.restore();
 
     ctx.beginPath();
-    ctx.arc(px, py, big * 1.4, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(242, 193, 78, .18)';
+    ctx.arc(px, py, big * 1.38, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(15, 122, 106, 0.12)';
     ctx.fill();
     ctx.beginPath();
-    ctx.arc(px, py, big * 1.38, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(242, 193, 78, .75)';
-    ctx.lineWidth = mini ? 1.1 : 1.5;
+    ctx.arc(px, py, big * 1.36, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(242, 193, 78, 0.72)';
+    ctx.lineWidth = mini ? 1.0 : 1.45;
     ctx.stroke();
 
     ctx.save();
@@ -892,7 +1124,7 @@ function paintCityMapOverlay(
     ctx.fillStyle = '#16181c';
     ctx.fill();
     ctx.strokeStyle = '#f2c14e';
-    ctx.lineWidth = mini ? 1.3 : 1.7;
+    ctx.lineWidth = mini ? 1.2 : 1.7;
     ctx.stroke();
     ctx.restore();
   }
@@ -910,12 +1142,11 @@ export function drawCityMapOverlay(o: MapRenderOptions): MapTransform {
 export function drawCityMap(o: MapRenderOptions): MapTransform {
   const { ctx, width, height, manifest, content } = o;
   const filter = o.filter ?? 'all';
-  const zoom = o.zoom ?? 1;
-  const { tf, mini, dpr, sxm, szm } = mapLayout(o);
+  const { tf, mini, zoom, dpr, sxm, szm } = mapLayout(o);
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#f3eee2';
+  ctx.fillStyle = '#f5f0e4';
   ctx.fillRect(0, 0, width, height);
 
   if (!mini) {
@@ -943,14 +1174,14 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
 
   // ---- water with bathymetry gradient ----
   const riverGrad = ctx.createLinearGradient(0, 0, width, height);
-  riverGrad.addColorStop(0, '#a6cde0');
-  riverGrad.addColorStop(0.5, '#bddde9');
-  riverGrad.addColorStop(1, '#a3cbde');
+  riverGrad.addColorStop(0, '#9ecae0');
+  riverGrad.addColorStop(0.5, '#b6dae9');
+  riverGrad.addColorStop(1, '#9ac6dc');
   for (const lake of manifest.water.lakes) {
-    drawWaterBody(ctx, lake.polygon, tf, '#b7dce9', '#83b2c9', mini ? 0.5 : 0.9, mini ? 2.2 : 5.0);
+    drawWaterBody(ctx, lake.polygon, tf, '#b2d8e8', '#82aec4', mini ? 0.45 : 0.9, mini ? 1.8 : 5.0);
   }
   for (const poly of manifest.water.river.polygons) {
-    drawWaterBody(ctx, poly, tf, riverGrad, '#78a8c0', mini ? 0.65 : 1.1, mini ? 4.0 : 9.5);
+    drawWaterBody(ctx, poly, tf, riverGrad, '#7eaac1', mini ? 0.6 : 1.1, mini ? 3.2 : 9.5);
   }
   if (!mini) {
     const rp = riverLabelPoint(manifest.water.river.polygons);
@@ -981,14 +1212,17 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
   const lane = (road: Manifest['roads'][number]): number => {
     const arterial = road.class !== 'local';
     const base = road.width * tf.scale * 1.25;
-    return arterial ? Math.min(14, Math.max(mini ? 1.5 : 2.0, base)) : Math.min(9, Math.max(0.85, base));
+    if (mini) {
+      return arterial ? Math.min(7.5, Math.max(1.3, base)) : Math.min(4.5, Math.max(0.7, base));
+    }
+    return arterial ? Math.min(14, Math.max(2.0, base)) : Math.min(9, Math.max(0.85, base));
   };
-  for (const road of roads) strokeRoad(ctx, road, tf, lane(road) + (mini ? 0.9 : 1.7), '#d0c2aa');
+  for (const road of roads) strokeRoad(ctx, road, tf, lane(road) + (mini ? 0.75 : 1.7), mini ? '#d9ccb6' : '#d0c2aa');
   for (const road of roads) {
-    if (road.class === 'local') strokeRoad(ctx, road, tf, lane(road), '#f6f1e6');
+    if (road.class === 'local') strokeRoad(ctx, road, tf, lane(road), mini ? '#fbf8f0' : '#f6f1e6');
   }
   for (const road of roads) {
-    if (road.class !== 'local') strokeRoad(ctx, road, tf, lane(road), '#eadbbf');
+    if (road.class !== 'local') strokeRoad(ctx, road, tf, lane(road), mini ? '#e9dcc5' : '#eadbbf');
   }
   if (!mini) {
     // Subtle center crease on wide arterials at higher zoom
@@ -1006,7 +1240,7 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
   ctx.restore();
 
   // ---- crossing bridges & tunnel ----
-  const bridgeLabelRects = drawCrossings(ctx, manifest.bridges, tf, mini, width, height, !mini && (filter === 'bridge' || zoom >= 1.15 || filter === 'all'));
+  const pendingBridgeLabels = drawCrossings(ctx, manifest.bridges, tf, mini, zoom, !mini && (filter === 'bridge' || zoom >= 1.15 || filter === 'all'));
 
   // ---- POIs ----
   const pois = collectMapPois(content, filter, manifest);
@@ -1016,12 +1250,13 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
 
   const markerRadius = (p: MapPoi): number => {
     if (mini) {
+      const radar = zoom >= 1.8;
       if (p.kind === 'bridge') return 0;
-      if (p.kind === 'landmark') return p.major ? 4.2 : 2.6;
-      if (p.kind === 'street' || p.kind === 'market' || p.kind === 'cruise') return 3.0;
-      if (p.kind === 'fishing' || p.kind === 'riddle') return 2.1;
-      if (p.kind === 'metro') return 2.0;
-      return 1.6;
+      if (p.kind === 'landmark') return p.major ? (radar ? 6.4 : 5.4) : (radar ? 4.6 : 3.0);
+      if (p.kind === 'street' || p.kind === 'market' || p.kind === 'cruise') return radar ? 4.6 : 3.0;
+      if (p.kind === 'metro') return radar ? 2.8 : 2.0;
+      if (p.kind === 'food' || p.kind === 'fishing' || p.kind === 'riddle') return 2.4;
+      return 2.0;
     }
     if (p.kind === 'landmark') return p.major ? 10.2 : 8.0;
     if (p.kind === 'street') return 8.8;
@@ -1031,14 +1266,45 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
     return 6.2;
   };
 
-  const drawList = visible
+  let drawList = visible
     .filter((it) => {
       if (it.p.kind !== 'bridge') return true;
       return filter === 'bridge' || it.p.id === o.selectedId || it.p.id === o.hoverId;
-    })
-    .sort((a, b) => Number(a.p.major) - Number(b.p.major) || labelPriority(a.p) - labelPriority(b.p));
-  // Fan out co-located POI pairs (e.g., landmark + historic street at same coord) so both remain visible.
-  if (!mini) {
+    });
+
+  if (mini) {
+    const radar = zoom >= 1.8;
+    const utility = (k: MapPoi['kind']): boolean => k === 'food' || k === 'fishing' || k === 'riddle';
+    const isTier1 = (p: MapPoi): boolean => p.kind === 'landmark' && p.major;
+    const rank = (p: MapPoi): number => {
+      if (isTier1(p)) return 100;
+      if (p.kind === 'street' || p.kind === 'market' || p.kind === 'cruise') return 80;
+      if (p.kind === 'landmark') return 70;
+      if (p.kind === 'metro') return 40;
+      return 20;
+    };
+    const filtered = drawList.filter((it) => {
+      if (it.p.kind === 'bridge') return false;
+      if (utility(it.p.kind)) return radar;
+      return true;
+    }).sort((a, b) => rank(b.p) - rank(a.p) || labelPriority(b.p) - labelPriority(a.p));
+
+    const accepted: typeof filtered = [];
+    for (const it of filtered) {
+      if (isTier1(it.p)) {
+        accepted.push(it);
+        continue;
+      }
+      const isUtil = utility(it.p.kind) || it.p.kind === 'metro';
+      const minGap = radar ? (isUtil ? 11 : 10) : (it.p.kind === 'metro' ? 8 : 9);
+      if (accepted.some((q) => Math.hypot(q.x - it.x, q.y - it.y) < minGap)) continue;
+      accepted.push(it);
+    }
+    // Paint lower-priority markers first so Tier-1 badges stay cleanly on top
+    drawList = accepted.reverse();
+  } else {
+    drawList = drawList.sort((a, b) => Number(a.p.major) - Number(b.p.major) || labelPriority(a.p) - labelPriority(b.p));
+    // Fan out co-located POI pairs (e.g., landmark + historic street at same coord) so both remain visible.
     const seen: { x: number; y: number }[] = [];
     for (const it of drawList) {
       let overlap = seen.filter((s) => Math.hypot(s.x - it.x, s.y - it.y) < 12).length;
@@ -1056,20 +1322,22 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
     const selected = it.p.id === o.selectedId;
     const hovered = it.p.id === o.hoverId;
     const found = foundSet ? foundSet.has(it.p.id) : null;
-    drawMarker(ctx, it.p, it.x, it.y, markerRadius(it.p), selected, hovered, mini, found);
+    drawMarker(ctx, it.p, it.x, it.y, markerRadius(it.p), selected, hovered, mini, zoom, found);
   }
 
-  // ---- labels with collision avoidance ----
+  // ---- labels with collision avoidance (bridge labels painted above markers so pins never clip text) ----
+  const markerRects = drawList.map((it) => {
+    const mr = markerRadius(it.p) + (mini ? 1 : 2);
+    const topPad = !mini && it.p.kind === 'landmark' && it.p.major ? mr * 2.4 : mr;
+    return { x: it.x - mr, y: it.y - topPad, w: mr * 2, h: topPad + mr };
+  });
+  const placedLabels: { x: number; y: number; w: number; h: number }[] = [...markerRects];
+  if (pendingBridgeLabels.length > 0) {
+    drawCrossingLabels(ctx, pendingBridgeLabels, mini, width, height, placedLabels);
+  }
   if (!mini) {
     const compact = width < 460;
-    const placed: { x: number; y: number; w: number; h: number }[] = [
-      ...bridgeLabelRects,
-      ...drawList.map((it) => {
-        const mr = markerRadius(it.p) + 2;
-        const topPad = it.p.kind === 'landmark' && it.p.major ? mr * 2.4 : mr;
-        return { x: it.x - mr, y: it.y - topPad, w: mr * 2, h: topPad + mr };
-      }),
-    ];
+    const placed = placedLabels;
     const overlaps = (r: { x: number; y: number; w: number; h: number }): boolean =>
       placed.some((q) => r.x < q.x + q.w + 3 && r.x + r.w + 3 > q.x && r.y < q.y + q.h + 3 && r.y + r.h + 3 > q.y);
     const labels = visible

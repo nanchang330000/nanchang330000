@@ -58,17 +58,17 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); });
 
       <div class="list">
         <div v-for="item in events" :key="item.ev.id" class="cal-item card" :class="{ active: item.win.active }">
-          <div class="row between wrap">
-            <div class="row">
+          <div class="cal-head">
+            <div class="cal-title">
               <span class="chip" :class="item.meta.chip">{{ item.meta.label }}</span>
               <b>{{ item.ev.name }}</b>
             </div>
-            <span class="chip" :class="item.win.active ? 'jade' : ''">{{ statusText(item) }}</span>
+            <span class="chip cal-status" :class="item.win.active ? 'jade' : ''">{{ statusText(item) }}</span>
           </div>
-          <p class="hint" style="margin: 6px 0 4px">{{ item.meta.text }}</p>
-          <div class="row between wrap">
-            <span class="hint">{{ item.schedule }}<template v-if="item.landmark"> · {{ item.landmark.name }}</template><template v-if="item.ev.reward > 0"> · 到场 +{{ item.ev.reward }} 洪城币</template></span>
-            <button v-if="item.landmark" class="btn ghost sm" @click="guide(item)">带路</button>
+          <p class="hint cal-desc">{{ item.meta.text }}</p>
+          <div class="cal-foot">
+            <span class="hint cal-schedule">{{ item.schedule }}<template v-if="item.landmark"> · {{ item.landmark.name }}</template><template v-if="item.ev.reward > 0"> · 到场 +{{ item.ev.reward }} 洪城币</template></span>
+            <button v-if="item.landmark" class="btn ghost sm cal-go" @click="guide(item)">带路</button>
           </div>
         </div>
       </div>
@@ -80,3 +80,19 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); });
     </div>
   </div>
 </template>
+
+<style scoped>
+.cal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cal-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.cal-title b { font-size: 14.5px; line-height: 1.35; color: var(--ink); }
+.cal-status { flex: none; margin-top: 1px; }
+.cal-desc { margin: 7px 0 8px; }
+.cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cal-schedule { flex: 1; min-width: 0; }
+.cal-go { flex: none; }
+@media (max-width: 480px) {
+  .cal-head { flex-wrap: wrap; gap: 6px; }
+  .cal-title { flex: 1 1 auto; }
+  .cal-status { margin-left: auto; }
+}
+</style>

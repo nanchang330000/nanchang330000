@@ -2,19 +2,25 @@
 import { onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
 import type { ContentPack, Manifest } from '../game/contentTypes';
 import { spanX, spanZ } from '../game/worldMath';
-import { drawCityMap, drawCityMapOverlay } from '../game/mapRender';
+import { clampMapCenter, drawCityMap, drawCityMapOverlay } from '../game/mapRender';
 
 const props = defineProps<{
   manifest: Manifest;
   content: ContentPack;
   player: { x: number; z: number; yaw: number };
   size?: number;
+  zoom?: number;
+  followPlayer?: boolean;
+  miniSquare?: boolean;
   waypoint?: { x: number; z: number } | null;
 }>();
 
 const canvas = ref<HTMLCanvasElement | null>(null);
 const px = () => props.size ?? 190;
-const py = () => Math.round(px() * spanZ(props.manifest) / spanX(props.manifest));
+const py = () => props.miniSquare
+  ? px()
+  : Math.round(px() * spanZ(props.manifest) / spanX(props.manifest));
+const effectiveZoom = () => props.zoom ?? (props.followPlayer ? 2.3 : 1);
 let ro: ResizeObserver | null = null;
 
 let baseCanvas: HTMLCanvasElement | null = null;
@@ -45,10 +51,15 @@ function draw(forceBase = false): void {
   const content = toRaw(props.content);
   const player = props.player;
   const wp = props.waypoint;
+  const follow = props.followPlayer ?? false;
+  const zoom = effectiveZoom();
   const mId = objectId(manifest);
   const cId = objectId(content);
+  const center = follow
+    ? clampMapCenter(manifest, w, h, zoom, 0, { x: player.x, z: player.z })
+    : undefined;
   // Quantized visible-state key: skip all canvas work while nothing on screen changed.
-  const stateKey = `${w}x${h}@${dpr}:${mId}:${cId}|`
+  const stateKey = `${w}x${h}@${dpr}:${mId}:${cId}:${follow ? 1 : 0}:${zoom.toFixed(3)}|`
     + `${Math.round(player.x * 10)},${Math.round(player.z * 10)},${Math.round(player.yaw * 1000)}|`
     + `${wp ? `${Math.round(wp.x * 10)},${Math.round(wp.z * 10)}` : '-'}`;
   const sizeDirty = el.width !== bw || el.height !== bh;
@@ -59,7 +70,20 @@ function draw(forceBase = false): void {
   }
   const ctx = el.getContext('2d');
   if (!ctx) return;
-  const nextBaseKey = `${w}x${h}@${dpr}:${mId}:${cId}`;
+
+  // When following the player, redraw directly for silky sub-pixel panning without stale cache churn.
+  if (follow) {
+    drawCityMap({
+      ctx, width: w, height: h, dpr, pad: 0, mini: true,
+      zoom, followPlayer: true, center,
+      manifest, content, player,
+      waypoint: wp ? { x: wp.x, z: wp.z } : null,
+    });
+    lastKey = stateKey;
+    return;
+  }
+
+  const nextBaseKey = `${w}x${h}@${dpr}:${mId}:${cId}:${zoom.toFixed(3)}`;
   if (forceBase || !baseCanvas || nextBaseKey !== baseKey) {
     const off = document.createElement('canvas');
     off.width = bw;
@@ -68,6 +92,7 @@ function draw(forceBase = false): void {
     if (!octx) {
       drawCityMap({
         ctx, width: w, height: h, dpr, pad: 0, mini: true,
+        zoom, followPlayer: false,
         manifest, content, player,
         waypoint: wp ? { x: wp.x, z: wp.z } : null,
       });
@@ -76,6 +101,7 @@ function draw(forceBase = false): void {
     }
     drawCityMap({
       ctx: octx, width: w, height: h, dpr, pad: 0, mini: true,
+      zoom, followPlayer: false,
       manifest, content, baseOnly: true,
     });
     baseCanvas = off;
@@ -89,13 +115,28 @@ function draw(forceBase = false): void {
   ctx.restore();
   drawCityMapOverlay({
     ctx, width: w, height: h, dpr, pad: 0, mini: true,
+    zoom, followPlayer: false,
     manifest, content, player,
     waypoint: wp ? { x: wp.x, z: wp.z } : null,
   });
   lastKey = stateKey;
 }
 
-watch(() => [props.player.x, props.player.z, props.player.yaw, props.waypoint?.x, props.waypoint?.z, props.size], () => draw(), { flush: 'post' });
+watch(
+  () => [
+    props.player.x,
+    props.player.z,
+    props.player.yaw,
+    props.waypoint?.x,
+    props.waypoint?.z,
+    props.size,
+    props.zoom,
+    props.followPlayer,
+    props.miniSquare,
+  ],
+  () => draw(),
+  { flush: 'post' },
+);
 onMounted(() => {
   draw();
   ro = new ResizeObserver((entries) => {

@@ -125,7 +125,12 @@ function guide(stop: ItineraryStop): void {
 .it-hero-art { position: absolute; right: 76px; bottom: -6px; width: 290px; height: 108px; opacity: .8; pointer-events: none; }
 .it-hero-copy { position: relative; z-index: 1; flex: 1; min-width: 0; max-width: 380px; }
 .it-kicker { font: 700 10.5px/1 var(--mono); letter-spacing: .16em; color: rgba(255, 236, 198, .78); }
-.it-hero-copy h3 { margin: 7px 0 6px; font-family: var(--serif); font-size: 25px; font-weight: 900; letter-spacing: .03em; }
+.it-hero-copy h3 {
+  display: block; margin: 7px 0 6px; font-family: var(--serif); font-size: 25px; font-weight: 900;
+  letter-spacing: .03em; color: #fffaf0; line-height: 1.25;
+  text-shadow: 0 2px 10px rgba(10, 28, 32, .34);
+}
+.it-hero-copy h3::after { display: none; content: none; }
 .it-hero-copy p { margin: 0; font-size: 12.5px; line-height: 1.65; color: rgba(255, 244, 224, .82); }
 .it-ring {
   position: relative; z-index: 1; flex: none; width: 88px; height: 88px; border-radius: 50%;

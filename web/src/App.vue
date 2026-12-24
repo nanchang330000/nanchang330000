@@ -65,20 +65,19 @@ store.touchUi = isCoarse.value;
 const mobileBlocked = computed(() => !mobileForced.value && isCoarse.value && viewportW.value < 900 && !touchQueryForced);
 const isCompactDock = computed(() => isCoarse.value || viewportW.value <= 520 || viewportH.value <= 500);
 const mobileMoreOpen = ref(false);
-const mobileTopOpen = ref(false);
-const topCurtainDragging = ref(false);
-const topCurtainProgress = ref(0);
-const curtainBodyEl = ref<HTMLElement | null>(null);
-const curtainBodyHeight = ref(136);
-let topCurtainStartY = 0;
-let topCurtainStartProgress = 0;
-let topCurtainMoved = false;
-let topCurtainSuppressClickUntil = 0;
-let curtainResizeObserver: ResizeObserver | null = null;
-const curtainStyle = computed(() => ({
-  '--curtain-progress': String(topCurtainProgress.value),
-  '--paper-h': `${curtainBodyHeight.value}px`,
-}));
+const MINIMAP_PREF_KEY = 'nc_show_minimap';
+const showMiniMap = ref(readShowMiniMap());
+function readShowMiniMap(): boolean {
+  try {
+    const v = typeof window !== 'undefined' ? window.localStorage.getItem(MINIMAP_PREF_KEY) : null;
+    return v !== '0';
+  } catch { return true; }
+}
+function toggleMiniMap(): void {
+  showMiniMap.value = !showMiniMap.value;
+  try { window.localStorage.setItem(MINIMAP_PREF_KEY, showMiniMap.value ? '1' : '0'); } catch { /* ignore */ }
+  store.toast(showMiniMap.value ? '已显示左上角小地图' : '已隐藏小地图（可在「更多」重新开启）', 'info');
+}
 const nowTick = ref(Date.now());
 const reportReason = ref('nickname');
 const reportDetail = ref('');
@@ -334,71 +333,6 @@ watch(() => store.saveState?.settings.timeOfDay, (tod) => {
 });
 watch(() => [store.saveState?.settings.music, store.saveState?.settings.ambient, booted.value] as const, () => {
   syncSoundscape();
-});
-
-function measureCurtainHeight(): number {
-  const h = curtainBodyEl.value?.offsetHeight ?? 0;
-  if (h > 40) curtainBodyHeight.value = h;
-  return Math.max(80, curtainBodyHeight.value);
-}
-function setTopCurtain(open: boolean): void {
-  measureCurtainHeight();
-  mobileTopOpen.value = open;
-  topCurtainProgress.value = open ? 1 : 0;
-}
-function onTopCurtainClick(): void {
-  if (performance.now() < topCurtainSuppressClickUntil) return;
-  setTopCurtain(!mobileTopOpen.value);
-}
-function onTopCurtainDown(e: PointerEvent): void {
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  measureCurtainHeight();
-  (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(e.pointerId);
-  topCurtainDragging.value = true;
-  topCurtainMoved = false;
-  topCurtainStartY = e.clientY;
-  topCurtainStartProgress = topCurtainProgress.value;
-}
-function onTopCurtainMove(e: PointerEvent): void {
-  if (!topCurtainDragging.value) return;
-  const dy = e.clientY - topCurtainStartY;
-  if (!topCurtainMoved && Math.abs(dy) > 6) topCurtainMoved = true;
-  if (!topCurtainMoved) return;
-  e.preventDefault();
-  const travel = Math.max(80, curtainBodyHeight.value);
-  topCurtainProgress.value = Math.min(1, Math.max(0, topCurtainStartProgress + dy / travel));
-}
-function onTopCurtainUp(e: PointerEvent): void {
-  if (!topCurtainDragging.value) return;
-  topCurtainDragging.value = false;
-  const target = e.currentTarget as HTMLElement | null;
-  if (target?.hasPointerCapture?.(e.pointerId)) target.releasePointerCapture(e.pointerId);
-  if (!topCurtainMoved) return;
-  topCurtainSuppressClickUntil = performance.now() + 350;
-  const threshold = mobileTopOpen.value ? 0.65 : 0.35;
-  setTopCurtain(topCurtainProgress.value >= threshold);
-}
-function onTopCurtainCancel(): void {
-  if (!topCurtainDragging.value) return;
-  topCurtainDragging.value = false;
-  setTopCurtain(mobileTopOpen.value);
-}
-
-watch(curtainBodyEl, (el) => {
-  curtainResizeObserver?.disconnect();
-  curtainResizeObserver = null;
-  if (!el) return;
-  measureCurtainHeight();
-  if (typeof ResizeObserver !== 'undefined') {
-    curtainResizeObserver = new ResizeObserver(() => {
-      measureCurtainHeight();
-    });
-    curtainResizeObserver.observe(el);
-  }
-});
-
-watch(() => ui.controlMode, (mode) => {
-  if (mode !== 'on_foot') setTopCurtain(false);
 });
 
 function onMetroArrived(exit: { x: number; z: number }): void {
@@ -812,8 +746,6 @@ onBeforeUnmount(() => {
   stopSoundscape();
   if (tickTimer) clearInterval(tickTimer);
   if (metaTimer) { clearInterval(metaTimer); metaTimer = null; }
-  curtainResizeObserver?.disconnect();
-  curtainResizeObserver = null;
   engine.value?.dispose();
   engine.value = null;
   void flush();
@@ -897,15 +829,8 @@ function stopAerialTourFromTouch(): void {
         @toggle-view="toggleCameraView"
         @stop-tour="stopAerialTourFromTouch"
       />
-      <div class="hud-curtain" :class="{ 'is-open': mobileTopOpen, 'is-dragging': topCurtainDragging }" :style="curtainStyle">
-        <div class="curtain-top-rod" aria-hidden="true">
-          <i class="curtain-cap left"></i>
-          <i class="curtain-cap right"></i>
-        </div>
-        <div class="curtain-clip">
-          <div id="hud-curtain-body" ref="curtainBodyEl" class="hud-curtain-body">
-          <!-- top-left brand + minimap -->
-          <div class="hud-topleft">
+      <!-- top-left brand + minimap -->
+      <div class="hud-topleft">
         <div class="brand-lockup">
           <span class="brand-seal">昌</span>
           <div>
@@ -914,6 +839,7 @@ function stopAerialTourFromTouch(): void {
           </div>
         </div>
         <div
+          v-if="!isCoarse || showMiniMap"
           class="minimap-wrap"
           style="width: 196px"
           role="button"
@@ -923,7 +849,17 @@ function stopAerialTourFromTouch(): void {
           @click="openPanel('map')"
           @keydown.enter="openPanel('map')"
         >
-          <MiniMap v-if="store.manifest && store.content" :manifest="store.manifest" :content="store.content" :player="ui.minimap" :waypoint="ui.waypoint" :size="182" />
+          <MiniMap
+            v-if="store.manifest && store.content"
+            :manifest="store.manifest"
+            :content="store.content"
+            :player="ui.minimap"
+            :waypoint="ui.waypoint"
+            :size="isCoarse ? 104 : 182"
+            :zoom="isCoarse ? 2.3 : 1"
+            :follow-player="isCoarse"
+            :mini-square="isCoarse"
+          />
           <span class="compass">N</span>
         </div>
         <div class="hud-quickbar">
@@ -949,6 +885,27 @@ function stopAerialTourFromTouch(): void {
 
       <!-- top-right quest tracker -->
       <div class="hud-topright">
+        <div v-if="isCoarse" class="touch-status">
+          <button
+            type="button"
+            class="touch-quest-pill"
+            @click="openPanel(currentQuest ? 'quests' : 'journal')"
+          >
+            <i class="touch-quest-dot" :class="{ done: !currentQuest }" aria-hidden="true"></i>
+            <span class="touch-quest-title">{{ currentQuest ? currentQuest.title : `手记 ${journalSummary.count}/${journalSummary.total}` }}</span>
+            <span class="touch-quest-count mono">{{ questDone }}/{{ questTotal }}</span>
+          </button>
+          <button
+            type="button"
+            class="touch-coin-pill"
+            aria-label="洪城币余额，点击打开车库与商店"
+            @click="openPanel('shop')"
+          >
+            <i class="touch-coin-dot" aria-hidden="true"></i>
+            <span class="mono">{{ store.balance }}</span>
+            <small>HCC</small>
+          </button>
+        </div>
         <div class="quest-card card" @click="openPanel(currentQuest ? 'quests' : 'journal')">
           <div class="q-top">
             <span class="label">今日任务 · {{ questDone }}/{{ questTotal }}</span>
@@ -998,43 +955,6 @@ function stopAerialTourFromTouch(): void {
           </span>
         </button>
       </div>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="hud-curtain-tab"
-          :aria-expanded="mobileTopOpen"
-          aria-controls="hud-curtain-body"
-          :aria-label="mobileTopOpen ? '收起顶部地图和任务' : '展开顶部地图和任务'"
-          data-testid="hud-curtain-tab"
-          @click="onTopCurtainClick"
-          @pointerdown="onTopCurtainDown"
-          @pointermove="onTopCurtainMove"
-          @pointerup="onTopCurtainUp"
-          @pointercancel="onTopCurtainCancel"
-          @lostpointercapture="onTopCurtainCancel"
-        >
-          <span class="curtain-valance">
-            <span class="curtain-label">{{ mobileTopOpen ? '收起卷帘' : '地图 · 任务' }}</span>
-            <span class="curtain-meta">
-              <span class="curtain-pill">
-                <i class="curtain-dot" :class="{ done: questTotal > 0 && questDone >= questTotal }" aria-hidden="true"></i>
-                <span class="mono">{{ questDone }}/{{ questTotal }}</span>
-              </span>
-              <span class="curtain-pill is-coin">
-                <i class="curtain-coin" aria-hidden="true"></i>
-                <span class="mono">{{ store.balance }}<small>HCC</small></span>
-              </span>
-              <svg class="curtain-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-            </span>
-          </span>
-          <span class="curtain-bottom-rod" aria-hidden="true">
-            <i class="curtain-cap left"></i>
-            <i class="curtain-handle-groove"></i>
-            <i class="curtain-cap right"></i>
-          </span>
-        </button>
-      </div>
 
       <!-- top-center announcements & event hint -->
       <div class="hud-topcenter">
@@ -1054,21 +974,22 @@ function stopAerialTourFromTouch(): void {
         <div v-if="ui.eventHint" class="event-hint">{{ ui.eventHint }}</div>
       </div>
 
-      <!-- banners -->
-      <div v-if="ui.dignity" class="hud-banner" :style="{ top: 'auto', bottom: nav && !ui.panel ? '224px' : '172px' }">
-        <span>庄重区 · {{ ui.dignity.name }} · 只做观礼与史料讲解</span>
+      <!-- banners + waypoint nav + interaction prompt (stacked cleanly on mobile) -->
+      <div class="hud-action-stack">
+      <div v-if="ui.dignity" class="hud-banner hud-banner-dignity">
+        <span class="hud-banner-text">{{ ui.dignity.name }} · 观礼与史料讲解</span>
         <button class="btn gold sm" @click="openPanel('dignity', { zoneId: ui.dignity.id })">查看史料</button>
       </div>
       <div v-if="ui.flagActive" class="hud-banner ink">
-        <span>八一广场升旗观礼进行中 · 请肃立</span>
+        <span class="hud-banner-text">八一广场升旗观礼进行中 · 请肃立</span>
         <button class="btn gold sm" @click="openPanel('dignity', { zoneId: 'zone_dignity_bayi_square' })">观礼须知</button>
       </div>
       <div v-if="ui.ferris" class="hud-banner jade">
-        <span>南昌之星 · 一江两岸</span>
+        <span class="hud-banner-text">南昌之星 · 一江两岸</span>
         <button class="btn gold sm" @click="engine?.skipFerris()">跳过</button>
       </div>
-      <div v-if="ui.fireworksActive && !ui.ferris" class="hud-banner jade" style="top: 132px">
-        <span>{{ ui.fireworksName }} · 一江两岸</span>
+      <div v-if="ui.fireworksActive && !ui.ferris" class="hud-banner jade hud-banner-fw">
+        <span class="hud-banner-text">{{ ui.fireworksName }} · 一江两岸</span>
         <button class="btn gold sm" @click="openPanel('calendar')">活动日历</button>
       </div>
 
@@ -1110,6 +1031,7 @@ function stopAerialTourFromTouch(): void {
           <span class="keycap">E</span>
           <span>{{ ui.prompt.action }} · {{ ui.prompt.title }}</span>
         </button>
+      </div>
       </div>
 
       <!-- mobile more drawer -->
@@ -1197,6 +1119,24 @@ function stopAerialTourFromTouch(): void {
               <small>城市活动</small>
             </button>
           </div>
+          <button
+            v-if="isCoarse"
+            type="button"
+            class="more-toggle-row"
+            role="switch"
+            :aria-checked="showMiniMap"
+            data-testid="toggle-minimap"
+            @click="toggleMiniMap"
+          >
+            <span class="more-toggle-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
+              <span class="more-toggle-text">
+                <b>左上角小地图</b>
+                <small>{{ showMiniMap ? '显示实时位置雷达' : '已隐藏，点击开启' }}</small>
+              </span>
+            </span>
+            <span class="more-switch" :class="{ on: showMiniMap }" aria-hidden="true"><i></i></span>
+          </button>
         </div>
       </div>
 
@@ -1408,7 +1348,7 @@ function stopAerialTourFromTouch(): void {
     <button type="button" @click="reloadPage">立即刷新</button>
   </div>
 
-  <TransitionGroup name="toast" tag="div" class="toasts" :class="{ 'panel-open': !!ui.panel }">
+  <TransitionGroup name="toast" tag="div" class="toasts" :class="{ 'panel-open': !!ui.panel, 'is-touch': isCoarse }">
     <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
   </TransitionGroup>
 </template>

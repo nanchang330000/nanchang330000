@@ -186,7 +186,12 @@ function guide(spot: JournalSpot): void {
 }
 .jr-hero-copy { position: relative; z-index: 1; flex: 1; min-width: 0; }
 .jr-kicker { font: 700 10.5px/1 var(--mono); letter-spacing: .16em; color: rgba(255, 236, 198, .78); }
-.jr-hero-copy h3 { margin: 7px 0 6px; font-family: var(--serif); font-size: 24px; font-weight: 900; letter-spacing: .03em; }
+.jr-hero-copy h3 {
+  display: block; margin: 7px 0 6px; font-family: var(--serif); font-size: 24px; font-weight: 900;
+  letter-spacing: .03em; color: #fffaf0; line-height: 1.25;
+  text-shadow: 0 2px 10px rgba(10, 28, 24, .32);
+}
+.jr-hero-copy h3::after { display: none; content: none; }
 .jr-hero-copy p { margin: 0; font-size: 12.5px; line-height: 1.65; color: rgba(255, 244, 224, .82); }
 .jr-hero-copy p b { color: #ffe2a8; }
 .jr-milestones { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 11px; }
