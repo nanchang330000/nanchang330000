@@ -67,7 +67,7 @@ export const ATMOSPHERE_PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     roadTint: 0x4b5563,
     waterColor: 0x4b93bf,
     waterSpecular: 0xd9eefc,
-    hillsColor: 0x8aa8b6,
+    hillsColor: 0xaec6da,
     shadowsEnabled: true,
   },
   dusk: {
@@ -94,9 +94,9 @@ export const ATMOSPHERE_PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     bloomStrength: 0.18,
     groundTint: 0xd2d0d4,
     roadTint: 0x4c5669,
-    waterColor: 0x35648f,
-    waterSpecular: 0xffd0a0,
-    hillsColor: 0x636b85,
+    waterColor: 0x2a5178,
+    waterSpecular: 0xffc690,
+    hillsColor: 0x9b8696,
     shadowsEnabled: true,
   },
   night: {
@@ -123,9 +123,9 @@ export const ATMOSPHERE_PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     bloomStrength: 0.28,
     groundTint: 0x8ea4c4,
     roadTint: 0x546888,
-    waterColor: 0x265490,
-    waterSpecular: 0x9bc4f2,
-    hillsColor: 0x192c4e,
+    waterColor: 0x0e2242,
+    waterSpecular: 0x7ca6dc,
+    hillsColor: 0x152748,
     shadowsEnabled: false,
   },
 };
@@ -162,20 +162,26 @@ export function applySkyColors(skyMesh: THREE.Mesh, preset: AtmospherePreset): v
   col.needsUpdate = true;
 }
 
-/** Deterministic low-poly horizon ridge ring mimicking Xishan / Meiling hills around Nanchang. */
-export function buildHorizonHills(cx: number, cz: number, innerR = 3950, outerR = 4450): THREE.Mesh {
-  const segs = 96;
+/** Deterministic smooth horizon ridge ring mimicking Xishan / Meiling hills around Nanchang. */
+export function buildHorizonHills(cx: number, cz: number, innerR = 3950, outerR = 4200): THREE.Mesh {
+  const segs = 160;
   const positions: number[] = [];
   const indices: number[] = [];
   for (let i = 0; i <= segs; i++) {
     const a = (i / segs) * Math.PI * 2;
     const ca = Math.cos(a);
     const sa = Math.sin(a);
-    // taller ridge toward west/northwest (Meiling direction), lower plains elsewhere
-    const westBias = Math.max(0.28, 0.5 + 0.5 * Math.cos(a - Math.PI * 1.15));
-    const ridge = (75 + 95 * Math.abs(Math.sin(a * 5 + 0.6)) + 55 * Math.abs(Math.sin(a * 11 + 1.8))) * westBias;
-    const r = i % 2 === 0 ? innerR : outerR;
-    positions.push(cx + ca * r, -20, cz + sa * r);
+    // Smoothly taller range toward west/northwest (Meiling direction), gentle low hills elsewhere.
+    const westBias = 0.24 + 0.76 * Math.pow(0.5 + 0.5 * Math.cos(a - Math.PI * 1.15), 1.6);
+    const wave =
+      0.55 +
+      0.24 * Math.sin(a * 5 + 0.6) +
+      0.14 * Math.sin(a * 11 + 1.8) +
+      0.08 * Math.sin(a * 19 + 0.3) +
+      0.05 * Math.sin(a * 31 + 2.4);
+    const ridge = Math.max(22, (48 + 150 * wave) * westBias);
+    const r = innerR + (outerR - innerR) * (0.5 + 0.5 * Math.sin(a * 3 + 0.7));
+    positions.push(cx + ca * r, -140, cz + sa * r);
     positions.push(cx + ca * r, ridge, cz + sa * r);
   }
   for (let i = 0; i < segs; i++) {
@@ -192,11 +198,15 @@ export function buildHorizonHills(cx: number, cz: number, innerR = 3950, outerR 
   const mat = new THREE.MeshBasicMaterial({
     color: ATMOSPHERE_PRESETS.day.hillsColor,
     side: THREE.DoubleSide,
-    fog: true,
-    depthWrite: true,
+    fog: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.72,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'horizon_hills';
+  mesh.renderOrder = -6;
+  mesh.frustumCulled = false;
   return mesh;
 }
 

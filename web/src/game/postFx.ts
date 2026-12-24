@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 
 export interface PostFxPipeline {
   render(): void;
@@ -11,27 +12,56 @@ export interface PostFxPipeline {
   dispose(): void;
 }
 
-/** Lazily-loaded bloom pipeline used only for dusk/night at medium/high quality. */
+/**
+ * Lazily-loaded bloom pipeline used only for dusk/night at medium/high quality.
+ * EffectComposer bypasses the default canvas MSAA buffer, so create a
+ * multisampled HalfFloat render target on WebGL2 (falling back to SMAA when
+ * hardware MSAA render targets are unavailable) to keep edges smooth.
+ */
 export function createPostFx(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
 ): PostFxPipeline {
-  const w = renderer.domElement.clientWidth || window.innerWidth;
-  const h = renderer.domElement.clientHeight || window.innerHeight;
-  const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(renderer.getPixelRatio());
+  const w = Math.max(1, renderer.domElement.clientWidth || window.innerWidth);
+  const h = Math.max(1, renderer.domElement.clientHeight || window.innerHeight);
+  const pr = renderer.getPixelRatio();
+  const maxSamples = renderer.capabilities.isWebGL2
+    ? (renderer.capabilities.maxSamples || 0)
+    : 0;
+  const samples = maxSamples >= 2 ? Math.min(4, maxSamples) : 0;
+  const rt = new THREE.WebGLRenderTarget(
+    Math.max(1, Math.floor(w * pr)),
+    Math.max(1, Math.floor(h * pr)),
+    {
+      type: THREE.HalfFloatType,
+      samples,
+    },
+  );
+  const composer = new EffectComposer(renderer, rt);
+  composer.setPixelRatio(pr);
   composer.setSize(w, h);
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.24, 1.02);
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
+  let smaa: SMAAPass | null = null;
+  if (samples === 0) {
+    const rw = Math.max(1, Math.floor(w * pr));
+    const rh = Math.max(1, Math.floor(h * pr));
+    smaa = new SMAAPass(rw, rh);
+    composer.addPass(smaa);
+  }
   return {
     render: () => composer.render(),
     resize: (width, height, pixelRatio) => {
       composer.setPixelRatio(pixelRatio);
       composer.setSize(width, height);
       bloom.setSize(width, height);
+      smaa?.setSize(
+        Math.max(1, Math.floor(width * pixelRatio)),
+        Math.max(1, Math.floor(height * pixelRatio)),
+      );
     },
     setBloom: (strength) => {
       bloom.strength = strength;
@@ -39,6 +69,7 @@ export function createPostFx(
     },
     dispose: () => {
       bloom.dispose();
+      smaa?.dispose();
       composer.dispose();
     },
   };

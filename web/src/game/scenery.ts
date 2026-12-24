@@ -419,7 +419,7 @@ export function createWaterLook(): WaterLook {
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
         float band = 0.92 + 0.08 * sin(p.x * 0.015 + p.y * 0.008 + uTime * 0.15);
         vec3 baseCol = uWaterColor * (band + h * 0.045);
-        vec3 col = mix(baseCol, uSkyColor, mix(0.10, 0.64, fresnel));
+        vec3 col = mix(baseCol, uSkyColor, mix(0.08, 0.52, fresnel));
 
         vec3 H = normalize(uSunDir + V);
         float glint = pow(max(dot(N, H), 0.0), 64.0) * 0.58;

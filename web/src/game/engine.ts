@@ -120,6 +120,7 @@ const CAMERA_AVOID_OFFSETS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, Math.PI / 2, -
 export class Engine {
   private store = useSessionStore();
   private renderer: THREE.WebGLRenderer;
+  private maxAnisotropy = 1;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
   private raf = 0;
@@ -316,6 +317,7 @@ export class Engine {
     this.content = content;
     for (const t of manifest.tiles) this.tileMetaMap.set(t.id, t);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 1);
     // Avoid synchronous getProgramInfoLog stalls in production; keep diagnostics in dev.
     if (import.meta.env.PROD) this.renderer.debug.checkShaderErrors = false;
     this.renderer.setPixelRatio(qualityProfile('medium', window.devicePixelRatio || 1).pixelRatio);
@@ -663,6 +665,18 @@ export class Engine {
       });
     }
     this.syncShadowMode();
+    if (this.sunLight && this.qualityTier !== 'low') {
+      const sExt = this.qualityTier === 'high' ? 48 : 64;
+      const sc = this.sunLight.shadow.camera;
+      if (sc.right !== sExt) {
+        sc.left = -sExt;
+        sc.right = sExt;
+        sc.top = sExt;
+        sc.bottom = -sExt;
+        sc.updateProjectionMatrix();
+        this.sunLight.shadow.needsUpdate = true;
+      }
+    }
     if (this.shouldUseBloom()) {
       this.activatePostFxForBloom(ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength);
     } else {
@@ -811,7 +825,6 @@ export class Engine {
     if (this.sunLight) {
       this.sunLight.color.setHex(p.sunColor);
       this.sunLight.intensity = p.sunIntensity;
-      this.sunLight.castShadow = this.qualityTier !== 'low' && p.shadowsEnabled;
     }
     if (this.fillLight) {
       this.fillLight.color.setHex(p.fillColor);
@@ -942,7 +955,7 @@ export class Engine {
     this.scene.add(this.sky);
     this.skyDecor = buildSkyDecor();
     this.scene.add(this.skyDecor.group);
-    this.hills = buildHorizonHills(sx / 2, sz / 2);
+    this.hills = buildHorizonHills(0, 0);
     this.scene.add(this.hills);
     this.tpFx = createTeleportFx();
     this.scene.add(this.tpFx.group);
@@ -959,6 +972,9 @@ export class Engine {
       roughness: 0.96,
       metalness: 0.0,
       envMapIntensity: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
     });
     this.groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uDetailMap = { value: detailTex };
@@ -980,7 +996,7 @@ export class Engine {
       this.groundMat,
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set(sx / 2, -0.03, sz / 2);
+    ground.position.set(sx / 2, -0.14, sz / 2);
     ground.receiveShadow = true;
     this.scene.add(ground);
 
@@ -1022,7 +1038,11 @@ export class Engine {
     this.treeAtlas = typeof document !== 'undefined' ? createTreeAtlasTexture() : null;
     this.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.treeAtlas ?? undefined });
     this.treeLeafMat = new THREE.MeshLambertMaterial({
-      vertexColors: true, map: this.treeAtlas ?? undefined, alphaTest: 0.28, side: THREE.DoubleSide,
+      vertexColors: true,
+      map: this.treeAtlas ?? undefined,
+      alphaTest: 0.28,
+      alphaToCoverage: this.renderer.capabilities.isWebGL2,
+      side: THREE.DoubleSide,
     });
     this.treeLeafDepthMat = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking, map: this.treeAtlas ?? undefined, alphaTest: 0.28,
@@ -2068,6 +2088,12 @@ export class Engine {
             for (const m of list) {
               if (m instanceof THREE.MeshStandardMaterial) {
                 m.envMapIntensity = 0.45;
+                for (const tex of [m.map, m.emissiveMap, m.normalMap, m.roughnessMap, m.metalnessMap]) {
+                  if (tex && tex.anisotropy !== this.maxAnisotropy) {
+                    tex.anisotropy = this.maxAnisotropy;
+                    tex.needsUpdate = true;
+                  }
+                }
                 foundPbr.add(m);
                 if (m.emissiveMap) {
                   m.emissiveIntensity = p.buildingEmissive;
@@ -2857,6 +2883,7 @@ export class Engine {
     this.camera.position.copy(pos);
     this.camera.lookAt(look);
     if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.hills) this.hills.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.skyDecor?.update(this.elapsed, this.camera.position);
     if (this.cockpitMesh) this.cockpitMesh.visible = false;
     if (!this.player.visible) this.player.visible = true;
@@ -3215,6 +3242,7 @@ export class Engine {
     this.adaptQuality(dt);
     this.waterLook?.update(this.elapsed);
     if (this.sky) this.sky.position.copy(this.camera.position);
+    if (this.hills) this.hills.position.set(this.camera.position.x, 0, this.camera.position.z);
     this.skyDecor?.update(this.elapsed, this.camera.position);
     this.riverReflections?.update(this.elapsed);
     if (this.beacon && this.beacon.visible) {
