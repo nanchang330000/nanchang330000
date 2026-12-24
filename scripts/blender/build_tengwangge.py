@@ -141,6 +141,8 @@ def cyl(
     mat: bpy.types.Material, rt: float, rb: float, h: float, seg: int,
     x: float, y_bottom: float, z: float, smooth: bool = True,
 ) -> None:
+    if max(rt, rb) <= 0.32 and seg > 6:
+        seg = 6
     bm = bm_for(mat)
     res = bmesh.ops.create_cone(
         bm, cap_ends=True, cap_tris=False, segments=seg,
@@ -158,6 +160,8 @@ def sphere(
     mat: bpy.types.Material, r: float, x: float, y: float, z: float,
     subdiv: int = 1, sx: float = 1.0, sy: float = 1.0, sz: float = 1.0,
 ) -> None:
+    if r <= 0.35 and subdiv > 0:
+        subdiv = 0
     bm = bm_for(mat)
     m = (
         Matrix.Translation(to_bl(x, y, z))
@@ -253,7 +257,7 @@ def hip_roof(
     g_inset = gable * hd if gable > 0.0 else 0.0
     t_side = min(1.0, gable) if gable > 0.0 else 1.0
     rl_gable = max(0.05, hw - g_inset)
-    N, M = 7, 8
+    N, M = 5, 6
     faces_spec = ("front", "back", "left", "right")
     # smooth glazed roof sheets
     verts: list[tuple[float, float, float]] = []
@@ -316,7 +320,7 @@ def hip_roof(
                 continue
             rverts: list[tuple[float, float, float]] = []
             rfaces: list[tuple[int, ...]] = []
-            steps = 5
+            steps = 3
             for i in range(steps + 1):
                 t = t_lo + (t_hi - t_lo) * i / steps
                 for ds in (-w_half, w_half):
@@ -525,17 +529,15 @@ def balustrade_rect(w: float, d: float, y: float, h: float = 0.98, x0: float = 0
             box(cap_mat, 0.38, 0.14, 0.38, px, y + h, pz)
             if not wood:
                 sphere(MAT_GOLD, 0.1, px, y + h + 0.24, pz, 1)
-        slats = max(3, int(round(length / 0.72)))
+        slats = max(3, int(round(length / 1.05)))
         for i in range(1, slats):
             t = i / slats
             px = x_a + (x_b - x_a) * t
             pz = z_a + (z_b - z_a) * t
             if horizontal:
-                box(rail_mat, 0.13, h - 0.22, 0.16, px, y + 0.28, pz)
-                box(rail_mat, 0.1, 0.1, 0.2, px, y + 0.72, pz)
+                box(rail_mat, 0.14, h - 0.22, 0.16, px, y + 0.28, pz)
             else:
-                box(rail_mat, 0.16, h - 0.22, 0.13, px, y + 0.28, pz)
-                box(rail_mat, 0.2, 0.1, 0.1, px, y + 0.72, pz)
+                box(rail_mat, 0.16, h - 0.22, 0.14, px, y + 0.28, pz)
 
 
 def stairs_with_cheeks(width: float, steps: int, base_y: float, top_y: float, z_edge: float, run: float, cheek_w: float = 0.55) -> None:
@@ -578,17 +580,15 @@ def bracket_row(x0: float, z0: float, length: float, y: float, count: int, along
             bx, bz = x0 - length / 2.0 + length * t, z0
         else:
             bx, bz = x0, z0 - length / 2.0 + length * t
-        # two stepped dougong tiers with painted arms and gold caps
+        # two stepped dougong tiers with painted arms
         if along_x:
-            box(MAT_BALCONY, 0.5, 0.24, 0.48, bx, y, bz)
-            box(MAT_FRIEZE, 1.0, 0.2, 0.36, bx, y + 0.24, bz + outward * 0.22)
-            box(MAT_GOLD, 0.32, 0.22, 0.34, bx, y + 0.44, bz + outward * 0.4)
-            box(MAT_FRIEZE, 0.28, 0.2, 0.82, bx, y + 0.66, bz + outward * 0.08)
+            box(MAT_BALCONY, 0.5, 0.26, 0.48, bx, y, bz)
+            box(MAT_FRIEZE, 1.0, 0.26, 0.38, bx, y + 0.26, bz + outward * 0.22)
+            box(MAT_GOLD, 0.34, 0.22, 0.34, bx, y + 0.52, bz + outward * 0.38)
         else:
-            box(MAT_BALCONY, 0.48, 0.24, 0.5, bx, y, bz)
-            box(MAT_FRIEZE, 0.36, 0.2, 1.0, bx + outward * 0.22, y + 0.24, bz)
-            box(MAT_GOLD, 0.34, 0.22, 0.32, bx + outward * 0.4, y + 0.44, bz)
-            box(MAT_FRIEZE, 0.82, 0.2, 0.28, bx + outward * 0.08, y + 0.66, bz)
+            box(MAT_BALCONY, 0.48, 0.26, 0.5, bx, y, bz)
+            box(MAT_FRIEZE, 0.38, 0.26, 1.0, bx + outward * 0.22, y + 0.26, bz)
+            box(MAT_GOLD, 0.34, 0.22, 0.34, bx + outward * 0.38, y + 0.52, bz)
 
 
 def tier(
@@ -687,11 +687,8 @@ def tier(
 
 def lantern(x: float, y: float, z: float, r: float = 0.42, lod: int = 1) -> None:
     sphere(MAT_LANTERN, r, x, y, z, lod, 1.0, 1.1, 1.0)
-    for k in range(3):
-        a = k * math.pi / 3.0
-        beam(MAT_GOLD, (x - math.cos(a) * r * 0.92, y - math.sin(a) * r * 0.55, z), (x + math.cos(a) * r * 0.92, y + math.sin(a) * r * 0.55, z), 0.035, 4)
-    cyl(MAT_GOLD, r * 0.5, r * 0.55, 0.16, 8, x, y + r * 0.92, z)
-    cyl(MAT_GOLD, r * 0.46, r * 0.5, 0.14, 8, x, y - r * 1.15, z)
+    cyl(MAT_GOLD, r * 0.5, r * 0.55, 0.16, 6, x, y + r * 0.92, z)
+    cyl(MAT_GOLD, r * 0.46, r * 0.5, 0.14, 6, x, y - r * 1.15, z)
     cyl(MAT_INK, 0.035, 0.035, 0.7, 4, x, y + r * 1.45, z)
     cyl(MAT_LANTERN, 0.07, 0.03, 0.5, 4, x, y - r * 1.65, z)
 
@@ -1482,24 +1479,37 @@ def garden_tree(x: float, z: float, scale: float = 1.0) -> None:
     cyl(MAT_STONE_TRIM, 1.35, 1.5, 0.26, 8, x, 0.0, z)
     cyl(MAT_PAVE_DARK, 1.05, 1.05, 0.08, 8, x, 0.24, z)
     cyl(MAT_WOOD_RED, 0.13 * scale, 0.2 * scale, 2.5 * scale, 6, x, 0.28, z)
-    sphere(MAT_TREE, 1.5 * scale, x, 3.6 * scale, z, 1, 1.0, 0.85, 1.0)
-    sphere(MAT_TREE_LIGHT, 1.0 * scale, x - 0.62 * scale, 4.3 * scale, z + 0.34 * scale, 0, 1.0, 0.8, 1.0)
+    sphere(MAT_TREE, 1.35 * scale, x, 3.6 * scale, z, 1, 1.08, 0.86, 1.04)
+    sphere(MAT_TREE_LIGHT, 0.96 * scale, x - 0.72 * scale, 4.1 * scale, z + 0.36 * scale, 1, 1.05, 0.84, 1.0)
+    sphere(MAT_TREE, 0.88 * scale, x + 0.68 * scale, 3.95 * scale, z - 0.34 * scale, 1, 1.0, 0.82, 1.04)
+    sphere(MAT_TREE_LIGHT, 0.78 * scale, x + 0.12 * scale, 4.7 * scale, z + 0.08 * scale, 1, 1.0, 0.82, 1.0)
 
 
 def weeping_willow(x: float, z: float, scale: float = 1.0) -> None:
-    """Water-side willow: stone ring, leaning trunk, canopy and drooping strands."""
+    """Water-side willow: stone ring, leaning trunk, multi-lobed crown and tapered drooping fronds."""
     cyl(MAT_STONE_TRIM, 1.25, 1.4, 0.22, 8, x, 0.0, z)
     cyl(MAT_PAVE_DARK, 0.98, 0.98, 0.07, 8, x, 0.2, z)
-    cyl(MAT_WOOD_RED, 0.2 * scale, 0.3 * scale, 3.4 * scale, 6, x, 0.24, z)
-    sphere(MAT_TREE, 2.0 * scale, x, 5.1 * scale, z, 1, 1.0, 0.72, 1.0)
-    sphere(MAT_TREE_LIGHT, 1.35 * scale, x - 0.8 * scale, 5.5 * scale, z + 0.4 * scale, 1, 1.0, 0.7, 1.0)
-    sphere(MAT_TREE_LIGHT, 1.2 * scale, x + 0.85 * scale, 5.4 * scale, z - 0.35 * scale, 1, 1.0, 0.7, 1.0)
-    for i in range(9):
-        a = i * math.pi * 2.0 / 9.0 + 0.25
-        hh = (3.0 - 0.32 * (i % 3)) * scale
-        p0 = (x + math.cos(a) * 1.35 * scale, 4.3 * scale, z + math.sin(a) * 1.35 * scale)
-        p1 = (x + math.cos(a) * 1.95 * scale, 4.3 * scale - hh, z + math.sin(a) * 1.95 * scale)
-        beam(MAT_TREE_LIGHT if i % 2 == 0 else MAT_TREE, p0, p1, 0.075, 4)
+    cyl(MAT_WOOD_RED, 0.19 * scale, 0.29 * scale, 3.5 * scale, 7, x, 0.24, z)
+    for i in range(4):
+        a = i * math.pi * 0.5 + 0.35
+        beam(MAT_WOOD_RED, (x, 2.6 * scale, z), (x + math.cos(a) * 1.15 * scale, 4.35 * scale, z + math.sin(a) * 1.15 * scale), 0.09 * scale, 5)
+    crown = [
+        (1.65, 0.0, 5.05, 0.0, MAT_TREE),
+        (1.28, -1.05, 4.9, 0.52, MAT_TREE_LIGHT),
+        (1.22, 1.02, 4.95, -0.45, MAT_TREE_LIGHT),
+        (1.08, 0.15, 5.75, 0.18, MAT_TREE_LIGHT),
+        (1.0, -0.35, 4.65, -0.92, MAT_TREE),
+        (0.95, 0.48, 4.62, 0.95, MAT_TREE),
+    ]
+    for r, bx, by, bz, m in crown:
+        sphere(m, r * scale, x + bx * scale, by * scale, z + bz * scale, 1, 1.08, 0.78, 1.06)
+    for i in range(12):
+        a = i * math.pi * 2.0 / 12.0 + 0.18
+        rr = (1.42 + 0.28 * (i % 2)) * scale
+        hh = (2.6 + 0.45 * (i % 3)) * scale
+        cx_ = x + math.cos(a) * rr
+        cz_ = z + math.sin(a) * rr
+        cyl(MAT_TREE_LIGHT if i % 2 == 0 else MAT_TREE, 0.14 * scale, 0.035 * scale, hh, 4, cx_, 4.35 * scale - hh, cz_)
 
 
 def jiuqu_bridge(pts: list[tuple[float, float]]) -> None:

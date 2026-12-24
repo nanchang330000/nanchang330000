@@ -131,6 +131,8 @@ def cyl(mat, rt: float, rb: float, h: float, seg: int, x: float, y_bottom: float
 
 
 def sphere(mat, r: float, x: float, y: float, z: float, subdiv: int = 1, sx: float = 1.0, sy: float = 1.0, sz: float = 1.0) -> None:
+    if r <= 0.25 and subdiv > 0:
+        subdiv = 0
     bm = bm_for(mat)
     m = Matrix.Translation(to_bl(x, y, z)) @ Matrix.Diagonal((sx, sz, sy, 1.0))
     res = bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=r, matrix=m)
@@ -200,8 +202,15 @@ def tree(x: float, z: float, scale: float, base_y: float = 0.3) -> None:
 
 
 def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, lift: float = 1.2, curve: float = 1.18, tile=MAT_TILE, fascia=MAT_TILE_DARK, ridge_mat=MAT_GOLD, ridge: bool = False, ribs: bool = True) -> None:
-    if D > W:
+    swapped = D > W
+    if swapped:
         W, D = D, W
+
+    def rp(px: float, py: float, pz: float) -> tuple[float, float, float]:
+        if swapped:
+            return (x0 + pz, y0 + py, z0 + px)
+        return (x0 + px, y0 + py, z0 + pz)
+
     faces_spec = ("front", "back", "left", "right")
     N, M = 8, 9
     verts, faces = [], []
@@ -223,7 +232,7 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
                     px, pz = -xh, s * hd * (1.0 - t)
                 else:
                     px, pz = xh, s * hd * (1.0 - t)
-                verts.append((x0 + px, y0 + y, z0 + pz))
+                verts.append(rp(px, y, pz))
         for i in range(N):
             for j in range(M):
                 a = base + i * (M + 1) + j
@@ -248,8 +257,8 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
             else:
                 px, pz = hw, s * hd
             y_e = lift * (abs(s) ** 3)
-            fv.append((x0 + px * 1.012, y0 + y_e + 0.05, z0 + pz * 1.012))
-            fv.append((x0 + px * 1.012, y0 + y_e - 0.3, z0 + pz * 1.012))
+            fv.append(rp(px * 1.012, y_e + 0.05, pz * 1.012))
+            fv.append(rp(px * 1.012, y_e - 0.3, pz * 1.012))
         for j in range(M):
             a = base + j * 2
             b = a + 1
@@ -282,7 +291,7 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
                             px, pz = -xh, s * hd * (1.0 - t)
                         else:
                             px, pz = xh, s * hd * (1.0 - t)
-                        rv.append((x0 + px, y0 + y + 0.055, z0 + pz))
+                        rv.append(rp(px, y + 0.055, pz))
                 for i in range(5):
                     a = i * 2
                     b = a + 1
@@ -293,9 +302,10 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
                 add_mesh(tile, rv, rf)
     rl = max(0.1, W / 2.0 - D / 2.0)
     if ridge:
-        beam(ridge_mat, (x0 - rl, y0 + H + 0.14, z0), (x0 + rl, y0 + H + 0.14, z0), 0.26, 6)
+        beam(ridge_mat, rp(-rl, H + 0.14, 0.0), rp(rl, H + 0.14, 0.0), 0.26, 6)
         for sx in (-1, 1):
-            sphere(MAT_GOLD, 0.28, x0 + sx * rl, y0 + H + 0.48, z0, 1)
+            p_fin = rp(sx * rl, H + 0.34, 0.0)
+            sphere(MAT_GOLD, 0.24, p_fin[0], p_fin[1], p_fin[2], 1)
     for sx in (-1, 1):
         for zf in (-1, 1):
             pts = []
@@ -306,11 +316,11 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
                 xh = hw + (rl - hw) * t
                 y = H * (t ** curve) + lift * ((1.0 - t) ** 2)
                 pz = zf * hd * (1.0 - t)
-                pts.append((x0 + sx * xh, y0 + y + 0.12, z0 + pz))
-            pts.append((x0 + sx * (W / 2 + 0.95), y0 + lift + 0.85, z0 + zf * (D / 2 + 0.75)))
+                pts.append(rp(sx * xh, y + 0.12, pz))
+            pts.append(rp(sx * (W / 2 + 0.95), lift + 0.85, zf * (D / 2 + 0.75)))
             for i in range(len(pts) - 1):
                 beam(MAT_TILE, pts[i], pts[i + 1], 0.12, 5)
-            sphere(MAT_GOLD, 0.18, pts[-1][0], pts[-1][1] + 0.06, pts[-1][2], 1)
+            sphere(MAT_GOLD, 0.18, pts[-1][0], pts[-1][1] + 0.06, pts[-1][2], 0)
 
 
 def gable_roof(cx: float, cz: float, fw: float, fd: float, h: float, tile=MAT_TILE) -> None:
@@ -702,9 +712,6 @@ def build() -> None:
         for k in (-1.2, 0.0, 1.2):
             box(MAT_GOLD, 0.5, 0.52, 0.34, hx + k, 5.5, -18.3)
         hip_roof(10.6, 13.6, 2.5, hx, 5.9, -24.5, lift=1.2, curve=1.18, tile=MAT_TILE, fascia=MAT_TILE_DARK, ridge_mat=MAT_GOLD, ridge=True, ribs=True)
-        # ridge ornaments
-        for zz in (-24.5 - 6.7, -24.5 + 6.7):
-            sphere(MAT_GOLD, 0.25, hx, 8.67, zz, 1)
     # stone lions, couplet boards, censer, urns, stone lanterns
     for sx in (-1, 1):
         lion(sx * 6.4, -12.6, 0.3)

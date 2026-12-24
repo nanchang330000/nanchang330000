@@ -132,6 +132,8 @@ def cyl(mat, rt: float, rb: float, h: float, seg: int, x: float, y_bottom: float
 
 
 def sphere(mat, r: float, x: float, y: float, z: float, subdiv: int = 1, sx: float = 1.0, sy: float = 1.0, sz: float = 1.0) -> None:
+    if r <= 0.20 and subdiv > 0:
+        subdiv = 0
     bm = bm_for(mat)
     m = Matrix.Translation(to_bl(x, y, z)) @ Matrix.Diagonal((sx, sz, sy, 1.0))
     res = bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=r, matrix=m)
@@ -359,15 +361,25 @@ def build() -> None:
         box(MAT_DARK, 0.3, 0.18, 11.0, bx, roof_y + 0.95, MZ - 2.0)
     box(MAT_EQUIP, 10.0, 2.2, 6.0, -18.0, BASE_Y + MH + 0.6, MZ - 8.0)
     box(MAT_EQUIP, 8.0, 1.8, 5.0, 17.0, BASE_Y + MH + 0.6, MZ - 8.0)
-    # rooftop PV arrays on tilted racks
+    # rooftop PV arrays on south-facing tilted racks
+    pv_angle = 0.26
+    pv_ca, pv_sa = math.cos(pv_angle), math.sin(pv_angle)
+    pv_y = BASE_Y + MH + 1.56
     for px in (-22.0, -8.0, 8.0, 22.0):
         pz = MZ + 8.4
-        tilted_panel(MAT_SOLAR, 10.5, 5.2, 0.16, px, BASE_Y + MH + 1.45, pz, -0.26)
+        tilted_panel(MAT_SOLAR, 10.5, 5.2, 0.16, px, pv_y, pz, pv_angle)
         for ox in (-4.0, 0.0, 4.0):
-            box(MAT_SUPPORT, 0.2, 0.74, 4.2, px + ox, BASE_Y + MH + 1.05, pz)
+            # rear tall leg and front short leg tucked beneath the tilted panel
+            box(MAT_SUPPORT, 0.18, 1.18, 0.18, px + ox, BASE_Y + MH + 0.8, pz - 1.6)
+            box(MAT_SUPPORT, 0.18, 0.36, 0.18, px + ox, BASE_Y + MH + 0.8, pz + 1.6)
+            beam(MAT_SUPPORT, (px + ox, BASE_Y + MH + 1.94, pz - 1.6), (px + ox, BASE_Y + MH + 1.12, pz + 1.6), 0.06, 4)
         for k in range(-2, 3):
-            # silver grid lines riding the panel surface
-            beam(MAT_SUPPORT, (px + k * 2.1, BASE_Y + MH + 1.54, pz - 2.55), (px + k * 2.1, BASE_Y + MH + 1.08, pz + 2.55), 0.045, 4)
+            # silver grid lines riding the top surface of the south-facing panel
+            y0 = pv_y + 0.09 * pv_ca - (-2.55) * pv_sa
+            z0 = pz + 0.09 * pv_sa + (-2.55) * pv_ca
+            y1 = pv_y + 0.09 * pv_ca - 2.55 * pv_sa
+            z1 = pz + 0.09 * pv_sa + 2.55 * pv_ca
+            beam(MAT_SUPPORT, (px + k * 2.1, y0, z0), (px + k * 2.1, y1, z1), 0.045, 4)
 
     # ---------- side glazed stair cores ----------
     for sx in (-1, 1):

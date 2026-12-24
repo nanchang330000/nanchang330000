@@ -130,6 +130,8 @@ def cyl(mat, rt: float, rb: float, h: float, seg: int, x: float, y_bottom: float
 
 
 def sphere(mat, r: float, x: float, y: float, z: float, subdiv: int = 1, sx: float = 1.0, sy: float = 1.0, sz: float = 1.0) -> None:
+    if r <= 0.20 and subdiv > 0:
+        subdiv = 0
     bm = bm_for(mat)
     m = Matrix.Translation(to_bl(x, y, z)) @ Matrix.Diagonal((sx, sz, sy, 1.0))
     res = bmesh.ops.create_icosphere(bm, subdivisions=subdiv, radius=r, matrix=m)
