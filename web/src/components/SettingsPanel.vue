@@ -96,7 +96,7 @@ const touchKeys = [
         </div>
         <label class="check"><input v-model="local.music" type="checkbox" @change="apply" /><span>音乐</span></label>
         <label class="check"><input v-model="local.ambient" type="checkbox" @change="apply" /><span>环境声</span></label>
-        <label class="check"><input v-model="local.voice" type="checkbox" @change="apply" /><span>方言语音</span></label>
+        <label class="check"><input v-model="local.voice" type="checkbox" @change="apply" /><span>语音播报</span></label>
       </div>
       <p class="hint" style="margin-top: 8px">音乐为程序化江南五声音阶古筝感旋律，环境声为江风、鸟鸣与远处车流；首次点击或{{ store.touchUi ? '触摸' : '按键' }}后开始播放。</p>
       <h3>语音试听（{{ store.content?.voices.length ?? 0 }} 条）</h3>

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generate voice clips for content.json `voices` using the macOS speech engine.
 
-These are Mandarin TTS placeholders so the Web Audio playback path works end to
-end. Replace files in web/public/voices/ with native Nanchang dialect
-recordings (same ids) before public launch; no code changes are needed.
+These are the shipped Mandarin TTS voice clips so the Web Audio playback path
+works end to end. Nanchang dialect recordings are not planned; regenerate the
+same ids in web/public/voices/ if the Mandarin copy changes.
 
 Requires macOS (`say` and `afconvert`). Run: python3 pipeline/make_voice_audio.py
 """
@@ -44,7 +44,7 @@ def main() -> int:
             v["audio_source"] = "tts-placeholder"
             v["audio_voice"] = voice
             total_bytes += m4a.stat().st_size
-    content["voice_audio_note"] = "当前音频为普通话 TTS 占位（macOS say 生成），上线前由本地母语者录制并替换同名文件。"
+    content["voice_audio_note"] = "当前音频为普通话合成语音（macOS say 生成）。"
     CONTENT.write_text(json.dumps(content, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"generated {len(content['voices'])} clips, {total_bytes/1024:.0f} KB -> {OUT_DIR}")
     return 0

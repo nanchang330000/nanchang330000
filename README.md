@@ -30,7 +30,7 @@ make world             # 容器内重建世界包 world-build/
 make images            # 构建 api / gateway 镜像
 make deploy ENV=beta TAG=<sha>   # 服务器部署：拉镜像、迁移、启动、冒烟、失败回滚
 make backup            # 服务器 PostgreSQL 备份（保留 14 天）
-make ui-smoke          # 宿主机 Playwright 浏览器冒烟（40 项检查；需要本机 python playwright）
+make ui-smoke          # 宿主机 Playwright 浏览器冒烟（51 项检查；需要本机 python playwright）
 make load-api          # 压测：200 RPS 混合读写（load-auth / load-saves / load-room / load-reconnect / load-soak / load-static 同理）
 ```
 
@@ -43,20 +43,20 @@ make load-api          # 压测：200 RPS 混合读写（load-auth / load-saves 
 
 ```
 web/          Vue 3 + TypeScript + Vite + Pinia + three.js 客户端（3D 城市场景、HUD、小游戏、分享图、Web Audio 语音；支持 VITE_PUBLIC_BASE 子路径构建）
-web/public/voices/  24 条语音（当前为普通话 TTS 占位，见 docs/IMPLEMENTATION.md）
+web/public/voices/  24 条普通话 TTS 语音（见 docs/IMPLEMENTATION.md）
 admin/        Vue 3 + Element Plus 城主后台
 launch/       中转页静态子项目（GitHub Pages → https://nanchang330000.com）
 server/       Go 1.24 全栈单体（Gin、coder/websocket、pgx、PostgreSQL 15+、Redis 7）
               cmd/server（serve / migrate up / healthcheck）、cmd/loadtest（压测工具）、internal/{config,content,server}、migrations
 api/          OpenAPI 3.1 契约；scripts/verify_openapi.py 校验与 router.go 一致
 pipeline/     Python 城市数据管线：fetch_osm.py 抓取并紧凑化 OSM（pipeline/data/，ODbL）→ apply_places.py 对齐内容坐标 →
-              world_model.py 做建筑分类/高度/轮廓建模，glb_writer.py 生成真实轮廓挤出、立面图集、屋型与屋顶细节的 GLB 瓦片并做 Draco 压缩；build_world.py 生成 world-build/（manifest + 11×9 瓦片 + 带版本的内容包）；make_voice_audio.py 生成占位语音；scripts/verify-world.py 为建模质量门禁
-content/      content.json（地标、街区、美食、29 套高校校服、方言字幕与音频、任务、活动、游船航线、庄重区、经济数值；坐标基于 OSM 锚点）
+              world_model.py 做建筑分类/高度/轮廓建模，glb_writer.py 生成真实轮廓挤出、立面图集、屋型与屋顶细节的 GLB 瓦片并做 Draco 压缩；build_world.py 生成 world-build/（manifest + 11×9 瓦片 + 带版本的内容包）；make_voice_audio.py 生成普通话 TTS 语音；scripts/verify-world.py 为建模质量门禁
+content/      content.json（地标、街区、美食、29 套高校校服、普通话语音与字幕、任务、活动、游船航线、庄重区、经济数值；坐标基于 OSM 锚点）
 deploy/       docker compose（本地 / 开发 / 测试 / 生产 / oldbird 宿主机 Nginx 方案）、Dockerfile、Caddyfile、Nginx 子路径配置、部署与备份脚本
 scripts/      verify-content、verify_openapi、budget-check、api_flow、verify.sh、test-integration.sh、ui_smoke.py、publish-launch.sh
 docs/         实现状态、v2.0 更新说明、部署说明、压测报告（docs/load/）；product/ 产品方案、research/ 调研 HTML、archive/ 历史流水与路线图
 world-build/  管线产物（gitignore，由 make world 生成）
-.github/workflows/ci.yml  CI：verify + 集成测试（ubuntu），原生栈浏览器冒烟（macOS，scripts/ci-ui-stack.sh）
+.github/workflows/ci.yml  CI：verify（含类型检查）+ 集成测试（ubuntu），原生栈 PWA 校验与浏览器冒烟（macOS，scripts/ci-ui-stack.sh + scripts/verify_pwa.py + scripts/ui_smoke.py）
 ```
 
 ## 技术要点
@@ -67,7 +67,7 @@ world-build/  管线产物（gitignore，由 make world 生成）
 - 宣传片：[`promo/`](promo/README.md) → [`promo/output/nanchang-v2-promo.mp4`](promo/output/nanchang-v2-promo.mp4)（1920×1080、30 fps、37.27 秒、17.4 MB，`promo/scripts/build_v2_promo.py` 生成）。
 - 界面视觉：加载页为纸色落霞天际线入城页（滕王阁、绿地双子塔、南昌之星、八一大桥与赣江小船 SVG 场景，左侧大标题与进度面板、真实加载进度与轮播小贴士，支持错误重试与 reduced-motion）；`session.init` 上报城市档案 / 一江两岸 / 居民档案阶段进度，引擎启动时等待并上报出生点周围 3×3 共 9 块核心瓦片的真实就绪数（55% → 100%，面板显示「已就绪 n / 9」），首屏 JS 到达前由 `index.html` 内联静态预启动页承接，loading → booting 无闪烁并隐藏 HUD；HUD 为品牌锁定区、进度段任务卡、图标停靠栏与纸张/朱金/青绿设计系统，面板与 toast 使用 160–240 ms 缓出过渡并尊重 reduced-motion；3D 场景为黄昏天空穹顶、暖光、带窗格与屋顶的立面、三树种行道树与公园草坪花境、动态赣江水面与人物投影。
 - PWA 离线壳：`web/public/manifest.webmanifest`、`web/public/sw.js` 与 `web/public/icons/`；生产构建注册 service worker，导航请求网络优先回退缓存 `index.html`，同源静态资源 stale-while-revalidate，不缓存 `/api/` 与 `/ws/`；支持默认 `/` 与 `VITE_PUBLIC_BASE` 子路径；`make verify-pwa` 用 Playwright 对两种构建做离线重载、深链接回退与缓存隔离校验。
-- 社交与运营扩展：信箱（`mail`、`mail_claims`）、世界导演指令（烟花 / 全城横幅，经 presence WebSocket 实时下发）、经济倍率（`ops_settings`，只放大玩法正向收益）；好友申请 / 私信 / 同乘邀请（`social.go`，同乘为跟随好友移动，可随时结束）；校园联赛赛季（`seasons`、`season_scores`，收益自动累积个人与母校战队积分）；文旅套票与商户券（用洪城币购买，无真实支付）；近郊专线定点传送讲解答题与创作者投稿审核（`creator_submissions`）。
+- 社交与运营扩展：信箱（`mail`、`mail_claims`）、世界导演指令（烟花 / 全城横幅，经 presence WebSocket 实时下发）、经济倍率（`ops_settings`，只放大玩法正向收益）；好友申请 / 私信 / 同乘邀请（`social.go`，同乘为跟随好友移动，可随时结束）；全城与附近 150 米频道消息仅保存在 API 进程内存（最近 200 条，重启清空，不落库），私信持久化在 `direct_messages`；校园联赛赛季（`seasons`、`season_scores`，收益自动累积个人与母校战队积分）；文旅套票与商户券（用洪城币购买，无真实支付）；近郊专线定点传送讲解答题与创作者投稿审核（`creator_submissions`）。
 - 可用性：进入城市时从上次所在位置与朝向继续（每约 1.2 秒上报位置并写入游客本地存档或登录用户云端存档，水域、越界或缺失时回退公寓出生点）；任务卡「带路」与地图 POI「导航」在街面升起金色光柱、小地图画虚线并在底部显示随镜头旋转的方向胶囊，8 米内自动到达；探索地图（M）为双栏交互地图，支持滚轮缩放、拖动平移、全城/定位我、分类筛选与标注避让、悬停提示、点选联动按距离排序的列表，并可在 POI 上花费洪城币传送直达（每次 10 币，服务端 `POST /api/v1/teleport` 结算）；左上角小地图与探索地图共用同一套渲染器（`mapRender.ts`，含桥梁、POI 与已寻访标记），点击即可打开地图；居民证面板提供 3D 形象试穿（拖动旋转、29 所高校校服实时换装、4 档肤色、4 种发型、5 种发色、4 种头型、3 种性别轮廓、3 档身高、4 种裤装、6 种配饰（棒球帽/墨镜/双肩包/口罩/耳机/围巾）与随机搭配，同步世界内角色、骑行坐姿与存档）；触屏窄屏自动进入 2D 导览页（不启动 3D 引擎，可查地标、街区、美食、地铁、夜市、游船、夜钓、灯谜与过江通道等九类 POI 及距公寓距离、居民证、护照、排行榜）；选择继续 3D 或 URL 带 `?touch=1` 时启用触屏操控（虚拟摇杆、动作键与紧凑停靠栏）；1024 宽隐藏键位条避免重叠。
 - presence 为按线自动分房的 WebSocket：`line_core_0` 至 `line_core_7`，每线 300 人（总容量 2,400），10 Hz 状态、100 米兴趣半径、单客户端同屏上限 50 人；状态携带校服、外观七项、配饰与载具/骑行信息，服务端按白名单清洗后广播，远端玩家按真实外观、配饰与所骑车辆渲染；同账号新连接会顶替旧连接（4002 replaced），广播排除自身并按居民 ID 去重，客户端同时过滤自身 ID，避免移动后旧位置残影；1,000 与 2,000 CCU 压测通过。
 - 埋点直接写 `analytics_events`，后台「Gate 指标」页按方案口径复算注册、次日留存、首进加载 P50/P90、分享率。

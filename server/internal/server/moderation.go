@@ -17,7 +17,9 @@ import (
 const (
 	sensitiveWordMaxRunes = 30
 	sensitiveWordMaxCount = 200
-	chatRecentMax         = 200
+	// Channel messages (city / nearby 150 m) are intentionally ephemeral: the hub keeps
+	// only the latest 200 in memory for admin inspection and drops them on restart.
+	chatRecentMax = 200
 )
 
 // moderationCache holds the hot-reloadable sensitive word list for this Server.

@@ -28,6 +28,7 @@ https://oldbird.run/nanchang330000/ →  OldBird 服务器宝塔 Nginx（/nancha
   - 不用容器占 80/443，由宿主机 Nginx 直接托管静态文件并反代 API/WS；
   - Compose 项目名独立为 `nanchang333000-oldbird`，只运行 postgres / redis / migrate / api，复用服务器已有的
     `postgres:16-alpine` 与 `redis:7.4.7-alpine` 基础镜像，数据卷独立；API 仅绑定 `127.0.0.1:18080`；
+- API 按单实例部署：Compose 只启动一个 api 容器。presence 房间成员与 peer 位置、同账号连接顶替、全城 / 附近 150 米频道消息缓冲都在 API 进程内存；Redis Pub/Sub 仅同步全城聊天、世界事件、定向推送、敏感词与踢人。扩容到多个 API 实例前需补跨节点房间与 peer 同步（见 `docs/IMPLEMENTATION.md` 偏差 4）。
   - 子路径挂在 `https://oldbird.run/nanchang330000/`，Nginx 用 `rewrite ^/nanchang330000/(.*)$ /$1 break;`
     去前缀转发 API 与 WebSocket（WS 独立 location，带 Upgrade 头与 3600s 超时），并 `proxy_cache off`
     避开宝塔全局 `proxy.conf` 的默认缓存。
