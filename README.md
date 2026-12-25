@@ -56,7 +56,7 @@ deploy/       docker compose（本地 / 开发 / 测试 / 生产 / oldbird 宿�
 scripts/      verify-content、verify_openapi、budget-check、api_flow、verify.sh、test-integration.sh、ui_smoke.py、publish-launch.sh
 docs/         实现状态、v2.0 更新说明、部署说明、压测报告（docs/load/）；product/ 产品方案、research/ 调研 HTML、archive/ 历史流水与路线图
 world-build/  管线产物（gitignore，由 make world 生成）
-.github/workflows/ci.yml  CI：verify + 集成测试（ubuntu），浏览器冒烟（macOS）
+.github/workflows/ci.yml  CI：verify + 集成测试（ubuntu），原生栈浏览器冒烟（macOS，scripts/ci-ui-stack.sh）
 ```
 
 ## 技术要点
