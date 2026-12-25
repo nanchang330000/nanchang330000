@@ -1,0 +1,94 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    #root { position: absolute; inset: 0; font-family: "NC Sans", sans-serif; }
+    .scrim-bot {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 820px;
+      background: linear-gradient(0deg, rgba(8,12,20,0.80) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    .flash { position: absolute; inset: 0; background: #fff9ee; opacity: 0; pointer-events: none; }
+    .lm-box {
+      position: absolute; left: 124px; right: 240px; top: 985px;
+    }
+    .kicker {
+      display: inline-block; padding: 8px 22px; border-radius: 999px;
+      background: #c8402e; color: #fff8ef;
+      font-size: 28px; font-weight: 800; letter-spacing: 0.10em;
+      margin-bottom: 14px;
+    }
+    .name {
+      color: #fffaf0; font-size: 72px; font-weight: 900; line-height: 1.12;
+      font-style: italic; letter-spacing: 0.04em;
+      text-shadow: 0 12px 32px rgba(0,0,0,0.92);
+    }
+    .desc {
+      margin-top: 10px; color: #f7c954; font-size: 32px; font-weight: 700;
+      text-shadow: 0 6px 18px rgba(0,0,0,0.92);
+    }
+    .counter {
+      position: absolute; left: 124px; top: 305px;
+      padding: 8px 20px; border-radius: 999px;
+      background: rgba(12,18,28,0.72); border: 1.5px solid rgba(247,201,84,0.55);
+      color: #f7c954; font-size: 28px; font-weight: 800; letter-spacing: 0.12em;
+    }
+  </style>
+  <div id="root" data-composition-id="landmarks" data-width="1080" data-height="1920">
+    <div class="scrim-bot" data-layout-ignore></div>
+    <div id="lm-flash" class="flash" data-layout-ignore></div>
+
+    <div id="lm-1" class="clip" data-start="0" data-duration="2.143">
+      <div class="counter">01 / 04</div>
+      <div class="lm-box">
+        <div class="kicker">红谷滩</div>
+        <div class="name">绿地 303</div>
+        <div class="desc">303 米天际线</div>
+      </div>
+    </div>
+
+    <div id="lm-2" class="clip" data-start="2.143" data-duration="2.143">
+      <div class="counter">02 / 04</div>
+      <div class="lm-box">
+        <div class="kicker">红角洲</div>
+        <div class="name">南昌之星</div>
+        <div class="desc">160M 摩天轮 · 实景在转</div>
+      </div>
+    </div>
+
+    <div id="lm-3" class="clip" data-start="4.286" data-duration="2.143">
+      <div class="counter">03 / 04</div>
+      <div class="lm-box">
+        <div class="kicker">西湖区</div>
+        <div class="name">绳金塔</div>
+        <div class="desc">七层八角 · 千年飞檐</div>
+      </div>
+    </div>
+
+    <div id="lm-4" class="clip" data-start="6.429" data-duration="2.143">
+      <div class="counter">04 / 04</div>
+      <div class="lm-box">
+        <div class="kicker">老城区</div>
+        <div class="name">万寿宫街区</div>
+        <div class="desc">赣派古街灯笼</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.set("#lm-flash", { opacity: 0 }, 0);
+    [0, 2.143, 4.286, 6.429].forEach((t, i) => {
+      const id = `#lm-${i + 1}`;
+      tl.fromTo("#lm-flash", { opacity: 0.42 }, { opacity: 0, duration: 0.14, ease: "power2.out", immediateRender: false }, t);
+      tl.fromTo(`${id} .kicker`, { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.20, ease: "power3.out" }, t + 0.02);
+      tl.fromTo(`${id} .name`, { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.24, ease: "back.out(1.4)" }, t + 0.04);
+      tl.fromTo(`${id} .desc`, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.22, ease: "power3.out" }, t + 0.06);
+      tl.to(`${id} .kicker, ${id} .name, ${id} .desc, ${id} .counter`, { opacity: 0, y: -12, duration: 0.14, ease: "power2.in" }, t + 1.98);
+    });
+    window.__timelines = window.__timelines || {};
+    window.__timelines["landmarks"] = tl;
+  </script>
+</template>

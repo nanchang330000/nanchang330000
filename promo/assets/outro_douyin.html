@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px; height: 1920px; overflow: hidden;
+    background: #0c121b;
+    font-family: 'PingFang SC', 'Hiragino Sans GB', 'STHeiti', sans-serif;
+    position: relative;
+  }
+  .bg-glow {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(ellipse 900px 680px at 50% 24%, rgba(200, 64, 46, 0.28), transparent 65%),
+      radial-gradient(ellipse 920px 680px at 50% 74%, rgba(242, 193, 78, 0.20), transparent 66%),
+      linear-gradient(180deg, #0b111a 0%, #111b28 48%, #090e15 100%);
+  }
+  .paper-frame {
+    position: absolute; left: 56px; right: 56px; top: 150px; bottom: 250px;
+    border-radius: 44px;
+    border: 2px solid rgba(242, 193, 78, 0.34);
+    background: linear-gradient(180deg, rgba(255, 248, 236, 0.06) 0%, rgba(255, 248, 236, 0.02) 100%);
+    box-shadow: 0 36px 90px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255,255,255,0.14);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 72px 64px;
+    text-align: center;
+  }
+  .skyline {
+    width: 780px; height: 220px; margin-bottom: 44px; opacity: 0.92;
+  }
+  .badge {
+    display: inline-flex; align-items: center; gap: 12px;
+    padding: 14px 30px; border-radius: 999px;
+    background: rgba(200, 64, 46, 0.95);
+    color: #fff8ef; font-size: 26px; font-weight: 800; letter-spacing: 0.14em;
+    box-shadow: 0 12px 32px rgba(200, 64, 46, 0.38);
+    margin-bottom: 42px;
+  }
+  .kicker {
+    color: #f2c14e; font-size: 26px; font-weight: 700; letter-spacing: 0.32em;
+    font-family: 'SF Mono', Menlo, monospace; margin-bottom: 20px;
+  }
+  .title {
+    font-family: 'Songti SC', 'STSong', serif;
+    font-size: 136px; font-weight: 900; letter-spacing: 0.10em; line-height: 1.04;
+    color: #fffaf0;
+    text-shadow: 0 14px 48px rgba(0, 0, 0, 0.65);
+    margin-bottom: 28px;
+  }
+  .sub {
+    color: rgba(244, 238, 224, 0.92); font-size: 38px; font-weight: 600;
+    letter-spacing: 0.08em; line-height: 1.48; margin-bottom: 58px;
+  }
+  .cta-box {
+    width: 100%; max-width: 760px;
+    padding: 36px 40px; border-radius: 30px;
+    background: linear-gradient(135deg, #f2c14e 0%, #e5a934 100%);
+    color: #1c130a;
+    box-shadow: 0 22px 52px rgba(242, 193, 78, 0.30);
+    margin-bottom: 44px;
+  }
+  .cta-label {
+    font-size: 26px; font-weight: 800; letter-spacing: 0.14em; opacity: 0.85;
+    margin-bottom: 10px;
+  }
+  .cta-url {
+    font-family: 'SF Mono', Menlo, monospace;
+    font-size: 46px; font-weight: 900; letter-spacing: 0.02em;
+  }
+  .cta-mirror {
+    margin-top: 8px; font-size: 24px; font-weight: 700; opacity: 0.78;
+    font-family: 'SF Mono', Menlo, monospace;
+  }
+  .chips {
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 16px;
+    margin-bottom: 56px;
+  }
+  .chip {
+    padding: 12px 24px; border-radius: 999px;
+    background: rgba(255, 250, 240, 0.09);
+    border: 1px solid rgba(242, 193, 78, 0.32);
+    color: #f6eedc; font-size: 25px; font-weight: 600; letter-spacing: 0.04em;
+  }
+  .comment-hook {
+    color: #ffd97d; font-size: 34px; font-weight: 800; letter-spacing: 0.06em;
+    line-height: 1.45;
+  }
+  .footer {
+    position: absolute; left: 0; right: 0; bottom: 168px; text-align: center;
+    color: rgba(240, 232, 214, 0.48); font-size: 21px; letter-spacing: 0.06em;
+  }
+</style>
+</head>
+<body>
+  <div class="bg-glow"></div>
+  <div class="paper-frame">
+    <svg class="skyline" viewBox="0 0 780 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <!-- River waves -->
+      <path d="M20 198 Q195 184 390 198 T760 198" stroke="#f2c14e" stroke-opacity="0.45" stroke-width="3" fill="none"/>
+      <path d="M60 212 Q240 202 390 212 T720 212" stroke="#f2c14e" stroke-opacity="0.24" stroke-width="2" fill="none"/>
+      <!-- Nanchang Star -->
+      <circle cx="140" cy="118" r="56" stroke="#f2c14e" stroke-opacity="0.82" stroke-width="4"/>
+      <circle cx="140" cy="118" r="7" fill="#f2c14e"/>
+      <path d="M110 192 L140 124 L170 192" stroke="#f2c14e" stroke-opacity="0.7" stroke-width="3.5"/>
+      <!-- Greenland Twin Towers -->
+      <path d="M248 192 V42 L262 32 L276 42 V192" stroke="#f6eedc" stroke-opacity="0.78" stroke-width="3.5"/>
+      <path d="M286 192 V56 L300 46 L314 56 V192" stroke="#f6eedc" stroke-opacity="0.62" stroke-width="3.5"/>
+      <!-- Tengwangge Pavilion silhouette -->
+      <path d="M366 192 V154 H494 V192" stroke="#f2c14e" stroke-width="3.5"/>
+      <path d="M350 154 Q430 132 510 154" stroke="#c8402e" stroke-width="5" stroke-linecap="round"/>
+      <path d="M380 144 V116 H480 V144" stroke="#f2c14e" stroke-width="3"/>
+      <path d="M364 116 Q430 94 496 116" stroke="#c8402e" stroke-width="5" stroke-linecap="round"/>
+      <path d="M394 106 V78 H466 V106" stroke="#f2c14e" stroke-width="3"/>
+      <path d="M378 78 Q430 50 482 78" stroke="#c8402e" stroke-width="5.5" stroke-linecap="round"/>
+      <line x1="430" y1="50" x2="430" y2="34" stroke="#f2c14e" stroke-width="3.5"/>
+      <!-- Bayi Bridge cable-stayed -->
+      <path d="M555 192 V78 M625 192 V78 M555 104 H625" stroke="#f6eedc" stroke-opacity="0.78" stroke-width="4"/>
+      <path d="M555 86 L508 176 M555 86 L590 176 M625 86 L590 176 M625 86 L720 176" stroke="#f2c14e" stroke-opacity="0.5" stroke-width="2"/>
+      <path d="M500 176 H740" stroke="#f6eedc" stroke-opacity="0.8" stroke-width="3"/>
+    </svg>
+    <div class="badge">不用下载 · 浏览器点开即逛</div>
+    <div class="kicker">NANCHANG ONLINE</div>
+    <div class="title">网上南昌</div>
+    <div class="sub">把 667 万人的洪城<br/>做成能走进去的数字城市</div>
+    <div class="cta-box">
+      <div class="cta-label">手机 / 电脑浏览器直接打开</div>
+      <div class="cta-url">nanchang333000.com</div>
+      <div class="cta-mirror">或 oldbird.run/nanchang333000</div>
+    </div>
+    <div class="chips">
+      <div class="chip">8,471 栋真实建筑</div>
+      <div class="chip">12 座重制地标</div>
+      <div class="chip">29 所高校校服</div>
+      <div class="chip">免费游玩</div>
+    </div>
+    <div class="comment-hook">👇 评论区报出你的南昌坐标 / 母校<br/>看哪所高校校友最多！</div>
+  </div>
+  <div class="footer">地图数据 © OpenStreetMap contributors · 独立开发作品 · 免费体验</div>
+</body>
+</html>

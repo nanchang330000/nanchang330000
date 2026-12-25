@@ -1,0 +1,64 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    #root { position: absolute; inset: 0; font-family: "NC Sans", sans-serif; }
+    .scrim-bot {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 820px;
+      background: linear-gradient(0deg, rgba(8,12,20,0.80) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    .flash { position: absolute; inset: 0; background: #fff9ee; opacity: 0; pointer-events: none; }
+    .tod-chip {
+      position: absolute; left: 50%; margin-left: -135px; width: 270px; top: 295px;
+      text-align: center;
+      padding: 12px 0; border-radius: 999px;
+      background: rgba(12,18,28,0.80); border: 2px solid rgba(247,201,84,0.82);
+      color: #f7c954; font-size: 34px; font-weight: 900; letter-spacing: 0.14em;
+      box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+    }
+    .cap { position: absolute; left: 124px; right: 240px; top: 1020px; }
+    .big {
+      color: #fffaf0; font-size: 62px; font-weight: 900; line-height: 1.15;
+      text-shadow: 0 10px 28px rgba(0,0,0,0.92);
+    }
+    .sub {
+      margin-top: 10px; color: #f7c954; font-size: 30px; font-weight: 700;
+      text-shadow: 0 6px 18px rgba(0,0,0,0.92);
+    }
+  </style>
+  <div id="root" data-composition-id="tod" data-width="1080" data-height="1920">
+    <div class="scrim-bot" data-layout-ignore></div>
+    <div id="tod-flash" class="flash" data-layout-ignore></div>
+    <div id="tod-day" class="clip tod-chip" data-start="0" data-duration="1.429"><span>☀ 白天</span></div>
+    <div id="tod-dusk" class="clip tod-chip" data-start="1.429" data-duration="1.429"><span>🌇 黄昏</span></div>
+    <div id="tod-night" class="clip tod-chip" data-start="2.858" data-duration="1.428"><span>🌙 入夜</span></div>
+    <div id="tod-cap" class="clip" data-start="0" data-duration="4.286">
+      <div class="cap">
+        <div id="tod-b" class="big">昼夜一键切换</div>
+        <div id="tod-s" class="sub">12 座地标 · 精细植被重制</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // Beat-synced flash cuts on day -> dusk -> night with stable baseline
+    tl.set("#tod-flash", { opacity: 0 }, 0);
+    tl.fromTo("#tod-flash", { opacity: 0.6 }, { opacity: 0, duration: 0.16, ease: "power2.out", immediateRender: false }, 0);
+    tl.fromTo("#tod-flash", { opacity: 0.7 }, { opacity: 0, duration: 0.18, ease: "power2.out", immediateRender: false }, 1.429);
+    tl.fromTo("#tod-flash", { opacity: 0.75 }, { opacity: 0, duration: 0.20, ease: "power2.out", immediateRender: false }, 2.858);
+
+    tl.fromTo("#tod-day span", { scale: 0.85 }, { scale: 1, duration: 0.22, ease: "back.out(2)" }, 0);
+    tl.fromTo("#tod-dusk span", { scale: 0.85 }, { scale: 1, duration: 0.22, ease: "back.out(2)" }, 1.429);
+    tl.fromTo("#tod-night span", { scale: 0.85 }, { scale: 1, duration: 0.22, ease: "back.out(2)" }, 2.858);
+
+    tl.fromTo("#tod-b", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.30, ease: "power3.out" }, 0.08);
+    tl.fromTo("#tod-s", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.30, ease: "power3.out" }, 0.18);
+    tl.to("#tod-b, #tod-s", { opacity: 0, y: -12, duration: 0.22, ease: "power2.in" }, 3.96);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["tod"] = tl;
+  </script>
+</template>

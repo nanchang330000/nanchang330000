@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px; height: 1920px; overflow: hidden;
+    background: transparent;
+    font-family: 'PingFang SC', 'Hiragino Sans GB', 'STHeiti', sans-serif;
+    position: relative;
+  }
+  .dim {
+    position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(8,12,18,0.72) 0%, rgba(8,12,18,0.52) 45%, rgba(8,12,18,0.84) 100%);
+  }
+  .header {
+    position: absolute; left: 60px; right: 60px; top: 185px;
+  }
+  .kicker {
+    display: inline-block; padding: 10px 22px; border-radius: 999px;
+    background: rgba(200, 64, 46, 0.92); color: #fff8ef;
+    font-size: 24px; font-weight: 800; letter-spacing: 0.14em; margin-bottom: 18px;
+  }
+  .title {
+    color: #fffaf0; font-size: 56px; font-weight: 900; letter-spacing: 0.03em;
+    line-height: 1.24; text-shadow: 0 10px 30px rgba(0,0,0,0.65);
+  }
+  .title span { color: #f2c14e; }
+  .stage {
+    position: absolute; left: 0; right: 0; top: 430px; height: 930px;
+  }
+  .card {
+    position: absolute;
+    border-radius: 28px;
+    overflow: hidden;
+    border: 2px solid rgba(242, 193, 78, 0.45);
+    box-shadow: 0 32px 72px rgba(0,0,0,0.65);
+    background: #f5f1e8;
+    opacity: 0;
+    transform: translateY(48px) scale(0.95);
+    transition: transform 0.55s cubic-bezier(.22,1,.36,1), opacity 0.45s ease;
+  }
+  .card img {
+    display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center;
+  }
+  .card-tag {
+    position: absolute; left: 18px; top: 18px;
+    padding: 8px 18px; border-radius: 999px;
+    background: rgba(16, 22, 30, 0.86); color: #f2c14e;
+    font-size: 22px; font-weight: 800; letter-spacing: 0.06em;
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(242,193,78,0.35);
+  }
+  .c1 { left: 56px; top: 0px; width: 670px; height: 470px; z-index: 1; }
+  .c2 { right: 56px; top: 175px; width: 620px; height: 455px; z-index: 2; }
+  .c3 { left: 60px; top: 345px; width: 960px; height: 730px; z-index: 3; background: #fbf7ee; }
+  .c3 img { width: 100%; height: auto; object-fit: initial; object-position: top center; transform: translateY(-218px); }
+
+  .card.on { opacity: 1; transform: translateY(0) scale(1); }
+  .card.dimmed { opacity: 0.68; filter: brightness(0.84); }
+
+  .bottom {
+    position: absolute; left: 68px; right: 120px; bottom: 320px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .pills { display: flex; flex-wrap: wrap; gap: 14px; }
+  .pill {
+    padding: 12px 22px; border-radius: 999px;
+    background: rgba(16,22,30,0.78);
+    border: 1.5px solid rgba(242,193,78,0.42);
+    color: #fff8ea; font-size: 26px; font-weight: 700;
+  }
+  .pill b { color: #f2c14e; }
+</style>
+</head>
+<body>
+  <div class="dim"></div>
+  <div class="header">
+    <div class="kicker">真实实机玩法</div>
+    <div class="title">不止看风景<br/>还能<span>穿校服 · 收手记 · 约同乘</span></div>
+  </div>
+  <div class="stage">
+    <div class="card c1" id="c1"><img src="__PANELS__/map.png" /><div class="card-tag">探索地图 · 一键传送</div></div>
+    <div class="card c2" id="c2"><img src="__PANELS__/journal.png" /><div class="card-tag">洪城手记 · 53 处寻访</div></div>
+    <div class="card c3" id="c3"><img src="__PANELS__/resident.png" /><div class="card-tag">29 所高校校服 · 3D 试穿</div></div>
+  </div>
+  <div class="bottom">
+    <div class="pills">
+      <div class="pill"><b>10</b> 辆载具</div>
+      <div class="pill"><b>12</b> 种夜钓鱼图鉴</div>
+      <div class="pill"><b>7</b> 件公寓软装</div>
+      <div class="pill"><b>全城</b> / 附近聊天</div>
+    </div>
+  </div>
+  <script>
+    window.__step = (n) => {
+      const c1 = document.getElementById('c1');
+      const c2 = document.getElementById('c2');
+      const c3 = document.getElementById('c3');
+      c1.className = 'card c1' + (n >= 0 ? ' on' : '') + (n >= 2 ? ' dimmed' : '');
+      c2.className = 'card c2' + (n >= 1 ? ' on' : '') + (n >= 2 ? ' dimmed' : '');
+      c3.className = 'card c3' + (n >= 2 ? ' on' : '');
+    };
+    window.__step(0);
+  </script>
+</body>
+</html>

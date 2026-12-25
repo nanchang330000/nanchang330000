@@ -1,0 +1,57 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    #root { position: absolute; inset: 0; font-family: "NC Sans", sans-serif; }
+    .scrim-bot {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 820px;
+      background: linear-gradient(0deg, rgba(8,12,20,0.78) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    .cap {
+      position: absolute; left: 124px; right: 240px; top: 990px;
+    }
+    .kicker {
+      display: inline-block; padding: 10px 22px; border-radius: 999px;
+      background: rgba(12,18,28,0.82); border: 1.5px solid rgba(247,201,84,0.72);
+      color: #f7c954; font-size: 28px; font-weight: 800; letter-spacing: 0.08em;
+      margin-bottom: 16px;
+    }
+    .big {
+      color: #fffaf0; font-size: 66px; font-weight: 900; line-height: 1.16;
+      text-shadow: 0 10px 30px rgba(0,0,0,0.92);
+    }
+    .big span { color: #f7c954; }
+    .sub {
+      margin-top: 12px; color: rgba(248,242,228,0.96); font-size: 31px; font-weight: 700;
+      text-shadow: 0 6px 18px rgba(0,0,0,0.92);
+    }
+    .flash {
+      position: absolute; inset: 0; background: #fff8ea; opacity: 0; pointer-events: none;
+    }
+  </style>
+  <div id="root" data-composition-id="aerial" data-width="1080" data-height="1920">
+    <div class="scrim-bot" data-layout-ignore></div>
+    <div id="aer-flash" class="flash" data-layout-ignore></div>
+    <div id="aer-clip" class="clip" data-start="0" data-duration="4.285">
+      <div class="cap">
+        <div id="aer-k" class="kicker">一江两岸 · 实景比例</div>
+        <div id="aer-b" class="big"><span>8,471</span> 栋真实建筑</div>
+        <div id="aer-s" class="sub">251 条高架立交 · 4 座过江通道</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#aer-flash", { opacity: 0.55 }, { opacity: 0, duration: 0.22, ease: "power2.out" }, 0);
+    tl.fromTo("#aer-k", { x: -30, opacity: 0 }, { x: 0, opacity: 1, duration: 0.30, ease: "power3.out" }, 0.08);
+    tl.fromTo("#aer-b", { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.34, ease: "power3.out" }, 0.14);
+    tl.fromTo("#aer-s", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.34, ease: "power3.out" }, 0.24);
+    tl.to("#aer-k, #aer-b, #aer-s", { opacity: 0, y: -14, duration: 0.26, ease: "power2.in" }, 3.92);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["aerial"] = tl;
+  </script>
+</template>

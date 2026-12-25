@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px; height: 1920px; overflow: hidden;
+    position: relative;
+    background: #0b111a;
+    font-family: 'PingFang SC', 'Hiragino Sans GB', 'STHeiti', sans-serif;
+  }
+  .bg {
+    position: absolute; inset: 0; width: 1080px; height: 1920px;
+    object-fit: cover; object-position: center 42%;
+    filter: contrast(1.08) saturate(1.16) brightness(0.96);
+  }
+  .scrim {
+    position: absolute; inset: 0;
+    background:
+      linear-gradient(180deg, rgba(8,12,20,0.86) 0%, rgba(8,12,20,0.38) 30%, rgba(8,12,20,0.10) 56%, rgba(8,12,20,0.62) 78%, rgba(8,12,20,0.92) 100%);
+  }
+  .top {
+    position: absolute; left: 60px; right: 60px; top: 102px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 12px 26px; border-radius: 999px;
+    background: rgba(200, 64, 46, 0.96);
+    color: #fff8ef; font-size: 25px; font-weight: 800; letter-spacing: 0.12em;
+    box-shadow: 0 12px 32px rgba(200, 64, 46, 0.42);
+    margin-bottom: 22px;
+  }
+  .h1 {
+    font-size: 96px; font-weight: 900; line-height: 1.08; letter-spacing: 0.04em;
+    color: #fffaf0;
+    text-shadow: 0 14px 44px rgba(0, 0, 0, 0.85), 0 4px 12px rgba(0,0,0,0.6);
+  }
+  .h1 .gold {
+    display: block; color: #f7c954;
+    text-shadow: 0 14px 46px rgba(0, 0, 0, 0.90), 0 0 36px rgba(242, 193, 78, 0.35);
+  }
+  .bottom {
+    position: absolute; left: 68px; right: 68px; bottom: 185px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  .brand {
+    font-family: 'Songti SC', 'STSong', serif;
+    font-size: 56px; font-weight: 900; letter-spacing: 0.18em; color: #fff8eb;
+    text-shadow: 0 8px 24px rgba(0,0,0,0.85);
+    margin-bottom: 18px;
+  }
+  .meta {
+    color: rgba(248, 240, 224, 0.94); font-size: 30px; font-weight: 700;
+    letter-spacing: 0.08em; margin-bottom: 24px;
+    text-shadow: 0 6px 18px rgba(0,0,0,0.85);
+  }
+  .url {
+    padding: 12px 30px; border-radius: 999px;
+    background: rgba(12, 18, 26, 0.72);
+    border: 2px solid rgba(242, 193, 78, 0.62);
+    color: #f7c954; font-family: 'SF Mono', Menlo, monospace;
+    font-size: 28px; font-weight: 800; letter-spacing: 0.06em;
+  }
+</style>
+</head>
+<body>
+  <img class="bg" src="__BG__" />
+  <div class="scrim"></div>
+  <div class="top">
+    <div class="pill">免下载 · 浏览器点开即逛</div>
+    <div class="h1">把整个南昌<span class="gold">塞进浏览器！</span></div>
+  </div>
+  <div class="bottom">
+    <div class="brand">· 网上南昌 ·</div>
+    <div class="meta">8,471 栋真实建筑 · 12 座重制地标 · 昼夜烟花</div>
+    <div class="url">nanchang333000.com</div>
+  </div>
+</body>
+</html>

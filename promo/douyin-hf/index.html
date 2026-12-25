@@ -1,0 +1,109 @@
+<!doctype html>
+<html
+  lang="zh-CN"
+  data-composition-variables='[
+    {"id":"brand","type":"string","label":"品牌名","default":"网上南昌"},
+    {"id":"hook_badge","type":"string","label":"开场标签","default":"实景地图 1:1 · 免下载"},
+    {"id":"hook_line1","type":"string","label":"开场标题1","default":"有人把整个南昌"},
+    {"id":"hook_line2","type":"string","label":"开场标题2","default":"塞进了浏览器！"},
+    {"id":"cta_main","type":"string","label":"片尾行动主文","default":"搜索关注「网上南昌」"},
+    {"id":"cta_sub","type":"string","label":"片尾行动副文","default":"评论区留言 · 获取体验入口"}
+  ]'
+>
+<head>
+  <meta charset="utf-8" />
+  <title>网上南昌 · 抖音竖屏宣传片 (HyperFrames)</title>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: "NC Serif";
+      src: local("Songti SC Black"), local("Songti SC Bold"), local("STSong");
+      font-weight: 600 900;
+      font-style: normal;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background: #0b111a;
+      font-family: "NC Sans", sans-serif;
+    }
+    #root {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+    }
+    .base-bg {
+      position: absolute;
+      inset: 0;
+      background: #0b111a;
+      z-index: 0;
+    }
+    video.bg-vid {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1080px;
+      height: 1920px;
+      object-fit: cover;
+      z-index: 1;
+    }
+    .scene-host {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+    }
+  </style>
+</head>
+<body>
+  <div
+    id="root"
+    data-composition-id="main"
+    data-start="0"
+    data-duration="38.571"
+    data-width="1080"
+    data-height="1920"
+    data-fps="30"
+  >
+    <div class="base-bg" data-layout-ignore></div>
+
+    <!-- Track 1: Freshly captured 3f9de21 vertical 3D motion clips (exact 112 BPM bar lengths) -->
+    <video id="v-hook" class="clip bg-vid" src="assets/clips/01_hook.mp4" data-start="0" data-duration="4.286" data-track-index="1" muted playsinline></video>
+    <video id="v-aerial" class="clip bg-vid" src="assets/clips/02_aerial.mp4" data-start="4.286" data-duration="4.285" data-track-index="1" muted playsinline></video>
+    <video id="v-tod-day" class="clip bg-vid" src="assets/clips/03_tod_day.mp4" data-start="8.571" data-duration="1.429" data-track-index="1" muted playsinline></video>
+    <video id="v-tod-dusk" class="clip bg-vid" src="assets/clips/03_tod_dusk.mp4" data-start="10.000" data-duration="1.429" data-track-index="1" muted playsinline></video>
+    <video id="v-tod-night" class="clip bg-vid" src="assets/clips/03_tod_night.mp4" data-start="11.429" data-duration="1.428" data-track-index="1" muted playsinline></video>
+    <video id="v-greenland" class="clip bg-vid" src="assets/clips/04_greenland.mp4" data-start="12.857" data-duration="2.143" data-track-index="1" muted playsinline></video>
+    <video id="v-star" class="clip bg-vid" src="assets/clips/05_star.mp4" data-start="15.000" data-duration="2.143" data-track-index="1" muted playsinline></video>
+    <video id="v-shengjinta" class="clip bg-vid" src="assets/clips/06_shengjinta.mp4" data-start="17.143" data-duration="2.143" data-track-index="1" muted playsinline></video>
+    <video id="v-wanshougong" class="clip bg-vid" src="assets/clips/07_wanshougong.mp4" data-start="19.286" data-duration="2.143" data-track-index="1" muted playsinline></video>
+    <video id="v-fireworks" class="clip bg-vid" src="assets/clips/08_fireworks.mp4" data-start="21.429" data-duration="4.285" data-track-index="1" muted playsinline></video>
+    <video id="v-bridge" class="clip bg-vid" src="assets/clips/09_bridge_ride.mp4" data-start="25.714" data-duration="4.286" data-track-index="1" muted playsinline></video>
+
+    <!-- Track 2: Sub-composition graphics & animated overlays -->
+    <div id="hook" class="scene-host" data-composition-id="hook" data-composition-src="compositions/hook.html" data-start="0" data-duration="4.286" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="aerial" class="scene-host" data-composition-id="aerial" data-composition-src="compositions/aerial.html" data-start="4.286" data-duration="4.285" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="tod" class="scene-host" data-composition-id="tod" data-composition-src="compositions/tod.html" data-start="8.571" data-duration="4.286" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="landmarks" class="scene-host" data-composition-id="landmarks" data-composition-src="compositions/landmarks.html" data-start="12.857" data-duration="8.572" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="fireworks" class="scene-host" data-composition-id="fireworks" data-composition-src="compositions/fireworks.html" data-start="21.429" data-duration="4.285" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="bridge" class="scene-host" data-composition-id="bridge" data-composition-src="compositions/bridge.html" data-start="25.714" data-duration="4.286" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="features" class="scene-host" data-composition-id="features" data-composition-src="compositions/features.html" data-start="30.000" data-duration="4.286" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+    <div id="outro" class="scene-host" data-composition-id="outro" data-composition-src="compositions/outro.html" data-start="34.286" data-duration="4.285" data-track-index="2" data-track-kind="graphics" data-width="1080" data-height="1920"></div>
+
+    <!-- Track 3: Original 112 BPM Guofeng-electronic score + SFX -->
+    <audio id="bgm" class="clip" src="assets/audio/score_douyin.wav" data-start="0" data-duration="38.571" data-track-index="3" data-volume="0.95" data-fade-out="0.6"></audio>
+  </div>
+  <script>
+    window.__timelines = window.__timelines || {};
+    window.__timelines["main"] = gsap.timeline({ paused: true });
+  </script>
+</body>
+</html>

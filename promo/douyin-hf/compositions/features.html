@@ -1,0 +1,110 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    #root { position: absolute; inset: 0; font-family: "NC Sans", sans-serif; overflow: hidden; }
+    .bg-img {
+      position: absolute; inset: 0; width: 1080px; height: 1920px;
+      object-fit: cover;
+    }
+    .dim {
+      position: absolute; inset: 0;
+      background: linear-gradient(180deg, rgba(8,12,20,0.82) 0%, rgba(8,12,20,0.68) 50%, rgba(8,12,20,0.88) 100%);
+    }
+    .header {
+      position: absolute; left: 124px; right: 168px; top: 205px;
+    }
+    .kicker {
+      display: inline-block; padding: 10px 24px; border-radius: 999px;
+      background: #c8402e; color: #fff8ef;
+      font-size: 29px; font-weight: 800; letter-spacing: 0.10em;
+      margin-bottom: 16px;
+    }
+    .title {
+      color: #fffaf0; font-size: 52px; font-weight: 900; line-height: 1.24;
+      letter-spacing: 0.02em;
+      text-shadow: 0 10px 28px rgba(0,0,0,0.68);
+    }
+    .title span { color: #f7c954; }
+    .card {
+      position: absolute;
+      border-radius: 26px;
+      overflow: hidden;
+      border: 2px solid rgba(242,193,78,0.52);
+      box-shadow: 0 28px 66px rgba(0,0,0,0.65);
+      background: #fbf7ee;
+    }
+    .card img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+    .card-tag {
+      position: absolute; left: 16px; top: 16px;
+      padding: 8px 18px; border-radius: 999px;
+      background: rgba(14,20,30,0.88); color: #f7c954;
+      font-size: 30px; font-weight: 800;
+      border: 1px solid rgba(247,201,84,0.45);
+    }
+    .c1 { left: 88px; top: 430px; width: 640px; height: 450px; z-index: 2; }
+    .c2 { left: 300px; top: 560px; width: 590px; height: 430px; z-index: 3; }
+    .c3 { left: 96px; top: 710px; width: 830px; height: 590px; z-index: 4; }
+    .c3 img { width: 100%; height: auto; object-fit: initial; margin-top: -186px; }
+    .c3 .card-tag { left: auto; right: 18px; top: auto; bottom: 14px; }
+    .pills {
+      position: absolute; left: 108px; right: 168px; top: 1365px;
+      display: flex; flex-wrap: wrap; gap: 14px;
+    }
+    .pill {
+      padding: 10px 22px; border-radius: 999px;
+      background: rgba(16,22,32,0.84);
+      border: 1.5px solid rgba(247,201,84,0.48);
+      color: #fff8ea; font-size: 28px; font-weight: 700;
+    }
+    .pill b { color: #f7c954; }
+  </style>
+  <div id="root" data-composition-id="features" data-width="1080" data-height="1920">
+    <img id="feat-bg" class="bg-img" src="assets/stills/ui_bg_bayi.jpg" data-layout-ignore />
+    <div class="dim" data-layout-ignore></div>
+    <div id="feat-clip" class="clip" data-start="0" data-duration="4.286">
+      <div class="header">
+        <div id="feat-k" class="kicker">真实实机玩法</div>
+        <div id="feat-t" class="title">不止看风景<br/><span>穿校服 · 收手记 · 约同乘</span></div>
+      </div>
+
+      <div id="feat-c1" class="card c1" data-layout-allow-overlap data-layout-allow-overflow>
+        <img src="assets/panels/map.png" />
+        <div class="card-tag">探索地图</div>
+      </div>
+      <div id="feat-c2" class="card c2" data-layout-allow-overlap data-layout-allow-overflow>
+        <img src="assets/panels/journal.png" />
+        <div class="card-tag">53 处手记</div>
+      </div>
+      <div id="feat-c3" class="card c3" data-layout-allow-overlap data-layout-allow-overflow>
+        <img src="assets/panels/resident.png" />
+      </div>
+
+      <div id="feat-pills" class="pills" data-layout-allow-caption-zone>
+        <div class="pill"><b>10</b> 辆载具</div>
+        <div class="pill"><b>12</b> 种夜钓图鉴</div>
+        <div class="pill"><b>7</b> 件软装</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#feat-bg", { scale: 1.0 }, { scale: 1.08, duration: 4.286, ease: "none" }, 0);
+    tl.fromTo("#feat-k", { y: -16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.28, ease: "power3.out" }, 0.04);
+    tl.fromTo("#feat-t", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.34, ease: "power3.out" }, 0.10);
+
+    tl.fromTo("#feat-c1", { x: -80, y: 40, opacity: 0, scale: 0.94 }, { x: 0, y: 0, opacity: 1, scale: 1, duration: 0.42, ease: "power3.out" }, 0.18);
+    tl.fromTo("#feat-c2", { x: 80, y: 40, opacity: 0, scale: 0.94 }, { x: 0, y: 0, opacity: 1, scale: 1, duration: 0.42, ease: "power3.out" }, 1.10);
+    tl.to("#feat-c1", { opacity: 0.45, scale: 0.96, duration: 0.35 }, 1.95);
+    tl.to("#feat-c2", { opacity: 0.45, scale: 0.96, duration: 0.35 }, 1.95);
+    tl.fromTo("#feat-c3", { y: 90, opacity: 0, scale: 0.92 }, { y: 0, opacity: 1, scale: 1, duration: 0.48, ease: "back.out(1.2)" }, 1.95);
+
+    tl.fromTo("#feat-pills .pill", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.30, stagger: 0.08, ease: "power3.out" }, 2.35);
+    tl.to("#feat-clip", { opacity: 0, duration: 0.24, ease: "power2.in" }, 4.02);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["features"] = tl;
+  </script>
+</template>

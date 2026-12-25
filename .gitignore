@@ -16,5 +16,9 @@ pipeline/.venv/
 __pycache__/
 .workbuddy/
 .impeccable/
+.hyperframes/
+.thumbnails/
+.transcode-cache/
+.waveform-cache/
 
 launch/

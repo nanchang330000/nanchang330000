@@ -1,0 +1,97 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    #root {
+      position: absolute;
+      inset: 0;
+      font-family: "NC Sans", sans-serif;
+    }
+    .scrim-top {
+      position: absolute; left: 0; right: 0; top: 0; height: 640px;
+      background: linear-gradient(180deg, rgba(8,12,20,0.72) 0%, rgba(8,12,20,0.32) 55%, transparent 100%);
+      pointer-events: none;
+    }
+    .scrim-bot {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 740px;
+      background: linear-gradient(0deg, rgba(8,12,20,0.74) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    .header {
+      position: absolute; left: 96px; right: 168px; top: 150px;
+      text-align: center;
+    }
+    .badge {
+      display: inline-block;
+      padding: 12px 26px;
+      border-radius: 999px;
+      background: #c8402e;
+      color: #fff8ef;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+      margin-bottom: 18px;
+    }
+    .l1 {
+      color: #fffaf0;
+      font-size: 74px;
+      font-weight: 900;
+      line-height: 1.12;
+      letter-spacing: 0.04em;
+      text-shadow: 0 12px 34px rgba(0,0,0,0.88);
+    }
+    .l2 {
+      color: #f7c954;
+      font-size: 82px;
+      font-weight: 900;
+      line-height: 1.14;
+      letter-spacing: 0.04em;
+      margin-top: 4px;
+      text-shadow: 0 14px 38px rgba(0,0,0,0.92), 0 0 28px rgba(242,193,78,0.35);
+    }
+    .sub-wrap {
+      position: absolute; left: 108px; right: 220px; top: 1120px;
+      text-align: center;
+    }
+    .sub-pill {
+      display: inline-block;
+      padding: 12px 28px;
+      border-radius: 999px;
+      background: rgba(12,18,28,0.72);
+      border: 1.5px solid rgba(247,201,84,0.55);
+      color: #fff8ea;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+  </style>
+  <div id="root" data-composition-id="hook" data-width="1080" data-height="1920">
+    <div class="scrim-top" data-layout-ignore></div>
+    <div class="scrim-bot" data-layout-ignore></div>
+    <div id="hook-clip" class="clip" data-start="0" data-duration="4.286">
+      <div class="header">
+        <div id="hook-badge" class="badge" data-var-text="hook_badge">实景地图 1:1 · 免下载</div>
+        <div id="hook-l1" class="l1" data-var-text="hook_line1">有人把整个南昌</div>
+        <div id="hook-l2" class="l2" data-var-text="hook_line2">塞进了浏览器！</div>
+      </div>
+      <div class="sub-wrap">
+        <div id="hook-sub" class="sub-pill">667 万人的洪城 · 点开直接逛</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    // Frame 0 already shows the hook headline so muted thumbnail/first second hits immediately!
+    tl.fromTo("#hook-badge", { y: -18, opacity: 0.85, scale: 0.94 }, { y: 0, opacity: 1, scale: 1, duration: 0.32, ease: "power3.out" }, 0);
+    tl.fromTo("#hook-l1", { y: 20, opacity: 0.95 }, { y: 0, opacity: 1, duration: 0.34, ease: "power3.out" }, 0);
+    tl.fromTo("#hook-l2", { y: 26, scale: 0.94, opacity: 0.96 }, { y: 0, scale: 1, opacity: 1, duration: 0.38, ease: "back.out(1.6)" }, 0.04);
+    tl.fromTo("#hook-sub", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.38, ease: "power3.out" }, 0.65);
+    tl.to("#hook-badge, #hook-l1, #hook-l2, #hook-sub", { opacity: 0, y: -14, duration: 0.28, ease: "power2.in" }, 3.92);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["hook"] = tl;
+  </script>
+</template>

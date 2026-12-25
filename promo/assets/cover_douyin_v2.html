@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px; height: 1920px; overflow: hidden;
+    position: relative; background: #0b111a;
+    font-family: 'Hiragino Sans GB', 'STHeiti', 'PingFang SC', sans-serif;
+  }
+  .bg {
+    position: absolute; inset: 0; width: 1080px; height: 1920px;
+    object-fit: cover; object-position: center 42%;
+    filter: contrast(1.08) saturate(1.16) brightness(0.96);
+  }
+  .scrim {
+    position: absolute; inset: 0;
+    background:
+      linear-gradient(180deg, rgba(8,12,20,0.88) 0%, rgba(8,12,20,0.34) 28%, rgba(8,12,20,0.08) 55%, rgba(8,12,20,0.62) 78%, rgba(8,12,20,0.92) 100%);
+  }
+  .top {
+    position: absolute; left: 60px; right: 60px; top: 104px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  .pill {
+    display: inline-block; padding: 12px 26px; border-radius: 999px;
+    background: #c8402e; color: #fff8ef;
+    font-size: 26px; font-weight: 800; letter-spacing: 0.12em;
+    box-shadow: 0 12px 32px rgba(200,64,46,0.42);
+    margin-bottom: 22px;
+  }
+  .h1 {
+    font-size: 96px; font-weight: 900; line-height: 1.08; letter-spacing: 0.04em;
+    color: #fffaf0; text-shadow: 0 14px 44px rgba(0,0,0,0.86);
+  }
+  .h1 .gold {
+    display: block; color: #f7c954;
+    text-shadow: 0 14px 46px rgba(0,0,0,0.90), 0 0 34px rgba(242,193,78,0.35);
+  }
+  .bottom {
+    position: absolute; left: 68px; right: 68px; bottom: 185px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  .brand {
+    font-family: 'Songti SC', 'STSong', serif;
+    font-size: 62px; font-weight: 900; letter-spacing: 0.18em; color: #fff8eb;
+    text-shadow: 0 8px 24px rgba(0,0,0,0.85);
+    margin-bottom: 18px;
+  }
+  .meta {
+    color: rgba(248,240,224,0.95); font-size: 30px; font-weight: 700;
+    letter-spacing: 0.06em; margin-bottom: 24px;
+    text-shadow: 0 6px 18px rgba(0,0,0,0.85);
+  }
+  .cta {
+    padding: 13px 32px; border-radius: 999px;
+    background: rgba(12,18,26,0.78);
+    border: 2px solid rgba(242,193,78,0.68);
+    color: #f7c954; font-size: 28px; font-weight: 800; letter-spacing: 0.08em;
+  }
+</style>
+</head>
+<body>
+  <img class="bg" src="__BG__" />
+  <div class="scrim"></div>
+  <div class="top">
+    <div class="pill">免下载 · 免费逛洪城</div>
+    <div class="h1">把整个南昌<span class="gold">塞进浏览器！</span></div>
+  </div>
+  <div class="bottom">
+    <div class="brand">· 网上南昌 ·</div>
+    <div class="meta">8,471 栋真实建筑 · 12 座地标 · 昼夜烟花</div>
+    <div class="cta">评论区报出你的南昌坐标</div>
+  </div>
+</body>
+</html>

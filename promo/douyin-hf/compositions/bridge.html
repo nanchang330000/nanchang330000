@@ -1,0 +1,49 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    #root { position: absolute; inset: 0; font-family: "NC Sans", sans-serif; }
+    .scrim-bot {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 820px;
+      background: linear-gradient(0deg, rgba(8,12,20,0.80) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    .cap { position: absolute; left: 124px; right: 240px; top: 1010px; }
+    .kicker {
+      display: inline-block; padding: 10px 22px; border-radius: 999px;
+      background: rgba(12,18,28,0.80); border: 1.5px solid rgba(247,201,84,0.72);
+      color: #f7c954; font-size: 28px; font-weight: 800; letter-spacing: 0.08em;
+      margin-bottom: 14px;
+    }
+    .big {
+      color: #fffaf0; font-size: 62px; font-weight: 900; line-height: 1.15;
+      text-shadow: 0 10px 30px rgba(0,0,0,0.92);
+    }
+    .sub {
+      margin-top: 10px; color: rgba(248,242,228,0.95); font-size: 30px; font-weight: 700;
+      text-shadow: 0 6px 18px rgba(0,0,0,0.92);
+    }
+  </style>
+  <div id="root" data-composition-id="bridge" data-width="1080" data-height="1920">
+    <div class="scrim-bot" data-layout-ignore></div>
+    <div id="br-clip" class="clip" data-start="0" data-duration="4.286">
+      <div class="cap">
+        <div id="br-k" class="kicker">自由漫游 · 烟火玩法</div>
+        <div id="br-b" class="big">过江骑行 · 动态车流</div>
+        <div id="br-s" class="sub">吃拌粉 · 赣江夜钓 · 猜灯谜</div>
+      </div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.fromTo("#br-k", { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, ease: "power3.out" }, 0.08);
+    tl.fromTo("#br-b", { y: 24, opacity: 0 }, { y: 0, opacity: 1, duration: 0.34, ease: "power3.out" }, 0.14);
+    tl.fromTo("#br-s", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.30, ease: "power3.out" }, 0.24);
+    tl.to("#br-k, #br-b, #br-s", { opacity: 0, y: -14, duration: 0.26, ease: "power2.in" }, 3.92);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["bridge"] = tl;
+  </script>
+</template>

@@ -1,0 +1,136 @@
+<template>
+  <style>
+    @font-face {
+      font-family: "NC Sans";
+      src: local("Hiragino Sans GB W6"), local("Hiragino Sans GB"), local("STHeiti Medium"), local("PingFang SC");
+      font-weight: 400 900;
+    }
+    @font-face {
+      font-family: "NC Serif";
+      src: local("Songti SC Black"), local("Songti SC Bold"), local("STSong");
+      font-weight: 600 900;
+    }
+    #root { position: absolute; inset: 0; font-family: "NC Sans", sans-serif; overflow: hidden; }
+    .bg {
+      position: absolute; inset: 0;
+      background:
+        radial-gradient(ellipse 900px 680px at 50% 24%, rgba(200,64,46,0.28), transparent 65%),
+        radial-gradient(ellipse 920px 680px at 50% 74%, rgba(242,193,78,0.22), transparent 66%),
+        linear-gradient(180deg, #0b111a 0%, #111b28 48%, #090e15 100%);
+    }
+    .frame {
+      position: absolute; left: 72px; right: 72px; top: 185px; bottom: 260px;
+      border-radius: 44px;
+      border: 2px solid rgba(242,193,78,0.34);
+      background: linear-gradient(180deg, rgba(255,248,236,0.06) 0%, rgba(255,248,236,0.02) 100%);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 58px 54px;
+      text-align: center;
+    }
+    .skyline { width: 720px; height: 196px; margin-bottom: 36px; }
+    .badge {
+      display: inline-block; padding: 12px 28px; border-radius: 999px;
+      background: #c8402e; color: #fff8ef;
+      font-size: 28px; font-weight: 800; letter-spacing: 0.12em;
+      margin-bottom: 34px;
+    }
+    .kicker {
+      color: #f7c954; font-size: 28px; font-weight: 700; letter-spacing: 0.28em;
+      margin-bottom: 16px;
+    }
+    .brand {
+      font-family: "NC Serif", serif;
+      color: #fffaf0; font-size: 130px; font-weight: 900; letter-spacing: 0.10em; line-height: 1.04;
+      text-shadow: 0 14px 44px rgba(0,0,0,0.62);
+      margin-bottom: 24px;
+    }
+    .sub {
+      color: rgba(246,240,226,0.92); font-size: 36px; font-weight: 600; line-height: 1.46;
+      margin-bottom: 48px;
+    }
+    .cta-box {
+      width: 100%; max-width: 720px;
+      padding: 34px 36px; border-radius: 28px;
+      background: linear-gradient(135deg, #f2c14e 0%, #e5a934 100%);
+      color: #1c130a;
+      box-shadow: 0 22px 52px rgba(242,193,78,0.28);
+      margin-bottom: 40px;
+    }
+    .cta-main {
+      font-size: 46px; font-weight: 900; letter-spacing: 0.04em; margin-bottom: 10px;
+    }
+    .cta-sub {
+      font-size: 30px; font-weight: 700; opacity: 0.88;
+    }
+    .chips {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 14px;
+      margin-bottom: 44px;
+    }
+    .chip {
+      padding: 10px 22px; border-radius: 999px;
+      background: rgba(255,250,240,0.10); border: 1px solid rgba(242,193,78,0.34);
+      color: #f6eedc; font-size: 28px; font-weight: 600;
+    }
+    .comment {
+      color: #ffd97d; font-size: 32px; font-weight: 800; line-height: 1.46;
+    }
+    .foot {
+      position: absolute; left: 0; right: 0; bottom: 185px; text-align: center;
+      color: rgba(240,232,214,0.52); font-size: 28px; letter-spacing: 0.04em;
+    }
+  </style>
+  <div id="root" data-composition-id="outro" data-width="1080" data-height="1920">
+    <div class="bg" data-layout-ignore></div>
+    <div id="out-clip" class="clip" data-start="0" data-duration="4.285">
+      <div id="out-frame" class="frame">
+        <svg class="skyline" viewBox="0 0 780 220" fill="none" xmlns="http://www.w3.org/2000/svg" data-layout-ignore>
+          <path pathLength="100" id="sky-wave" d="M20 198 Q195 184 390 198 T760 198" stroke="#f2c14e" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="100 120" stroke-dashoffset="110" />
+          <circle cx="140" cy="118" r="54" stroke="#f2c14e" stroke-opacity="0.88" stroke-width="4" />
+          <circle cx="140" cy="118" r="7" fill="#f2c14e" />
+          <path d="M112 192 L140 124 L168 192" stroke="#f2c14e" stroke-opacity="0.78" stroke-width="3.5" />
+          <path d="M248 192 V42 L262 32 L276 42 V192" stroke="#f6eedc" stroke-opacity="0.82" stroke-width="3.5" />
+          <path d="M286 192 V56 L300 46 L314 56 V192" stroke="#f6eedc" stroke-opacity="0.66" stroke-width="3.5" />
+          <path d="M366 192 V154 H494 V192" stroke="#f2c14e" stroke-width="3.5" />
+          <path d="M350 154 Q430 132 510 154" stroke="#c8402e" stroke-width="5" stroke-linecap="round" />
+          <path d="M380 144 V116 H480 V144" stroke="#f2c14e" stroke-width="3" />
+          <path d="M364 116 Q430 94 496 116" stroke="#c8402e" stroke-width="5" stroke-linecap="round" />
+          <path d="M394 106 V78 H466 V106" stroke="#f2c14e" stroke-width="3" />
+          <path d="M378 78 Q430 50 482 78" stroke="#c8402e" stroke-width="5.5" stroke-linecap="round" />
+          <line x1="430" y1="50" x2="430" y2="34" stroke="#f2c14e" stroke-width="3.5" />
+          <path d="M555 192 V78 M625 192 V78 M555 104 H625" stroke="#f6eedc" stroke-opacity="0.82" stroke-width="4" />
+          <path d="M555 86 L508 176 M555 86 L590 176 M625 86 L590 176 M625 86 L720 176" stroke="#f2c14e" stroke-opacity="0.55" stroke-width="2" />
+          <path d="M500 176 H740" stroke="#f6eedc" stroke-opacity="0.82" stroke-width="3" />
+        </svg>
+        <div id="out-badge" class="badge">免下载 · 免费体验</div>
+        <div class="kicker">NANCHANG ONLINE</div>
+        <div id="out-brand" class="brand" data-var-text="brand">网上南昌</div>
+        <div id="out-sub" class="sub">把 667 万人的洪城<br/>做成能走进去的数字城市</div>
+        <div id="out-cta" class="cta-box">
+          <div class="cta-main" data-var-text="cta_main">搜索关注「网上南昌」</div>
+          <div class="cta-sub" data-var-text="cta_sub">评论区留言 · 获取体验入口</div>
+        </div>
+        <div id="out-chips" class="chips">
+          <div class="chip">8,471 栋建筑</div>
+          <div class="chip">12 座地标</div>
+          <div class="chip">29 所高校校服</div>
+        </div>
+        <div id="out-comment" class="comment">👇 报出你的南昌坐标 / 母校<br/>看哪所学校校友最多！</div>
+      </div>
+      <div class="foot" data-layout-ignore>独立开发 · 免费体验 · © OpenStreetMap</div>
+    </div>
+  </div>
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    tl.to("#sky-wave", { strokeDashoffset: 0, duration: 1.0, ease: "power2.out", autoRound: false }, 0.1);
+    tl.fromTo("#out-frame", { opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1, duration: 0.40, ease: "power3.out" }, 0);
+    tl.fromTo("#out-badge, #out-brand, #out-sub", { y: 20, opacity: 0 }, { y: 0, opacity: 1, duration: 0.36, stagger: 0.08, ease: "power3.out" }, 0.12);
+    tl.fromTo("#out-cta", { y: 26, scale: 0.94, opacity: 0 }, { y: 0, scale: 1, opacity: 1, duration: 0.40, ease: "back.out(1.5)" }, 0.32);
+    tl.fromTo("#out-chips .chip", { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.28, stagger: 0.06, ease: "power3.out" }, 0.50);
+    tl.fromTo("#out-comment", { y: 16, opacity: 0 }, { y: 0, opacity: 1, duration: 0.32, ease: "power3.out" }, 0.65);
+    tl.to("#out-cta", { scale: 1.03, duration: 0.45, ease: "sine.inOut" }, 1.6);
+    tl.to("#out-cta", { scale: 1.0, duration: 0.45, ease: "sine.inOut" }, 2.05);
+    tl.to("#out-clip", { opacity: 0, duration: 0.42, ease: "power2.in" }, 3.84);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["outro"] = tl;
+  </script>
+</template>
