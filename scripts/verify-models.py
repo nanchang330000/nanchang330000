@@ -20,6 +20,8 @@ GATES = {
     "max_bytes": 4_000_000,
     "max_tris": 400_000,
     "max_materials": 30,
+    "max_images": 12,
+    "max_textures": 12,
     "min_meshes": 12,
     "min_tris": 20_000,
 }
@@ -161,8 +163,10 @@ def check_model(path: Path) -> str:
         fail(f"{path.name}: {size} bytes exceeds {GATES['max_bytes']}")
     if "KHR_draco_mesh_compression" not in doc.get("extensionsUsed", []):
         fail(f"{path.name}: missing Draco compression")
-    if doc.get("images") or doc.get("textures"):
-        fail(f"{path.name}: unexpected embedded textures (keep hero assets material/vertex based)")
+    if len(doc.get("images", [])) > GATES["max_images"]:
+        fail(f"{path.name}: {len(doc.get('images', []))} images exceeds {GATES['max_images']}")
+    if len(doc.get("textures", [])) > GATES["max_textures"]:
+        fail(f"{path.name}: {len(doc.get('textures', []))} textures exceeds {GATES['max_textures']}")
     nodes = doc.get("nodes", [])
     if not nodes:
         fail(f"{path.name}: no nodes")

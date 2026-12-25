@@ -31,8 +31,8 @@ describe('Blender hero landmark models', () => {
       const { doc, bytes } = glbJson(file);
       expect(bytes, file).toBeLessThan(4_000_000);
       expect(doc.extensionsUsed).toContain('KHR_draco_mesh_compression');
-      expect(doc.images ?? []).toHaveLength(0);
-      expect(doc.textures ?? []).toHaveLength(0);
+      expect((doc.images ?? []).length, file).toBeLessThanOrEqual(12);
+      expect((doc.textures ?? []).length, file).toBeLessThanOrEqual(12);
       const emptyLeaves = (doc.nodes as Record<string, any>[]).filter(
         (n) => typeof n.mesh !== 'number' && !(Array.isArray(n.children) && n.children.length > 0),
       );

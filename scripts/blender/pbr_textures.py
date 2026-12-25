@@ -1,0 +1,314 @@
+"""Shared deterministic procedural PBR texture generator for Blender hero landmarks.
+
+Generates seamless tileable 256x256 PNG maps (baseColor, roughness, normal) using
+only Python stdlib, wires them onto Blender Principled BSDF materials, and applies
+triplanar box-projected UVs to bmeshes so glTF 2.0 exports compact textured GLBs.
+"""
+from __future__ import annotations
+
+import math
+import os
+import struct
+import tempfile
+import zlib
+
+TEX_DIR = os.path.join(tempfile.gettempdir(), "nc_blender_pbr")
+
+
+def _h2(x: int, y: int, seed: int = 0) -> float:
+    n = ((x * 374761393) + (y * 668265263) + (seed * 2147483647)) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    n = (n ^ (n >> 16)) & 0xFFFFFFFF
+    return (n % 10000) / 10000.0
+
+
+def _clamp8(v: float) -> int:
+    return max(0, min(255, int(round(v))))
+
+
+def _write_png(path: str, w: int, h: int, rows: list[bytes]) -> str:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    raw = bytearray()
+    for r in rows:
+        raw.append(0)
+        raw += r
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    data = (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+        + chunk(b"IEND", b"")
+    )
+    with open(path, "wb") as f:
+        f.write(data)
+    return path
+
+
+def _height_to_normal_png(path: str, size: int, heights: list[list[float]], strength: float = 2.2) -> str:
+    rows: list[bytes] = []
+    for y in range(size):
+        row = bytearray(size * 3)
+        ym = (y - 1) % size
+        yp = (y + 1) % size
+        for x in range(size):
+            xm = (x - 1) % size
+            xp = (x + 1) % size
+            dx = (heights[y][xp] - heights[y][xm]) * strength
+            dy = (heights[yp][x] - heights[ym][x]) * strength
+            nx, ny, nz = -dx, -dy, 1.0
+            ln = math.sqrt(nx * nx + ny * ny + nz * nz) or 1.0
+            row[x * 3] = _clamp8((nx / ln * 0.5 + 0.5) * 255.0)
+            row[x * 3 + 1] = _clamp8((ny / ln * 0.5 + 0.5) * 255.0)
+            row[x * 3 + 2] = _clamp8((nz / ln * 0.5 + 0.5) * 255.0)
+        rows.append(bytes(row))
+    return _write_png(path, size, size, rows)
+
+
+def _gray_png(path: str, size: int, values: list[list[float]]) -> str:
+    rows: list[bytes] = []
+    for y in range(size):
+        row = bytearray(size * 3)
+        for x in range(size):
+            v = _clamp8(values[y][x] * 255.0)
+            row[x * 3] = v
+            row[x * 3 + 1] = v
+            row[x * 3 + 2] = v
+        rows.append(bytes(row))
+    return _write_png(path, size, size, rows)
+
+
+def make_curtain_wall_maps(size: int = 128, *, include_norm: bool = True) -> dict[str, str]:
+    """Sleek skyscraper glass curtain wall: anodized grid, sky tint variation, blinds, glossy glass."""
+    base_p = os.path.join(TEX_DIR, f"curtain_wall_{size}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"curtain_wall_{size}_rough.png")
+    norm_p = os.path.join(TEX_DIR, f"curtain_wall_{size}_norm.png")
+    cols, rows_n = 4, 4
+    pw, ph = size // cols, size // rows_n
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[0.22] * size for _ in range(size)]
+    hmap: list[list[float]] = [[0.0] * size for _ in range(size)]
+    m_w = max(1, size // 128)
+    sp_h = max(4, size // 24)
+    for y in range(size):
+        br = y // ph
+        ly = y % ph
+        row = bytearray(size * 3)
+        for x in range(size):
+            bc = x // pw
+            lx = x % pw
+            is_mullion = lx < m_w or lx >= pw - m_w or ly < m_w
+            is_spandrel = ly >= ph - sp_h
+            if is_mullion:
+                r, g, b = 178, 196, 208
+                rough[y][x] = 0.34
+                hmap[y][x] = 0.85
+            elif is_spandrel:
+                rib = 0.90 if (ly % 2 == 0) else 1.0
+                r, g, b = int(34 * rib), int(64 * rib), int(88 * rib)
+                rough[y][x] = 0.56
+                hmap[y][x] = 0.50
+            else:
+                rnd = _h2(bc, br, 17)
+                rnd2 = _h2(bc, br, 53)
+                # stepped sky gradient inside pane for crisp PNG compression
+                gt = int(((1.0 - (ly / max(1, ph - sp_h))) * 3.0)) / 3.0
+                tone = 0.84 + rnd * 0.30
+                diag = 1.0 + (0.14 if abs((lx - ly * 0.55) - pw * 0.32) < max(3, pw // 7) else 0.0)
+                r = int(42 * tone * (0.85 + gt * 0.38) * diag)
+                g = int(96 * tone * (0.85 + gt * 0.36) * diag)
+                b = int(142 * tone * (0.88 + gt * 0.28) * diag)
+                if rnd2 > 0.68 and ly < ph * 0.34:
+                    r, g, b = int(r * 0.55 + 95), int(g * 0.55 + 105), int(b * 0.55 + 112)
+                rough[y][x] = 0.16 + (0.06 if rnd > 0.5 else 0.0)
+                hmap[y][x] = 0.15
+            row[x * 3] = _clamp8(r)
+            row[x * 3 + 1] = _clamp8(g)
+            row[x * 3 + 2] = _clamp8(b)
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    out = {"base": base_p, "rough": rough_p}
+    if include_norm:
+        _height_to_normal_png(norm_p, size, hmap, strength=1.8)
+        out["norm"] = norm_p
+    return out
+
+
+def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (42, 108, 82), tag: str = "green") -> dict[str, str]:
+    """Song/Ming-style curved cylindrical glazed roof tiles with rib shading, drip overlaps & normal map."""
+    base_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_rough.png")
+    norm_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_norm.png")
+    ribs = 12
+    courses = 6
+    rw = size / ribs
+    ch = size / courses
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[0.34] * size for _ in range(size)]
+    hmap: list[list[float]] = [[0.0] * size for _ in range(size)]
+    for y in range(size):
+        ci = int(y / ch)
+        cy = (y % ch) / ch
+        row = bytearray(size * 3)
+        for x in range(size):
+            ri = int(x / rw)
+            rx = (x % rw) / rw
+            # cylindrical bamboo-tube tile profile
+            tube = math.sin(rx * math.pi)
+            overlap_shadow = 0.62 + 0.38 * min(1.0, cy / 0.18)
+            var = 0.90 + 0.20 * _h2(ri, ci, 31)
+            spec = 0.80 + 0.38 * tube
+            shade = var * spec * overlap_shadow
+            row[x * 3] = _clamp8(base_rgb[0] * shade)
+            row[x * 3 + 1] = _clamp8(base_rgb[1] * shade)
+            row[x * 3 + 2] = _clamp8(base_rgb[2] * shade)
+            rough[y][x] = 0.28 + (1.0 - tube) * 0.18
+            hmap[y][x] = tube * 0.78 + (cy * 0.22)
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    _height_to_normal_png(norm_p, size, hmap, strength=2.6)
+    return {"base": base_p, "rough": rough_p, "norm": norm_p}
+
+
+def make_ashlar_stone_maps(
+    size: int = 256,
+    base_rgb: tuple[int, int, int] = (176, 178, 172),
+    tag: str = "tw_stone",
+    rows_n: int = 6,
+    cols_n: int = 4,
+    *,
+    include_norm: bool = True,
+    speckle: bool = True,
+) -> dict[str, str]:
+    """Weathered granite/bluestone ashlar blocks with subtle mineral grain and crisp mortar bevels."""
+    base_p = os.path.join(TEX_DIR, f"ashlar_{tag}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"ashlar_{tag}_rough.png")
+    norm_p = os.path.join(TEX_DIR, f"ashlar_{tag}_norm.png")
+    bw = size // cols_n
+    bh = size // rows_n
+    jt = 1 if size <= 128 else 2
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[0.84] * size for _ in range(size)]
+    hmap: list[list[float]] = [[0.65] * size for _ in range(size)]
+    for y in range(size):
+        ri = y // bh
+        ly = y % bh
+        off = (ri % 2) * (bw // 2)
+        row = bytearray(size * 3)
+        for x in range(size):
+            sx = (x + off) % size
+            ci = sx // bw
+            lx = sx % bw
+            joint = ly < jt or lx < jt
+            speck = ((_h2(x, y, 7) - 0.5) * 0.08) if speckle else 0.0
+            block = 0.91 + 0.16 * _h2(ci, ri, 43)
+            # soft vertical weathering dampness along course bottoms
+            weath = 0.94 + 0.06 * (1.0 - ly / max(1, bh))
+            if joint:
+                shade = 0.68
+                rough[y][x] = 0.94
+                hmap[y][x] = 0.18
+            else:
+                shade = block * weath + speck
+                rough[y][x] = 0.78 + _h2(ci, ri, 91) * 0.12
+                hmap[y][x] = 0.68 + speck * 0.5
+            row[x * 3] = _clamp8(base_rgb[0] * shade)
+            row[x * 3 + 1] = _clamp8(base_rgb[1] * shade)
+            row[x * 3 + 2] = _clamp8(base_rgb[2] * shade)
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    out = {"base": base_p, "rough": rough_p}
+    if include_norm:
+        _height_to_normal_png(norm_p, size, hmap, strength=2.0)
+        out["norm"] = norm_p
+    return out
+
+
+def make_wood_grain_maps(
+    size: int = 256,
+    base_rgb: tuple[int, int, int] = (146, 48, 36),
+    tag: str = "vermilion",
+) -> dict[str, str]:
+    """Subtle lacquered architectural timber grain (vertical fibers + warm lacquer sheen)."""
+    base_p = os.path.join(TEX_DIR, f"wood_{tag}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"wood_{tag}_rough.png")
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[0.58] * size for _ in range(size)]
+    for y in range(size):
+        row = bytearray(size * 3)
+        for x in range(size):
+            wob = math.sin(y * 0.049 + _h2(x // 8, 0, 11) * 6.28) * 0.04
+            fiber = math.sin((x * 0.42) + wob * 14.0) * 0.055
+            fine = (_h2(x, y // 4, 29) - 0.5) * 0.05
+            shade = 0.96 + fiber + fine
+            row[x * 3] = _clamp8(base_rgb[0] * shade)
+            row[x * 3 + 1] = _clamp8(base_rgb[1] * shade)
+            row[x * 3 + 2] = _clamp8(base_rgb[2] * shade)
+            rough[y][x] = 0.52 + abs(fiber) * 1.4
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    return {"base": base_p, "rough": rough_p}
+
+
+def wire_pbr_maps(mat, maps: dict[str, str], *, normal_strength: float = 0.72) -> None:
+    """Attach generated base/rough/normal PNG maps onto a Blender Principled BSDF and pack them."""
+    import bpy  # type: ignore
+
+    nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf is None:
+        return
+
+    def load_img(path: str, colorspace: str):
+        img = bpy.data.images.load(path, check_existing=True)
+        img.colorspace_settings.name = colorspace
+        img.pack()
+        return img
+
+    if "base" in maps:
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = load_img(maps["base"], "sRGB")
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    if "rough" in maps:
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = load_img(maps["rough"], "Non-Color")
+        nt.links.new(tex.outputs["Color"], bsdf.inputs["Roughness"])
+    if "norm" in maps:
+        tex = nt.nodes.new("ShaderNodeTexImage")
+        tex.image = load_img(maps["norm"], "Non-Color")
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nm.inputs["Strength"].default_value = normal_strength
+        nt.links.new(tex.outputs["Color"], nm.inputs["Color"])
+        nt.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
+
+
+def apply_box_uv(bm, tile_m: float = 8.0) -> None:
+    """Deterministic triplanar box-projected UVs in Blender Z-up space."""
+    uv_layer = bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
+    inv = 1.0 / max(0.5, tile_m)
+    for f in bm.faces:
+        n = f.normal
+        ax, ay, az = abs(n.x), abs(n.y), abs(n.z)
+        if az >= ax and az >= ay:
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.x * inv, co.y * inv)
+        elif ax >= ay:
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.y * inv, co.z * inv)
+        else:
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv_layer].uv = (co.x * inv, co.z * inv)

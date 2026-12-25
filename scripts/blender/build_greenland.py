@@ -25,6 +25,8 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "web", "public", "models", "lm_greenland_303.glb")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pbr_textures  # noqa: E402
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -603,11 +605,25 @@ def build() -> None:
         cyl(MAT_STONE_D, 0.7, 0.82, 0.18, 8, tx, 0.4, tz)
 
     # ---------- finalize ----------
+    uv_tiles = {
+        "tower_glass": 15.0,
+        "plaza_stone": 12.0,
+    }
+    pbr_textures.wire_pbr_maps(MAT_TOWER_GLASS, pbr_textures.make_curtain_wall_maps(128, include_norm=True), normal_strength=0.55)
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(
+            128, base_rgb=(220, 212, 195), tag="gl_plaza", rows_n=8, cols_n=8,
+            include_norm=False, speckle=False,
+        ),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"gl303_{name}")
         bm.to_mesh(me)
         bm.free()
@@ -625,7 +641,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

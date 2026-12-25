@@ -25,6 +25,8 @@ from mathutils import Matrix, Vector  # pyright: ignore[reportMissingImports]
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "web", "public", "models", "lm_tengwangge.glb")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pbr_textures  # noqa: E402
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -2578,12 +2580,33 @@ def build() -> None:
     north_garden()
 
     # ---------- finalize: one mesh per material, export GLB ----------
+    uv_tiles = {
+        "roof_green": 4.2,
+        "stone_warm": 7.5,
+        "wall_red": 5.5,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_ROOF,
+        pbr_textures.make_glazed_tile_maps(256, base_rgb=(42, 108, 82), tag="tw_green"),
+        normal_strength=0.85,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_STONE,
+        pbr_textures.make_ashlar_stone_maps(256, base_rgb=(154, 162, 158), tag="tw_stone", rows_n=6, cols_n=4),
+        normal_strength=0.65,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_WALL,
+        pbr_textures.make_wood_grain_maps(256, base_rgb=(155, 53, 40), tag="tw_wall"),
+    )
     total_tris = 0
     total_verts = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"tw_{name}")
         bm.to_mesh(me)
         bm.free()
@@ -2602,7 +2625,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",
