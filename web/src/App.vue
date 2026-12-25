@@ -4,7 +4,7 @@ import { useSessionStore } from './stores/session';
 import { waypointTarget } from './game/collision';
 import type { Engine, MinimapState, PromptInfo, ScreenPeer } from './game/engine';
 import type { PlayControlMode } from './game/touchInput';
-import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/atmosphere';
+import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/timeOfDay';
 import type { DignityZone, TileBuilding } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
@@ -603,12 +603,18 @@ async function startEngine(): Promise<void> {
   const { Engine: EngineCtor } = await import('./game/engine');
   if (store.maintenance || engine.value || !canvasEl.value || !store.manifest || !store.content) return;
   // Pinia state is deeply reactive; unwrap once so geometry/physics loops never run through proxies.
+  let peersScreenKey = '';
   const eng = new EngineCtor(canvasEl.value, toRaw(store.manifest), toRaw(store.content), {
     onOpenPanel: (panel, payload) => openPanel(panel, payload),
     onPrompt: (info) => { ui.prompt = info; },
     onMinimap: (s) => { ui.minimap = s; },
     onDignity: (zone) => { ui.dignity = zone; },
-    onPeersScreen: (peers) => { ui.peers = peers; },
+    onPeersScreen: (peers) => {
+      const key = peers.map((p) => `${p.id}:${p.nickname}:${p.sx}:${p.sy}:${p.distance}`).join('|');
+      if (key === peersScreenKey) return;
+      peersScreenKey = key;
+      ui.peers = peers;
+    },
     onPresenceStatus: (status) => { ui.presence = status; },
     onEventHint: (text) => { ui.eventHint = text ?? ''; },
     onFountainWindow: (active) => { ui.fountainActive = active; },
@@ -758,6 +764,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', handleUnload);
   window.removeEventListener('resize', onViewportResize);
   coarseMq?.removeEventListener?.('change', onCoarseChange);
+  window.removeEventListener('pointerdown', unlockAudio);
   window.removeEventListener('pointerdown', onFirstGesture);
   window.removeEventListener('keydown', onFirstGesture);
   window.removeEventListener('beforeunload', handleUnload);

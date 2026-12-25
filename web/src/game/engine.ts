@@ -338,6 +338,8 @@ export class Engine {
   private presenceStatus: PresenceStatus = 'disabled';
   private peers = new Map<string, PeerState>();
   private peerVisuals = new Map<string, PeerVisual>();
+  private peerScreenAt = 0;
+  private peerScreenKey = '';
   private presenceSeq = 0;
   private followPeerId: string | null = null;
   private reportedLocation: { x: number; z: number; yaw: number } | null = null;
@@ -479,6 +481,7 @@ export class Engine {
       tile.props?.meshes.forEach((m) => m.dispose());
       tile.lamps?.pole.dispose();
       tile.lamps?.glow.geometry.dispose();
+      tile.lamps?.pool.dispose();
       tile.shopfronts?.geometry.dispose();
     }
     this.tiles.clear();
@@ -2410,6 +2413,8 @@ export class Engine {
   }
 
   private disposeMaterial(mat: THREE.Material, disposeTextures: boolean): void {
+    // Procedural landmark materials are shared across landmarks via landmarks.ts caches.
+    if (mat.userData?.shared) return;
     if (disposeTextures) {
       const rec = mat as unknown as Record<string, { dispose?: () => void } | undefined>;
       for (const k of ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'alphaMap', 'aoMap', 'bumpMap']) {
@@ -2659,6 +2664,20 @@ export class Engine {
       for (const lp of lampSpots) tileColliders.push({ shape: 'circle', x: lp.x, z: lp.z, r: 0.2, h: 5.6 });
       for (const sp of propSpots) tileColliders.push(streetPropCollider(sp));
       const colliderIndex = buildColliderIndex(tileColliders, 32);
+      // parseAsync and the instancing work above span multiple awaits; the engine may have
+      // been disposed while they ran, so release the freshly built root instead of leaking it.
+      if (this.disposed) {
+        mesh?.dispose();
+        if (gltfObj) this.disposeObject(gltfObj);
+        trees?.forEach((m) => m.dispose());
+        treePits?.dispose();
+        propsVisual?.meshes.forEach((m) => m.dispose());
+        lamps?.pole.dispose();
+        lamps?.glow.geometry.dispose();
+        lamps?.pool.dispose();
+        shopfronts?.geometry.dispose();
+        return;
+      }
       this.scene.add(root);
       this.tiles.set(key, { root, mesh, gltf: gltfObj, facadeMats, pbrMats, trees, treePits, lamps, props: propsVisual, shopfronts, buildings: doc.buildings, colliderIndex });
       this.noteBootTile(key);
@@ -3465,7 +3484,11 @@ export class Engine {
     }
   }
 
-  private emitPeerLabels(): void {
+  private emitPeerLabels(now = performance.now()): void {
+    // Labels are whole-pixel CSS positions; 10 Hz with a signature check avoids a Vue
+    // reactive update on every animation frame when nothing visibly moved.
+    if (now - this.peerScreenAt < 100) return;
+    this.peerScreenAt = now;
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
     const out: ScreenPeer[] = [];
@@ -3477,10 +3500,14 @@ export class Engine {
       if (!peer) continue;
       const d = dist(this.pos.x, this.pos.z, vis.x, vis.z);
       if (d > 100) continue;
-      out.push({ id, nickname: peer.nickname, sx: (v.x * 0.5 + 0.5) * w, sy: (-v.y * 0.5 + 0.5) * h, distance: d });
+      out.push({ id, nickname: peer.nickname, sx: Math.round((v.x * 0.5 + 0.5) * w), sy: Math.round((-v.y * 0.5 + 0.5) * h), distance: d });
     }
     out.sort((a, b) => a.distance - b.distance);
-    this.cb.onPeersScreen(out.slice(0, 30));
+    const visible = out.slice(0, 30).map((p) => ({ ...p, distance: Math.round(p.distance * 10) / 10 }));
+    const key = visible.map((p) => `${p.id}:${p.nickname}:${p.sx}:${p.sy}:${p.distance}`).join('|');
+    if (key === this.peerScreenKey) return;
+    this.peerScreenKey = key;
+    this.cb.onPeersScreen(visible);
   }
 
   // ---------- events ----------

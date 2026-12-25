@@ -1,14 +1,7 @@
 import * as THREE from 'three';
+import { TIME_OF_DAY_ORDER, type TimeOfDay } from './timeOfDay';
 
-export type TimeOfDay = 'day' | 'dusk' | 'night';
-
-export const TIME_OF_DAY_ORDER: TimeOfDay[] = ['day', 'dusk', 'night'];
-
-export const TIME_OF_DAY_LABELS: Record<TimeOfDay, string> = {
-  day: '白天',
-  dusk: '黄昏',
-  night: '夜晚',
-};
+export { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS, TIME_OF_DAY_ORDER, type TimeOfDay } from './timeOfDay';
 
 export interface AtmospherePreset {
   id: TimeOfDay;
@@ -129,15 +122,6 @@ export const ATMOSPHERE_PRESETS: Record<TimeOfDay, AtmospherePreset> = {
     shadowsEnabled: false,
   },
 };
-
-export function normalizeTimeOfDay(value: unknown): TimeOfDay {
-  return value === 'dusk' || value === 'night' || value === 'day' ? value : 'day';
-}
-
-export function nextTimeOfDay(current: TimeOfDay): TimeOfDay {
-  const idx = TIME_OF_DAY_ORDER.indexOf(current);
-  return TIME_OF_DAY_ORDER[(idx + 1) % TIME_OF_DAY_ORDER.length];
-}
 
 export function applySkyColors(skyMesh: THREE.Mesh, preset: AtmospherePreset): void {
   const pos = skyMesh.geometry.attributes.position;
@@ -324,7 +308,7 @@ export function buildSkyDecor(): SkyDecor {
   const cloudGeo = new THREE.CylinderGeometry(4200, 4200, 1450, 48, 1, true);
   cloudGeo.translate(0, 920, 0);
   const cloudMat = new THREE.MeshBasicMaterial({
-    map: cloudTex ?? undefined,
+    ...(cloudTex ? { map: cloudTex } : {}),
     color: 0xffffff,
     transparent: true,
     opacity: 0.52,
@@ -363,7 +347,7 @@ export function buildSkyDecor(): SkyDecor {
 
   const moonTex = createMoonTexture();
   const moonMat = new THREE.SpriteMaterial({
-    map: moonTex ?? undefined,
+    ...(moonTex ? { map: moonTex } : {}),
     color: 0xfff6dc,
     transparent: true,
     opacity: 0.95,

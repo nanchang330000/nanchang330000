@@ -35,6 +35,7 @@ func (s *Server) Router() *gin.Engine {
 	r.Use(gin.Recovery())
 	r.Use(s.requestID())
 	r.Use(s.accessLog())
+	r.Use(bodyLimit(maxRequestBodyBytes))
 	r.Use(s.originGuard)
 
 	r.GET("/healthz", s.handleHealthz)

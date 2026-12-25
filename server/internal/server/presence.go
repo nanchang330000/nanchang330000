@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -664,7 +665,15 @@ func (s *Server) handlePresence(c *gin.Context) {
 		fail(c, 401, "unauthorized", "居民档案不存在")
 		return
 	}
-	conn, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	// Verify the WebSocket handshake Origin against Host (native clients without
+	// Origin remain supported) and clear HTTP server deadlines after hijack.
+	acceptOpts := &websocket.AcceptOptions{}
+	for _, allowed := range s.cfg.AllowedOrigins {
+		if u, err := url.Parse(allowed); err == nil && u.Host != "" {
+			acceptOpts.OriginPatterns = append(acceptOpts.OriginPatterns, u.Host)
+		}
+	}
+	conn, err := websocket.Accept(hijackNoTimeout{c.Writer}, c.Request, acceptOpts)
 	if err != nil {
 		return
 	}

@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Prepare local env
         run: cp deploy/.env.example deploy/.env
+      - name: Build world pack in tools container
+        run: make world
       - name: Verify in tools container
         run: make verify
       - name: Integration tests on ephemeral PostgreSQL and Redis

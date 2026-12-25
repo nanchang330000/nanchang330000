@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import {
   buildingCollider, landmarkApproach, landmarkColliders, landmarkSurfaces, surfaceElevation,
 } from './collision';
-import { circleOverlaps, pushCircleOut, resolveGroundMove, type Collider } from './worldMath';
+import { circleOverlaps, pushCircleOut, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { Manifest, TileBuilding } from './contentTypes';
 
 const A = (17 * Math.PI) / 180;
@@ -111,12 +111,19 @@ describe('Tengwangge terrace stairs and heights', () => {
       if (Math.hypot(res.x - x, res.z - z) < 1e-4) break;
       x = res.x; z = res.z; gy = res.y;
     }
-    const [sEnd] = axisOf(x, z);
+    const [sEnd, lEnd] = axisOf(x, z);
     expect(maxY).toBeGreaterThan(9.4);
     expect(gy).toBeCloseTo(9.55, 1);
-    // porch east face sits at s = 18.7; the player stops one radius in front of it
-    expect(sEnd).toBeGreaterThan(18.6);
-    expect(sEnd).toBeLessThan(19.6);
+    // The pavilion overhaul (96f95a5) widened the east porch from s = 18.7 to s = 20.6,
+    // matching cb(16.2, 0, 8.8, 9.2, 28) in build_tengwangge.py. The bronze ding at
+    // s = 20.6 deflects the walker slightly sideways (l ≈ 1.43) before it stops one
+    // radius in front of the porch face: 20.6 + 0.45 = 21.05 (measured 21.049).
+    const porch = cols.find((c): c is BoxCollider => c.shape === 'box' && c.h === 28)!;
+    const [porchS] = axisOf(porch.x, porch.z);
+    const stopS = porchS + porch.w / 2 + R;
+    expect(sEnd).toBeGreaterThan(stopS - 0.05);
+    expect(sEnd).toBeLessThan(stopS + 0.05);
+    expect(Math.abs(lEnd)).toBeLessThan(2);
   });
 
   it('walks back down the stairs to the plaza', () => {

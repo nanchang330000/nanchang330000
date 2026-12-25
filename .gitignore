@@ -20,5 +20,12 @@ __pycache__/
 .thumbnails/
 .transcode-cache/
 .waveform-cache/
+# promo rendered outputs and HyperFrames intermediates
+promo/output/*.mp4
+promo/douyin-hf/.hyperframes/
+promo/douyin-hf/.thumbnails/
+promo/douyin-hf/.transcode-cache/
+promo/douyin-hf/.waveform-cache/
+promo/douyin-hf/.content-*
 
 launch/

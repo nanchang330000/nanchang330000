@@ -91,6 +91,9 @@ func serve() error {
 		Addr:              ":" + cfg.Port,
 		Handler:           srv.Router(),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
 	}
 	errCh := make(chan error, 1)
 	go func() {
@@ -113,8 +116,8 @@ func serve() error {
 
 func migrateUp() error {
 	cfg := config.Load()
-	if cfg.DatabaseURL == "" {
-		return fmt.Errorf("missing required config: DATABASE_URL")
+	if err := cfg.ValidateServe(); err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
@@ -210,6 +213,9 @@ func ensureBootstrap(ctx context.Context, pool *pgxpool.Pool, cfg config.Config)
 		return err
 	}
 	if !exists {
+		if cfg.AdminPassword == "" {
+			return fmt.Errorf("missing required config: ADMIN_PASSWORD (refusing to seed an admin with an empty password)")
+		}
 		hash, err := server.HashPassword(cfg.AdminPassword)
 		if err != nil {
 			return err

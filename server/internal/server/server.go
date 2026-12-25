@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -12,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -88,16 +90,60 @@ func fail(c *gin.Context, status int, code, msg string) {
 }
 
 func failErr(c *gin.Context, err error) {
+	slog.Error("server_error",
+		"method", c.Request.Method,
+		"path", c.Request.URL.Path,
+		"status", http.StatusInternalServerError,
+		"request_id", c.GetString("request_id"),
+		"err", err,
+	)
 	fail(c, 500, "internal", "服务暂时不可用，请稍后再试")
-	_ = err
+}
+
+const maxRequestBodyBytes = 1 << 20 // 1 MiB: generous for gameplay saves, bounded for DoS.
+
+func bodyLimit(maxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		c.Next()
+	}
 }
 
 func bindJSON(c *gin.Context, dst any) bool {
 	if err := c.ShouldBindJSON(dst); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) || strings.Contains(err.Error(), "request body too large") {
+			fail(c, http.StatusRequestEntityTooLarge, "payload_too_large", "请求体过大")
+			return false
+		}
 		fail(c, 400, "invalid_param", "请求参数格式不正确")
 		return false
 	}
 	return true
+}
+
+// hijackNoTimeout clears the deadlines installed by http.Server timeouts when
+// a connection is hijacked for a long-lived WebSocket session.
+type hijackNoTimeout struct{ http.ResponseWriter }
+
+// WriteHeaderNow preserves gin's immediate 101 handshake flush expected by
+// coder/websocket before hijacking.
+func (w hijackNoTimeout) WriteHeaderNow() {
+	if g, ok := w.ResponseWriter.(interface{ WriteHeaderNow() }); ok {
+		g.WriteHeaderNow()
+	}
+}
+
+func (w hijackNoTimeout) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	h, ok := w.ResponseWriter.(http.Hijacker)
+	if !ok {
+		return nil, nil, http.ErrNotSupported
+	}
+	conn, brw, err := h.Hijack()
+	if err == nil {
+		_ = conn.SetDeadline(time.Time{})
+	}
+	return conn, brw, err
 }
 
 func nullable(s string) any {
@@ -275,32 +321,74 @@ func makeResidentNo(areaCode string, t time.Time, seq int) string {
 
 // ---------- middleware ----------
 
+func validOriginURL(raw string, allowPath bool) (*url.URL, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.User != nil {
+		return nil, false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return nil, false
+	}
+	if !allowPath && u.Path != "" && u.Path != "/" {
+		return nil, false
+	}
+	return u, true
+}
+
+func (s *Server) sameOrigin(c *gin.Context, u *url.URL) bool {
+	scheme := "http"
+	if c.Request.TLS != nil {
+		scheme = "https"
+	}
+	if forwarded := c.GetHeader("X-Forwarded-Proto"); forwarded != "" {
+		scheme = strings.ToLower(strings.TrimSpace(strings.Split(forwarded, ",")[0]))
+	}
+	return strings.EqualFold(u.Host, c.Request.Host) && strings.EqualFold(u.Scheme, scheme)
+}
+
+func (s *Server) allowedOrigin(u *url.URL) bool {
+	origin := strings.ToLower(u.Scheme + "://" + u.Host)
+	for _, allowed := range s.cfg.AllowedOrigins {
+		if a, err := url.Parse(allowed); err == nil && a.Host != "" {
+			if strings.EqualFold(a.Scheme, u.Scheme) && strings.EqualFold(a.Host, u.Host) {
+				return true
+			}
+		}
+		if strings.EqualFold(strings.TrimRight(allowed, "/"), origin) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) originGuard(c *gin.Context) {
 	switch c.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		c.Next()
 		return
 	}
-	origin := c.GetHeader("Origin")
-	if origin == "" {
-		c.Next()
-		return
-	}
-	u, err := url.Parse(origin)
-	if err == nil {
-		if strings.EqualFold(u.Host, c.Request.Host) {
+	// Native clients and same-origin requests without an Origin header stay
+	// compatible; a cross-origin Referer is still rejected as CSRF defense.
+	if origin := c.GetHeader("Origin"); origin != "" {
+		u, ok := validOriginURL(origin, false)
+		if ok && (s.sameOrigin(c, u) || s.allowedOrigin(u)) {
 			c.Next()
 			return
 		}
-		trimmed := strings.TrimRight(origin, "/")
-		for _, allowed := range s.cfg.AllowedOrigins {
-			if strings.EqualFold(trimmed, allowed) {
-				c.Next()
-				return
-			}
+		fail(c, 403, "forbidden", "来源站点不被允许")
+		return
+	}
+	if ref := c.GetHeader("Referer"); ref != "" {
+		u, ok := validOriginURL(ref, true)
+		if !ok || (!s.sameOrigin(c, u) && !s.allowedOrigin(u)) {
+			fail(c, 403, "forbidden", "来源站点不被允许")
+			return
 		}
 	}
-	fail(c, 403, "forbidden", "来源站点不被允许")
+	slog.Debug("origin_guard_no_origin",
+		"method", c.Request.Method, "path", c.Request.URL.Path, "request_id", c.GetString("request_id"))
+	c.Next()
 }
 
 // maintenanceGate blocks player-facing API calls while maintenance_mode is on.
@@ -407,14 +495,32 @@ func (s *Server) setResidentCookie(c *gin.Context, token string, maxAge int) {
 
 // ---------- rate limiting and idempotency ----------
 
+// rateLimitScript makes INCR and PEXPIRE atomic, and self-heals any key that
+// ever lost its TTL so a normal user cannot be permanently blocked.
+var rateLimitScript = redis.NewScript(`
+local n = redis.call('INCR', KEYS[1])
+if n == 1 or redis.call('PTTL', KEYS[1]) < 0 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return n
+`)
+
 func (s *Server) allow(ctx context.Context, key string, limit int, window time.Duration) bool {
-	full := "rl:" + key
-	n, err := s.rdb.Incr(ctx, full).Result()
-	if err != nil {
+	if s.rdb == nil {
 		return true
 	}
-	if n == 1 {
-		_ = s.rdb.Expire(ctx, full, window).Err()
+	windowMs := window.Milliseconds()
+	if windowMs < 1 {
+		windowMs = 1
+	}
+	full := "rl:" + key
+	n, err := rateLimitScript.Run(ctx, s.rdb, []string{full}, windowMs).Int64()
+	if err != nil {
+		// Rate limiting is an anti-abuse guard, not authentication: fail open so
+		// a transient Redis outage does not lock out normal players. The atomic
+		// script keeps keys bounded under normal operation.
+		slog.Error("rate_limiter_redis_error", "key", key, "err", err)
+		return true
 	}
 	return n <= int64(limit)
 }
@@ -535,9 +641,11 @@ func (s *Server) track(ctx context.Context, q DBTX, name string, anonID string, 
 		props = map[string]any{}
 	}
 	b, _ := json.Marshal(props)
-	_, _ = q.Exec(ctx, `INSERT INTO analytics_events (event_id, name, anon_id, resident_id, source, props, client_ts)
+	if _, err := q.Exec(ctx, `INSERT INTO analytics_events (event_id, name, anon_id, resident_id, source, props, client_ts)
 		VALUES ($1, $2, $3, $4, 'server', $5, now()) ON CONFLICT (event_id) DO NOTHING`,
-		newID(), name, nullable(anonID), residentID, b)
+		newID(), name, nullable(anonID), residentID, b); err != nil {
+		slog.Error("analytics_track_failed", "event", name, "err", err)
+	}
 }
 
 func (s *Server) trackClientOrServer(ctx context.Context, name string, anonID string, residentID *string, props map[string]any) {

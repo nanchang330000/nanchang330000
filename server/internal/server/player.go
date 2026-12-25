@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -38,6 +39,43 @@ type registerReq struct {
 	GuestProgress *guestProgress `json:"guest_progress"`
 }
 
+// Generous bounds covering the full content catalog while keeping guest merge
+// work (one DB statement per element) bounded.
+const (
+	maxGuestQuests      = 64
+	maxGuestStamps      = 64
+	maxGuestDiscoveries = 256
+	maxGuestAccessories = 32
+	maxGuestGameBests   = 32
+	maxGuestFishCatches = 64
+	maxGuestAppearance  = 32
+)
+
+func validateGuestProgress(gp *guestProgress) error {
+	if gp == nil {
+		return nil
+	}
+	checks := []struct {
+		name string
+		n    int
+		max  int
+	}{
+		{"quests", len(gp.Quests), maxGuestQuests},
+		{"stamps", len(gp.Stamps), maxGuestStamps},
+		{"discoveries", len(gp.Discoveries), maxGuestDiscoveries},
+		{"accessories", len(gp.Accessories), maxGuestAccessories},
+		{"game_best", len(gp.GameBest), maxGuestGameBests},
+		{"fish_catches", len(gp.FishCatches), maxGuestFishCatches},
+		{"appearance", len(gp.Appearance), maxGuestAppearance},
+	}
+	for _, c := range checks {
+		if c.n > c.max {
+			return fmt.Errorf("guest_progress.%s exceeds limit %d", c.name, c.max)
+		}
+	}
+	return nil
+}
+
 func (s *Server) handleRegister(c *gin.Context) {
 	ctx := c.Request.Context()
 	if !s.allow(ctx, "register:"+c.ClientIP(), 10, time.Minute) {
@@ -60,6 +98,10 @@ func (s *Server) handleRegister(c *gin.Context) {
 	}
 	if !validPassword(req.Password) {
 		fail(c, 400, "invalid_param", "密码至少 8 位，且同时包含字母与数字")
+		return
+	}
+	if err := validateGuestProgress(req.GuestProgress); err != nil {
+		fail(c, 400, "invalid_param", "游客进度数据超出上限")
 		return
 	}
 	hash, err := hashPassword(req.Password)
@@ -169,7 +211,10 @@ func (s *Server) handleRegister(c *gin.Context) {
 		anonID = anonIDFromGuestToken(req.GuestToken)
 		_ = gid
 		if req.GuestProgress != nil {
-			s.mergeGuestTx(ctx, tx, accountID, anonID, req.GuestProgress)
+			if err := s.mergeGuestTx(ctx, tx, accountID, anonID, req.GuestProgress); err != nil {
+				failErr(c, err)
+				return
+			}
 			merged = true
 		}
 	}
@@ -212,28 +257,36 @@ func detRand(id string, attempt int) int64 {
 }
 
 // mergeGuestTx merges verified guest progress into a brand-new account once.
-func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string, gp *guestProgress) {
+// Any DB error aborts the enclosing registration transaction so progress is
+// never silently lost; failErr logs the returned error with request context.
+func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string, gp *guestProgress) error {
 	for _, q := range gp.Quests {
 		if _, ok := s.content.Quest(q); !ok {
 			continue
 		}
-		_, _ = tx.Exec(ctx, `INSERT INTO quest_completions (resident_id, quest_id, reward_granted)
-			VALUES ($1, $2, false) ON CONFLICT (resident_id, quest_id) DO NOTHING`, rid, q)
+		if _, err := tx.Exec(ctx, `INSERT INTO quest_completions (resident_id, quest_id, reward_granted)
+			VALUES ($1, $2, false) ON CONFLICT (resident_id, quest_id) DO NOTHING`, rid, q); err != nil {
+			return fmt.Errorf("merge guest quest %s: %w", q, err)
+		}
 	}
 	for _, st := range gp.Stamps {
 		cs, ok := s.content.Stamp(st)
 		if !ok || !cs.UnlockedInMVP {
 			continue
 		}
-		_, _ = tx.Exec(ctx, `INSERT INTO stamp_grants (resident_id, stamp_id, source)
-			VALUES ($1, $2, 'guest_merge') ON CONFLICT (resident_id, stamp_id) DO NOTHING`, rid, st)
+		if _, err := tx.Exec(ctx, `INSERT INTO stamp_grants (resident_id, stamp_id, source)
+			VALUES ($1, $2, 'guest_merge') ON CONFLICT (resident_id, stamp_id) DO NOTHING`, rid, st); err != nil {
+			return fmt.Errorf("merge guest stamp %s: %w", st, err)
+		}
 	}
 	for _, spot := range gp.Discoveries {
 		if !s.content.JournalSpot(spot) {
 			continue
 		}
-		_, _ = tx.Exec(ctx, `INSERT INTO journal_discoveries (resident_id, spot_id)
-			VALUES ($1, $2) ON CONFLICT (resident_id, spot_id) DO NOTHING`, rid, spot)
+		if _, err := tx.Exec(ctx, `INSERT INTO journal_discoveries (resident_id, spot_id)
+			VALUES ($1, $2) ON CONFLICT (resident_id, spot_id) DO NOTHING`, rid, spot); err != nil {
+			return fmt.Errorf("merge guest discovery %s: %w", spot, err)
+		}
 	}
 	bal := gp.Balance
 	if bal < 0 {
@@ -243,18 +296,24 @@ func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string
 		bal = 500
 	}
 	if bal > 0 {
-		_, _ = s.grantCoinsTx(ctx, tx, rid, bal, "guest_merge", "guest", anonID)
+		if _, err := s.grantCoinsTx(ctx, tx, rid, bal, "guest_merge", "guest", anonID); err != nil {
+			return fmt.Errorf("merge guest coins: %w", err)
+		}
 	}
 	if gp.BestScore > 0 && gp.BestScore <= 100 {
-		_, _ = tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, 'mg_breakfast', $2)
-			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gp.BestScore)
+		if _, err := tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, 'mg_breakfast', $2)
+			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gp.BestScore); err != nil {
+			return fmt.Errorf("merge guest best score: %w", err)
+		}
 	}
 	for gid, score := range gp.GameBest {
 		if _, ok := s.content.Minigames[gid]; !ok || score <= 0 || score > 100 {
 			continue
 		}
-		_, _ = tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, $2, $3)
-			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gid, score)
+		if _, err := tx.Exec(ctx, `INSERT INTO minigame_bests (resident_id, game_id, best_score) VALUES ($1, $2, $3)
+			ON CONFLICT (resident_id, game_id) DO UPDATE SET best_score = GREATEST(minigame_bests.best_score, EXCLUDED.best_score)`, rid, gid, score); err != nil {
+			return fmt.Errorf("merge guest game best %s: %w", gid, err)
+		}
 	}
 	for fishID, fc := range gp.FishCatches {
 		if _, ok := s.content.FishingFish(fishID); !ok || !validFishingQuality(fc.BestQuality) {
@@ -267,52 +326,69 @@ func (s *Server) mergeGuestTx(ctx context.Context, tx pgx.Tx, rid, anonID string
 		if count > 999 {
 			count = 999
 		}
-		_, _ = tx.Exec(ctx, `INSERT INTO fishing_catches (resident_id, fish_id, catch_count, best_quality, first_at, last_at)
+		if _, err := tx.Exec(ctx, `INSERT INTO fishing_catches (resident_id, fish_id, catch_count, best_quality, first_at, last_at)
 			VALUES ($1, $2, $3, $4, now(), now())
 			ON CONFLICT (resident_id, fish_id) DO UPDATE SET
 				catch_count = GREATEST(fishing_catches.catch_count, EXCLUDED.catch_count),
 				best_quality = CASE WHEN (CASE EXCLUDED.best_quality WHEN 'perfect' THEN 3 WHEN 'good' THEN 2 ELSE 1 END) >
 				                         (CASE fishing_catches.best_quality WHEN 'perfect' THEN 3 WHEN 'good' THEN 2 ELSE 1 END)
 				                    THEN EXCLUDED.best_quality ELSE fishing_catches.best_quality END,
-				last_at = now()`, rid, fishID, count, fc.BestQuality)
+				last_at = now()`, rid, fishID, count, fc.BestQuality); err != nil {
+			return fmt.Errorf("merge guest fish %s: %w", fishID, err)
+		}
 	}
 	// Guest look and last location are non-economic preferences; carry them into the new save.
 	var stateRaw []byte
-	if err := tx.QueryRow(ctx, `SELECT state FROM player_saves WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&stateRaw); err == nil {
-		var st SaveState
-		if json.Unmarshal(stateRaw, &st) == nil {
-			changed := false
-			if gp.Accessories != nil {
-				st.Inventory.Accessories = sanitizePeerAccessories(gp.Accessories)
-				changed = true
-			}
-			if len(gp.Appearance) > 0 {
-				if clean := sanitizePeerAppearance(gp.Appearance); len(clean) > 0 {
-					st.Appearance = clean
-					changed = true
-				}
-			}
-			if validSaveLocation(gp.LastLocation) {
-				loc := *gp.LastLocation
-				st.LastLocation = &loc
-				changed = true
-			}
-			if changed {
-				if raw, err := json.Marshal(st); err == nil {
-					_, _ = tx.Exec(ctx, `UPDATE player_saves SET state = $1 WHERE resident_id = $2`, raw, rid)
-				}
-			}
+	if err := tx.QueryRow(ctx, `SELECT state FROM player_saves WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&stateRaw); err != nil {
+		return fmt.Errorf("merge guest load save: %w", err)
+	}
+	var st SaveState
+	if err := json.Unmarshal(stateRaw, &st); err != nil {
+		return fmt.Errorf("merge guest decode save: %w", err)
+	}
+	changed := false
+	if gp.Accessories != nil {
+		st.Inventory.Accessories = sanitizePeerAccessories(gp.Accessories)
+		changed = true
+	}
+	if len(gp.Appearance) > 0 {
+		if clean := sanitizePeerAppearance(gp.Appearance); len(clean) > 0 {
+			st.Appearance = clean
+			changed = true
+		}
+	}
+	if validSaveLocation(gp.LastLocation) {
+		loc := *gp.LastLocation
+		st.LastLocation = &loc
+		changed = true
+	}
+	if changed {
+		raw, err := json.Marshal(st)
+		if err != nil {
+			return fmt.Errorf("merge guest encode save: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE player_saves SET state = $1 WHERE resident_id = $2`, raw, rid); err != nil {
+			return fmt.Errorf("merge guest update save: %w", err)
 		}
 	}
 	mvp := s.content.UnlockedMVPStampIDs()
 	var count int
-	_ = tx.QueryRow(ctx, `SELECT count(*) FROM stamp_grants WHERE resident_id = $1 AND stamp_id = ANY($2)`, rid, mvp).Scan(&count)
-	if count >= len(mvp) {
-		_, _ = tx.Exec(ctx, `UPDATE residents SET title_id = 'title_new_nanchang' WHERE account_id = $1 AND title_id <> 'title_new_nanchang'`, rid)
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM stamp_grants WHERE resident_id = $1 AND stamp_id = ANY($2)`, rid, mvp).Scan(&count); err != nil {
+		return fmt.Errorf("merge guest count stamps: %w", err)
 	}
-	if titleID, changed, err := s.promoteJournalTitleTx(ctx, tx, rid); err == nil && changed {
+	if count >= len(mvp) {
+		if _, err := tx.Exec(ctx, `UPDATE residents SET title_id = 'title_new_nanchang' WHERE account_id = $1 AND title_id <> 'title_new_nanchang'`, rid); err != nil {
+			return fmt.Errorf("merge guest promote stamp title: %w", err)
+		}
+	}
+	titleID, promoted, err := s.promoteJournalTitleTx(ctx, tx, rid)
+	if err != nil {
+		return fmt.Errorf("merge guest promote journal title: %w", err)
+	}
+	if promoted {
 		s.track(ctx, tx, "title_changed", "", &rid, map[string]any{"title_id": titleID})
 	}
+	return nil
 }
 
 type loginReq struct {

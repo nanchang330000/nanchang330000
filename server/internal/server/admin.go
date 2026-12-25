@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -78,8 +79,10 @@ func (s *Server) handleAdminLogout(c *gin.Context) {
 func (s *Server) audit(ctx context.Context, q DBTX, adminID, action, targetType, targetID string, before, after any) {
 	b, _ := json.Marshal(before)
 	a, _ := json.Marshal(after)
-	_, _ = q.Exec(ctx, `INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, before, after)
-		VALUES ($1, $2, $3, $4, $5, $6)`, nullable(adminID), action, targetType, targetID, b, a)
+	if _, err := q.Exec(ctx, `INSERT INTO admin_audit_log (admin_id, action, target_type, target_id, before, after)
+		VALUES ($1, $2, $3, $4, $5, $6)`, nullable(adminID), action, targetType, targetID, b, a); err != nil {
+		slog.Error("admin_audit_failed", "action", action, "target_type", targetType, "target_id", targetID, "err", err)
+	}
 }
 
 func (s *Server) handleAdminReports(c *gin.Context) {
