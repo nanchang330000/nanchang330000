@@ -323,13 +323,14 @@ def check_structure(doc: dict) -> tuple[dict[str, set[str]], int]:
                 errors.append(f"{method.upper()} {path} must be a mapping")
                 continue
             op_id = op.get("operationId")
-            if op_id is not None:
-                if not isinstance(op_id, str) or not op_id.strip():
-                    errors.append(f"{method.upper()} {path} has invalid operationId {op_id!r}")
-                elif op_id in operation_ids:
-                    errors.append(f"duplicate operationId {op_id!r}")
-                else:
-                    operation_ids.add(op_id)
+            if op_id is None:
+                errors.append(f"{method.upper()} {path} missing operationId")
+            elif not isinstance(op_id, str) or not op_id.strip():
+                errors.append(f"{method.upper()} {path} has invalid operationId {op_id!r}")
+            elif op_id in operation_ids:
+                errors.append(f"duplicate operationId {op_id!r}")
+            else:
+                operation_ids.add(op_id)
             sec = op.get("security")
             if isinstance(sec, list) and schemes:
                 for req in sec:
@@ -359,6 +360,30 @@ def check_structure(doc: dict) -> tuple[dict[str, set[str]], int]:
     return docs, 0
 
 
+def check_refs(doc: dict) -> list[str]:
+    """Ensure every local schema $ref points at a declared components.schemas entry."""
+    schemas = ((doc.get("components") or {}).get("schemas") or {}) if isinstance(doc, dict) else {}
+    if not isinstance(schemas, dict):
+        return ["components.schemas must be a mapping"]
+    errors: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/components/schemas/"):
+                name = ref[len("#/components/schemas/"):]
+                if name not in schemas:
+                    errors.append(f"unresolved schema $ref {ref!r}")
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(doc)
+    return errors
+
+
 def main() -> int:
     try:
         doc = load_spec(spec)
@@ -367,6 +392,9 @@ def main() -> int:
         return 1
 
     docs_by_path, structure_errors = check_structure(doc)
+    ref_errors = check_refs(doc)
+    for e in ref_errors:
+        print("FAIL", e, file=sys.stderr)
     docs = {(method, path) for path, methods in docs_by_path.items() for method in methods}
 
     routes = set()
@@ -384,7 +412,7 @@ def main() -> int:
         print("routes missing from openapi.yaml:", missing)
     if extra:
         print("openapi.yaml documents unknown routes:", extra)
-    if missing or extra or structure_errors:
+    if missing or extra or structure_errors or ref_errors:
         return 1
     print(f"openapi ok: {len(routes)} routes documented")
     return 0

@@ -8,6 +8,7 @@ servers:
 paths:
   /healthz:
     get:
+      operationId: healthz
       summary: liveness
       responses:
         '200': {description: ok}
@@ -16,6 +17,7 @@ paths:
         '409': {description: conflict}
   /metrics:
     get:
+      operationId: metrics
       summary: prometheus
       responses:
         '200': {description: ok}
@@ -24,38 +26,77 @@ paths:
         '409': {description: conflict}
   /api/v1/meta:
     get:
+      operationId: getMeta
       summary: meta + flags + announcements
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Meta'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/guest:
     post:
+      operationId: issueGuestToken
       summary: issue guest token
       responses:
-        '200': {description: ok}
+        '201':
+          description: guest token issued
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuestTokenResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/auth/register:
     post:
+      operationId: registerResident
       summary: register resident
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AuthRegisterRequest'}
       responses:
-        '200': {description: ok}
+        '201':
+          description: resident registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile: {$ref: '#/components/schemas/Profile'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/auth/login:
     post:
+      operationId: loginResident
       summary: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AuthLoginRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [profile]
+                properties:
+                  profile: {$ref: '#/components/schemas/Profile'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/auth/logout:
     post:
+      operationId: logoutResident
       summary: logout
       security: [{residentSessionCookie: []}]
       responses:
@@ -65,186 +106,357 @@ paths:
         '409': {description: conflict}
   /api/v1/me:
     get:
+      operationId: getProfile
       summary: profile
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Profile'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/save:
     post:
+      operationId: saveGame
       summary: save with revision lock
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SaveRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaveEnvelope'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/quests/{quest_id}/complete:
     post:
+      operationId: completeQuest
       summary: complete q_downstairs
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/QuestCompleteResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/minigame/sessions:
     post:
+      operationId: startMinigameSession
       summary: issue minigame session
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MinigameSessionRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MinigameSessionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/minigame/sessions/{id}/submit:
     post:
+      operationId: submitMinigameSession
       summary: submit minigame score
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MinigameSubmitRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MinigameSubmitResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/fishing/collection:
     get:
+      operationId: getFishingCollection
       summary: resident night-fishing compendium collection
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FishingCollectionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/leaderboards:
     get:
+      operationId: getLeaderboards
       summary: public leaderboards (bridges, breakfast, night-fishing and riddle best score, alumni)
       security: [{}, {residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LeaderboardResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/stamps/{stamp_id}:
     post:
+      operationId: grantStamp
       summary: grant client stamp
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StampGrantRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StampGrantResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/landmarks/tengwangge/poem:
     post:
+      operationId: gradeTengwanggePoem
       summary: grade tengwangge poem task
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PoemRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PoemResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/metro/rides:
     post:
+      operationId: startMetroRide
       summary: start metro ride
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MetroStartRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MetroStartResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/metro/rides/{id}/complete:
     post:
+      operationId: completeMetroRide
       summary: complete metro ride
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MetroCompleteResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/events/{event_id}/attend:
     post:
+      operationId: attendEvent
       summary: claim event attendance (fountain, fireworks, or full event id)
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EventAttendResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/cruises/rides:
     post:
+      operationId: startCruiseRide
       summary: start a Ganjiang river cruise ride
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CruiseStartRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CruiseStartResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/cruises/rides/{id}/complete:
     post:
+      operationId: completeCruiseRide
       summary: complete a river cruise ride
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CruiseCompleteResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/alumni/checkins:
     post:
+      operationId: checkinAlumni
       summary: one-time school alumni check-in reward
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AlumniCheckinRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AlumniCheckinResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/journal/discoveries:
     post:
+      operationId: discoverJournalSpot
       summary: record a 洪城手记 place discovery and pay its one-time reward
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/JournalDiscoverRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JournalDiscoveryResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/shop/purchase:
     post:
+      operationId: purchaseShopItem
       summary: purchase shop item
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ShopPurchaseRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ShopPurchaseResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/teleport:
     post:
+      operationId: payTeleport
       summary: pay HCC to teleport to a map point of interest
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/TeleportRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/TeleportResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: insufficient_funds}
   /api/v1/reports:
     post:
+      operationId: submitReport
       summary: submit report
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReportRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReportResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/analytics/events:
     post:
+      operationId: ingestAnalyticsEvents
       summary: ingest analytics events
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnalyticsEventsRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AnalyticsIngestResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/client-errors:
     post:
+      operationId: reportClientError
       summary: report client error
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClientErrorRequest'}
       responses:
         '200': {description: ok}
         '400': {description: invalid_param}
@@ -252,6 +464,7 @@ paths:
         '409': {description: conflict}
   /ws/v1/presence:
     get:
+      operationId: presenceWebSocket
       summary: presence websocket
       responses:
         '200': {description: ok}
@@ -260,15 +473,26 @@ paths:
         '409': {description: conflict}
   /admin/api/v1/auth/login:
     post:
+      operationId: adminLogin
       summary: admin login
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminLoginRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSessionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/auth/logout:
     post:
+      operationId: adminLogout
       summary: admin logout
       security: [{adminSessionCookie: []}]
       responses:
@@ -278,139 +502,250 @@ paths:
         '409': {description: conflict}
   /admin/api/v1/reports:
     get:
+      operationId: listAdminReports
       summary: reports queue
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminReportsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/reports/{id}/resolve:
     post:
+      operationId: resolveAdminReport
       summary: resolve report
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResolveReportRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminResolveReportResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/players:
     get:
+      operationId: searchAdminPlayers
       summary: search players
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPlayersResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/players/{resident_id}:
     get:
+      operationId: getAdminPlayer
       summary: player detail
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminPlayerDetailResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/players/{resident_id}/sanctions:
     post:
+      operationId: createAdminSanction
       summary: create sanction
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SanctionRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSanctionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/players/{resident_id}/sanctions/{sid}/lift:
     post:
+      operationId: liftAdminSanction
       summary: lift sanction
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminLiftSanctionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/players/{resident_id}/rollback:
     post:
+      operationId: rollbackAdminSave
       summary: rollback save
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RollbackRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminRollbackResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/flags:
     get:
+      operationId: listAdminFlags
       summary: list flags
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminFlagsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/flags/{key}:
     put:
+      operationId: setAdminFlag
       summary: set flag
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FlagValueRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminFlagResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/announcements:
     get:
+      operationId: listAdminAnnouncements
       summary: list announcements
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminAnnouncementsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
     post:
+      operationId: createAdminAnnouncement
       summary: create announcement
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnnouncementRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminIdResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/announcements/{id}:
     patch:
+      operationId: updateAdminAnnouncement
       summary: update announcement
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnnouncementUpdateRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUpdateResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/errors:
     get:
+      operationId: listAdminErrors
       summary: aggregate client errors
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminErrorsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/invites:
     get:
+      operationId: listAdminInvites
       summary: list invites
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminInvitesResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
     post:
+      operationId: createAdminInvite
       summary: create invite
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/InviteCreateRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminCreateInviteResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/invites/{code}:
     delete:
+      operationId: revokeAdminInvite
       summary: revoke invite
       security: [{adminSessionCookie: []}]
       responses:
@@ -420,159 +755,275 @@ paths:
         '409': {description: conflict}
   /admin/api/v1/metrics/gates:
     get:
+      operationId: getAdminGateMetrics
       summary: gate metrics
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminGatesResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/mail:
     get:
+      operationId: listMail
       summary: list my mailbox
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MailListResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/mail/{id}/claim:
     post:
+      operationId: claimMail
       summary: claim mail reward
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MailClaimResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/world/current:
     get:
+      operationId: getWorldCommand
       summary: current active world-director command
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorldCommandResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/ops/settings:
     get:
+      operationId: getAdminOpsSettings
       summary: read ops settings
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpsSettingsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/ops/settings:
     put:
+      operationId: updateAdminOpsSettings
       summary: update ops settings
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/OpsSettingsRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OpsSettingsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/mails:
     get:
+      operationId: listAdminMails
       summary: list sent mails
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminMailsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/mails:
     post:
+      operationId: createAdminMail
       summary: send mail
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminMailRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminIdResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/world/commands:
     get:
+      operationId: listAdminWorldCommands
       summary: list world commands
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminWorldCommandsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/world/commands:
     post:
+      operationId: createAdminWorldCommand
       summary: dispatch world command
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorldCommandRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminWorldCommandCreatedResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/league/current:
     get:
+      operationId: getLeagueCurrent
       summary: current campus league season standings
-      security: [{: []}]
+      security: [{}, {residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LeagueData'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/seasons:
     get:
+      operationId: listAdminSeasons
       summary: list seasons
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSeasonsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/seasons:
     post:
+      operationId: createAdminSeason
       summary: create season
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SeasonCreateRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSeasonCreatedResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/seasons/{id}/end:
     post:
+      operationId: endAdminSeason
       summary: end season
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminSeasonEndedResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/overview:
     get:
+      operationId: getSocialOverview
       summary: friends, friend requests, chat summary and ride invites
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialOverview'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/friends/requests:
     post:
+      operationId: sendFriendRequest
       summary: send friend request by resident number
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FriendRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialActionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/friends/requests/{id}/respond:
     post:
+      operationId: respondFriendRequest
       summary: accept or decline friend request
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AcceptRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialRequestActionResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/friends/{id}:
     delete:
+      operationId: deleteFriend
       summary: remove friend
       security: [{residentSessionCookie: []}]
       responses:
@@ -582,185 +1033,325 @@ paths:
         '409': {description: conflict}
   /api/v1/social/messages:
     get:
+      operationId: listDirectMessages
       summary: list direct messages with a friend
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialMessagesResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/messages:
     post:
+      operationId: sendDirectMessage
       summary: send direct message to a friend
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DirectMessageRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialMessage'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/rides:
     post:
+      operationId: inviteRide
       summary: invite a friend to ride together
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RideInviteRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialRideInviteResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/rides/{id}/respond:
     post:
+      operationId: respondRideInvite
       summary: accept or decline ride invite
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AcceptRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialRideRespondResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/social/rides/{id}/end:
     post:
+      operationId: endSharedRide
       summary: end an active shared ride
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialRideEndResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/passes:
     get:
+      operationId: getPasses
       summary: tourism pass and merchant coupon catalog with ownership
       security: [{}, {residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PassData'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/passes/{id}/purchase:
     post:
+      operationId: purchaseTourismPass
       summary: buy a tourism pass with coins
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PurchasePassResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/passes/coupons/{id}/claim:
     post:
+      operationId: claimMerchantCoupon
       summary: redeem a merchant coupon
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ClaimCouponResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/suburban/routes:
     get:
+      operationId: listSuburbanRoutes
       summary: suburban routes with first-visit state
       security: [{}, {residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SuburbanRoutesResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/suburban/routes/{id}/visit:
     post:
+      operationId: visitSuburbanRoute
       summary: answer a suburban route quiz and earn first-visit reward
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SuburbanVisitRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SuburbanVisitResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/creator/feed:
     get:
+      operationId: getCreatorFeed
       summary: approved community creations
       security: [{}, {residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorSubmissionsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/creator/submissions:
     get:
+      operationId: getMyCreatorSubmissions
       summary: my community creations
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorSubmissionsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/creator/submissions:
     post:
+      operationId: createCreatorSubmission
       summary: submit a route, shop or uniform creation
       security: [{residentSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreatorSubmissionRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorSubmitResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/creator/submissions:
     get:
+      operationId: listAdminCreatorSubmissions
       summary: review queue for community creations
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorSubmissionsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/creator/submissions/{id}/review:
     post:
+      operationId: reviewAdminCreatorSubmission
       summary: approve or reject a community creation
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreatorReviewRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorReviewResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/moderation/words:
     get:
+      operationId: listAdminModerationWords
       summary: list hot-reloadable sensitive words
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModerationWordsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
     put:
+      operationId: updateAdminModerationWords
       summary: replace sensitive words and hot reload
       security: [{adminSessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ModerationWordsRequest'}
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ModerationWordsResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /admin/api/v1/chat/recent:
     get:
+      operationId: listAdminRecentChat
       summary: recent broadcast chat messages
       security: [{adminSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminRecentChatResponse'}
         '400': {description: invalid_param}
         '401': {description: unauthorized}
         '409': {description: conflict}
   /api/v1/daily:
     get:
+      operationId: getDailyStatus
       summary: daily check-in streak and commissions
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DailyStatus'}
         '401': {description: unauthorized}
   /api/v1/daily/checkin:
     post:
+      operationId: checkinDaily
       summary: claim daily check-in streak reward
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DailyCheckinResponse'}
         '401': {description: unauthorized}
   /api/v1/daily/commissions/{id}/claim:
     post:
+      operationId: claimDailyCommission
       summary: claim reward for a completed daily commission
       security: [{residentSessionCookie: []}]
       responses:
-        '200': {description: ok}
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DailyCommissionClaimResponse'}
         '401': {description: unauthorized}
         '404': {description: not_found}
         '409': {description: conflict}
@@ -768,3 +1359,1269 @@ components:
   securitySchemes:
     residentSessionCookie: {type: apiKey, in: cookie, name: nc_sid}
     adminSessionCookie: {type: apiKey, in: cookie, name: nc_admin_sid}
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+        request_id: {type: string}
+    Wallet:
+      type: object
+      required: [balance]
+      properties:
+        balance: {type: integer}
+    GuestTokenResponse:
+      type: object
+      required: [guest_token, expires_at]
+      properties:
+        guest_token: {type: string}
+        expires_at: {type: string, format: date-time}
+    GuestProgress:
+      type: object
+      properties:
+        balance: {type: integer}
+        quests: {type: array, items: {type: string}}
+        stamps: {type: array, items: {type: string}}
+        best_score: {type: integer}
+        game_best: {type: object, additionalProperties: {type: integer}}
+        appearance: {type: object, additionalProperties: {type: string}}
+        accessories: {type: array, items: {type: string}}
+        discoveries: {type: array, items: {type: string}}
+        last_location:
+          type: object
+          properties:
+            x: {type: number}
+            z: {type: number}
+            yaw: {type: number}
+        fish_catches:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              count: {type: integer}
+              best_quality: {type: string}
+    AuthRegisterRequest:
+      type: object
+      required: [username, password, nickname]
+      properties:
+        username: {type: string}
+        password: {type: string, minLength: 8}
+        nickname: {type: string, maxLength: 24}
+        invite_code: {type: string}
+        guest_token: {type: string}
+        guest_progress: {$ref: '#/components/schemas/GuestProgress'}
+    AuthLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: {type: string}
+        password: {type: string}
+    Account:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        username: {type: string}
+        status: {type: string}
+        created_at: {type: string, format: date-time}
+    Resident:
+      type: object
+      properties:
+        resident_no: {type: string}
+        nickname: {type: string}
+        title_id: {type: string}
+        uniform_id: {type: [string, 'null']}
+        area_code: {type: string}
+        created_at: {type: string, format: date-time}
+    SaveState:
+      type: object
+      description: Client-authored save document; server sanitizes ownership and whitelisted fields.
+      properties:
+        schema_version: {type: integer}
+        tutorial: {type: object}
+        home:
+          type: object
+          properties:
+            apartment_id: {type: string}
+        inventory:
+          type: object
+          properties:
+            vehicles: {type: array, items: {type: string}}
+            uniforms: {type: array, items: {type: string}}
+            apartments: {type: array, items: {type: string}}
+            decor: {type: array, items: {type: string}}
+            accessories: {type: array, items: {type: string}}
+            active_vehicle: {type: [string, 'null']}
+            active_uniform: {type: [string, 'null']}
+        settings: {type: object}
+        appearance: {type: object}
+        lastLocation:
+          type: object
+          properties:
+            x: {type: number}
+            z: {type: number}
+            yaw: {type: number}
+      additionalProperties: true
+    SaveEnvelope:
+      type: object
+      required: [revision, state]
+      properties:
+        revision: {type: integer}
+        state: {$ref: '#/components/schemas/SaveState'}
+    SaveRequest:
+      type: object
+      required: [base_revision, state]
+      properties:
+        base_revision: {type: integer}
+        state: {$ref: '#/components/schemas/SaveState'}
+    Profile:
+      type: object
+      required: [account, resident, wallet, save]
+      properties:
+        account: {$ref: '#/components/schemas/Account'}
+        resident: {$ref: '#/components/schemas/Resident'}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        stamps: {type: array, items: {type: string}}
+        quests: {type: array, items: {type: string}}
+        alumni_checkins: {type: array, items: {type: string}}
+        discoveries: {type: array, items: {type: string}}
+        best_scores: {type: object, additionalProperties: {type: integer}}
+        save: {$ref: '#/components/schemas/SaveEnvelope'}
+    Meta:
+      type: object
+      required: [server_time, world_version, content_version, flags, maintenance]
+      properties:
+        server_time: {type: string, format: date-time}
+        app_build: {type: string}
+        world_version: {type: string}
+        content_version: {type: string}
+        assets_base_url: {type: string}
+        flags: {type: object, additionalProperties: {type: boolean}}
+        maintenance: {type: boolean}
+        economy_multiplier: {type: number}
+        announcements:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              title: {type: string}
+              body: {type: string}
+              starts_at: {type: string, format: date-time}
+              ends_at: {type: string, format: date-time}
+    DailyCheckinStatus:
+      type: object
+      required: [checked_in, streak, next_reward, total_days]
+      properties:
+        checked_in: {type: boolean}
+        streak: {type: integer}
+        next_reward: {type: integer}
+        total_days: {type: integer}
+    DailyCommission:
+      type: object
+      required: [id, title, desc, progress, target, reward, completed, claimed]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        desc: {type: string}
+        progress: {type: integer}
+        target: {type: integer}
+        reward: {type: integer}
+        completed: {type: boolean}
+        claimed: {type: boolean}
+    DailyStatus:
+      type: object
+      required: [day, checkin, commissions]
+      properties:
+        day: {type: string, format: date}
+        checkin: {$ref: '#/components/schemas/DailyCheckinStatus'}
+        commissions:
+          type: array
+          items: {$ref: '#/components/schemas/DailyCommission'}
+    DailyCheckinResponse:
+      type: object
+      required: [checked_in, duplicate, day, streak, reward, wallet]
+      properties:
+        checked_in: {type: boolean}
+        duplicate: {type: boolean}
+        day: {type: string, format: date}
+        streak: {type: integer}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    DailyCommissionClaimResponse:
+      type: object
+      required: [commission_id, claimed, day, reward, wallet]
+      properties:
+        commission_id: {type: string}
+        claimed: {type: boolean}
+        day: {type: string, format: date}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    TeleportRequest:
+      type: object
+      required: [poi_id, x, z]
+      properties:
+        poi_id: {type: string, maxLength: 128}
+        x: {type: number, minimum: 0, maximum: 20000}
+        z: {type: number, minimum: 0, maximum: 20000}
+    TeleportResponse:
+      type: object
+      required: [cost, wallet]
+      properties:
+        cost: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    QuestCompleteResponse:
+      type: object
+      required: [quest_id, completed, reward, wallet]
+      properties:
+        quest_id: {type: string}
+        completed: {type: boolean}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    MinigameSessionRequest:
+      type: object
+      required: [game_id]
+      properties:
+        game_id: {type: string, enum: [mg_breakfast, mg_stall, mg_fishing, mg_riddle]}
+        spot_id: {type: string}
+        slot_id: {type: string}
+    MinigameSessionResponse:
+      type: object
+      required: [session_id, game_id, seed, expires_at, rules_version, duration_s, hotspot_active, hotspot_multiplier]
+      properties:
+        session_id: {type: string, format: uuid}
+        game_id: {type: string}
+        seed: {type: integer}
+        expires_at: {type: string, format: date-time}
+        rules_version: {type: string}
+        duration_s: {type: integer}
+        hotspot_active: {type: boolean}
+        hotspot_multiplier: {type: number}
+        day: {type: string, format: date}
+        spot_id: {type: string}
+        slot_id: {type: string}
+        daily_fish: {type: array, items: {type: string}}
+    MinigameSubmitRequest:
+      type: object
+      required: [score, steps]
+      properties:
+        score: {type: integer, minimum: 0, maximum: 100}
+        steps: {type: array, items: {}}
+    FishingCatchResult:
+      type: object
+      required: [fish_id, quality, count, best_quality, is_new]
+      properties:
+        fish_id: {type: string}
+        quality: {type: string}
+        count: {type: integer}
+        best_quality: {type: string}
+        is_new: {type: boolean}
+    FishingCollectionCount:
+      type: object
+      required: [caught_count, total]
+      properties:
+        caught_count: {type: integer}
+        total: {type: integer}
+    MinigameSubmitResponse:
+      type: object
+      required: [accepted, game_id, score, grade, reward, base_reward, hotspot_applied, hotspot_multiplier, best_score, rewarded_rounds_today, wallet]
+      properties:
+        accepted: {type: boolean}
+        game_id: {type: string}
+        score: {type: integer}
+        grade: {type: string}
+        reward: {type: integer}
+        base_reward: {type: integer}
+        hotspot_applied: {type: boolean}
+        hotspot_multiplier: {type: number}
+        best_score: {type: integer}
+        rewarded_rounds_today: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        quest_completed: {type: string}
+        catches: {type: array, items: {$ref: '#/components/schemas/FishingCatchResult'}}
+        collection: {$ref: '#/components/schemas/FishingCollectionCount'}
+    FishingSpeciesEntry:
+      type: object
+      required: [fish_id, count, best_quality, first_at, last_at]
+      properties:
+        fish_id: {type: string}
+        count: {type: integer}
+        best_quality: {type: string}
+        first_at: {type: string, format: date-time}
+        last_at: {type: string, format: date-time}
+    FishingCollectionResponse:
+      type: object
+      required: [total, caught_count, species]
+      properties:
+        total: {type: integer}
+        caught_count: {type: integer}
+        species: {type: array, items: {$ref: '#/components/schemas/FishingSpeciesEntry'}}
+    LeaderboardResidentEntry:
+      type: object
+      properties:
+        rank: {type: integer}
+        nickname: {type: string}
+        title_id: {type: string}
+        uniform_id: {type: [string, 'null']}
+        resident_no: {type: string}
+        school_name: {type: string}
+        value: {type: integer}
+    LeaderboardAlumniEntry:
+      type: object
+      properties:
+        rank: {type: integer}
+        uniform_id: {type: string}
+        school_name: {type: string}
+        palette: {type: array, items: {type: string}}
+        value: {type: integer}
+    LeaderboardMe:
+      type: object
+      properties:
+        rank: {type: integer}
+        value: {type: integer}
+        uniform_id: {type: string}
+        school_name: {type: string}
+    LeaderboardResidentBoard:
+      type: object
+      properties:
+        title: {type: string}
+        unit: {type: string}
+        total_stamps: {type: integer}
+        entries: {type: array, items: {$ref: '#/components/schemas/LeaderboardResidentEntry'}}
+        me: {$ref: '#/components/schemas/LeaderboardMe'}
+    LeaderboardAlumniBoard:
+      type: object
+      properties:
+        title: {type: string}
+        unit: {type: string}
+        entries: {type: array, items: {$ref: '#/components/schemas/LeaderboardAlumniEntry'}}
+        me: {$ref: '#/components/schemas/LeaderboardMe'}
+    LeaderboardResponse:
+      type: object
+      required: [generated_at, bridges, breakfast, alumni]
+      properties:
+        generated_at: {type: string, format: date-time}
+        bridges: {$ref: '#/components/schemas/LeaderboardResidentBoard'}
+        breakfast: {$ref: '#/components/schemas/LeaderboardResidentBoard'}
+        fishing: {$ref: '#/components/schemas/LeaderboardResidentBoard'}
+        fishing_weekly: {$ref: '#/components/schemas/LeaderboardResidentBoard'}
+        riddle: {$ref: '#/components/schemas/LeaderboardResidentBoard'}
+        alumni: {$ref: '#/components/schemas/LeaderboardAlumniBoard'}
+    StampGrantRequest:
+      type: object
+      properties:
+        source: {type: string}
+    StampGrantResponse:
+      type: object
+      required: [granted, stamp_id, reward, wallet, title_id]
+      properties:
+        granted: {type: boolean}
+        stamp_id: {type: string}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        title_id: {type: string}
+        quest_completed: {type: string}
+    PoemRequest:
+      type: object
+      required: [answers]
+      properties:
+        answers: {type: array, items: {type: integer}}
+    PoemResponse:
+      type: object
+      required: [correct, passed, stamp_granted, reward, wallet]
+      properties:
+        correct: {type: integer}
+        passed: {type: boolean}
+        stamp_granted: {type: boolean}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        title_id: {type: string}
+        quest_completed: {type: string}
+    MetroStartRequest:
+      type: object
+      required: [from_station, to_station]
+      properties:
+        from_station: {type: string}
+        to_station: {type: string}
+    MetroStartResponse:
+      type: object
+      required: [ride_id, started_at, min_complete_after_s, duration_s, subtitle, audio_id]
+      properties:
+        ride_id: {type: string}
+        started_at: {type: string, format: date-time}
+        min_complete_after_s: {type: integer}
+        duration_s: {type: integer}
+        subtitle: {type: string}
+        audio_id: {type: string}
+    MetroExit:
+      type: object
+      properties:
+        station_id: {type: string}
+        x: {type: number}
+        z: {type: number}
+    MetroCompleteResponse:
+      type: object
+      required: [completed, exit, reward, wallet]
+      properties:
+        completed: {type: boolean}
+        duplicate: {type: boolean}
+        exit: {$ref: '#/components/schemas/MetroExit'}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        quest_completed: {type: string}
+    EventAttendResponse:
+      type: object
+      required: [granted, reward, wallet, stamp_granted]
+      properties:
+        granted: {type: boolean}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        stamp_granted: {type: boolean}
+        title_id: {type: string}
+        quest_completed: {type: string}
+    CruiseStartRequest:
+      type: object
+      required: [from_dock, to_dock]
+      properties:
+        from_dock: {type: string}
+        to_dock: {type: string}
+    CruiseStartResponse:
+      type: object
+      required: [ride_id, cruise_id, from_dock, to_dock, started_at, min_complete_after_s, duration_s, subtitle, audio_id]
+      properties:
+        ride_id: {type: string}
+        cruise_id: {type: string}
+        from_dock: {type: string}
+        to_dock: {type: string}
+        started_at: {type: string, format: date-time}
+        min_complete_after_s: {type: integer}
+        duration_s: {type: integer}
+        subtitle: {type: string}
+        audio_id: {type: string}
+    CruiseExit:
+      type: object
+      properties:
+        dock_id: {type: string}
+        name: {type: string}
+        x: {type: number}
+        z: {type: number}
+    CruiseCompleteResponse:
+      type: object
+      required: [completed, exit, reward, daily_first, wallet]
+      properties:
+        completed: {type: boolean}
+        duplicate: {type: boolean}
+        exit: {$ref: '#/components/schemas/CruiseExit'}
+        reward: {type: integer}
+        daily_first: {type: boolean}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    AlumniCheckinRequest:
+      type: object
+      required: [uniform_id]
+      properties:
+        uniform_id: {type: string}
+    AlumniCheckinResponse:
+      type: object
+      required: [checked_in, duplicate, uniform_id, school_name, reward, wallet]
+      properties:
+        checked_in: {type: boolean}
+        duplicate: {type: boolean}
+        uniform_id: {type: string}
+        school_name: {type: string}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    JournalDiscoverRequest:
+      type: object
+      required: [spot_id]
+      properties:
+        spot_id: {type: string}
+    JournalDiscoveryResponse:
+      type: object
+      required: [discovered, duplicate, spot_id, reward, wallet, title_id, title_changed]
+      properties:
+        discovered: {type: boolean}
+        duplicate: {type: boolean}
+        spot_id: {type: string}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        title_id: {type: string}
+        title_changed: {type: boolean}
+    ShopPurchaseRequest:
+      type: object
+      required: [item_id]
+      properties:
+        item_id: {type: string}
+    ShopPurchaseResponse:
+      type: object
+      required: [item_id, wallet, save]
+      properties:
+        item_id: {type: string}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+        save: {$ref: '#/components/schemas/SaveEnvelope'}
+    ReportRequest:
+      type: object
+      required: [target_player_id, reason]
+      properties:
+        target_player_id: {type: string}
+        reason: {type: string, enum: [nickname, behavior, other]}
+        detail: {type: string, maxLength: 200}
+    ReportResponse:
+      type: object
+      required: [report_id, status]
+      properties:
+        report_id: {type: string}
+        status: {type: string}
+        duplicate: {type: boolean}
+    AnalyticsEvent:
+      type: object
+      required: [event_id, name, anon_id, client_ts]
+      properties:
+        event_id: {type: string}
+        name: {type: string}
+        anon_id: {type: string}
+        client_ts: {type: string}
+        props: {type: object}
+    AnalyticsEventsRequest:
+      type: object
+      required: [anon_id, events]
+      properties:
+        anon_id: {type: string}
+        events: {type: array, items: {$ref: '#/components/schemas/AnalyticsEvent'}}
+    AnalyticsIngestResponse:
+      type: object
+      required: [accepted, duplicates]
+      properties:
+        accepted: {type: integer}
+        duplicates: {type: integer}
+    ClientErrorRequest:
+      type: object
+      required: [message, stack, app_build, world_version]
+      properties:
+        message: {type: string}
+        stack: {type: string}
+        app_build: {type: string}
+        world_version: {type: string}
+        actor: {type: string}
+        fatal: {type: boolean}
+    MailItem:
+      type: object
+      required: [id, title, body, coins, created_at, claimed]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        body: {type: string}
+        coins: {type: integer}
+        created_at: {type: string, format: date-time}
+        claimed: {type: boolean}
+        claimed_at: {type: [string, 'null']}
+        reward: {type: integer}
+    MailListResponse:
+      type: object
+      required: [mails]
+      properties:
+        mails: {type: array, items: {$ref: '#/components/schemas/MailItem'}}
+    MailClaimResponse:
+      type: object
+      required: [mail_id, claimed, duplicate, reward, wallet]
+      properties:
+        mail_id: {type: string}
+        claimed: {type: boolean}
+        duplicate: {type: boolean}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    WorldCommand:
+      type: object
+      required: [id, kind, message, duration_s]
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [fireworks, banner]}
+        message: {type: string}
+        duration_s: {type: integer}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    WorldCommandResponse:
+      type: object
+      properties:
+        command:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/WorldCommand'
+    SocialFriendBrief:
+      type: object
+      properties:
+        id: {type: string}
+        nickname: {type: string}
+        resident_no: {type: string}
+    SocialFriend:
+      type: object
+      properties:
+        id: {type: string}
+        nickname: {type: string}
+        resident_no: {type: string}
+        uniform_id: {type: string}
+        school_name: {type: string}
+        online: {type: boolean}
+        unread: {type: integer}
+        last_message: {type: string}
+        last_message_at: {type: [string, 'null']}
+    SocialRequest:
+      type: object
+      required: [id, created_at]
+      properties:
+        id: {type: string}
+        created_at: {type: string, format: date-time}
+        from: {$ref: '#/components/schemas/SocialFriendBrief'}
+        to: {$ref: '#/components/schemas/SocialFriendBrief'}
+    SocialRideInvite:
+      type: object
+      properties:
+        id: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+        from: {$ref: '#/components/schemas/SocialFriendBrief'}
+    SocialActiveRide:
+      type: object
+      properties:
+        id: {type: string}
+        role: {type: string, enum: [driver, passenger]}
+        expires_at: {type: string, format: date-time}
+        partner: {$ref: '#/components/schemas/SocialFriendBrief'}
+    SocialOverview:
+      type: object
+      required: [friends, incoming, outgoing]
+      properties:
+        friends: {type: array, items: {$ref: '#/components/schemas/SocialFriend'}}
+        incoming: {type: array, items: {$ref: '#/components/schemas/SocialRequest'}}
+        outgoing: {type: array, items: {$ref: '#/components/schemas/SocialRequest'}}
+        ride_invite:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/SocialRideInvite'
+        active_ride:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/SocialActiveRide'
+    FriendRequest:
+      type: object
+      properties:
+        resident_no: {type: string}
+        resident_id: {type: string}
+    SocialActionResponse:
+      type: object
+      required: [status, request_id]
+      properties:
+        status: {type: string, enum: [pending, accepted]}
+        request_id: {type: string}
+    AcceptRequest:
+      type: object
+      required: [accept]
+      properties:
+        accept: {type: boolean}
+    SocialRequestActionResponse:
+      type: object
+      required: [request_id, status]
+      properties:
+        request_id: {type: string}
+        status: {type: string}
+    SocialMessage:
+      type: object
+      required: [id, from_id, to_id, body, created_at, mine]
+      properties:
+        id: {type: string}
+        from_id: {type: string}
+        to_id: {type: string}
+        body: {type: string}
+        created_at: {type: string, format: date-time}
+        mine: {type: boolean}
+    DirectMessageRequest:
+      type: object
+      required: [to_id, body]
+      properties:
+        to_id: {type: string}
+        body: {type: string, maxLength: 300}
+    SocialMessagesResponse:
+      type: object
+      required: [messages, friend]
+      properties:
+        messages: {type: array, items: {$ref: '#/components/schemas/SocialMessage'}}
+        friend:
+          type: object
+          properties:
+            id: {type: string}
+            nickname: {type: string}
+            resident_no: {type: string}
+            school_name: {type: string}
+            online: {type: boolean}
+    RideInviteRequest:
+      type: object
+      required: [to_id]
+      properties:
+        to_id: {type: string}
+    SocialRideInviteResponse:
+      type: object
+      required: [invite_id, status]
+      properties:
+        invite_id: {type: string}
+        status: {type: string}
+        expires_at: {type: string, format: date-time}
+    SocialRideRespondResponse:
+      type: object
+      required: [invite_id, status, from]
+      properties:
+        invite_id: {type: string}
+        status: {type: string}
+        from: {$ref: '#/components/schemas/SocialFriendBrief'}
+        driver:
+          type: object
+          properties:
+            x: {type: number}
+            z: {type: number}
+            yaw: {type: number}
+            vehicle: {type: [string, 'null']}
+    SocialRideEndResponse:
+      type: object
+      required: [invite_id, status]
+      properties:
+        invite_id: {type: string}
+        status: {type: string}
+    PassCouponView:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        merchant: {type: string}
+        intro: {type: string}
+        reward: {type: integer}
+        owned: {type: boolean}
+        claimed: {type: boolean}
+        source_pass: {type: string}
+    TourismPassView:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        intro: {type: string}
+        price: {type: integer}
+        owned: {type: boolean}
+        coupons: {type: array, items: {$ref: '#/components/schemas/PassCouponView'}}
+    PassData:
+      type: object
+      required: [passes, coupons]
+      properties:
+        passes: {type: array, items: {$ref: '#/components/schemas/TourismPassView'}}
+        coupons: {type: array, items: {$ref: '#/components/schemas/PassCouponView'}}
+    PurchasePassResponse:
+      type: object
+      required: [pass_id, duplicate, coupons_added, wallet]
+      properties:
+        pass_id: {type: string}
+        duplicate: {type: boolean}
+        coupons_added: {type: array, items: {type: string}}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    ClaimCouponResponse:
+      type: object
+      required: [coupon_id, claimed, reward, wallet]
+      properties:
+        coupon_id: {type: string}
+        claimed: {type: boolean}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    SuburbanRouteView:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        destination: {type: string}
+        intro: {type: string}
+        eta: {type: string}
+        reward: {type: integer}
+        visited: {type: boolean}
+        question:
+          type: object
+          properties:
+            prompt: {type: string}
+            options: {type: array, items: {type: string}}
+    SuburbanRoutesResponse:
+      type: object
+      required: [routes]
+      properties:
+        routes: {type: array, items: {$ref: '#/components/schemas/SuburbanRouteView'}}
+    SuburbanVisitRequest:
+      type: object
+      required: [answer_index]
+      properties:
+        answer_index: {type: integer}
+    SuburbanVisitResponse:
+      type: object
+      required: [correct, first_visit, reward, wallet]
+      properties:
+        correct: {type: boolean}
+        first_visit: {type: boolean}
+        reward: {type: integer}
+        wallet: {$ref: '#/components/schemas/Wallet'}
+    CreatorSubmissionView:
+      type: object
+      properties:
+        id: {type: string}
+        kind: {type: string, enum: [route, shop, uniform]}
+        title: {type: string}
+        payload: {type: object}
+        resident_id: {type: string}
+        status: {type: string, enum: [pending, approved, rejected]}
+        review_note: {type: string}
+        created_at: {type: string, format: date-time}
+        author: {$ref: '#/components/schemas/SocialFriendBrief'}
+    CreatorSubmissionsResponse:
+      type: object
+      required: [submissions]
+      properties:
+        submissions: {type: array, items: {$ref: '#/components/schemas/CreatorSubmissionView'}}
+    CreatorSubmissionRequest:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: {type: string, enum: [route, shop, uniform]}
+        title: {type: string, maxLength: 40}
+        payload: {type: object}
+    CreatorSubmitResponse:
+      type: object
+      required: [id, status]
+      properties:
+        id: {type: string}
+        status: {type: string}
+    LeagueSeason:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+    LeagueTeam:
+      type: object
+      properties:
+        rank: {type: integer}
+        uniform_id: {type: string}
+        school_name: {type: string}
+        palette: {type: array, items: {type: string}}
+        points: {type: integer}
+        members: {type: integer}
+    LeaguePlayer:
+      type: object
+      properties:
+        rank: {type: integer}
+        resident_id: {type: string}
+        nickname: {type: string}
+        uniform_id: {type: string}
+        school_name: {type: string}
+        points: {type: integer}
+    LeagueMe:
+      type: object
+      properties:
+        rank: {type: integer}
+        points: {type: integer}
+        uniform_id: {type: string}
+        school_name: {type: string}
+        team_rank: {type: integer}
+    LeagueData:
+      type: object
+      required: [season, teams, players, total_players, me]
+      properties:
+        season:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/LeagueSeason'
+        teams: {type: array, items: {$ref: '#/components/schemas/LeagueTeam'}}
+        players: {type: array, items: {$ref: '#/components/schemas/LeaguePlayer'}}
+        total_players: {type: integer}
+        me:
+          oneOf:
+            - type: 'null'
+            - $ref: '#/components/schemas/LeagueMe'
+    AdminLoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username: {type: string}
+        password: {type: string}
+    AdminSessionResponse:
+      type: object
+      required: [admin]
+      properties:
+        admin:
+          type: object
+          properties:
+            id: {type: string}
+            username: {type: string}
+    ResolveReportRequest:
+      type: object
+      required: [action]
+      properties:
+        action: {type: string, enum: [none, warn, mute, ban]}
+        note: {type: string}
+    AdminReportsResponse:
+      type: object
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              reason: {type: string}
+              detail: {type: string}
+              status: {type: string}
+              action: {type: string}
+              handled_note: {type: string}
+              created_at: {type: string, format: date-time}
+              handled_at: {type: [string, 'null']}
+              reporter: {$ref: '#/components/schemas/SocialFriendBrief'}
+              target: {$ref: '#/components/schemas/SocialFriendBrief'}
+    AdminResolveReportResponse:
+      type: object
+      required: [report_id, status, action]
+      properties:
+        report_id: {type: string}
+        status: {type: string}
+        action: {type: string}
+        sanction_id: {type: string}
+    AdminPlayersResponse:
+      type: object
+      required: [players]
+      properties:
+        players:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              resident_no: {type: string}
+              nickname: {type: string}
+              username: {type: string}
+              status: {type: string}
+              created_at: {type: string, format: date-time}
+              balance: {type: integer}
+    AdminPlayerDetailResponse:
+      type: object
+      required: [profile, sanctions, revisions, ledger]
+      properties:
+        profile: {$ref: '#/components/schemas/Profile'}
+        sanctions:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              type: {type: string}
+              reason: {type: string}
+              note: {type: string}
+              expires_at: {type: [string, 'null']}
+              created_at: {type: string, format: date-time}
+              lifted_at: {type: [string, 'null']}
+        revisions:
+          type: array
+          items:
+            type: object
+            properties:
+              revision: {type: integer}
+              created_at: {type: string, format: date-time}
+        ledger:
+          type: array
+          items:
+            type: object
+            properties:
+              delta: {type: integer}
+              reason: {type: string}
+              ref_type: {type: string}
+              ref_id: {type: string}
+              balance_after: {type: integer}
+              created_at: {type: string, format: date-time}
+    SanctionRequest:
+      type: object
+      required: [type, reason]
+      properties:
+        type: {type: string, enum: [warn, mute, ban]}
+        reason: {type: string}
+        note: {type: string}
+        expires_at: {type: string}
+    AdminSanctionResponse:
+      type: object
+      required: [sanction_id, type]
+      properties:
+        sanction_id: {type: string}
+        type: {type: string}
+    AdminLiftSanctionResponse:
+      type: object
+      required: [sanction_id, lifted]
+      properties:
+        sanction_id: {type: string}
+        lifted: {type: boolean}
+    RollbackRequest:
+      type: object
+      required: [revision]
+      properties:
+        revision: {type: integer}
+    AdminRollbackResponse:
+      type: object
+      required: [revision, restored_from, state]
+      properties:
+        revision: {type: integer}
+        restored_from: {type: integer}
+        state: {$ref: '#/components/schemas/SaveState'}
+    AdminFlagsResponse:
+      type: object
+      required: [flags]
+      properties:
+        flags: {type: object, additionalProperties: {type: boolean}}
+    FlagValueRequest:
+      type: object
+      required: [value]
+      properties:
+        value: {type: boolean}
+    AdminFlagResponse:
+      type: object
+      required: [key, value]
+      properties:
+        key: {type: string}
+        value: {type: boolean}
+    AdminAnnouncementsResponse:
+      type: object
+      required: [announcements]
+      properties:
+        announcements:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              title: {type: string}
+              body: {type: string}
+              starts_at: {type: string, format: date-time}
+              ends_at: {type: string, format: date-time}
+              active: {type: boolean}
+              created_at: {type: string, format: date-time}
+    AnnouncementRequest:
+      type: object
+      required: [title, body]
+      properties:
+        title: {type: string, maxLength: 30}
+        body: {type: string, maxLength: 200}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+    AnnouncementUpdateRequest:
+      type: object
+      properties:
+        active: {type: boolean}
+        title: {type: string, maxLength: 30}
+        body: {type: string, maxLength: 200}
+        ends_at: {type: string, format: date-time}
+    AdminIdResponse:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string}
+    AdminUpdateResponse:
+      type: object
+      required: [id, updated]
+      properties:
+        id: {type: string}
+        updated: {type: boolean}
+    AdminErrorsResponse:
+      type: object
+      required: [errors]
+      properties:
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              message: {type: string}
+              app_build: {type: string}
+              count: {type: integer}
+              last_seen: {type: string, format: date-time}
+              stack: {type: string}
+    AdminInvitesResponse:
+      type: object
+      required: [invites]
+      properties:
+        invites:
+          type: array
+          items:
+            type: object
+            properties:
+              code: {type: string}
+              max_uses: {type: integer}
+              used_count: {type: integer}
+              active: {type: boolean}
+              created_at: {type: string, format: date-time}
+    InviteCreateRequest:
+      type: object
+      properties:
+        code: {type: string, minLength: 4, maxLength: 24}
+        max_uses: {type: integer, minimum: 1, maximum: 10000}
+    AdminCreateInviteResponse:
+      type: object
+      required: [code, max_uses]
+      properties:
+        code: {type: string}
+        max_uses: {type: integer}
+    AdminGatesResponse:
+      type: object
+      required: [from, to, registrations, retention, share_rate]
+      properties:
+        from: {type: string, format: date}
+        to: {type: string, format: date}
+        registrations: {type: integer}
+        retention:
+          type: array
+          items:
+            type: object
+            properties:
+              d0: {type: string}
+              cohort: {type: integer}
+              retained_d1: {type: integer}
+              d1_rate: {type: number}
+        funnel: {type: object}
+        load_ms_p50: {type: [number, 'null']}
+        load_ms_p90: {type: [number, 'null']}
+        boot_players: {type: integer}
+        sharers: {type: integer}
+        share_rate: {type: number}
+        quest_completions: {type: object, additionalProperties: {type: integer}}
+        stamps_granted: {type: integer}
+        minigame_rounds: {type: integer}
+        minigame_avg_score: {type: [number, 'null']}
+        fountain_attended: {type: integer}
+    OpsSettingsRequest:
+      type: object
+      required: [economy_multiplier]
+      properties:
+        economy_multiplier: {type: number, minimum: 0.5, maximum: 3}
+    OpsSettingsResponse:
+      type: object
+      required: [economy_multiplier]
+      properties:
+        economy_multiplier: {type: number}
+    AdminMailsResponse:
+      type: object
+      required: [mails]
+      properties:
+        mails:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              title: {type: string}
+              body: {type: string}
+              coins: {type: integer}
+              recipient_id: {type: string}
+              recipient_nickname: {type: string}
+              created_at: {type: string, format: date-time}
+              claimed_count: {type: integer}
+    AdminMailRequest:
+      type: object
+      required: [title, body]
+      properties:
+        title: {type: string, maxLength: 40}
+        body: {type: string, maxLength: 500}
+        coins: {type: integer, minimum: 0, maximum: 1000}
+        recipient_id: {type: string}
+    AdminWorldCommandsResponse:
+      type: object
+      required: [commands]
+      properties:
+        commands: {type: array, items: {$ref: '#/components/schemas/WorldCommand'}}
+    WorldCommandRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [fireworks, banner]}
+        message: {type: string, maxLength: 80}
+        duration_s: {type: integer}
+    AdminWorldCommandCreatedResponse:
+      type: object
+      required: [id, kind, message, duration_s, expires_at]
+      properties:
+        id: {type: string}
+        kind: {type: string}
+        message: {type: string}
+        duration_s: {type: integer}
+        expires_at: {type: string, format: date-time}
+    AdminSeasonsResponse:
+      type: object
+      required: [seasons]
+      properties:
+        seasons:
+          type: array
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              name: {type: string}
+              starts_at: {type: string, format: date-time}
+              ends_at: {type: string, format: date-time}
+              active: {type: boolean}
+              created_at: {type: string, format: date-time}
+    SeasonCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 2, maxLength: 40}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+    AdminSeasonCreatedResponse:
+      type: object
+      required: [id, name, starts_at, ends_at, active]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+        active: {type: boolean}
+    AdminSeasonEndedResponse:
+      type: object
+      required: [id, active]
+      properties:
+        id: {type: string}
+        active: {type: boolean}
+    CreatorReviewRequest:
+      type: object
+      required: [approve]
+      properties:
+        approve: {type: boolean}
+        note: {type: string, maxLength: 200}
+    CreatorReviewResponse:
+      type: object
+      required: [id, status, reward]
+      properties:
+        id: {type: string}
+        status: {type: string}
+        reward: {type: integer}
+    ModerationWordsResponse:
+      type: object
+      required: [words]
+      properties:
+        words: {type: array, items: {type: string}}
+    ModerationWordsRequest:
+      type: object
+      required: [words]
+      properties:
+        words: {type: array, items: {type: string}}
+    RecentChatMessage:
+      type: object
+      properties:
+        id: {type: string}
+        from: {type: string}
+        nickname: {type: string}
+        uniform: {type: [string, 'null']}
+        scope: {type: string, enum: [city, nearby]}
+        body: {type: string}
+        at: {type: integer}
+    AdminRecentChatResponse:
+      type: object
+      required: [messages, max]
+      properties:
+        messages: {type: array, items: {$ref: '#/components/schemas/RecentChatMessage'}}
+        max: {type: integer}
