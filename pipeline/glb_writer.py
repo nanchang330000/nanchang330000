@@ -21,7 +21,7 @@ import zlib
 
 import world_model as wm
 
-CELL_PX = 128
+CELL_PX = 256
 ATLAS_COLS = 4
 BAYS_PER_CELL = 4
 FLOORS_PER_CELL = 2
@@ -161,6 +161,71 @@ class _Img:
         for y in range(y0, y1):
             self.rows[y][x0 * 3:x1 * 3] = seg
 
+    def diag_band(
+        self, x0: int, y0: int, x1: int, y1: int,
+        offset: float, width: float, rgb: tuple[int, int, int],
+    ) -> None:
+        """Draw a clipped diagonal reflection sheen band inside [x0, y0, x1, y1]."""
+        x0, y0 = max(0, int(x0)), max(0, int(y0))
+        x1, y1 = min(self.w, int(x1)), min(self.h, int(y1))
+        if x1 <= x0 or y1 <= y0:
+            return
+        for y in range(y0, y1):
+            dy = y - y0
+            sx = int(x0 + offset - dy * 0.52)
+            ex = int(sx + width)
+            cx0 = max(x0, sx)
+            cx1 = min(x1, ex)
+            if cx1 > cx0:
+                self.rows[y][cx0 * 3:cx1 * 3] = bytes(rgb) * (cx1 - cx0)
+
+    def disc(self, cx: int, cy: int, r: int, rgb: tuple[int, int, int]) -> None:
+        """Draw a clipped filled circle."""
+        r2 = r * r
+        for dy in range(-r, r + 1):
+            yy = cy + dy
+            if yy < 0 or yy >= self.h:
+                continue
+            half = int(math.sqrt(max(0, r2 - dy * dy)))
+            x0 = max(0, cx - half)
+            x1 = min(self.w, cx + half + 1)
+            if x1 > x0:
+                self.rows[yy][x0 * 3:x1 * 3] = bytes(rgb) * (x1 - x0)
+
+    def ring(self, cx: int, cy: int, r: int, thick: int, rgb: tuple[int, int, int]) -> None:
+        """Draw a clipped circle outline."""
+        outer2 = r * r
+        inner = max(0, r - thick)
+        inner2 = inner * inner
+        for dy in range(-r, r + 1):
+            yy = cy + dy
+            if yy < 0 or yy >= self.h:
+                continue
+            dy2 = dy * dy
+            oh = int(math.sqrt(max(0, outer2 - dy2)))
+            if dy2 < inner2:
+                ih = int(math.sqrt(max(0, inner2 - dy2)))
+                self.rect(cx - oh, yy, cx - ih, yy + 1, rgb)
+                self.rect(cx + ih + 1, yy, cx + oh + 1, yy + 1, rgb)
+            else:
+                self.rect(cx - oh, yy, cx + oh + 1, yy + 1, rgb)
+
+    def blend_rect(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int], alpha: float) -> None:
+        """Alpha-blend a solid rectangle over existing pixels."""
+        x0, y0 = max(0, int(x0)), max(0, int(y0))
+        x1, y1 = min(self.w, int(x1)), min(self.h, int(y1))
+        if x1 <= x0 or y1 <= y0:
+            return
+        ia = 1.0 - alpha
+        rr, gg, bb = rgb[0] * alpha, rgb[1] * alpha, rgb[2] * alpha
+        for y in range(y0, y1):
+            row = self.rows[y]
+            for x in range(x0, x1):
+                i = x * 3
+                row[i] = int(row[i] * ia + rr)
+                row[i + 1] = int(row[i + 1] * ia + gg)
+                row[i + 2] = int(row[i + 2] * ia + bb)
+
     def png(self) -> bytes:
         raw = bytearray()
         for row in self.rows:
@@ -208,60 +273,133 @@ def _emissive_window_color(style: str, r: float, r2: float) -> tuple[int, int, i
     return (212, 230, 240) if r > 0.68 else None
 
 
+def _ac_unit(img: _Img, x: int, y: int, w: int, h: int, chassis=(206, 208, 206)) -> None:
+    """Detailed split-AC outdoor condenser unit with circular fan grille and louvers."""
+    img.rect(x - 1, y + 2, x + w + 2, y + h + 2, (98, 98, 96))   # wall drop shadow
+    img.rect(x, y, x + w, y + h, chassis)
+    img.rect(x, y, x + w, y + 3, _shade(chassis, 0.78))         # top cap
+    img.rect(x, y + h - 2, x + w, y + h, _shade(chassis, 0.72)) # bottom rail
+    img.rect(x + w - 2, y, x + w, y + h, _shade(chassis, 0.76))
+    # fan housing on left 65%
+    fr = max(3, min(w // 4, (h - 6) // 2))
+    fcx = x + 3 + fr + 1
+    fcy = y + h // 2 + 1
+    img.disc(fcx, fcy, fr, (56, 60, 62))
+    img.ring(fcx, fcy, fr, 1, _shade(chassis, 0.60))
+    img.ring(fcx, fcy, max(2, fr // 2), 1, (86, 90, 92))
+    img.rect(fcx - fr, fcy, fcx + fr + 1, fcy + 1, (76, 80, 82))
+    for ly in range(y + 5, y + h - 3, 3):
+        img.rect(fcx - fr + 1, ly, fcx + fr, ly + 1, (72, 76, 78))
+    # right control panel divider + mounting brackets
+    img.rect(x + w - 7, y + 4, x + w - 6, y + h - 3, _shade(chassis, 0.74))
+    img.rect(x + 2, y + h, x + 5, y + h + 4, (112, 114, 112))
+    img.rect(x + w - 6, y + h, x + w - 3, y + h + 4, (112, 114, 112))
+
+
 def _window(
     img: _Img, x: int, y: int, w: int, h: int, style: str, r: float, r2: float,
     em_img: _Img | None = None,
 ) -> None:
-    """Crisp framed window with glass reflection, optional mullion and night glow."""
+    """Crisp 256px-native framed window with recessed reveal, sky gradient, blinds & night glow."""
     if style in ("glass", "office_stone"):
-        frame, glass, hi = (188, 200, 206), (68, 102, 128), (130, 168, 188)
+        frame, glass, hi = (182, 194, 200), (54, 86, 114), (124, 166, 192)
         if r > 0.86:
-            glass, hi = (214, 184, 120), (238, 214, 158)
+            glass, hi = (196, 166, 108), (236, 212, 158)
     elif style == "heritage":
-        frame, glass, hi = (226, 188, 110), (52, 44, 40), (96, 78, 62)
+        frame, glass, hi = (224, 184, 104), (48, 38, 34), (96, 74, 58)
     elif style == "industrial":
-        frame, glass, hi = (104, 112, 112), (84, 106, 118), (150, 174, 186)
+        frame, glass, hi = (84, 92, 96), (72, 98, 114), (144, 174, 190)
     elif style == "brick":
-        frame, glass, hi = (230, 224, 212), (66, 88, 104), (118, 146, 162)
+        frame, glass, hi = (232, 226, 214), (56, 80, 98), (118, 150, 170)
     elif style in ("oldtown", "stucco"):
-        frame, glass, hi = (104, 96, 86), (88, 112, 130), (148, 172, 190)
-        if r > 0.9:
-            glass, hi = (196, 166, 110), (226, 200, 148)
+        frame, glass, hi = (98, 90, 80), (74, 100, 120), (142, 172, 192)
+        if r > 0.90:
+            glass, hi = (190, 158, 102), (226, 200, 148)
     else:
-        frame, glass, hi = (236, 236, 230), (76, 104, 126), (136, 164, 184)
+        frame, glass, hi = (234, 232, 226), (62, 92, 116), (132, 166, 190)
         if r > 0.88:
-            glass, hi = (212, 182, 124), (236, 210, 156)
-    img.rect(x - 2, y - 2, x + w + 2, y + h + 2, frame)
+            glass, hi = (204, 174, 116), (236, 212, 156)
+
+    # Outer surround frame + recessed inner shadow reveal
+    img.rect(x - 4, y - 4, x + w + 4, y + h + 4, frame)
+    img.rect(x - 4, y - 4, x + w + 4, y - 2, _shade(frame, 1.08))
+    img.rect(x - 2, y - 2, x + w + 2, y + h + 2, _shade(frame, 0.72))
+
+    # Multi-stop vertical glass sky gradient
+    band = max(1, h // 4)
     img.rect(x, y, x + w, y + h, glass)
-    # sky reflection top-left
-    img.rect(x, y, x + max(2, w // 2), y + max(2, h // 4), hi)
-    img.rect(x + max(1, w // 4), y + h // 5, x + max(3, w // 2), y + h - 2, _shade(hi, 0.82))
-    # mullions
-    img.rect(x + w // 2 - 1, y, x + w // 2 + 1, y + h, frame)
-    if style != "industrial" and r2 > 0.35:
-        img.rect(x, y + h // 2 - 1, x + w, y + h // 2 + 1, frame)
-    # sill
-    img.rect(x - 3, y + h + 2, x + w + 3, y + h + 4, _shade(frame, 0.86))
+    img.rect(x, y, x + w, y + band, hi)
+    img.rect(x, y + band, x + w, y + band * 2, _shade(hi, 0.80))
+    img.rect(x, y + band * 2, x + w, y + band * 3, _shade(glass, 1.12))
+    img.rect(x, y + band * 3, x + w, y + h, _shade(glass, 0.86))
+
+    # Soft clipped diagonal specular sky sheen
+    img.diag_band(x, y, x + w, y + h, offset=w * 0.42, width=max(5, w * 0.24), rgb=_shade(hi, 1.12))
+    img.diag_band(x, y, x + w, y + h, offset=w * 0.78, width=max(2, w * 0.08), rgb=_shade(hi, 1.05))
+
+    # Interior curtains or roller blinds for believable lived-in variation
+    if style not in ("industrial", "heritage"):
+        if r > 0.42 and r < 0.74:
+            curtain_col = (212, 206, 194) if r2 > 0.5 else (178, 184, 192)
+            cw_side = max(4, w // 6)
+            img.blend_rect(x + 1, y + 1, x + 1 + cw_side, y + h - 1, curtain_col, 0.62)
+            img.blend_rect(x + w - 1 - cw_side, y + 1, x + w - 1, y + h - 1, curtain_col, 0.56)
+        elif r2 > 0.66:
+            blind_h = max(6, int(h * (0.28 + (r - 0.5) * 0.2)))
+            for by in range(y + 1, min(y + h - 4, y + blind_h), 3):
+                img.blend_rect(x + 1, by, x + w - 1, by + 2, (206, 204, 196), 0.58)
+
+    # Recessed top/left inner glass shadow
+    img.blend_rect(x, y, x + w, y + 3, (18, 22, 28), 0.36)
+    img.blend_rect(x, y, x + 3, y + h, (18, 22, 28), 0.28)
+
+    # Crisp mullions with edge bevel
+    mx = x + w // 2
+    img.rect(mx - 2, y, mx + 2, y + h, frame)
+    img.rect(mx - 2, y, mx - 1, y + h, _shade(frame, 0.76))
+    if style != "industrial" and r2 > 0.32:
+        my = y + h // 2 - (h // 10 if style in ("public", "office_stone") else 0)
+        img.rect(x, my - 2, x + w, my + 2, frame)
+        img.rect(x, my + 1, x + w, my + 2, _shade(frame, 0.74))
+
+    # Projecting window sill + drop shadow beneath
+    img.rect(x - 6, y + h + 4, x + w + 6, y + h + 9, _shade(frame, 0.90))
+    img.rect(x - 6, y + h + 4, x + w + 6, y + h + 5, _shade(frame, 1.08))
+    img.blend_rect(x - 5, y + h + 9, x + w + 5, y + h + 13, (24, 22, 20), 0.22)
+
     if em_img is not None:
         glow = _emissive_window_color(style, r, r2)
         if glow is not None:
-            em_img.rect(x + 1, y + 1, x + w - 1, y + h - 1, glow)
-            em_img.rect(x + w // 2 - 1, y + 1, x + w // 2 + 1, y + h - 1, (16, 16, 18))
+            em_img.rect(x + 2, y + 2, x + w - 2, y + h - 2, glow)
+            em_img.rect(x + 2, y + 2, x + w - 2, y + band, _shade(glow, 0.88))
+            em_img.rect(mx - 2, y + 1, mx + 2, y + h - 1, (16, 16, 18))
+            if style != "industrial" and r2 > 0.32:
+                my = y + h // 2 - (h // 10 if style in ("public", "office_stone") else 0)
+                em_img.rect(x + 1, my - 2, x + w - 1, my + 2, (16, 16, 18))
 
 
 def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | None = None) -> None:
     wall = WALL_BASE[cell]
-    cw = CELL_PX // BAYS_PER_CELL       # 32 px per bay
-    fh = CELL_PX // FLOORS_PER_CELL     # 64 px per floor
+    cw = CELL_PX // BAYS_PER_CELL       # 64 px per bay
+    fh = CELL_PX // FLOORS_PER_CELL     # 128 px per floor
     img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, wall)
+
     if cell == "brick":
-        for y in range(oy, oy + CELL_PX, 8):
-            img.rect(ox, y, ox + CELL_PX, y + 1, (182, 136, 112))
-            off = (y // 8 % 2) * 12
-            for x in range(ox + off, ox + CELL_PX, 24):
-                img.rect(x, y, x + 1, y + 8, (176, 128, 104))
+        # Authentic running-bond red clay bricks with per-brick shade variation & crisp lime mortar
+        bh = 8
+        bw = 20
+        for row_i, y in enumerate(range(oy, oy + CELL_PX, bh)):
+            off = (row_i % 2) * (bw // 2)
+            for col_i, x in enumerate(range(ox - off, ox + CELL_PX, bw)):
+                r = _cell_rng("brick_tex", bay=col_i % 16, ix=row_i % 32, iy=0)
+                tone = 0.88 + r * 0.24
+                bx0 = max(ox, x + 1)
+                bx1 = min(ox + CELL_PX, x + bw)
+                if bx1 > bx0:
+                    img.rect(bx0, y + 1, bx1, min(oy + CELL_PX, y + bh), _shade(wall, tone))
+            img.rect(ox, y, ox + CELL_PX, y + 1, (186, 152, 132))
     elif cell == "glass":
-        # curtain wall grid: 4 bays x 2 floors, slight panel tone variation + realistic scattered office lights at night
+        # High-res curtain wall grid: 4 bays x 2 floors, crisp gaskets, roller blinds & night lights
         for f in range(FLOORS_PER_CELL):
             y0 = oy + f * fh
             floor_cool = _cell_rng(cell, bay=98, ix=4, iy=f) > 0.48
@@ -269,235 +407,339 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                 x0 = ox + b * cw
                 r = _cell_rng(cell, bay=b, ix=0, iy=f)
                 r2 = _cell_rng(cell, bay=b, ix=1, iy=f)
-                tone = 0.88 + 0.24 * r
+                tone = 0.84 + 0.26 * r
                 panel = _shade(wall, tone)
-                if r > 0.9:
-                    panel = (206, 180, 126)
-                img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + fh - 10, panel)
-                img.rect(x0 + 2, y0 + 2, x0 + cw - 2, y0 + 14, _shade(panel, 1.22))
-                img.rect(x0 + 3, y0 + 14, x0 + cw // 2, y0 + fh - 12, _shade(panel, 1.12))
+                if r > 0.90:
+                    panel = (204, 178, 122)
+                px0, py0, px1, py1 = x0 + 3, y0 + 3, x0 + cw - 3, y0 + fh - 20
+                img.rect(px0, py0, px1, py1, panel)
+                img.rect(px0, py0, px1, py0 + 28, _shade(panel, 1.24))
+                img.rect(px0, py0 + 28, px1, py0 + 58, _shade(panel, 1.08))
+                img.diag_band(px0, py0, px1, py1, offset=cw * 0.34, width=16, rgb=_shade(panel, 1.22))
+                if r2 > 0.62:
+                    blind_h = int((py1 - py0) * 0.32)
+                    img.blend_rect(px0 + 2, py0 + 2, px1 - 2, py0 + blind_h, (206, 214, 220), 0.36)
+                # fine gasket shadow seam
+                img.rect(px0, py0, px1, py0 + 2, _shade(wall, 0.48))
+                img.rect(px0, py0, px0 + 2, py1, _shade(wall, 0.56))
                 if em_img is not None and r > 0.62:
-                    glow = (152, 188, 224) if (floor_cool or r2 > 0.55) else (232, 186, 112)
-                    em_img.rect(x0 + 5, y0 + 8, x0 + cw - 5, y0 + fh - 16, glow)
-            # spandrel + slab band
-            img.rect(ox, y0 + fh - 10, ox + CELL_PX, y0 + fh, _shade(wall, 0.62))
-            img.rect(ox, y0 + fh - 11, ox + CELL_PX, y0 + fh - 9, _shade(wall, 0.42))
+                    glow = (148, 188, 226) if (floor_cool or r2 > 0.55) else (234, 188, 112)
+                    em_img.rect(px0 + 6, py0 + 10, px1 - 6, py1 - 10, glow)
+                    em_img.rect(px0 + 6, py0 + 10, px1 - 6, py0 + 26, _shade(glow, 0.86))
+                    # vertical blind silhouette lines inside lit office bay
+                    for vx in range(px0 + 16, px1 - 8, 16):
+                        em_img.rect(vx, py0 + 10, vx + 2, py1 - 10, _shade(glow, 0.45))
+            # deep spandrel panel + slab cap + horizontal louver lines
+            sy0 = y0 + fh - 20
+            img.rect(ox, sy0, ox + CELL_PX, y0 + fh, _shade(wall, 0.58))
+            for ly in range(sy0 + 4, y0 + fh - 3, 5):
+                img.rect(ox, ly, ox + CELL_PX, ly + 1, _shade(wall, 0.46))
+            img.rect(ox, sy0 - 2, ox + CELL_PX, sy0, _shade(wall, 0.38))
         for x in range(ox, ox + CELL_PX, cw):
-            img.rect(x, oy, x + 2, oy + CELL_PX, (196, 208, 214))
-            img.rect(x + cw - 2, oy, x + cw, oy + CELL_PX, (164, 180, 190))
+            img.rect(x, oy, x + 3, oy + CELL_PX, (194, 206, 214))
+            img.rect(x + cw - 3, oy, x + cw, oy + CELL_PX, (150, 168, 178))
+            img.rect(x + 3, oy, x + 4, oy + CELL_PX, (72, 88, 100))
         for y in range(oy, oy + CELL_PX, fh):
-            img.rect(ox, y, ox + CELL_PX, y + 2, (198, 210, 216))
+            img.rect(ox, y, ox + CELL_PX, y + 3, (198, 210, 218))
+            img.rect(ox, y + 3, ox + CELL_PX, y + 4, (74, 88, 98))
         return
     elif cell == "industrial":
-        for x in range(ox, ox + CELL_PX, 6):
-            img.rect(x, oy, ox + x - ox + 2, oy + CELL_PX, _shade(wall, 0.86))
-            img.rect(x + 2, oy, x + 4, oy + CELL_PX, _shade(wall, 1.1))
+        # Fine crisp corrugated steel ribs (8 px pitch)
+        for x in range(ox, ox + CELL_PX, 8):
+            img.rect(x, oy, x + 3, oy + CELL_PX, _shade(wall, 0.82))
+            img.rect(x + 3, oy, x + 6, oy + CELL_PX, _shade(wall, 1.10))
+            img.rect(x + 6, oy, x + 8, oy + CELL_PX, _shade(wall, 0.94))
         for f in range(FLOORS_PER_CELL):
             y0 = oy + f * fh
-            img.rect(ox, y0 + fh - 8, ox + CELL_PX, y0 + fh, _shade(wall, 0.72))
-            img.rect(ox + 4, y0 + 20, ox + CELL_PX - 4, y0 + 40, (84, 104, 116))
+            img.rect(ox, y0 + fh - 16, ox + CELL_PX, y0 + fh, _shade(wall, 0.68))
+            img.rect(ox, y0 + fh - 18, ox + CELL_PX, y0 + fh - 16, _shade(wall, 1.16))
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
                 r = _cell_rng(cell, bay=b, ix=0, iy=f)
-                img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 40, (100, 124, 138) if r > 0.3 else (168, 190, 200))
-                img.rect(x0 + 2, y0 + 20, x0 + cw - 2, y0 + 24, (154, 176, 188))
+                wx0, wy0, wx1, wy1 = x0 + 3, y0 + 38, x0 + cw - 3, y0 + 80
+                glass = (88, 114, 130) if r > 0.3 else (158, 182, 194)
+                img.rect(wx0 - 2, wy0 - 2, wx1 + 2, wy1 + 2, (74, 80, 84))
+                img.rect(wx0, wy0, wx1, wy1, glass)
+                img.rect(wx0, wy0, wx1, wy0 + 10, _shade(glass, 1.24))
+                img.diag_band(wx0, wy0, wx1, wy1, offset=18, width=12, rgb=_shade(glass, 1.18))
+                # factory multi-pane steel glazing bars
+                for gx in range(wx0 + 14, wx1 - 4, 15):
+                    img.rect(gx, wy0, gx + 2, wy1, (74, 80, 84))
+                img.rect(wx0, wy0 + 20, wx1, wy0 + 22, (74, 80, 84))
                 if em_img is not None and r > 0.68:
-                    em_img.rect(x0 + 3, y0 + 22, x0 + cw - 3, y0 + 38, (214, 232, 240))
-            for x in range(ox, ox + CELL_PX + 1, cw):
-                img.rect(x - 1, y0 + 18, x + 1, y0 + 42, (96, 104, 104))
+                    em_img.rect(wx0 + 2, wy0 + 2, wx1 - 2, wy1 - 2, (214, 232, 240))
+                    for gx in range(wx0 + 14, wx1 - 4, 15):
+                        em_img.rect(gx, wy0, gx + 2, wy1, (20, 22, 24))
         return
     elif cell == "heritage":
-        # red timber wall with white base course and gold lattice windows
-        img.rect(ox, oy + CELL_PX - 16, ox + CELL_PX, oy + CELL_PX, (226, 218, 202))
-        img.rect(ox, oy + CELL_PX - 18, ox + CELL_PX, oy + CELL_PX - 16, (128, 40, 32))
+        # Vermilion timber wall, stone plinth course, crisp gold lattice windows
+        img.rect(ox, oy + CELL_PX - 32, ox + CELL_PX, oy + CELL_PX, (224, 216, 200))
+        for sx in range(ox, ox + CELL_PX, 32):
+            img.rect(sx, oy + CELL_PX - 32, sx + 1, oy + CELL_PX, (176, 168, 154))
+        img.rect(ox, oy + CELL_PX - 36, ox + CELL_PX, oy + CELL_PX - 32, (124, 38, 30))
         for b in range(0, BAYS_PER_CELL + 1):
             x = ox + b * cw
-            img.rect(x - 3, oy, x + 3, oy + CELL_PX, (116, 36, 28))
-            img.rect(x - 1, oy, x + 1, oy + CELL_PX, (162, 60, 44))
+            img.rect(max(ox, x - 6), oy, min(ox + CELL_PX, x + 6), oy + CELL_PX, (108, 32, 24))
+            img.rect(max(ox, x - 2), oy, min(ox + CELL_PX, x + 2), oy + CELL_PX, (166, 62, 44))
+            img.rect(max(ox, x + 4), oy, min(ox + CELL_PX, x + 6), oy + CELL_PX, (76, 22, 18))
+            img.rect(max(ox, x - 7), oy + CELL_PX - 36, min(ox + CELL_PX, x + 7), oy + CELL_PX - 30, (208, 174, 102))
         for f in range(FLOORS_PER_CELL):
             y0 = oy + f * fh
-            img.rect(ox, y0 + fh - 6, ox + CELL_PX, y0 + fh, (108, 34, 28))
+            img.rect(ox, y0 + fh - 12, ox + CELL_PX, y0 + fh, (102, 30, 24))
+            img.rect(ox, y0 + fh - 15, ox + CELL_PX, y0 + fh - 12, (208, 172, 98))
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
-                _window(img, x0 + 8, y0 + 18, cw - 16, fh - 40, cell, 0.5, 0.8, em_img)
-                # lattice
-                for lx in range(x0 + 12, x0 + cw - 8, 6):
-                    img.rect(lx, y0 + 18, lx + 1, y0 + fh - 22, (214, 176, 104))
-                for ly in range(y0 + 26, y0 + fh - 22, 8):
-                    img.rect(x0 + 8, ly, x0 + cw - 8, ly + 1, (214, 176, 104))
+                wx, wy, ww, wh = x0 + 14, y0 + 28, cw - 28, fh - 68
+                _window(img, wx, wy, ww, wh, cell, 0.5, 0.8, em_img)
+                for lx in range(wx + 8, wx + ww, 9):
+                    img.rect(lx, wy, lx + 2, wy + wh, (218, 180, 102))
+                for ly in range(wy + 12, wy + wh, 12):
+                    img.rect(wx, ly, wx + ww, ly + 2, (218, 180, 102))
         return
-
     elif cell == "qilou":
-        # Upper storeys of arcade shophouses: cream plaster, dark timber posts,
-        # shutter-green window surrounds and a string course under each eave.
+        # Upper storeys of arcade shophouses: cream plaster, dark timber posts, green louvered shutters
         img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, wall)
         for f in range(FLOORS_PER_CELL):
             y0 = oy + f * fh
-            img.rect(ox, y0 + fh - 7, ox + CELL_PX, y0 + fh, _shade(wall, 0.78))
-            img.rect(ox, y0 + fh - 9, ox + CELL_PX, y0 + fh - 7, _shade(wall, 1.12))
+            img.rect(ox, y0 + fh - 14, ox + CELL_PX, y0 + fh, _shade(wall, 0.78))
+            img.rect(ox, y0 + fh - 18, ox + CELL_PX, y0 + fh - 14, _shade(wall, 1.12))
             for b in range(BAYS_PER_CELL + 1):
                 x = ox + b * cw
-                img.rect(x - 2, y0, x + 2, y0 + fh, (110, 74, 54))
-                img.rect(x - 1, y0, x, y0 + fh, (150, 104, 74))
+                img.rect(max(ox, x - 4), y0, min(ox + CELL_PX, x + 4), y0 + fh, (106, 70, 50))
+                img.rect(max(ox, x - 2), y0, min(ox + CELL_PX, x + 1), y0 + fh, (152, 106, 74))
             for b in range(BAYS_PER_CELL):
                 x0 = ox + b * cw
                 r = _cell_rng(cell, bay=b, ix=0, iy=f)
-                wx, wy, ww, wh = x0 + 6, y0 + 12, cw - 12, fh - 36
-                img.rect(wx - 2, wy - 2, wx + ww + 2, wy + wh + 2, (120, 82, 58))
+                wx, wy, ww, wh = x0 + 12, y0 + 22, cw - 24, fh - 70
                 _window(img, wx, wy, ww, wh, cell, r, 0.5, em_img)
-                if r > 0.45:
-                    img.rect(wx - 5, wy, wx - 1, wy + wh, (92, 110, 92))
-                    img.rect(wx + ww + 1, wy, wx + ww + 5, wy + wh, (92, 110, 92))
-                img.rect(x0 + 4, wy + wh + 3, x0 + cw - 4, wy + wh + 5, (150, 120, 92))
-                if r > 0.68:
-                    img.rect(x0 + 9, wy + wh + 7, x0 + cw - 10, wy + wh + 16, (178, 178, 174))
+                if r > 0.42:
+                    # louvered timber shutters flanking the window
+                    for sx in (wx - 10, wx + ww + 2):
+                        img.rect(sx, wy, sx + 8, wy + wh, (82, 104, 84))
+                        for sy in range(wy + 4, wy + wh - 2, 5):
+                            img.rect(sx + 1, sy, sx + 7, sy + 2, (56, 72, 58))
+                if r > 0.66:
+                    _ac_unit(img, x0 + 14, wy + wh + 14, 34, 22)
         return
     elif cell == "qilou_arcade":
-        # Ground floor: four arched arcade bays over a covered walkway with a
-        # recessed, warmly lit shopfront and hanging red lanterns.
-        cw_ground = cw
+        # Ground floor: classic arched colonnade bays over warmly lit shopfronts + glowing lanterns
         img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, wall)
-        img.rect(ox, oy, ox + CELL_PX, oy + 16, (132, 118, 100))
-        img.rect(ox, oy + 16, ox + CELL_PX, oy + 22, (224, 212, 190))
-        img.rect(ox, oy + CELL_PX - 12, ox + CELL_PX, oy + CELL_PX, (112, 110, 104))
+        img.rect(ox, oy, ox + CELL_PX, oy + 38, (128, 114, 96))
+        img.rect(ox, oy + 38, ox + CELL_PX, oy + 52, (226, 214, 192))
+        img.rect(ox, oy + 52, ox + CELL_PX, oy + 58, (152, 138, 118))
+        img.rect(ox, oy + CELL_PX - 20, ox + CELL_PX, oy + CELL_PX, (108, 104, 98))
         for b in range(BAYS_PER_CELL):
-            x0 = ox + b * cw_ground
-            img.rect(x0, oy + 22, x0 + 7, oy + CELL_PX, (220, 208, 186))
-            img.rect(x0, oy + 22, x0 + 2, oy + CELL_PX, (160, 146, 124))
-            img.rect(x0 + cw_ground - 7, oy + 22, x0 + cw_ground, oy + CELL_PX, (220, 208, 186))
-            ax0, ax1 = x0 + 8, x0 + cw_ground - 8
+            x0 = ox + b * cw
+            img.rect(x0, oy + 58, x0 + 9, oy + CELL_PX, (222, 210, 188))
+            img.rect(x0, oy + 58, x0 + 3, oy + CELL_PX, (156, 142, 120))
+            img.rect(x0 + cw - 9, oy + 58, x0 + cw, oy + CELL_PX, (222, 210, 188))
+            ax0, ax1 = x0 + 9, x0 + cw - 9
             cx_arc = (ax0 + ax1) // 2
-            radius = max(2, (ax1 - ax0) // 2)
-            arch_top = oy + 44
+            radius = max(6, (ax1 - ax0) // 2)
+            arch_top = oy + 108
             for yy in range(arch_top - radius, arch_top):
                 dy = arch_top - yy
                 half = int(math.sqrt(max(0, radius * radius - dy * dy)))
-                img.rect(cx_arc - half, yy, cx_arc + half, yy + 1, (72, 62, 54))
-            img.rect(ax0, arch_top, ax1, oy + CELL_PX - 12, (72, 62, 54))
-            img.rect(ax0 + 4, arch_top + 20, ax1 - 4, oy + CELL_PX - 16, (126, 108, 84))
-            img.rect(ax0 + 6, arch_top + 26, ax1 - 6, oy + CELL_PX - 30, (160, 138, 102))
-            img.rect(cx_arc - 1, arch_top + 14, cx_arc + 1, oy + CELL_PX - 12, (48, 42, 38))
+                img.rect(cx_arc - half, yy, cx_arc + half, yy + 1, (64, 54, 46))
+            img.rect(ax0, arch_top, ax1, oy + CELL_PX - 20, (64, 54, 46))
+            # subtle keystone highlight at arch crown
+            img.rect(cx_arc - 4, arch_top - radius - 6, cx_arc + 4, arch_top - radius + 1, (236, 224, 200))
+            img.rect(ax0 + 5, arch_top + 28, ax1 - 5, oy + CELL_PX - 24, (124, 104, 78))
+            img.rect(ax0 + 9, arch_top + 38, ax1 - 9, oy + CELL_PX - 52, (168, 144, 104))
+            img.rect(cx_arc - 2, arch_top + 20, cx_arc + 2, oy + CELL_PX - 20, (44, 38, 34))
             lantern = _cell_rng("qilou_arcade", bay=b, ix=0, iy=0) > 0.35
             if lantern:
-                img.rect(cx_arc - 3, oy + 24, cx_arc + 3, oy + 34, (182, 52, 40))
-                img.rect(cx_arc - 1, oy + 22, cx_arc + 1, oy + 36, (226, 190, 96))
+                img.rect(cx_arc - 1, arch_top - radius + 2, cx_arc + 1, arch_top - radius + 12, (74, 58, 42))
+                img.disc(cx_arc, arch_top - radius + 22, 9, (186, 48, 38))
+                img.rect(cx_arc - 6, arch_top - radius + 12, cx_arc + 6, arch_top - radius + 15, (226, 188, 92))
+                img.rect(cx_arc - 6, arch_top - radius + 29, cx_arc + 6, arch_top - radius + 32, (226, 188, 92))
+                img.rect(cx_arc - 1, arch_top - radius + 32, cx_arc + 1, arch_top - radius + 42, (214, 166, 74))
             if em_img is not None:
-                em_img.rect(ax0 + 4, arch_top + 20, ax1 - 4, oy + CELL_PX - 16, (196, 154, 98))
-                em_img.rect(ax0 + 6, arch_top + 30, ax1 - 6, oy + CELL_PX - 34, (255, 214, 140))
+                em_img.rect(ax0 + 5, arch_top + 28, ax1 - 5, oy + CELL_PX - 24, (192, 148, 92))
+                em_img.rect(ax0 + 9, arch_top + 44, ax1 - 9, oy + CELL_PX - 58, (255, 214, 138))
                 if lantern:
-                    em_img.rect(cx_arc - 3, oy + 24, cx_arc + 3, oy + 34, (230, 110, 70))
+                    em_img.disc(cx_arc, arch_top - radius + 22, 9, (238, 112, 68))
         return
 
-    # generic punched-window facade with subtle floor-slab AO shadow bands
+    # Generic punched-window facade with slab AO bands & authentic 256px articulation
     for f in range(FLOORS_PER_CELL):
         y0 = oy + f * fh
-        slab = _shade(wall, 0.8)
-        img.rect(ox, y0, ox + CELL_PX, y0 + 3, _shade(wall, 0.86))
-        img.rect(ox, y0 + 3, ox + CELL_PX, y0 + 5, _shade(wall, 0.93))
-        img.rect(ox, y0 + fh - 5, ox + CELL_PX, y0 + fh, slab)
-        img.rect(ox, y0 + fh - 7, ox + CELL_PX, y0 + fh - 5, _shade(wall, 1.1))
+        slab = _shade(wall, 0.78)
+        img.rect(ox, y0, ox + CELL_PX, y0 + 6, _shade(wall, 0.86))
+        img.rect(ox, y0 + 6, ox + CELL_PX, y0 + 10, _shade(wall, 0.93))
+        img.rect(ox, y0 + fh - 10, ox + CELL_PX, y0 + fh, slab)
+        img.rect(ox, y0 + fh - 14, ox + CELL_PX, y0 + fh - 10, _shade(wall, 1.10))
+        if cell == "office_stone":
+            # Subtle travertine ashlar stone courses across wall
+            for ry, y in enumerate(range(y0 + 10, y0 + fh - 14, 18)):
+                img.rect(ox, y, ox + CELL_PX, y + 1, _shade(wall, 0.88))
+                off = (ry % 2) * 32
+                for x in range(ox + off, ox + CELL_PX, 64):
+                    img.rect(x, y, x + 1, y + 18, _shade(wall, 0.90))
         if cell in ("oldtown", "stucco"):
-            img.rect(ox, y0, ox + CELL_PX, y0 + 2, _shade(wall, 0.82))
+            # Fine staggered ceramic facade tile grid
+            for ty in range(y0 + 12, y0 + fh - 10, 12):
+                img.rect(ox, ty, ox + CELL_PX, ty + 1, _shade(wall, 0.92))
+            if cell == "oldtown":
+                for tx in range(ox, ox + CELL_PX, 24):
+                    img.blend_rect(tx, y0 + 10, tx + 1, y0 + fh - 10, _shade(wall, 0.82), 0.35)
+                img.rect(ox, y0 + fh - 18, ox + CELL_PX, y0 + fh - 10, _shade(wall, 0.68))
+
         for b in range(BAYS_PER_CELL):
             x0 = ox + b * cw
             r = _cell_rng(cell, bay=b, ix=0, iy=f)
             r2 = _cell_rng(cell, bay=b, ix=1, iy=f)
             if cell == "public":
-                # stone piers + tall narrow windows
-                img.rect(x0, y0, x0 + 4, y0 + fh, _shade(wall, 1.12))
-                img.rect(x0 + cw - 4, y0, x0 + cw, y0 + fh, _shade(wall, 0.86))
-                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 30, cell, r, 0.9, em_img)
+                # Classical fluted stone piers + tall recessed windows
+                img.rect(x0, y0, x0 + 9, y0 + fh, _shade(wall, 1.12))
+                img.rect(x0 + 9, y0, x0 + 11, y0 + fh, _shade(wall, 0.84))
+                img.rect(x0 + cw - 9, y0, x0 + cw, y0 + fh, _shade(wall, 0.86))
+                _window(img, x0 + 15, y0 + 22, cw - 30, fh - 58, cell, r, 0.9, em_img)
             elif cell == "office_stone":
-                img.rect(x0, y0 + fh - 18, x0 + cw, y0 + fh, _shade(wall, 0.94))
-                _window(img, x0 + 3, y0 + 14, cw - 6, fh - 38, cell, r, 0.6, em_img)
-                img.rect(x0, y0, x0 + 2, y0 + fh, _shade(wall, 0.88))
+                img.rect(x0, y0 + fh - 34, x0 + cw, y0 + fh - 14, _shade(wall, 0.92))
+                _window(img, x0 + 7, y0 + 26, cw - 14, fh - 74, cell, r, 0.6, em_img)
+                img.rect(x0, y0, x0 + 3, y0 + fh, _shade(wall, 0.84))
             elif cell in ("residential", "highrise"):
-                # Two-tone Nanchang apartment articulation: projecting pier/wing tone on outer bay,
-                # recessed balcony with solid half-wall, dark bronze frames, and AC louver strip.
                 rail = (232, 228, 220) if cell == "highrise" else (210, 206, 198)
                 pier = _shade(wall, 0.72) if cell == "highrise" else _shade(wall, 0.80)
                 if b == 0 or b == BAYS_PER_CELL - 1:
                     img.rect(x0, y0, x0 + cw, y0 + fh, pier)
-                    img.rect(x0 + cw - 2, y0, x0 + cw, y0 + fh, _shade(pier, 0.78))
-                # balcony recess + solid half-wall + metal/glass balustrade
-                img.rect(x0 + 1, y0 + 30, x0 + cw - 1, y0 + fh - 8, _shade(rail, 0.80))
-                img.rect(x0 + 3, y0 + 33, x0 + cw - 3, y0 + fh - 11, _shade(wall, 0.62))
+                    img.rect(x0 + cw - 4, y0, x0 + cw, y0 + fh, _shade(pier, 0.74))
+                # Deep recessed balcony loggia
+                img.rect(x0 + 3, y0 + 58, x0 + cw - 3, y0 + fh - 16, _shade(rail, 0.82))
+                img.rect(x0 + 6, y0 + 64, x0 + cw - 6, y0 + fh - 22, _shade(wall, 0.60))
                 if cell == "highrise":
-                    # dark tinted glass railing panel
-                    img.rect(x0 + 3, y0 + 34, x0 + cw - 3, y0 + 43, (68, 86, 100))
-                    img.rect(x0 + 2, y0 + 32, x0 + cw - 2, y0 + 34, (58, 56, 54))
+                    # Tinted glass railing panel + chrome top rail + dark posts
+                    img.rect(x0 + 6, y0 + 66, x0 + cw - 6, y0 + 90, (66, 86, 102))
+                    img.diag_band(x0 + 6, y0 + 66, x0 + cw - 6, y0 + 90, offset=14, width=10, rgb=(126, 158, 180))
+                    img.rect(x0 + 4, y0 + 62, x0 + cw - 4, y0 + 66, (54, 54, 56))
+                    img.rect(x0 + 4, y0 + 62, x0 + cw - 4, y0 + 63, (176, 184, 190))
+                    for px in (x0 + 6, x0 + cw // 2, x0 + cw - 8):
+                        img.rect(px, y0 + 64, px + 2, y0 + 90, (48, 50, 52))
                 else:
-                    for bx in range(x0 + 3, x0 + cw - 2, 5):
-                        img.rect(bx, y0 + 31, bx + 2, y0 + fh - 9, rail)
-                _window(img, x0 + 4, y0 + 8, cw - 8, 24, cell, r, 0.4, em_img)
-                if r2 > 0.64:   # AC condenser louver niche
-                    img.rect(x0 + cw - 11, y0 + 44, x0 + cw - 4, y0 + 54, (152, 154, 152))
-                    for ly in range(y0 + 46, y0 + 54, 2):
-                        img.rect(x0 + cw - 10, ly, x0 + cw - 5, ly + 1, (96, 98, 98))
+                    # Crisp slim vertical metal balcony balusters
+                    for bx in range(x0 + 8, x0 + cw - 6, 8):
+                        img.rect(bx, y0 + 62, bx + 2, y0 + fh - 18, rail)
+                    img.rect(x0 + 4, y0 + 61, x0 + cw - 4, y0 + 64, _shade(rail, 0.86))
+                _window(img, x0 + 9, y0 + 16, cw - 18, 44, cell, r, 0.4, em_img)
+                if r2 > 0.58:
+                    _ac_unit(img, x0 + cw - 30, y0 + 88, 22, 20, (176, 178, 176))
             elif cell == "brick":
-                # Pale cement lintel over crisp red-brown brick windows
-                img.rect(x0 + 4, y0 + 8, x0 + cw - 4, y0 + 12, (218, 212, 200))
-                _window(img, x0 + 6, y0 + 12, cw - 12, fh - 32, cell, r, 0.5, em_img)
-                if r2 > 0.72:
-                    img.rect(x0 + 4, y0 + fh - 22, x0 + 12, y0 + fh - 14, (186, 190, 190))
-            else:  # oldtown / stucco — ceramic tile seams, subtle sill weathering, security cages
-                if cell == "oldtown":
-                    for ty in range(y0 + 8, y0 + fh, 12):
-                        img.rect(ox, ty, ox + CELL_PX, ty + 1, _shade(wall, 0.92))
-                    # accent horizontal band on lower slab
-                    img.rect(ox, y0 + fh - 9, ox + CELL_PX, y0 + fh - 5, _shade(wall, 0.70))
-                _window(img, x0 + 7, y0 + 12, cw - 14, fh - 34, cell, r, 0.4, em_img)
-                if cell == "oldtown" and r > 0.55:
-                    # subtle rainwater weathering streak beneath sill
-                    img.rect(x0 + 8, y0 + fh - 20, x0 + cw - 8, y0 + fh - 12, _shade(wall, 0.86))
-                if r2 > 0.58:   # AC condenser under window (authentic old Nanchang street)
-                    img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 12, (202, 204, 202))
-                    img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 20, (144, 146, 146))
-                if _cell_rng(cell, bay=b, ix=2, iy=f) > 0.72:  # welded balcony security cage
-                    cage_glass = (94, 126, 134) if r > 0.45 else (112, 118, 124)
-                    img.rect(x0 + 2, y0 + 36, x0 + cw - 2, y0 + fh - 8, cage_glass)
-                    for bx in range(x0 + 4, x0 + cw - 3, 4):
-                        img.rect(bx, y0 + 36, bx + 1, y0 + fh - 8, (186, 192, 196))
+                # Pale precast lintel over crisp brick opening
+                img.rect(x0 + 8, y0 + 16, x0 + cw - 8, y0 + 24, (220, 214, 202))
+                img.rect(x0 + 8, y0 + 22, x0 + cw - 8, y0 + 24, (176, 170, 158))
+                _window(img, x0 + 12, y0 + 24, cw - 24, fh - 62, cell, r, 0.5, em_img)
+                if r2 > 0.68:
+                    _ac_unit(img, x0 + 8, y0 + fh - 40, 24, 20)
+            else:  # oldtown / stucco
+                _window(img, x0 + 14, y0 + 22, cw - 28, fh - 66, cell, r, 0.4, em_img)
+                if cell == "oldtown" and r > 0.52:
+                    # subtle rainwater drip streak beneath sill corners
+                    img.blend_rect(x0 + 10, y0 + fh - 38, x0 + 16, y0 + fh - 18, _shade(wall, 0.72), 0.32)
+                    img.blend_rect(x0 + cw - 16, y0 + fh - 38, x0 + cw - 10, y0 + fh - 18, _shade(wall, 0.72), 0.32)
+                if r2 > 0.54:
+                    _ac_unit(img, x0 + 8, y0 + fh - 40, 24, 20)
+                if _cell_rng(cell, bay=b, ix=2, iy=f) > 0.70:
+                    # Crisp welded anti-theft balcony cage with top rain canopy
+                    cage_glass = (88, 118, 128) if r > 0.45 else (106, 114, 122)
+                    cx0, cy0, cx1, cy1 = x0 + 6, y0 + 68, x0 + cw - 6, y0 + fh - 16
+                    img.rect(cx0, cy0, cx1, cy1, cage_glass)
+                    img.diag_band(cx0, cy0, cx1, cy1, offset=14, width=10, rgb=_shade(cage_glass, 1.24))
+                    img.rect(cx0 - 2, cy0 - 3, cx1 + 2, cy0, (148, 158, 166))
+                    for bx in range(cx0 + 3, cx1 - 1, 7):
+                        img.rect(bx, cy0, bx + 2, cy1, (192, 198, 204))
+                    for by in (cy0 + 12, cy1 - 10):
+                        img.rect(cx0, by, cx1, by + 2, (176, 182, 188))
 
 
 def _draw_shopfront_cell(img: _Img, ox: int, oy: int, em_img: _Img | None = None) -> None:
+    """Rich 256px-native ground-floor Nanchang commercial storefront cell."""
     wall = WALL_BASE["oldtown"]
-    cw = CELL_PX // BAYS_PER_CELL
-    img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, _shade(wall, 0.9))
-    # upper band = sign boards; lower = glass shopfront, door, awning
-    img.rect(ox, oy, ox + CELL_PX, oy + 34, _shade(wall, 0.72))
-    signs = [(176, 60, 48), (28, 114, 100), (214, 168, 72), (48, 88, 138), (198, 78, 54)]
-    awnings = [(176, 60, 48), (226, 220, 206), (28, 114, 100), (214, 168, 72)]
+    cw = CELL_PX // BAYS_PER_CELL   # 64 px per bay
+    img.rect(ox, oy, ox + CELL_PX, oy + CELL_PX, _shade(wall, 0.90))
+    # Upper signboard frieze band
+    img.rect(ox, oy, ox + CELL_PX, oy + 68, _shade(wall, 0.70))
+    signs = [
+        (178, 56, 44), (24, 112, 98), (208, 158, 60),
+        (42, 82, 134), (192, 74, 48), (44, 52, 62),
+    ]
+    awnings = [
+        (178, 56, 44), (226, 220, 206), (24, 112, 98),
+        (208, 158, 60), (48, 86, 132),
+    ]
     for b in range(BAYS_PER_CELL):
         x0 = ox + b * cw
         r = _cell_rng("shop", bay=b, ix=0, iy=0)
-        sign = signs[int(r * len(signs)) % len(signs)]
-        img.rect(x0 + 2, oy + 6, x0 + cw - 2, oy + 28, sign)
-        # sign "text" pixels
-        for k in range(1, 5):
-            tx = x0 + 5 + k * 5
-            if tx < x0 + cw - 4:
-                img.rect(tx, oy + 12, tx + 3, oy + 16, (242, 236, 224))
-                img.rect(tx + 1, oy + 18, tx + 2, oy + 23, (242, 236, 224))
-        # shopfront glass + interior warm light
-        img.rect(x0 + 2, oy + 38, x0 + cw - 2, oy + CELL_PX - 6, (72, 94, 108))
-        img.rect(x0 + 4, oy + 62, x0 + cw - 8, oy + CELL_PX - 10, (150, 132, 100))
-        img.rect(x0 + 4, oy + 40, x0 + cw - 6, oy + 58, (122, 152, 170))
-        img.rect(x0 + cw // 2 - 1, oy + 38, x0 + cw // 2 + 1, oy + CELL_PX - 6, (54, 60, 66))
-        # door
-        img.rect(x0 + cw - 11, oy + 48, x0 + cw - 3, oy + CELL_PX - 4, (52, 48, 44))
-        img.rect(x0 + cw - 9, oy + 52, x0 + cw - 5, oy + 78, (120, 142, 156))
+        r2 = _cell_rng("shop", bay=b, ix=2, iy=0)
+        # Ensure vibrant variety across the 4 adjacent storefront signboards
+        sign = signs[(b * 2 + int(r * 2)) % len(signs)]
+        # Framed lightbox signboard with inner bezel & varied glyph shapes
+        sx0, sy0, sx1, sy1 = x0 + 4, oy + 10, x0 + cw - 4, oy + 56
+        img.rect(sx0 - 1, sy0 - 1, sx1 + 1, sy1 + 1, (48, 44, 42))
+        img.rect(sx0, sy0, sx1, sy1, sign)
+        img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy0 + 4, _shade(sign, 1.24))
+        img.rect(sx0 + 2, sy1 - 4, sx1 - 2, sy1 - 2, _shade(sign, 0.74))
+        # Left circular/square brand emblem
+        em_col = (246, 238, 220) if sum(sign) < 420 else (56, 40, 28)
+        if r2 > 0.5:
+            img.disc(sx0 + 11, (sy0 + sy1) // 2, 6, em_col)
+            img.disc(sx0 + 11, (sy0 + sy1) // 2, 3, sign)
+        else:
+            img.rect(sx0 + 6, sy0 + 14, sx0 + 16, sy0 + 30, em_col)
+            img.rect(sx0 + 9, sy0 + 17, sx0 + 13, sy0 + 27, sign)
+        # Varied multi-stroke faux Chinese characters (distinct per bay)
+        for k in range(3):
+            gx = sx0 + 22 + k * 10
+            gy = sy0 + 15
+            img.rect(gx, gy, gx + 7, gy + 2, em_col)
+            img.rect(gx + 3, gy, gx + 5, gy + 12, em_col)
+            if (b + k) % 2 == 0:
+                img.rect(gx + 1, gy + 5, gx + 6, gy + 7, em_col)
+                img.rect(gx, gy + 10, gx + 7, gy + 12, em_col)
+            else:
+                img.rect(gx, gy + 4, gx + 2, gy + 11, em_col)
+                img.rect(gx + 5, gy + 4, gx + 7, gy + 11, em_col)
+        # Tiny bottom subtitle strip
+        img.rect(sx0 + 22, sy0 + 31, sx1 - 7, sy0 + 33, _shade(em_col, 0.85))
+
+        # Storefront aluminum frame & wide display glazing
+        img.rect(x0 + 3, oy + 76, x0 + cw - 3, oy + CELL_PX - 12, (46, 52, 58))
+        gx0, gy0, gx1, gy1 = x0 + 6, oy + 80, x0 + cw - 24, oy + CELL_PX - 16
+        img.rect(gx0, gy0, gx1, gy1, (64, 88, 104))
+        # Warm interior shelf glow behind display glass
+        img.rect(gx0 + 2, gy0 + 62, gx1 - 2, gy1 - 2, (164, 138, 96))
+        img.rect(gx0 + 4, gy0 + 46, gx1 - 4, gy0 + 62, (118, 96, 68))
+        img.rect(gx0, gy0, gx1, gy0 + 32, (118, 152, 174))
+        img.diag_band(gx0, gy0, gx1, gy1, offset=10, width=14, rgb=(154, 186, 206))
+        # Interior hanging pendant dot
+        img.rect((gx0 + gx1) // 2, gy0 + 2, (gx0 + gx1) // 2 + 1, gy0 + 18, (64, 58, 52))
+        img.disc((gx0 + gx1) // 2, gy0 + 20, 4, (248, 224, 162))
+
+        # Entrance glass door + stainless pull bar
+        dx0, dy0, dx1, dy1 = x0 + cw - 22, oy + 84, x0 + cw - 6, oy + CELL_PX - 10
+        img.rect(dx0, dy0, dx1, dy1, (48, 44, 42))
+        img.rect(dx0 + 3, dy0 + 6, dx1 - 3, dy0 + 82, (112, 138, 156))
+        img.diag_band(dx0 + 3, dy0 + 6, dx1 - 3, dy0 + 82, offset=3, width=6, rgb=(162, 188, 204))
+        img.rect(dx0 + 1, dy0 + 46, dx0 + 3, dy0 + 64, (216, 220, 222))
+
         if em_img is not None:
-            em_img.rect(x0 + 4, oy + 10, x0 + cw - 4, oy + 26, _shade(sign, 0.9))
-            em_img.rect(x0 + 4, oy + 46, x0 + cw - 12, oy + CELL_PX - 12, (255, 200, 118))
-            em_img.rect(x0 + cw - 9, oy + 52, x0 + cw - 5, oy + 78, (214, 168, 96))
-        # striped awning
+            em_img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy1 - 2, _shade(sign, 0.92))
+            em_img.rect(sx0 + 22, sy0 + 15, sx1 - 7, sy0 + 28, (255, 248, 226))
+            em_img.rect(gx0 + 3, gy0 + 22, gx1 - 3, gy1 - 4, (255, 202, 122))
+            em_img.disc((gx0 + gx1) // 2, gy0 + 20, 5, (255, 232, 174))
+            em_img.rect(dx0 + 3, dy0 + 10, dx1 - 3, dy0 + 78, (214, 168, 96))
+
+        # Crisp striped fabric awning with dark shadow valance
         awn = awnings[int(_cell_rng("shop", bay=b, ix=1, iy=0) * len(awnings)) % len(awnings)]
-        for sx in range(x0 + 1, x0 + cw - 1, 4):
-            img.rect(sx, oy + 34, sx + 2, oy + 42, awn)
-            img.rect(sx + 2, oy + 34, min(sx + 4, x0 + cw - 1), oy + 42, (238, 232, 220))
-        img.rect(x0, oy + 42, x0 + cw, oy + 44, (54, 50, 46))
-    img.rect(ox, oy + CELL_PX - 6, ox + CELL_PX, oy + CELL_PX, (96, 90, 82))
+        for sx in range(x0 + 2, x0 + cw - 2, 8):
+            img.rect(sx, oy + 66, min(sx + 4, x0 + cw - 2), oy + 82, awn)
+            img.rect(sx + 4, oy + 66, min(sx + 8, x0 + cw - 2), oy + 82, (240, 234, 222))
+        img.rect(x0 + 1, oy + 82, x0 + cw - 1, oy + 86, _shade(awn, 0.68))
+        img.blend_rect(x0 + 2, oy + 86, x0 + cw - 2, oy + 93, (22, 18, 16), 0.30)
+
+    # Dark granite sidewalk plinth course
+    img.rect(ox, oy + CELL_PX - 12, ox + CELL_PX, oy + CELL_PX, (92, 86, 78))
+    img.rect(ox, oy + CELL_PX - 13, ox + CELL_PX, oy + CELL_PX - 11, (68, 62, 56))
 
 
 def facade_atlases_png(styles: list[str]) -> tuple[bytes, bytes, dict[str, int], int, int]:
