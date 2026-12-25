@@ -22,6 +22,7 @@ jobs:
   ui-smoke:
     runs-on: macos-latest
     needs: verify
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,6 +30,23 @@ jobs:
           python-version: "3.12"
       - name: Install Playwright Chromium
         run: pip install playwright && python3 -m playwright install chromium
+      # GitHub-hosted macOS runners ship without a Docker daemon; macOS Metal keeps the 3D
+      # scene fast (Linux software WebGL is far too slow for this smoke), so provision a
+      # lightweight Colima VM and point the Docker CLI at it.
+      - name: Provision Docker (Colima)
+        run: |
+          if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
+            brew install colima docker docker-compose docker-buildx
+            mkdir -p ~/.docker/cli-plugins
+            ln -sf "$(brew --prefix)/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
+            ln -sf "$(brew --prefix)/bin/docker-buildx" ~/.docker/cli-plugins/docker-buildx
+            for attempt in 1 2; do
+              if colima start --cpu 3 --memory 5 --disk 20 --vm-type vz --mount-type virtiofs; then break; fi
+              colima delete -f || true
+            done
+          fi
+          docker version
+          docker compose version
       - name: Start local stack
         run: make up
       - name: Wait for gateway

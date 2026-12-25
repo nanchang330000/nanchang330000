@@ -85,19 +85,31 @@ def quality_buffer_sizes(browser, base):
 
 
 def launch_browser(p):
-    args = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"]
+    # The 3D city needs a hardware-accelerated WebGL context: Metal on macOS hosts, and
+    # SwiftShader elsewhere (much slower, only used for ad-hoc runs outside macOS).
+    if sys.platform == "darwin":
+        args = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"]
+    else:
+        args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-gpu-sandbox"]
+    headless = not HEADED
     try:
-        return p.chromium.launch(headless=not HEADED, args=args)
+        # Prefer the full Chromium build in new headless mode: unlike the stripped headless
+        # shell it keeps GPU/Metal acceleration, so the 3D scene boots in seconds.
+        return p.chromium.launch(channel="chromium", headless=headless, args=args)
+    except Exception:
+        pass
+    try:
+        return p.chromium.launch(headless=headless, args=args)
     except Exception as exc:
         if "Executable doesn't exist" not in str(exc):
             raise
-        # Playwright's headless shell may be absent on host machines; use system Chrome if available.
+        # Playwright's browser download may be absent on host machines; use system Chrome if available.
         override = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
         candidates = [override] if override else ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
         for path in candidates:
             if path and os.path.isfile(path):
                 print("using chromium executable:", path)
-                return p.chromium.launch(headless=not HEADED, executable_path=path, args=args)
+                return p.chromium.launch(headless=headless, executable_path=path, args=args)
         raise
 
 
