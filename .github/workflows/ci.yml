@@ -54,6 +54,8 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m playwright install chromium
       - name: Start native stack
         run: bash scripts/ci-ui-stack.sh
+      - name: Verify PWA offline shell
+        run: "$RUNNER_TEMP/venv/bin/python" scripts/verify_pwa.py
       - name: Run browser smoke on macOS
         run: |
           set -a

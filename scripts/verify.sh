@@ -21,10 +21,10 @@ bad="$(gofmt -l server)"
 if [[ -n "$bad" ]]; then echo "gofmt needed: $bad"; exit 1; fi
 echo "== go vet + test"
 (cd server && go vet ./... && go test -race ./...)
-echo "== web build + test"
-(cd web && npm install --no-audit --no-fund --silent && npm run build && npm run test -- --run)
-echo "== admin build"
-(cd admin && npm install --no-audit --no-fund --silent && npm run build)
+echo "== web typecheck + build + test"
+(cd web && npm install --no-audit --no-fund --silent && npm run typecheck && npm run build && npm run test -- --run)
+echo "== admin typecheck + build"
+(cd admin && npm install --no-audit --no-fund --silent && npm run typecheck && npm run build)
 echo "== budget"
 node scripts/budget-check.mjs
 echo "verify ok"
