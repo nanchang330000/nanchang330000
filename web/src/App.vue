@@ -65,6 +65,7 @@ store.touchUi = isCoarse.value;
 const mobileBlocked = computed(() => !mobileForced.value && isCoarse.value && viewportW.value < 900 && !touchQueryForced);
 const isCompactDock = computed(() => isCoarse.value || viewportW.value <= 520 || viewportH.value <= 500);
 const mobileMoreOpen = ref(false);
+const desktopMoreOpen = ref(false);
 const MINIMAP_PREF_KEY = 'nc_show_minimap';
 const showMiniMap = ref(readShowMiniMap());
 function readShowMiniMap(): boolean {
@@ -321,6 +322,7 @@ function onFirstGesture(): void {
 
 function openPanel(panel: string, payload?: unknown): void {
   mobileMoreOpen.value = false;
+  desktopMoreOpen.value = false;
   ui.payload = (payload as Record<string, unknown>) ?? null;
   ui.panel = panel;
   if (panel === 'chat') ui.chatUnread = 0;
@@ -493,6 +495,12 @@ function onKeyDownGlobal(e: KeyboardEvent): void {
   if (e.code === 'KeyH' && !ui.panel && booted.value) {
     ui.hudHidden = !ui.hudHidden;
     store.toast(ui.hudHidden ? '已隐藏界面（按 H 恢复）' : '已恢复界面', 'info');
+    return;
+  }
+  if (e.code === 'Escape' && desktopMoreOpen.value && !ui.panel) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    desktopMoreOpen.value = false;
     return;
   }
   if (e.code === 'Escape' && ui.touring && engine.value) {
@@ -873,24 +881,34 @@ function stopAerialTourFromTouch(): void {
           />
           <span class="compass">N</span>
         </div>
-        <div class="hud-quickbar">
-          <button class="quick-pill" type="button" :title="'切换时段（快捷键 O）'" @click="cycleTimeOfDay()">
-            <svg v-if="currentTod === 'day'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
-            <svg v-else-if="currentTod === 'dusk'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M4.9 8.9l2.1 2.1M19.1 8.9 17 11M2 17h20M7 17a5 5 0 0 1 10 0"/></svg>
-            <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
-            <span>{{ TIME_OF_DAY_LABELS[currentTod] }}</span>
-            <kbd>O</kbd>
+        <div v-if="!isCompactDock && (ui.touring || ui.firstPerson || ui.controlMode === 'in_vehicle')" class="hud-quickbar">
+          <button v-if="ui.touring" class="quick-pill active" type="button" title="退出洪城巡游（快捷键 U / Esc）" @click="toggleAerialTour()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 9l8 6 8-6-8-6Z"/><path d="m4 15 8 6 8-6"/></svg>
+            <span>退出巡游</span>
+            <kbd>Esc</kbd>
           </button>
-          <button class="quick-pill" type="button" :class="{ active: ui.firstPerson }" :title="'切换第一/第三人称（快捷键 K）'" @click="toggleCameraView()">
+          <button v-if="ui.firstPerson && !ui.touring" class="quick-pill active" type="button" title="切回第三人称（快捷键 K）" @click="toggleCameraView()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.6"/></svg>
-            <span>{{ ui.firstPerson ? '第一人称' : '第三人称' }}</span>
+            <span>第一人称</span>
             <kbd>K</kbd>
           </button>
-          <button class="quick-pill" type="button" :class="{ active: ui.touring }" :title="'一键航拍洪城巡游（快捷键 U）'" @click="toggleAerialTour()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 9l8 6 8-6-8-6Z"/><path d="m4 15 8 6 8-6"/></svg>
-            <span>{{ ui.touring ? '退出巡游' : '巡游' }}</span>
-            <kbd>U</kbd>
-          </button>
+          <template v-if="ui.controlMode === 'in_vehicle' && !ui.touring">
+            <button class="quick-pill" type="button" :class="{ active: ui.vehicleLightsOn }" title="开关车灯（快捷键 X）" @click="engine?.toggleVehicleLights()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1.1 1.2 1.1 2V16h5v-.2c0-.8.5-1.5 1.1-2A6 6 0 0 0 12 3Z"/></svg>
+              <span>车灯</span>
+              <kbd>X</kbd>
+            </button>
+            <button class="quick-pill" type="button" :title="ui.vehicleKind === 'car' ? '按喇叭（快捷键 R）' : '按车铃（快捷键 R）'" @click="engine?.ringVehicleBell()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+              <span>{{ ui.vehicleKind === 'car' ? '喇叭' : '车铃' }}</span>
+              <kbd>R</kbd>
+            </button>
+            <button class="quick-pill" type="button" title="下车（快捷键 E）" @click="engine?.dismountVehicle()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg>
+              <span>下车</span>
+              <kbd>E</kbd>
+            </button>
+          </template>
         </div>
       </div>
 
@@ -1202,65 +1220,133 @@ function stopAerialTourFromTouch(): void {
             <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
           </button>
         </nav>
-        <nav v-else class="dock" aria-label="主要功能">
-          <button class="dock-btn" @click="openPanel('map')" title="地图">
+        <nav v-else class="dock dock-desktop" aria-label="主要功能">
+          <button class="dock-btn" @click="openPanel('map')" title="地图（快捷键 M）">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg>
             <span>地图</span><kbd>M</kbd>
           </button>
-          <button class="dock-btn" @click="openPanel('quests')" title="任务">
+          <button class="dock-btn" @click="openPanel('quests')" title="任务（快捷键 J）">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12"/><path d="m3.5 6 1.4 1.4L7 5M3.5 12l1.4 1.4L7 11M3.5 18l1.4 1.4L7 17"/></svg>
             <span>任务</span><kbd>J</kbd>
           </button>
-          <button class="dock-btn" @click="openPanel('journal')" title="洪城手记">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5Z"/><path d="M9 7.5h6M9 11h4"/></svg>
-            <span>手记</span><kbd>B</kbd>
-          </button>
-          <button class="dock-btn" @click="openPanel('passport')" title="十桥护照">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 17a2 2 0 0 1 2-2h11"/><circle cx="12" cy="9" r="2.2"/></svg>
-            <span>护照</span><kbd>P</kbd>
-          </button>
-          <button class="dock-btn" @click="openPanel('leaderboard')" title="排行榜">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10M12 21V4M16 21v-7M4 21h16"/></svg>
-            <span>排行</span><kbd>L</kbd>
-          </button>
-          <button class="dock-btn" @click="openPanel('social')" title="街坊社交">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.8 5.5-4.8s5 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.4.1 4.3 1.6 4.7 4.1"/></svg>
-            <span>社交</span><kbd>F</kbd>
-          </button>
-          <button class="dock-btn" style="position: relative" @click="openPanel('chat')" title="全城与附近 150 米频道">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 3 13.5v-8Z"/><path d="M8 7.5h8M8 11h5"/></svg>
-            <span>频道</span>
-            <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
-          </button>
-          <button class="dock-btn" @click="openPanel('mail')" title="信箱">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>
-            <span>信箱</span><kbd>N</kbd>
-          </button>
-          <button class="dock-btn" @click="openPanel('shop')" title="车库与公寓">
+          <button class="dock-btn" @click="openPanel('shop')" title="车库与公寓（快捷键 G）">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15v3h2v-2h12v2h2v-3l-1.6-5.2A2 2 0 0 0 16.5 8h-9a2 2 0 0 0-1.9 1.8L4 15Z"/><circle cx="7.5" cy="15" r="1.3"/><circle cx="16.5" cy="15" r="1.3"/></svg>
             <span>车库</span><kbd>G</kbd>
           </button>
-          <button class="dock-cta" @click="openPanel('resident')" title="居民证">
+          <button class="dock-cta" @click="openPanel('resident')" title="居民证（快捷键 C）">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16c.6-1.4 1.7-2 3-2s2.4.6 3 2M14 10h4M14 14h3"/></svg>
             <span>{{ store.isLoggedIn ? '居民证' : '注册 / 登录' }}</span><kbd>C</kbd>
           </button>
           <span class="dock-sep" aria-hidden="true"></span>
-          <button class="dock-btn" @click="openPanel('settings')" title="设置" aria-label="设置">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
-            <span>设置</span><kbd>Esc</kbd>
+          <button
+            class="dock-btn dock-more-trigger"
+            :class="{ active: desktopMoreOpen }"
+            style="position: relative"
+            aria-haspopup="menu"
+            :aria-expanded="desktopMoreOpen"
+            data-testid="desktop-dock-more"
+            title="更多功能与设置"
+            @click="desktopMoreOpen = !desktopMoreOpen"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18" cy="12" r="1.6" fill="currentColor"/></svg>
+            <span>更多</span>
+            <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
           </button>
         </nav>
       </div>
 
-      <!-- bottom key bar -->
-      <div class="hud-keybar" aria-hidden="true">
-        <span class="kb"><b>WASD</b>移动</span>
-        <span class="kb"><b>Shift</b>加速</span>
-        <span class="kb"><b>E</b>交互</span>
-        <span class="kb"><b>V</b>载具</span>
-        <span class="kb"><b>X</b>车灯</span>
-        <span class="kb"><b>R</b>车铃</span>
-        <span class="kb"><b>H</b>隐藏界面</span>
+      <!-- desktop secondary popover menu -->
+      <div v-if="!isCompactDock && desktopMoreOpen && !ui.panel" class="desktop-more-backdrop" @click="desktopMoreOpen = false">
+        <div class="desktop-more-popover card" role="menu" aria-label="更多功能" @click.stop>
+          <div class="desktop-more-head">
+            <b>更多功能</b>
+            <small class="hint">按 Esc 关闭</small>
+          </div>
+          <div class="desktop-more-grid">
+            <button role="menuitem" class="dmore-item" @click="openPanel('journal')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5Z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H19v3H6.5A2.5 2.5 0 0 1 4 20.5Z"/><path d="M9 7.5h6M9 11h4"/></svg>
+              <span>手记</span><kbd>B</kbd>
+            </button>
+            <button role="menuitem" class="dmore-item" @click="openPanel('passport')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2V4Z"/><path d="M5 17a2 2 0 0 1 2-2h11"/><circle cx="12" cy="9" r="2.2"/></svg>
+              <span>护照</span><kbd>P</kbd>
+            </button>
+            <button role="menuitem" class="dmore-item" @click="openPanel('leaderboard')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10M12 21V4M16 21v-7M4 21h16"/></svg>
+              <span>排行</span><kbd>L</kbd>
+            </button>
+            <button role="menuitem" class="dmore-item" @click="openPanel('social')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.5-3 2.7-4.8 5.5-4.8s5 1.8 5.5 4.8"/><circle cx="17" cy="9" r="2.4"/><path d="M15.8 14.4c2.4.1 4.3 1.6 4.7 4.1"/></svg>
+              <span>社交</span><kbd>F</kbd>
+            </button>
+            <button role="menuitem" class="dmore-item" style="position: relative" @click="openPanel('chat')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4A2.5 2.5 0 0 1 3 13.5v-8Z"/><path d="M8 7.5h8M8 11h5"/></svg>
+              <span>频道</span>
+              <i v-if="ui.chatUnread > 0" class="dock-badge">{{ ui.chatUnread > 9 ? '9+' : ui.chatUnread }}</i>
+            </button>
+            <button role="menuitem" class="dmore-item" @click="openPanel('mail')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="m3.8 7 8.2 6 8.2-6"/></svg>
+              <span>信箱</span><kbd>N</kbd>
+            </button>
+            <button role="menuitem" class="dmore-item" @click="openPanel('calendar')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+              <span>日历</span>
+            </button>
+            <button role="menuitem" class="dmore-item" @click="openPanel('settings')">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h.1a1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>
+              <span>设置</span><kbd>Esc</kbd>
+            </button>
+          </div>
+          <div class="more-section-label">画面与视角</div>
+          <div class="desktop-more-toggles">
+            <button role="menuitem" class="dmore-toggle" @click="cycleTimeOfDay()">
+              <span>时段 · {{ TIME_OF_DAY_LABELS[currentTod] }}</span>
+              <kbd>O</kbd>
+            </button>
+            <button role="menuitem" class="dmore-toggle" :class="{ active: ui.firstPerson }" @click="toggleCameraView(); desktopMoreOpen = false">
+              <span>{{ ui.firstPerson ? '退出第一人称' : '第一人称' }}</span>
+              <kbd>K</kbd>
+            </button>
+            <button role="menuitem" class="dmore-toggle" :class="{ active: ui.touring }" @click="toggleAerialTour(); desktopMoreOpen = false">
+              <span>{{ ui.touring ? '退出巡游' : '航拍巡游' }}</span>
+              <kbd>U</kbd>
+            </button>
+            <button role="menuitem" class="dmore-toggle" @click="desktopMoreOpen = false; ui.hudHidden = !ui.hudHidden; store.toast(ui.hudHidden ? '已隐藏界面（按 H 恢复）' : '已恢复界面', 'info')">
+              <span>隐藏界面</span>
+              <kbd>H</kbd>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- bottom key bar (contextual to current play state) -->
+      <div v-if="!isCompactDock" class="hud-keybar" aria-hidden="true">
+        <template v-if="ui.touring">
+          <span class="kb"><b>WASD</b>退出巡游</span>
+          <span class="kb"><b>Esc</b>退出巡游</span>
+          <span class="kb"><b>U</b>切换巡游</span>
+        </template>
+        <template v-else-if="ui.controlMode === 'in_vehicle'">
+          <span class="kb"><b>WASD</b>驾驶</span>
+          <span class="kb"><b>Shift</b>加速</span>
+          <span class="kb"><b>Space</b>手刹</span>
+          <span class="kb"><b>X</b>车灯</span>
+          <span class="kb"><b>R</b>{{ ui.vehicleKind === 'car' ? '喇叭' : '车铃' }}</span>
+          <span class="kb"><b>E</b>下车</span>
+        </template>
+        <template v-else-if="ui.controlMode === 'passenger'">
+          <span class="kb">同乘观景中</span>
+          <span class="kb"><b>O</b>时段</span>
+          <span class="kb"><b>K</b>视角</span>
+          <span class="kb"><b>H</b>隐藏界面</span>
+        </template>
+        <template v-else>
+          <span class="kb"><b>WASD</b>移动</span>
+          <span class="kb"><b>Shift</b>奔跑</span>
+          <span class="kb"><b>Space</b>跳跃</span>
+          <span class="kb"><b>V</b>叫车</span>
+          <span class="kb"><b>H</b>隐藏界面</span>
+        </template>
       </div>
 
       <!-- panels -->

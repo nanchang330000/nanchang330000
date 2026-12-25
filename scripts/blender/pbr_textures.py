@@ -142,7 +142,74 @@ def make_curtain_wall_maps(size: int = 128, *, include_norm: bool = True) -> dic
     return out
 
 
-def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (42, 108, 82), tag: str = "green") -> dict[str, str]:
+def make_plaque_atlas(size: int = 512) -> str:
+    """5-band golden Songti calligraphy plaque atlas for Tengwangge hero plaques.
+
+    Row order top->bottom in PNG (OpenGL/Blender UV v=1 is top row):
+      0 (v 0.8..1.0): 滕王阁   (imperial indigo ground)
+      1 (v 0.6..0.8): 瑰伟绝特 (dark lacquer ground)
+      2 (v 0.4..0.6): 栋宇凌空 (dark lacquer ground)
+      3 (v 0.2..0.4): 雄州雾列 (dark lacquer ground)
+      4 (v 0.0..0.2): 滕阁秋风 (dark lacquer ground)
+    """
+    out_p = os.path.join(TEX_DIR, f"tw_plaques_{size}.png")
+    if os.path.exists(out_p):
+        return out_p
+    from PIL import Image, ImageDraw, ImageFont  # type: ignore
+    os.makedirs(os.path.dirname(out_p), exist_ok=True)
+    img = Image.new("RGB", (size, size), (24, 18, 16))
+    draw = ImageDraw.Draw(img)
+
+    entries = [
+        ("滕王阁", (14, 44, 100), (246, 198, 74)),
+        ("瑰伟绝特", (22, 17, 15), (244, 194, 70)),
+        ("栋宇凌空", (22, 17, 15), (244, 194, 70)),
+        ("雄州雾列", (22, 17, 15), (244, 194, 70)),
+        ("滕阁秋风", (22, 17, 15), (244, 194, 70)),
+    ]
+    font_candidates = [
+        ("/System/Library/Fonts/Supplemental/Songti.ttc", 0),
+        ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+        ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+    ]
+    font_path, font_idx = None, 0
+    for fp, fi in font_candidates:
+        if os.path.exists(fp):
+            font_path, font_idx = fp, fi
+            break
+
+    band_h = size // len(entries)
+    for row, (text, bg, gold) in enumerate(entries):
+        y0 = row * band_h
+        y1 = (row + 1) * band_h - 1
+        draw.rectangle([0, y0, size - 1, y1], fill=bg)
+        # Double imperial gold lacquer border
+        draw.rectangle([4, y0 + 4, size - 5, y1 - 4], outline=gold, width=4)
+        draw.rectangle([12, y0 + 12, size - 13, y1 - 12], outline=(218, 168, 52), width=2)
+        fsize = int(band_h * (0.66 if len(text) == 3 else 0.58))
+        font = ImageFont.truetype(font_path, fsize, index=font_idx) if font_path else ImageFont.load_default()
+        spacing = 28 if len(text) == 3 else 18
+        widths = []
+        bboxes = []
+        for ch in text:
+            bb = draw.textbbox((0, 0), ch, font=font)
+            bboxes.append(bb)
+            widths.append(bb[2] - bb[0])
+        total_w = sum(widths) + spacing * (len(text) - 1)
+        cx = (size - total_w) / 2.0
+        for ch, bb, cw in zip(text, bboxes, widths):
+            ch_h = bb[3] - bb[1]
+            ty = y0 + (band_h - ch_h) / 2.0 - bb[1]
+            tx = cx - bb[0]
+            # Subtle dark shadow for embossed carved-gold depth
+            draw.text((tx + 2, ty + 2), ch, font=font, fill=(10, 8, 6))
+            draw.text((tx, ty), ch, font=font, fill=gold)
+            cx += cw + spacing
+    img.save(out_p, "PNG", optimize=True)
+    return out_p
+
+
+def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (21, 122, 102), tag: str = "green") -> dict[str, str]:
     """Song/Ming-style curved cylindrical glazed roof tiles with rib shading, drip overlaps & normal map."""
     base_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_base.png")
     rough_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_rough.png")
@@ -152,7 +219,7 @@ def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (42,
     rw = size / ribs
     ch = size / courses
     b_rows: list[bytes] = []
-    rough: list[list[float]] = [[0.34] * size for _ in range(size)]
+    rough: list[list[float]] = [[0.28] * size for _ in range(size)]
     hmap: list[list[float]] = [[0.0] * size for _ in range(size)]
     for y in range(size):
         ci = int(y / ch)
@@ -161,21 +228,21 @@ def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (42,
         for x in range(size):
             ri = int(x / rw)
             rx = (x % rw) / rw
-            # cylindrical bamboo-tube tile profile
+            # cylindrical bamboo-tube tile profile with crisp groove shadows
             tube = math.sin(rx * math.pi)
-            overlap_shadow = 0.62 + 0.38 * min(1.0, cy / 0.18)
-            var = 0.90 + 0.20 * _h2(ri, ci, 31)
-            spec = 0.80 + 0.38 * tube
+            overlap_shadow = 0.56 + 0.44 * min(1.0, cy / 0.20)
+            var = 0.90 + 0.18 * _h2(ri, ci, 31)
+            spec = 0.62 + 0.64 * (tube ** 0.85)
             shade = var * spec * overlap_shadow
             row[x * 3] = _clamp8(base_rgb[0] * shade)
             row[x * 3 + 1] = _clamp8(base_rgb[1] * shade)
             row[x * 3 + 2] = _clamp8(base_rgb[2] * shade)
-            rough[y][x] = 0.28 + (1.0 - tube) * 0.18
-            hmap[y][x] = tube * 0.78 + (cy * 0.22)
+            rough[y][x] = 0.22 + (1.0 - tube) * 0.22
+            hmap[y][x] = tube * 0.82 + (cy * 0.18)
         b_rows.append(bytes(row))
     _write_png(base_p, size, size, b_rows)
     _gray_png(rough_p, size, rough)
-    _height_to_normal_png(norm_p, size, hmap, strength=2.6)
+    _height_to_normal_png(norm_p, size, hmap, strength=3.0)
     return {"base": base_p, "rough": rough_p, "norm": norm_p}
 
 

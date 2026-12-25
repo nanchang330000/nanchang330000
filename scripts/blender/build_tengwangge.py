@@ -67,26 +67,26 @@ def material(
     return mat
 
 
-MAT_STONE = material("stone_warm", 0x9AA29E, roughness=0.9)
-MAT_STONE_LIGHT = material("stone_light", 0xB6BDB8, roughness=0.88)
-MAT_STONE_TRIM = material("stone_trim", 0x878F8C, roughness=0.9)
-MAT_STONE_DARK = material("stone_dark", 0x757D7A, roughness=0.92)
-MAT_WALL = material("wall_red", 0x9B3528, roughness=0.72)
-MAT_COLUMN = material("column_red", 0x7E1E15, roughness=0.48)
-MAT_LATTICE = material("lattice_dark", 0x4A1D16, roughness=0.7)
-MAT_WOOD_RED = material("wood_red", 0x7A2C20, roughness=0.65)
-MAT_BALCONY = material("balcony_cream", 0xE9E1CF, roughness=0.8)
-MAT_WHITE = material("balustrade_white", 0xEFE8DA, roughness=0.84)
-MAT_ROOF = material("roof_green", 0x2A6B52, roughness=0.38)
-MAT_ROOF_LIGHT = material("roof_green_light", 0x4C8F73, roughness=0.34)
-MAT_ROOF_DARK = material("roof_green_dark", 0x1B4335, roughness=0.46)
-MAT_RIDGE = material("roof_ridge_gold", 0xE8B84A, roughness=0.34, metallic=0.35)
-MAT_FRIEZE = material("frieze_teal", 0x2F6F7D, roughness=0.6)
-MAT_GOLD = material("gold", 0xF2C14E, roughness=0.32, metallic=0.45)
+MAT_STONE = material("stone_warm", 0xD8D0C0, roughness=0.86)
+MAT_STONE_LIGHT = material("stone_light", 0xECE5D6, roughness=0.84)
+MAT_STONE_TRIM = material("stone_trim", 0xC4B9A6, roughness=0.88)
+MAT_STONE_DARK = material("stone_dark", 0x9C9384, roughness=0.90)
+MAT_WALL = material("wall_red", 0xC83E26, roughness=0.62)
+MAT_COLUMN = material("column_red", 0xBA2D1A, roughness=0.40)
+MAT_LATTICE = material("lattice_dark", 0x5E2014, roughness=0.62)
+MAT_WOOD_RED = material("wood_red", 0xA8301E, roughness=0.56)
+MAT_BALCONY = material("balcony_cream", 0xF2E8D2, roughness=0.72)
+MAT_WHITE = material("balustrade_white", 0xF4EEE0, roughness=0.80)
+MAT_ROOF = material("roof_green", 0x157A66, roughness=0.28, metallic=0.10)
+MAT_ROOF_LIGHT = material("roof_green_light", 0x2FA58A, roughness=0.24, metallic=0.12)
+MAT_ROOF_DARK = material("roof_green_dark", 0x0C4A3F, roughness=0.40, metallic=0.06)
+MAT_RIDGE = material("roof_ridge_gold", 0xF4C244, roughness=0.28, metallic=0.48)
+MAT_FRIEZE = material("frieze_teal", 0x1D6E7A, roughness=0.52)
+MAT_GOLD = material("gold", 0xF6C64A, roughness=0.26, metallic=0.55)
 MAT_BRONZE = material("bronze", 0x8A6A3A, roughness=0.45, metallic=0.55)
-MAT_PLAQUE = material("plaque_blue", 0x1F2C40, roughness=0.5)
-MAT_GLASS_DARK = material("window_dark", 0x34231E, roughness=0.35)
-MAT_GLASS_WARM = material("window_warm", 0x9E5C2E, roughness=0.45, emission=0xE89B42, emission_strength=0.42)
+MAT_PLAQUE = material("plaque_blue", 0x122A54, roughness=0.38, metallic=0.08)
+MAT_GLASS_DARK = material("window_dark", 0x3D2118, roughness=0.35)
+MAT_GLASS_WARM = material("window_warm", 0xE89B42, roughness=0.38, emission=0xFFB84D, emission_strength=0.85)
 MAT_LANTERN = material("lantern_red", 0xD63B2A, roughness=0.55, emission=0xB5321E, emission_strength=0.9)
 MAT_LAMP_GLOW = material("lamp_glow", 0xFFDF9E, roughness=0.4, emission=0xFFC66B, emission_strength=1.2)
 MAT_FLAG = material("flag_red", 0xC8402E, roughness=0.72)
@@ -212,6 +212,25 @@ def add_local_mesh(mat: bpy.types.Material, local_verts, local_faces, x0: float,
     add_mesh(mat, verts, local_faces, smooth)
 
 
+def add_uv_quad(
+    mat: bpy.types.Material,
+    pts: list[tuple[float, float, float]],
+    uvs: list[tuple[float, float]],
+    smooth: bool = False,
+) -> None:
+    """Append a quad with explicit UVMap coordinates (used for calligraphy plaque atlas)."""
+    bm = bm_for(mat)
+    uv_layer = bm.loops.layers.uv.get("UVMap") or bm.loops.layers.uv.new("UVMap")
+    bv = [bm.verts.new(to_bl(*v)) for v in pts]
+    try:
+        f = bm.faces.new(bv)
+        f.smooth = smooth
+        for loop, uv in zip(f.loops, uvs):
+            loop[uv_layer].uv = uv
+    except ValueError:
+        pass
+
+
 # ---------- curved roofs ----------
 
 GABLE_INSET = 0.34
@@ -311,7 +330,7 @@ def hip_roof(
             s0 = -0.94 + (1.88 * k) / max(1, count - 1)
             if abs(s0) < 0.04 or abs(s0) > 0.97:
                 continue
-            w_half = 0.055 if face in ("front", "back") else 0.075
+            w_half = 0.072 if face in ("front", "back") else 0.090
             t_lo, t_hi = 0.04, 0.93
             if gable > 0.0:
                 if face in ("left", "right"):
@@ -329,14 +348,14 @@ def hip_roof(
                     p = roof_pt(W, D, H, lift, curve, face, t, s0 + ds, gable)
                     px, py, pz = p
                     if face == "front":
-                        pz -= 0.06
+                        pz -= 0.08
                     elif face == "back":
-                        pz += 0.06
+                        pz += 0.08
                     elif face == "left":
-                        px -= 0.06
+                        px -= 0.08
                     else:
-                        px += 0.06
-                    rverts.append((px, py + 0.07, pz))
+                        px += 0.08
+                    rverts.append((px, py + 0.10, pz))
             for i in range(steps):
                 a = i * 2
                 b = a + 1
@@ -372,14 +391,17 @@ def hip_roof(
                     if i == 0:
                         p = (p[0], p[1] + 0.16, p[2])
                     pts.append(xf_yaw((p[0], p[1] + 0.12, p[2]), x0, y0, z0, yaw))
-                # upturned eave horn extending outward and upward
+                # upturned eave horn tapering cleanly to a sharp Song flying-eave tip (no toy sphere)
                 corner_local = roof_pt(W, D, H, lift, curve, "front" if zf < 0 else "back", 0.0, sx, gable)
-                horn_local = (corner_local[0] + sx * 0.95, corner_local[1] + 0.75, corner_local[2] + zf * 0.75)
+                horn_local = (corner_local[0] + sx * 1.15, corner_local[1] + 0.92, corner_local[2] + zf * 0.92)
                 pts.append(xf_yaw(horn_local, x0, y0, z0, yaw))
                 for i in range(len(pts) - 1):
-                    beam(light_mat, pts[i], pts[i + 1], 0.17, 4)
+                    r_seg = 0.19 if i < len(pts) - 2 else 0.12
+                    beam(light_mat, pts[i], pts[i + 1], r_seg, 5)
+                # small delicate gilded finial cap aligned with the swept horn tip
                 tip = pts[-1]
-                sphere(metal_mat, 0.24, tip[0], tip[1] + 0.1, tip[2], 1)
+                tip_up = xf_yaw((horn_local[0] + sx * 0.22, horn_local[1] + 0.24, horn_local[2] + zf * 0.18), x0, y0, z0, yaw)
+                beam(metal_mat, tip, tip_up, 0.07, 4)
                 # ridge beasts stepping down the hip near the eave
                 if ornaments and ornament_scale >= 0.8:
                     for step in range(3):
@@ -428,6 +450,14 @@ def hip_roof(
                 (lx + sx * 0.05, H - 0.65, -0.42),
             ]
             add_local_mesh(MAT_BALCONY, leaf, [(0, 1, 2), (0, 2, 3), (0, 3, 4), (0, 4, 5)], x0, y0, z0, yaw)
+            # Signature three vertically stacked golden circular medallions inside the xieshan gable (山花三金环)
+            if ornament_scale >= 0.9 and H >= 4.8:
+                mh = H - y_edge
+                for mi in range(3):
+                    my = y_edge + mh * (0.28 + mi * 0.24)
+                    mp = xf_yaw((gx + sx * 0.14, my, 0.0), x0, y0, z0, yaw)
+                    sphere(metal_mat, 0.44 - mi * 0.04, mp[0], mp[1], mp[2], 1, 0.24, 1.0, 1.0)
+                    sphere(dark_mat, 0.22 - mi * 0.02, mp[0] + sx * 0.05, mp[1], mp[2], 0, 0.20, 1.0, 1.0)
     return H
 
 
@@ -616,22 +646,22 @@ def tier(
     for sx in (-1, 1):
         for sz in (-1, 1):
             box(MAT_WALL, 2.0, h, 2.0, sx * (body_w / 2.0 - 1.15), y, sz * (body_d / 2.0 - 1.15))
-    # front & back facades: columns, lacquer architrave, lattice bays
+    # front & back facades: open colonnade standing proud of recessed lattice bays
     cxs = [-body_w / 2.0 + 0.9 + (i * (body_w - 1.8)) / (cols - 1) for i in range(cols)]
     for zf in (1, -1):
-        z_col = zf * (body_d / 2.0 - 0.55)
-        z_screen = zf * (body_d / 2.0 - 1.25)
+        z_col = zf * (body_d / 2.0 - 0.35)
+        z_screen = zf * (body_d / 2.0 - 1.45)
         for cx in cxs:
-            column(cx, y, z_col, h, 0.42)
+            column(cx, y, z_col, h, 0.44)
         # painted architrave
-        box(MAT_COLUMN, body_w - 0.8, 0.48, 0.55, 0.0, y + h - 0.92, zf * (body_d / 2.0 - 0.58))
-        box(MAT_FRIEZE, body_w - 1.4, 0.34, 0.2, 0.0, y + h - 0.56, zf * (body_d / 2.0 - 0.36))
-        for k in range(int((body_w - 3.0) / 2.6)):
-            bx = -body_w / 2.0 + 1.6 + k * 2.6
-            box(MAT_GOLD, 0.55, 0.16, 0.24, bx, y + h - 0.48, zf * (body_d / 2.0 - 0.34))
-        # lattice screens between columns
-        screen_bottom = y + 1.05
-        screen_h = h - 2.0
+        box(MAT_COLUMN, body_w - 0.6, 0.52, 0.60, 0.0, y + h - 0.92, zf * (body_d / 2.0 - 0.38))
+        box(MAT_FRIEZE, body_w - 1.2, 0.38, 0.22, 0.0, y + h - 0.54, zf * (body_d / 2.0 - 0.18))
+        for k in range(int((body_w - 3.0) / 2.4)):
+            bx = -body_w / 2.0 + 1.5 + k * 2.4
+            box(MAT_GOLD, 0.62, 0.18, 0.26, bx, y + h - 0.44, zf * (body_d / 2.0 - 0.16))
+        # lattice screens between columns (most central bays warmly lit like evening Song lantern glow)
+        screen_bottom = y + 0.95
+        screen_h = h - 1.85
         for bay in range(cols - 1):
             x_a, x_b = cxs[bay], cxs[bay + 1]
             bay_w = x_b - x_a - 0.95
@@ -639,7 +669,7 @@ def tier(
             if bay_w < 0.5:
                 continue
             mid = (cols - 1) / 2.0
-            lit = abs(bay + 0.5 - mid) <= 1.6
+            lit = abs(bay + 0.5 - mid) <= (cols / 2.0 - 0.8)
             glass = MAT_GLASS_WARM if lit else MAT_GLASS_DARK
             box(glass, bay_w, screen_h, 0.12, cx_bay, screen_bottom, z_screen)
             box(MAT_WOOD_RED, bay_w + 0.2, 0.2, 0.22, cx_bay, screen_bottom - 0.02, z_screen + zf * 0.07)
@@ -656,21 +686,47 @@ def tier(
                 box(MAT_LATTICE, bay_w - 0.24, 0.1, 0.16, cx_bay, by, z_screen + zf * 0.1)
             # transom above the screen
             box(MAT_WOOD_RED, bay_w + 0.1, 0.22, 0.24, cx_bay, y + h - 0.42, z_screen + zf * 0.1)
-    # side facades: columns, red walls, lattice ribbons
+    # side facades: true open colonnade + recessed warm lattice bays (matching front richness)
+    side_cols = 5 if index == 0 else 4
+    szs = [-body_d / 2.0 + 1.1 + (i * (body_d - 2.2)) / (side_cols - 1) for i in range(side_cols)]
     for sx in (-1, 1):
-        x_wall = sx * (body_w / 2.0 - 0.82)
-        for sz in (-0.3, 0.3):
-            column(sx * (body_w / 2.0 - 0.55), y, sz * body_d, h, 0.38)
-        box(MAT_WOOD_RED, 0.24, h * 0.32, body_d - 4.4, x_wall, y + h * 0.4, 0.0)
-        box(MAT_GOLD, 0.3, 0.16, body_d - 4.0, x_wall, y + h * 0.4 + h * 0.32, 0.0)
-        box(MAT_GOLD, 0.3, 0.16, body_d - 4.0, x_wall, y + h * 0.4 - 0.04, 0.0)
-        for k in range(-3, 4):
-            box(MAT_LATTICE, 0.28, h * 0.32, 0.14, x_wall, y + h * 0.4, (k * (body_d - 4.4)) / 7.0)
-            if (k + index + (sx > 0)) % 3 == 0:
-                box(MAT_GLASS_WARM, 0.16, h * 0.24, 0.85, x_wall + sx * 0.04, y + h * 0.44, (k * (body_d - 4.4)) / 7.0 + 0.75)
-    # frieze band, bracket sets and balcony
+        x_col = sx * (body_w / 2.0 - 0.35)
+        x_screen = sx * (body_w / 2.0 - 1.38)
+        for sz_c in szs:
+            column(x_col, y, sz_c, h, 0.42)
+        box(MAT_COLUMN, 0.58, 0.52, body_d - 0.6, x_col, y + h - 0.92, 0.0)
+        box(MAT_FRIEZE, 0.22, 0.38, body_d - 1.2, sx * (body_w / 2.0 - 0.18), y + h - 0.54, 0.0)
+        for bay in range(side_cols - 1):
+            z_a, z_b = szs[bay], szs[bay + 1]
+            bay_d = z_b - z_a - 0.92
+            cz_bay = (z_a + z_b) / 2.0
+            if bay_d < 0.5:
+                continue
+            screen_bottom = y + 0.95
+            screen_h = h - 1.85
+            box(MAT_GLASS_WARM, 0.12, screen_h, bay_d, x_screen, screen_bottom, cz_bay)
+            box(MAT_WOOD_RED, 0.22, 0.2, bay_d + 0.2, x_screen + sx * 0.06, screen_bottom - 0.02, cz_bay)
+            box(MAT_WOOD_RED, 0.22, 0.2, bay_d + 0.2, x_screen + sx * 0.06, screen_bottom + screen_h - 0.08, cz_bay)
+            for k in range(1, 3):
+                bz = z_a + 0.46 + (bay_d * k) / 3.0
+                box(MAT_LATTICE, 0.16, screen_h - 0.2, 0.10, x_screen + sx * 0.10, screen_bottom + 0.1, bz)
+            for k in range(1, 4):
+                by = screen_bottom + (screen_h * k) / 4.0
+                box(MAT_LATTICE, 0.16, 0.10, bay_d - 0.2, x_screen + sx * 0.10, by, cz_bay)
+    # frieze band, bracket sets, eave rafters (椽头) and balcony
     box(MAT_FRIEZE, body_w + 1.15, 0.62, body_d + 1.15, 0.0, y + h + 0.02, 0.0)
     box(MAT_CAIHUA_BLUE, body_w + 1.3, 0.2, body_d + 1.3, 0.0, y + h + 0.34, 0.0)
+    # Continuous crimson rafter tails beneath the emerald eaves for strong warm-cool contrast
+    for zf in (1, -1):
+        rc = max(12, int(roof_w / 2.2))
+        for ri in range(rc):
+            rx = -roof_w * 0.42 + (roof_w * 0.84 * ri) / max(1, rc - 1)
+            box(MAT_COLUMN, 0.20, 0.22, 0.90, rx, y + h + 0.62, zf * (roof_d * 0.42))
+    for sx in (-1, 1):
+        rc = max(8, int(roof_d / 2.2))
+        for ri in range(rc):
+            rz = -roof_d * 0.42 + (roof_d * 0.84 * ri) / max(1, rc - 1)
+            box(MAT_COLUMN, 0.90, 0.22, 0.20, sx * (roof_w * 0.42), y + h + 0.62, rz)
     bracket_row(0.0, body_d / 2.0 + 0.62, body_w - 0.8, y + h + 0.16, max(6, int(body_w / 2.25)), True, 1.0)
     bracket_row(0.0, -body_d / 2.0 - 0.62, body_w - 0.8, y + h + 0.16, max(6, int(body_w / 2.25)), True, -1.0)
     bracket_row(body_w / 2.0 + 0.62, 0.0, body_d - 0.8, y + h + 0.16, max(4, int(body_d / 2.4)), False, 1.0)
@@ -688,14 +744,14 @@ def tier(
     roof_y = y + h + 0.78
     hip_roof(
         roof_w, roof_d, roof_h, 0.0, roof_y, 0.0,
-        lift=min(2.25, roof_h * 0.35), curve=1.28, gable=GABLE_INSET,
+        lift=min(2.65, roof_h * 0.42), curve=1.34, gable=GABLE_INSET,
         ridges=True, hip_ridges=True, ornaments=True, finials=False,
-        rib_front=max(9, int(roof_w / 3.4)), rib_side=max(5, int(roof_d / 3.6)),
+        rib_front=max(11, int(roof_w / 3.0)), rib_side=max(7, int(roof_d / 3.2)),
     )
     # ridge-end dragon-fish ornaments
     rl = max(0.1, roof_w / 2.0 - GABLE_INSET * roof_d / 2.0)
     for sx in (-1, 1):
-        chiwen(sx * rl, roof_y + roof_h - 0.1, 0.0, sx, 1.2 if index == 0 else 1.45 if index == 1 else 1.7)
+        chiwen(sx * rl, roof_y + roof_h - 0.1, 0.0, sx, 1.35 if index == 0 else 1.58 if index == 1 else 1.88)
     return roof_y + roof_h
 
 
@@ -707,30 +763,33 @@ def lantern(x: float, y: float, z: float, r: float = 0.42, lod: int = 1) -> None
     cyl(MAT_LANTERN, 0.07, 0.03, 0.5, 4, x, y - r * 1.65, z)
 
 
-def plaque(y_bottom: float, z_face: float, w: float, h: float, glyphs: int) -> None:
-    for zf in (1, -1):
+def plaque_uv(y_bottom: float, z_face: float, w: float, h: float, row: int, sides: tuple[int, ...] = (1, -1)) -> None:
+    """Real calligraphy plaque quad reading row (0..4) from the 5-band tw_plaques atlas."""
+    v1 = 1.0 - row * 0.2
+    v0 = v1 - 0.2
+    for zf in sides:
         z = zf * (z_face + 0.18)
-        box(MAT_GOLD, w + 0.68, h + 0.62, 0.26, 0.0, y_bottom, z)
-        box(MAT_PLAQUE, w, h, 0.34, 0.0, y_bottom + 0.31, z + zf * 0.02)
-        box(MAT_GOLD, w - 0.3, 0.08, 0.05, 0.0, y_bottom + h + 0.12, z + zf * 0.2)
-        box(MAT_GOLD, w - 0.3, 0.08, 0.05, 0.0, y_bottom + 0.42, z + zf * 0.2)
-        cw_g = w / (glyphs + 0.55)
-        for i in range(glyphs):
-            gx = (i - (glyphs - 1) / 2.0) * cw_g
-            gh = h * 0.54
-            gy0 = y_bottom + 0.31 + h * 0.20
-            gw = cw_g * 0.58
-            # Varied multi-stroke gold calligraphic silhouettes (not identical solid rectangles)
-            box(MAT_GOLD, gw, gh * 0.12, 0.09, gx, gy0 + gh * 0.84, z + zf * 0.20)
-            box(MAT_GOLD, gw * 0.18, gh * 0.90, 0.09, gx, gy0 + gh * 0.05, z + zf * 0.20)
-            if i % 2 == 0:
-                box(MAT_GOLD, gw * 0.92, gh * 0.12, 0.09, gx, gy0 + gh * 0.48, z + zf * 0.20)
-                box(MAT_GOLD, gw * 0.16, gh * 0.44, 0.09, gx - gw * 0.36, gy0 + gh * 0.08, z + zf * 0.20)
-                box(MAT_GOLD, gw * 0.16, gh * 0.44, 0.09, gx + gw * 0.36, gy0 + gh * 0.08, z + zf * 0.20)
-            else:
-                box(MAT_GOLD, gw * 0.16, gh * 0.72, 0.09, gx - gw * 0.34, gy0 + gh * 0.14, z + zf * 0.20)
-                box(MAT_GOLD, gw * 0.16, gh * 0.72, 0.09, gx + gw * 0.34, gy0 + gh * 0.14, z + zf * 0.20)
-                box(MAT_GOLD, gw * 0.88, gh * 0.11, 0.09, gx, gy0 + gh * 0.14, z + zf * 0.20)
+        box(MAT_GOLD, w + 0.56, h + 0.48, 0.24, 0.0, y_bottom, z)
+        qf = z + zf * 0.15
+        y0 = y_bottom + 0.24
+        y1 = y0 + h
+        x0, x1 = -w / 2.0, w / 2.0
+        if zf > 0:
+            add_uv_quad(
+                MAT_PLAQUE,
+                [(x0, y0, qf), (x1, y0, qf), (x1, y1, qf), (x0, y1, qf)],
+                [(0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1)],
+            )
+        else:
+            add_uv_quad(
+                MAT_PLAQUE,
+                [(x1, y0, qf), (x0, y0, qf), (x0, y1, qf), (x1, y1, qf)],
+                [(0.0, v0), (1.0, v0), (1.0, v1), (0.0, v1)],
+            )
+
+
+def plaque(y_bottom: float, z_face: float, w: float, h: float, glyphs: int, row: int = 0) -> None:
+    plaque_uv(y_bottom, z_face, w, h, row)
 
 
 def plaque_at(
@@ -2424,13 +2483,14 @@ def plaza_and_core() -> None:
         for side in (-1, 1):
             x, z = ap(s, side * 32.0)
             flower_bed(x, z, 3.6, 1.5, AXIS)
-    # Han Yu stele on the upper terrace east wall, north of the stairs
-    x, z = ap(23.08, -13.2)
-    box(MAT_MARBLE, 0.32, 1.55, 8.6, x, 5.35, z, AXIS)
-    box(MAT_INK, 0.14, 0.95, 7.4, x + 0.12, 5.65, z, AXIS)
-    for k in range(9):
-        xx, zz = ap(23.22, -16.6 + k * 0.85)
-        box(MAT_GOLD, 0.06, 0.42, 0.5, xx, 5.92, zz, AXIS)
+    # Han Yu stele cleanly mounted on the upper terrace east wall (replacing the bay at l=-16)
+    x, z = ap(23.18, -16.0)
+    box(MAT_MARBLE, 0.32, 1.85, 6.2, x, 5.45, z, AXIS)
+    x2, z2 = ap(23.36, -16.0)
+    box(MAT_INK, 0.12, 1.25, 5.2, x2, 5.75, z2, AXIS)
+    for k in range(7):
+        xx, zz = ap(23.46, -18.1 + k * 0.70)
+        box(MAT_GOLD, 0.06, 0.46, 0.38, xx, 6.14, zz, AXIS)
 
 
 def east_gate() -> None:
@@ -2478,9 +2538,9 @@ def build() -> None:
             sphere(MAT_STONE_DARK, 0.55, sx * 33.34, 6.3, z, 1, 0.22, 1.0, 1.0)
             for zz in (-1.5, 1.5):
                 sphere(MAT_STONE_DARK, 0.34, sx * 33.34, 6.3, z + zz, 1, 0.22, 1.0, 1.0)
-    # Upper terrace front/back carved stone relief bays strictly inside Z=±23.0 and clear of front stairs
+    # Upper terrace front/back carved stone relief bays strictly inside Z=±23.0 and clear of front stairs & Han Yu stele
     for zf in (1, -1):
-        xs = (-24.0, -16.0, 16.0, 24.0) if zf > 0 else (-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0)
+        xs = (-24.0, -16.0, 24.0) if zf > 0 else (-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0)
         for x in xs:
             box(MAT_STONE_DARK, 5.2, 2.3, 0.24, x, 5.4, zf * 23.08)
             box(MAT_STONE_LIGHT, 4.5, 1.65, 0.12, x, 5.72, zf * 23.20)
@@ -2490,14 +2550,14 @@ def build() -> None:
     balustrade_rect(63.4, 43.4, 9.5, 1.0, skip_front=True)
 
     y0 = 9.5
-    t1 = tier(y0, 38.0, 22.0, 9.8, 50.0, 32.5, 6.4, 9, 0)
-    t2 = tier(t1 - 0.12, 31.0, 18.0, 8.2, 43.0, 27.5, 5.8, 7, 1)
-    t3 = tier(t2 - 0.12, 23.0, 13.5, 6.8, 34.0, 21.5, 5.4, 5, 2)
+    t1 = tier(y0, 44.0, 25.0, 9.6, 56.0, 36.0, 6.2, 9, 0)
+    t2 = tier(t1 - 0.35, 37.5, 21.5, 8.2, 49.5, 31.5, 5.8, 7, 1)
+    t3 = tier(t2 - 0.35, 30.5, 17.5, 7.2, 42.5, 26.5, 6.2, 7, 2)
 
     gy = t1 - 3.55
-    gz = 12.8
-    gable_porch_roof(9.8, 10.8, 3.3, 0.0, gy, gz)
-    pz = gz + 5.42
+    gz = 14.3
+    gable_porch_roof(10.6, 11.2, 3.4, 0.0, gy, gz)
+    pz = gz + 5.62
     tri_outer = [(-5.2, gy, pz), (5.2, gy, pz), (0.0, gy + 3.5, pz)]
     tri_outer_b = [(-5.2, gy, pz + 0.28), (5.2, gy, pz + 0.28), (0.0, gy + 3.5, pz + 0.28)]
     add_mesh(MAT_ROOF_DARK, tri_outer + tri_outer_b, [(0, 1, 2), (3, 5, 4), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)])
@@ -2523,12 +2583,12 @@ def build() -> None:
         column(sx * 4.75, y0, pz - 0.65, gy - y0 - 0.1, 0.44)
     box(MAT_COLUMN, 10.2, 0.52, 0.68, 0.0, gy - 0.62, pz - 0.65)
     box(MAT_CAIHUA_BLUE, 10.4, 0.28, 0.34, 0.0, gy - 0.32, pz - 0.35)
-    plaque_at(0.0, gy - 1.72, pz + 0.18, 4.4, 1.05, 4, sides=(1,))
-    box(MAT_COLUMN, 4.3, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
+    plaque_uv(gy - 1.72, pz + 0.04, 4.8, 1.25, 4, sides=(1,))
+    box(MAT_COLUMN, 4.7, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
 
-    plaque(45.45, 6.3, 7.0, 1.9, 3)
-    plaque(32.6, 8.6, 5.6, 1.65, 4)
-    plaque(16.95, 10.6, 5.6, 1.80, 4)
+    plaque(t3 - 6.95, 8.45, 7.6, 2.25, 3, row=0)   # 滕王阁 (top indigo-gold plaque)
+    plaque(t2 - 6.45, 10.45, 6.8, 1.95, 4, row=1)  # 瑰伟绝特
+    plaque(t1 - 6.55, 12.25, 6.8, 1.95, 4, row=2)  # 栋宇凌空
     for sx in (-13.0, -5.0, 5.0, 13.0):
         for zf in (1, -1):
             lantern(sx, t1 - 7.4, zf * 13.8, 0.48)
@@ -2635,25 +2695,37 @@ def build() -> None:
     }
     pbr_textures.wire_pbr_maps(
         MAT_ROOF,
-        pbr_textures.make_glazed_tile_maps(256, base_rgb=(42, 108, 82), tag="tw_green"),
-        normal_strength=0.85,
+        pbr_textures.make_glazed_tile_maps(256, base_rgb=(21, 122, 102), tag="tw_peacock"),
+        normal_strength=1.15,
     )
     pbr_textures.wire_pbr_maps(
         MAT_STONE,
-        pbr_textures.make_ashlar_stone_maps(256, base_rgb=(154, 162, 158), tag="tw_stone", rows_n=6, cols_n=4),
-        normal_strength=0.65,
+        pbr_textures.make_ashlar_stone_maps(256, base_rgb=(216, 208, 192), tag="tw_stone_ivory", rows_n=6, cols_n=4),
+        normal_strength=0.62,
     )
     pbr_textures.wire_pbr_maps(
         MAT_STONE_LIGHT,
         pbr_textures.make_ashlar_stone_maps(
-            128, base_rgb=(194, 198, 192), tag="tw_stone_lt", rows_n=6, cols_n=4,
+            128, base_rgb=(236, 229, 214), tag="tw_stone_cream", rows_n=6, cols_n=4,
             include_norm=False, speckle=False,
         ),
     )
     pbr_textures.wire_pbr_maps(
         MAT_WALL,
-        pbr_textures.make_wood_grain_maps(256, base_rgb=(155, 53, 40), tag="tw_wall"),
+        pbr_textures.make_wood_grain_maps(256, base_rgb=(200, 62, 38), tag="tw_cinnabar"),
     )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAQUE,
+        {"base": pbr_textures.make_plaque_atlas(512)},
+    )
+    # Assign default lacquer-ground UV to non-quad plaque boxes so smaller signboards stay crisp dark indigo
+    if "plaque_blue" in BMS:
+        pbm = BMS["plaque_blue"]
+        uv_layer = pbm.loops.layers.uv.get("UVMap") or pbm.loops.layers.uv.new("UVMap")
+        for f in pbm.faces:
+            if all(loop[uv_layer].uv.length < 1e-6 for loop in f.loops):
+                for loop in f.loops:
+                    loop[uv_layer].uv = (0.06, 0.90)
     total_tris = 0
     total_verts = 0
     mesh_objects = []
