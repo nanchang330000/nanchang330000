@@ -61,21 +61,21 @@ def material(
 
 MAT_PLAZA = material("plaza_stone", 0xDCD4C3, roughness=0.92)
 MAT_PAVE_LINE = material("paving_joint", 0xCDC5B5, roughness=0.9)
-MAT_MALL_GLASS = material("mall_glass", 0x3E6E94, roughness=0.28, emission=0x1b3348, emission_strength=0.4)
-MAT_TOWER_GLASS = material("tower_glass", 0x35658c, roughness=0.24, emission=0x142c42, emission_strength=0.45)
-MAT_GLASS_DARK = material("glass_dark", 0x2F4F63, roughness=0.3, emission=0x152935, emission_strength=0.35)
-MAT_GLASS_PALE = material("glass_pale", 0xB9D0DE, roughness=0.3, emission=0x4a6578, emission_strength=0.45)
-MAT_FIN = material("facade_metal", 0xB9C4CC, roughness=0.42, metallic=0.35)
-MAT_SPANDREL = material("spandrel_blue", 0xA6B4BD, roughness=0.45, metallic=0.25)
-MAT_BAND = material("band_light", 0xC6D0D6, roughness=0.45, metallic=0.2)
-MAT_STONE = material("pier_stone", 0xD6CEBB, roughness=0.84)
-MAT_STONE_D = material("stone_trim", 0xBDB4A2, roughness=0.86)
-MAT_BRONZE_FRAME = material("bronze_trim", 0xB9A98C, roughness=0.82)
-MAT_DECK = material("roof_deck", 0x8E9AA2, roughness=0.82)
-MAT_PARAPET = material("roof_parapet", 0xC6C0B2, roughness=0.84)
+MAT_MALL_GLASS = material("mall_glass", 0x2B4C66, roughness=0.22, metallic=0.25, emission=0x162b3d, emission_strength=0.35)
+MAT_TOWER_GLASS = material("tower_glass", 0x356991, roughness=0.16, metallic=0.45, emission=0x16324a, emission_strength=0.42)
+MAT_GLASS_DARK = material("glass_dark", 0x213A4D, roughness=0.22, metallic=0.35, emission=0x102230, emission_strength=0.32)
+MAT_GLASS_PALE = material("glass_pale", 0xB8D6E8, roughness=0.18, metallic=0.35, emission=0x4c718a, emission_strength=0.5)
+MAT_FIN = material("facade_metal", 0xD2DCE3, roughness=0.28, metallic=0.58)
+MAT_SPANDREL = material("spandrel_blue", 0x9FB1BF, roughness=0.36, metallic=0.4)
+MAT_BAND = material("band_light", 0xCFD8DF, roughness=0.34, metallic=0.42)
+MAT_STONE = material("pier_stone", 0xDDD6C6, roughness=0.82)
+MAT_STONE_D = material("stone_trim", 0xC6BFA9, roughness=0.84)
+MAT_BRONZE_FRAME = material("bronze_trim", 0x8F816B, roughness=0.62, metallic=0.35)
+MAT_DECK = material("roof_deck", 0x859098, roughness=0.82)
+MAT_PARAPET = material("roof_parapet", 0xCFC9BC, roughness=0.82)
 MAT_GOLD = material("gold", 0xF2C14E, roughness=0.34, metallic=0.42, emission=0x6A5216, emission_strength=0.4)
-MAT_CROWN_GLOW = material("crown_glow", 0xFFE2A0, roughness=0.4, emission=0xD9A94E, emission_strength=0.9)
-MAT_SHAFT_GLOW = material("shaft_glow", 0xFFF0C8, roughness=0.4, emission=0xB98A3A, emission_strength=0.75)
+MAT_CROWN_GLOW = material("crown_glow", 0xFFE6A8, roughness=0.32, emission=0xE2B256, emission_strength=1.05)
+MAT_SHAFT_GLOW = material("shaft_glow", 0xE6F4FF, roughness=0.32, emission=0x9AD0F5, emission_strength=0.85)
 MAT_RED = material("accent_red", 0xC8402E, roughness=0.62)
 MAT_NAVY = material("sign_navy", 0x27364A, roughness=0.5)
 MAT_LEAF = material("leaf_green", 0x557A4D, roughness=0.85)
@@ -227,70 +227,229 @@ def glazed_box(mat, w: float, h: float, d: float, x: float, y0: float, z: float,
             box(frame_mat, 0.12, h, 0.22, sxs, y0, gz)
 
 
-def build_tower(tx: float, tz: float = -2.0) -> None:
+def _superellipse_ring(tx: float, tz: float, y: float, half_w: float, angle: float,
+                       segs: int = 32, power: float = 3.2) -> list[tuple[float, float, float]]:
+    """Rounded soft-square cross-section rotated by angle (radians) in world (x, z)."""
+    ca, sa = math.cos(angle), math.sin(angle)
+    exp = 2.0 / power
+    pts = []
+    for i in range(segs):
+        th = (i / segs) * math.pi * 2.0
+        ct, st = math.cos(th), math.sin(th)
+        lx = math.copysign(abs(ct) ** exp, ct) * half_w
+        lz = math.copysign(abs(st) ** exp, st) * half_w
+        pts.append((tx + lx * ca - lz * sa, y, tz + lx * sa + lz * ca))
+    return pts
+
+
+def _loft_rings(mat, rings: list[list[tuple[float, float, float]]], *, cap_bottom: bool = False,
+                cap_top: bool = False, smooth: bool = True) -> None:
+    if len(rings) < 2:
+        return
+    segs = len(rings[0])
+    verts: list[tuple[float, float, float]] = []
+    faces: list[tuple[int, ...]] = []
+    for r in rings:
+        verts.extend(r)
+    for ri in range(len(rings) - 1):
+        b0 = ri * segs
+        b1 = (ri + 1) * segs
+        for i in range(segs):
+            ni = (i + 1) % segs
+            faces.append((b0 + i, b0 + ni, b1 + ni, b1 + i))
+    if cap_bottom:
+        faces.append(tuple(range(segs - 1, -1, -1)))
+    if cap_top:
+        top = (len(rings) - 1) * segs
+        faces.append(tuple(top + i for i in range(segs)))
+    add_mesh(mat, verts, faces, smooth=smooth)
+
+
+def _ribbon_along(mat, pts: list[tuple[float, float, float]], radius: float,
+                  axis_center: tuple[float, float] | None = None) -> None:
+    """Thin structural strip along a 3D polyline using minimal verts (2 quads per segment)."""
+    if len(pts) < 2:
+        return
+    bm = bm_for(mat)
+    r = radius
+    cx, cz = axis_center if axis_center is not None else (0.0, 0.0)
+    rings = []
+    for i, p in enumerate(pts):
+        if axis_center is not None:
+            rx, rz = p[0] - cx, p[2] - cz
+            rl = math.hypot(rx, rz) or 1.0
+            nx, nz = -rz / rl, rx / rl
+            ox, oz = rx / rl, rz / rl
+        else:
+            nxt = pts[min(len(pts) - 1, i + 1)]
+            prv = pts[max(0, i - 1)]
+            dx, dz = nxt[0] - prv[0], nxt[2] - prv[2]
+            hl = math.hypot(dx, dz) or 1.0
+            nx, nz = -dz / hl, dx / hl
+            ox, oz = dx / hl, dz / hl
+        rings.append([
+            bm.verts.new(to_bl(p[0] - nx * r - ox * r * 0.65, p[1], p[2] - nz * r - oz * r * 0.65)),
+            bm.verts.new(to_bl(p[0] + nx * r - ox * r * 0.65, p[1], p[2] + nz * r - oz * r * 0.65)),
+            bm.verts.new(to_bl(p[0] + nx * r + ox * r * 0.65, p[1], p[2] + nz * r + oz * r * 0.65)),
+            bm.verts.new(to_bl(p[0] - nx * r + ox * r * 0.65, p[1], p[2] - nz * r + oz * r * 0.65)),
+        ])
+    for i in range(len(rings) - 1):
+        a, b = rings[i], rings[i + 1]
+        for k in range(4):
+            nk = (k + 1) % 4
+            try:
+                f = bm.faces.new((a[k], a[nk], b[nk], b[k]))
+                f.smooth = False
+            except ValueError:
+                pass
+
+
+def _ring_band(mat, tx: float, tz: float, y: float, half_w: float, angle: float,
+               band_h: float, segs: int = 24, power: float = 3.2) -> None:
+    """Thin flat architectural spandrel band lofted directly around the twisted perimeter."""
+    r0 = _superellipse_ring(tx, tz, y, half_w, angle, segs=segs, power=power)
+    r1 = _superellipse_ring(tx, tz, y + band_h, half_w, angle, segs=segs, power=power)
+    _loft_rings(mat, [r0, r1], cap_bottom=False, cap_top=False, smooth=True)
+
+
+def _twist_profile(t: float, twist_sign: float) -> tuple[float, float]:
+    """SOM Greenland Central Plaza 303: smooth 45-degree helical twist with gentle taper."""
+    smooth_t = 0.25 * t + 0.75 * (t * t * (3.0 - 2.0 * t))
+    angle = twist_sign * math.radians(45.0) * smooth_t
+    # Subtle lower waist fullness tapering gracefully toward the porous crown.
+    half_w = 10.6 - 1.9 * (t ** 1.25) + 0.45 * math.sin(t * math.pi)
+    return half_w, angle
+
+
+def build_tower(tx: float, tz: float = -2.0, twist_sign: float = 1.0) -> None:
+    """Build one SOM-inspired 303 m twisting cold-bent glass tower with porous angled crown."""
     y0 = 18.4
-    body_h = 239.6
-    top_y = y0 + body_h
-    # glass shaft and structural corner posts
-    box(MAT_TOWER_GLASS, 18.4, body_h, 18.4, tx, y0, tz)
-    box(MAT_GLASS_DARK, 19.0, 1.0, 19.0, tx, y0, tz)
-    for fx in (-1, 1):
-        for fz in (-1, 1):
-            box(MAT_FIN, 1.2, body_h, 1.2, tx + fx * 9.0, y0, tz + fz * 9.0)
-    for fx in (-1, 1):
-        for off in (-4.4, 0.0, 4.4):
-            box(MAT_FIN, 0.5, body_h, 0.65, tx + fx * 9.3, y0, tz + off)
-            box(MAT_FIN, 0.65, body_h, 0.5, tx + off, y0, tz + fx * 9.3)
-    # glazed lobby collar at podium roof level
-    glazed_box(MAT_GLASS_PALE, 20.6, 2.4, 20.6, tx, 20.3, tz, 8, 2, MAT_FIN)
-    box(MAT_BAND, 22.0, 0.5, 22.0, tx, 22.7, tz)
-    # floor-by-floor horizontal spandrel bands (about 4.25 m per floor, 56 bands)
+    shaft_top = 264.0
+    crown_top = 303.0
+    segs = 32
+    levels = 28
+
+    # ---------- main twisting glass shaft ----------
+    glass_rings = []
+    for li in range(levels + 1):
+        t = li / levels
+        y = y0 + (shaft_top - y0) * t
+        hw, ang = _twist_profile(t, twist_sign)
+        glass_rings.append(_superellipse_ring(tx, tz, y, hw, ang, segs=segs, power=3.2))
+    _loft_rings(MAT_TOWER_GLASS, glass_rings, cap_bottom=True, cap_top=True, smooth=True)
+
+    # ---------- glazed podium lobby collar ----------
+    collar_ring_0 = _superellipse_ring(tx, tz, 18.6, 11.4, 0.0, segs=24, power=3.4)
+    collar_ring_1 = _superellipse_ring(tx, tz, 22.8, 11.1, 0.02 * twist_sign, segs=24, power=3.4)
+    _loft_rings(MAT_GLASS_PALE, [collar_ring_0, collar_ring_1], cap_bottom=False, cap_top=True, smooth=True)
+    _ring_band(MAT_BAND, tx, tz, 22.7, 11.2, 0.02 * twist_sign, 0.52, segs=24, power=3.4)
+
+    # ---------- horizontal floor spandrel bands following the twist ----------
     for f in range(1, 56):
-        fy = y0 + f * 4.25
-        if any(abs(fy - b) < 1.4 for b in (34, 48, 78, 104, 118, 140, 164, 178, 198, 214, 228, 246)):
+        fy = y0 + f * 4.4
+        if fy >= shaft_top - 2.0:
+            break
+        t = (fy - y0) / (shaft_top - y0)
+        hw, ang = _twist_profile(t, twist_sign)
+        is_mech = any(abs(fy - m) < 3.0 for m in (82.0, 146.0, 210.0))
+        if is_mech:
             continue
-        for zf in (-1, 1):
-            box(MAT_SPANDREL, 19.2, 0.26, 0.3, tx, fy, tz + zf * 9.38)
-        for sx in (-1, 1):
-            box(MAT_SPANDREL, 0.3, 0.26, 19.2, tx + sx * 9.38, fy, tz)
-    # major horizontal bands
-    for by in (34.0, 48.0, 104.0, 118.0, 164.0, 178.0, 214.0, 228.0):
-        box(MAT_SPANDREL, 19.4, 0.9, 19.4, tx, by, tz)
-    # sky lobbies / mechanical bands
-    for by in (78.0, 140.0, 198.0, 246.0):
-        glazed_box(MAT_GLASS_DARK, 20.2, 2.6, 20.2, tx, by, tz, 8, 1, MAT_BAND)
-    # full-height corner LED strips
-    for fx in (-1, 1):
-        for fz in (-1, 1):
-            box(MAT_SHAFT_GLOW, 0.18, 212.0, 0.18, tx + fx * 9.56, 21.0, tz + fz * 9.56)
-    # illuminated logo blocks on the front facade
-    box(MAT_NAVY, 1.9, 10.8, 0.28, tx, 58.0, tz + 9.78)
-    for k in range(5):
-        box(MAT_SHAFT_GLOW, 1.15, 1.6, 0.32, tx, 59.3 + k * 1.95, tz + 9.8)
-    # vertical warm strips on upper shaft corners
-    for fx in (-1, 1):
-        for fz in (-1, 1):
-            box(MAT_SHAFT_GLOW, 0.34, 26.0, 0.34, tx + fx * 9.3, 232.0, tz + fz * 9.3)
-    # stepped crown tiers with glazed grids and warm LED edges
-    crowns = ((16.8, 9.0, 258.0), (14.0, 8.0, 267.8), (10.8, 7.2, 276.6))
-    for cw, ch, cy in crowns:
-        glazed_box(MAT_TOWER_GLASS, cw, ch, cw, tx, cy, tz, max(4, int(round(cw / 2.4))), max(2, int(round(ch / 3.0))), MAT_BAND)
-        for fx in (-1, 1):
-            for fz in (-1, 1):
-                box(MAT_CROWN_GLOW, 0.5, ch, 0.5, tx + fx * (cw / 2.0 - 0.1), cy, tz + fz * (cw / 2.0 - 0.1))
-        for fz in (-1, 1):
-            box(MAT_CROWN_GLOW, cw, 0.28, 0.24, tx, cy + ch - 0.28, tz + fz * (cw / 2.0 - 0.1))
-            box(MAT_CROWN_GLOW, 0.24, 0.28, cw, tx + fz * (cw / 2.0 - 0.1), cy + ch - 0.28, tz)
-        box(MAT_BAND, cw + 0.8, 0.8, cw + 0.8, tx, cy - 0.4, tz)
-    # crown cap, corner mini-spires and central mast
-    box(MAT_BAND, 11.6, 0.9, 11.6, tx, 283.8, tz)
-    for fx in (-1, 1):
-        for fz in (-1, 1):
-            cyl(MAT_FIN, 0.06, 0.18, 4.2, 6, tx + fx * 4.4, 284.7, tz + fz * 4.4)
-            sphere(MAT_CROWN_GLOW, 0.16, tx + fx * 4.4, 289.0, tz + fz * 4.4, 1)
-    box(MAT_FIN, 3.0, 5.0, 3.0, tx, 284.7, tz)
-    cyl(MAT_STEEL, 0.22, 0.95, 13.3, 8, tx, 289.7, tz)
-    sphere(MAT_RED, 0.65, tx, 303.0, tz, 2)
+        _ring_band(MAT_SPANDREL, tx, tz, fy, hw + 0.08, ang, 0.36, segs=24, power=3.2)
+
+    # ---------- recessed double-height mechanical / refuge collars ----------
+    for my in (82.0, 146.0, 210.0):
+        t0 = (my - y0) / (shaft_top - y0)
+        t1 = (my + 3.8 - y0) / (shaft_top - y0)
+        hw0, a0 = _twist_profile(t0, twist_sign)
+        hw1, a1 = _twist_profile(t1, twist_sign)
+        r0 = _superellipse_ring(tx, tz, my, hw0 + 0.22, a0, segs=28, power=3.2)
+        r1 = _superellipse_ring(tx, tz, my + 3.8, hw1 + 0.22, a1, segs=28, power=3.2)
+        _loft_rings(MAT_GLASS_DARK, [r0, r1], cap_bottom=True, cap_top=True, smooth=True)
+        _ring_band(MAT_BAND, tx, tz, my - 0.1, hw0 + 0.26, a0, 0.42, segs=24, power=3.2)
+        _ring_band(MAT_BAND, tx, tz, my + 3.55, hw1 + 0.26, a1, 0.42, segs=24, power=3.2)
+
+    # ---------- helical continuous silver mullions & corner ridge seams ----------
+    fin_indices = list(range(0, segs, 4))
+    for fi in fin_indices:
+        is_corner = fi in (4, 12, 20, 28)
+        pts = []
+        for li in range(0, levels + 1, 2):
+            t = li / levels
+            y = y0 + (shaft_top - y0) * t
+            hw, ang = _twist_profile(t, twist_sign)
+            ring = _superellipse_ring(tx, tz, y, hw + (0.28 if is_corner else 0.14), ang, segs=segs, power=3.2)
+            pts.append(ring[fi])
+        _ribbon_along(MAT_FIN, pts, 0.34 if is_corner else 0.16, axis_center=(tx, tz))
+        # Signature cool-ice LED vertical light fins along the 4 helical corner ridges
+        if is_corner:
+            lpts = []
+            for li in range(0, levels + 1, 4):
+                t = li / levels
+                y = y0 + (shaft_top - y0) * t
+                hw, ang = _twist_profile(t, twist_sign)
+                ring = _superellipse_ring(tx, tz, y, hw + 0.44, ang, segs=segs, power=3.2)
+                lpts.append(ring[fi])
+            _ribbon_along(MAT_SHAFT_GLOW, lpts, 0.14, axis_center=(tx, tz))
+
+    # ---------- porous wind-optimized crown (264 m -> 303 m) ----------
+    base_hw, base_ang = _twist_profile(1.0, twist_sign)
+    # Recessed dark-blue glass inner core (set cleanly inside the luminous outer glass fins)
+    core_top = 294.0
+    core_r0 = _superellipse_ring(tx, tz, shaft_top, base_hw * 0.88, base_ang, segs=24, power=3.2)
+    core_r1 = _superellipse_ring(tx, tz, core_top, base_hw * 0.72, base_ang + 0.12 * twist_sign, segs=24, power=3.2)
+    _loft_rings(MAT_TOWER_GLASS, [core_r0, core_r1], cap_bottom=True, cap_top=True, smooth=True)
+
+    # Outer luminous glass screen fins tapering smoothly up to 303 m (porous SOM wind crown)
+    crown_levels = 4
+    crown_segs = 20
+    for fi in range(crown_segs):
+        th = (fi / crown_segs) * math.pi * 2.0
+        # Leave signature tall recessed vertical notch on front face (+z)
+        if abs(math.sin(th) - 1.0) < 0.10:
+            continue
+        is_ridge = fi in (2, 7, 12, 17)
+        pts = []
+        for li in range(crown_levels + 1):
+            u = li / crown_levels
+            crest = 303.0 - 3.6 * (abs(math.cos(th)) ** 1.6)
+            y = shaft_top + (crest - shaft_top) * u
+            hw = base_hw * (1.0 - 0.18 * (u ** 1.15))
+            ang = base_ang + 0.14 * twist_sign * u
+            ring = _superellipse_ring(tx, tz, y, hw, ang, segs=crown_segs, power=3.2)
+            pts.append(ring[fi])
+        _ribbon_along(MAT_GLASS_PALE if not is_ridge else MAT_FIN, pts, 0.44 if is_ridge else 0.36, axis_center=(tx, tz))
+        if is_ridge:
+            _ribbon_along(MAT_CROWN_GLOW, pts[1:], 0.20, axis_center=(tx, tz))
+
+    # Crown horizontal louver bands + glowing gold rim
+    for u in (0.18, 0.44, 0.70, 0.92):
+        y = shaft_top + (300.0 - shaft_top) * u
+        hw = base_hw * (1.0 - 0.18 * (u ** 1.15))
+        ang = base_ang + 0.14 * twist_sign * u
+        _ring_band(MAT_BAND if u < 0.8 else MAT_CROWN_GLOW, tx, tz, y, hw + 0.12, ang,
+                   0.42 if u < 0.8 else 0.65, segs=24, power=3.2)
+
+    # Flush glowing gold "绿地" signage band curved around the upper shaft face (no protruding ears!)
+    for zf in (-1.0, 1.0):
+        # Match _superellipse_ring rotation: (lx*ca - lz*sa, lx*sa + lz*ca)
+        ca, sa = math.cos(base_ang), math.sin(base_ang)
+        lx, lz = 0.0, zf * (base_hw + 0.32)
+        px = tx + lx * ca - lz * sa
+        pz = tz + lx * sa + lz * ca
+        # Tangent along local +x is (ca, sa) in (x, z) -> Blender Z yaw is -base_ang
+        box(MAT_NAVY, 5.8, 2.8, 0.28, px, 256.5, pz, -base_ang)
+        for k in (-1.45, 1.45):
+            ox = px + k * ca
+            oz = pz + k * sa
+            box(MAT_CROWN_GLOW, 1.8, 1.7, 0.36, ox, 257.05, oz, -base_ang)
+
+    # Subtle twin beacon caps right at 303.0 m
+    for sgn in (-1.0, 1.0):
+        ang_top = base_ang + 0.14 * twist_sign
+        bx = tx + math.cos(ang_top) * sgn * 3.0
+        bz = tz + math.sin(ang_top) * sgn * 3.0
+        cyl(MAT_FIN, 0.08, 0.14, 1.4, 6, bx, 301.3, bz)
+        sphere(MAT_RED, 0.26, bx, 302.72, bz, 1)
 
 
 def build() -> None:
@@ -313,36 +472,43 @@ def build() -> None:
                 if k % 2 == 0:
                     sphere(MAT_RED if sx > 0 else MAT_GOLD, 0.2, gx + 1.1, 1.55, -16.0 + k * 2.8, 1)
 
-    # ---------- podium mall ----------
-    box(MAT_MALL_GLASS, 64.0, 18.0, 44.0, 0.0, 0.4, -2.0)
-    # glazed grids on all four podium facades
+    # ---------- podium mall (horizontal stone louver bands + ribbon windows) ----------
+    # Rounded sweeping lower shell keeping exact 64 x 18 x 44 collider alignment
+    podium_r0 = _superellipse_ring(0.0, -2.0, 0.4, 1.0, 0.0, segs=32, power=5.0)
+    def _rect_super(y: float, sx: float, sz: float, power: float = 6.0):
+        exp = 2.0 / power
+        pts = []
+        for i in range(36):
+            th = (i / 36.0) * math.pi * 2.0
+            ct, st = math.cos(th), math.sin(th)
+            pts.append((math.copysign(abs(ct) ** exp, ct) * sx, y, -2.0 + math.copysign(abs(st) ** exp, st) * sz))
+        return pts
+    _loft_rings(MAT_MALL_GLASS, [_rect_super(0.4, 31.8, 21.8), _rect_super(18.4, 31.8, 21.8)],
+                cap_bottom=False, cap_top=True, smooth=True)
+    # Horizontal projecting warm light-stone louver bands alternating with dark ribbon glass
+    for by in (4.8, 9.2, 13.6, 17.8):
+        b0 = _rect_super(by, 32.35, 22.35)
+        b1 = _rect_super(by + 1.15, 32.35, 22.35)
+        _loft_rings(MAT_STONE, [b0, b1], cap_bottom=True, cap_top=True, smooth=True)
+        g0 = _rect_super(by - 0.16, 32.2, 22.2)
+        g1 = _rect_super(by + 0.08, 32.2, 22.2)
+        _loft_rings(MAT_STONE_D, [g0, g1], cap_bottom=False, cap_top=False, smooth=True)
+    # Slim vertical mullions across the dark horizontal ribbon glass
     for zf in (-1, 1):
         zfz = -2.0 + zf * 22.0
         for i in range(16):
-            gx = -30.0 + i * 4.0
-            box(MAT_FIN, 0.32, 18.0, 0.28, gx, 0.4, zfz + zf * 0.16)
-        for by in (5.0, 9.4, 13.8):
-            box(MAT_STONE_D, 64.4, 0.5, 0.6, 0.0, by, zfz + zf * 0.22)
+            gx = -28.0 + i * 3.73
+            box(MAT_FIN, 0.24, 17.8, 0.22, gx, 0.5, zfz + zf * 0.08)
     for sx in (-1, 1):
         sxs = sx * 32.0
-        for i in range(11):
-            gz = -24.0 + i * 4.4
-            box(MAT_FIN, 0.28, 18.0, 0.32, sxs + sx * 0.16, 0.4, gz)
-        for by in (5.0, 9.4, 13.8):
-            box(MAT_STONE_D, 0.6, 0.5, 44.4, sxs + sx * 0.22, by, -2.0)
-    # warm lit shop windows between piers
+        for i in range(10):
+            gz = -20.0 + i * 4.0
+            box(MAT_FIN, 0.22, 17.8, 0.24, sxs + sx * 0.08, 0.5, gz)
+    # Warm lit retail storefronts at ground level
     for i in range(-3, 4):
-        for gy in (3.0, 7.2, 11.6, 15.6):
-            if abs(i) <= 1 and gy < 5:
-                continue
-            box(MAT_SHAFT_GLOW if (i + int(gy)) % 4 == 0 else MAT_GLASS_DARK, 3.0, 2.2, 0.14, i * 8.0, gy, 20.04)
-    # stone piers + slim bronze mullions on the front
-    for i in range(-4, 5):
-        box(MAT_STONE, 1.8, 18.2, 1.6, i * 7.2, 0.4, 19.6)
-        box(MAT_STONE_D, 2.0, 0.4, 1.8, i * 7.2, 0.4, 19.6)
-        box(MAT_STONE_D, 2.0, 0.35, 1.8, i * 7.2, 18.25, 19.6)
-    for i in range(8):
-        box(MAT_BRONZE_FRAME, 0.36, 18.0, 1.0, -25.2 + i * 7.2, 0.4, 20.05)
+        if abs(i) <= 1:
+            continue
+        box(MAT_CROWN_GLOW if i % 2 == 0 else MAT_GLASS_DARK, 3.8, 3.0, 0.16, i * 7.8, 1.0, 19.95)
     # roof cornice, deck, parapet, roof gardens and skylights
     box(MAT_STONE_D, 66.0, 1.1, 46.0, 0.0, 18.4, -2.0)
     box(MAT_DECK, 60.0, 0.8, 40.0, 0.0, 19.5, -2.0)
@@ -393,9 +559,9 @@ def build() -> None:
             sphere(MAT_GOLD, 0.18, sx * px, 9.55, 27.2, 1)
             flag_wave(MAT_RED, sx * px + sx * 0.08, 6.2, 27.2, 3.2, 1.7, sx)
 
-    # ---------- twin 303 m towers ----------
+    # ---------- twin 303 m mirror-twisting towers ----------
     for sx in (-1, 1):
-        build_tower(sx * 15.2, -2.0)
+        build_tower(sx * 15.2, -2.0, twist_sign=float(sx))
 
     # ---------- plaza furniture ----------
     # bollards at z=28.6 (skipping +-12)

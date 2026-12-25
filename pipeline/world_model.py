@@ -49,8 +49,27 @@ FACADE_STYLES = (
 )
 PALETTES = (
     "default", "cbd_blue", "cbd_silver", "city_teal", "stone_warm",
-    "old_warm", "res_warm", "civic", "campus", "mall", "hotel",
-    "station", "industrial", "heritage", "qilou",
+    "old_warm", "old_tile_white", "old_cream_ochre", "old_terracotta",
+    "old_sage_gray", "old_mosaic_sand",
+    "res_warm", "hgt_camel", "hgt_modern_gray", "hgt_terracotta", "hgt_champagne",
+    "civic", "campus", "mall", "hotel",
+    "station", "industrial", "heritage", "qilou", "brick",
+)
+
+OLD_TOWN_PALETTES = (
+    "old_tile_white",   # 1990s-2000s crisp white/cool-gray ceramic tile walk-ups
+    "old_cream_ochre",  # renovated pale cream-yellow stucco/tile
+    "old_terracotta",   # 1980s-90s weathered red-brown / brick-red blocks
+    "old_sage_gray",    # cool slate/sage-gray concrete with teal-glass balconies
+    "old_mosaic_sand",  # warm apricot-sand mosaic tile blocks
+    "old_warm",         # classic warm plaster
+)
+
+HONGGUTAN_RES_PALETTES = (
+    "hgt_camel",        # cream-ivory bays + camel-brown/tan stone-paint piers
+    "hgt_modern_gray",  # 2015-2025 cool silver-gray + charcoal framing
+    "hgt_terracotta",   # warm terracotta-tan residential towers
+    "hgt_champagne",    # soft champagne-beige Art Deco compounds
 )
 
 NAME_HOTEL = re.compile(r"酒店|宾馆|饭店|旅馆|招待所")
@@ -895,8 +914,21 @@ def choose_style(kind: str, h: float, area: float, b: dict) -> str:
     return "residential"
 
 
+def _block_palette(x: float, z: float, b_id, choices: tuple[str, ...], salt: str) -> str:
+    """Cluster neighbouring buildings (~110 m xiaoqu block) into a shared real
+    Nanchang palette while keeping adjacent blocks visually distinct."""
+    bx, bz = int(x // 110.0), int(z // 110.0)
+    rb = h01(f"palblk-{salt}-{bx}-{bz}")
+    ri = h01(f"palind-{salt}-{b_id}")
+    # 78% follow the compound block palette; 22% introduce realistic infill variation.
+    if ri < 0.78:
+        return choices[int(rb * len(choices)) % len(choices)]
+    return choices[int(h01(f"palalt-{salt}-{b_id}") * len(choices)) % len(choices)]
+
+
 def choose_palette(kind: str, style: str, h: float, b: dict, x: float, z: float) -> str:
     name = str(b.get("name", "") or "")
+    bid = b.get("id")
     if style == "qilou":
         return "qilou"
     if kind == "heritage":
@@ -916,7 +948,7 @@ def choose_palette(kind: str, style: str, h: float, b: dict, x: float, z: float)
     if style == "office_stone":
         return "cbd_silver" if x < 3200.0 else "stone_warm"
     if style == "highrise":
-        return "res_warm"
+        return _block_palette(x, z, bid, HONGGUTAN_RES_PALETTES, "hgt")
     if style == "public":
         return "civic"
     if style == "industrial":
@@ -926,9 +958,11 @@ def choose_palette(kind: str, style: str, h: float, b: dict, x: float, z: float)
     if style == "heritage":
         return "heritage"
     if style == "residential":
-        return "old_warm" if x >= 3200.0 else "res_warm"
+        if x < 3200.0 or h >= 28.0:
+            return _block_palette(x, z, bid, HONGGUTAN_RES_PALETTES, "hgt")
+        return _block_palette(x, z, bid, OLD_TOWN_PALETTES, "old")
     if style in ("oldtown", "stucco"):
-        return "old_warm"
+        return _block_palette(x, z, bid, OLD_TOWN_PALETTES, "old")
     return "default"
 
 
@@ -979,14 +1013,20 @@ def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
         return "hip", False
     if style == "public":
         return ("cornice" if h >= 16.0 else "parapet"), False
-    if style in ("oldtown", "stucco", "brick") and h <= 16.0:
-        if rectish and r < 0.34:
+    if style in ("oldtown", "stucco", "brick") and h <= 18.0:
+        if rectish and r < 0.48:
             return "gable", False
-        if r < 0.50 and _can_fan_roof(ring):
+        if r < 0.64 and _can_fan_roof(ring):
             return "hip", False
         return "parapet", False
-    if style in ("residential", "oldtown", "stucco", "brick") and h <= 26.0:
-        if rectish and r < 0.12:
+    if style in ("residential", "oldtown", "stucco", "brick") and h <= 24.0:
+        if rectish and r < 0.28:
+            return "gable", False
+        if r < 0.36 and _can_fan_roof(ring):
+            return "hip", False
+        return "parapet", False
+    if style in ("residential", "oldtown", "stucco", "brick") and h <= 28.0:
+        if rectish and r < 0.14:
             return "gable", False
         return "parapet", False
     return "parapet", False

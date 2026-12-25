@@ -40,43 +40,90 @@ STYLE_FLOOR_H = {
     "industrial": 5.0, "heritage": 4.6, "qilou": 3.4, "shopfront": 4.2,
 }
 WALL_BASE = {
-    "oldtown": (228, 214, 192), "stucco": (220, 218, 210), "residential": (214, 200, 180),
-    "highrise": (194, 182, 164), "glass": (74, 108, 136), "office_stone": (182, 176, 166),
-    "brick": (142, 82, 62), "public": (204, 196, 180), "industrial": (136, 146, 150),
-    "heritage": (146, 48, 36), "qilou": (228, 216, 196), "qilou_arcade": (196, 180, 156),
+    "oldtown": (214, 210, 202), "stucco": (216, 218, 214), "residential": (212, 206, 196),
+    "highrise": (204, 200, 194), "glass": (66, 102, 134), "office_stone": (182, 178, 170),
+    "brick": (150, 82, 60), "public": (204, 198, 186), "industrial": (136, 148, 154),
+    "heritage": (146, 48, 36), "qilou": (226, 214, 194), "qilou_arcade": (196, 180, 156),
 }
-ROOF_TILE_COLORS = [(74, 80, 86), (112, 68, 56), (72, 96, 112), (92, 94, 98)]
-# Palette multipliers applied on top of the per-building hash tint. They nudge
-# Honggutan glass cool-blue, east-bank offices warm stone, civic halls cream,
-# and qilou shophouses neutral plaster without needing more facade atlases.
+# Real Nanchang 平改坡 & traditional tile colours: dark slate, brick-red, cool blue-slate, muted clay.
+ROOF_TILE_COLORS = [(66, 72, 80), (132, 68, 52), (66, 90, 112), (96, 92, 86)]
+# Calibrated linear-space multipliers giving visible real-world Nanchang district
+# separation across old-town walk-ups (white tile, weathered terracotta, sage-gray,
+# cream-ochre, apricot mosaic) and Honggutan towers (camel-brown/ivory, silver-gray,
+# terracotta-tan, champagne Art Deco) while staying inside 2 textures/tile.
 PALETTE_TINT = {
     "default": (1.0, 1.0, 1.0),
-    "cbd_blue": (0.94, 0.99, 1.08),
-    "cbd_silver": (0.97, 1.0, 1.05),
-    "city_teal": (0.93, 1.0, 0.99),
-    "stone_warm": (1.02, 1.0, 0.95),
-    "old_warm": (1.02, 0.99, 0.94),
-    "res_warm": (1.01, 0.98, 0.94),
-    "civic": (1.04, 1.01, 0.94),
-    "campus": (1.01, 0.99, 0.95),
-    "mall": (1.03, 1.0, 0.95),
-    "hotel": (1.03, 0.99, 0.93),
-    "station": (0.99, 1.0, 0.99),
-    "industrial": (0.95, 0.97, 0.98),
-    "heritage": (1.0, 0.98, 0.94),
-    "qilou": (1.0, 1.0, 0.97),
-    "brick": (1.0, 0.98, 0.95),
+    "cbd_blue": (0.86, 0.98, 1.16),
+    "cbd_silver": (0.94, 1.00, 1.08),
+    "city_teal": (0.84, 1.02, 1.04),
+    "stone_warm": (1.06, 0.99, 0.88),
+    "old_warm": (1.05, 0.98, 0.86),
+    "old_tile_white": (1.03, 1.05, 1.09),
+    "old_cream_ochre": (1.10, 0.98, 0.72),
+    "old_terracotta": (0.96, 0.62, 0.48),
+    "old_sage_gray": (0.76, 0.84, 0.82),
+    "old_mosaic_sand": (1.06, 0.84, 0.68),
+    "res_warm": (1.04, 0.96, 0.84),
+    "hgt_camel": (0.96, 0.82, 0.66),
+    "hgt_modern_gray": (0.92, 0.95, 1.00),
+    "hgt_terracotta": (0.98, 0.72, 0.56),
+    "hgt_champagne": (1.06, 0.95, 0.78),
+    "civic": (1.06, 1.02, 0.92),
+    "campus": (1.04, 0.92, 0.80),
+    "mall": (1.06, 0.98, 0.86),
+    "hotel": (1.05, 0.96, 0.84),
+    "station": (0.96, 1.00, 1.04),
+    "industrial": (0.86, 0.91, 0.94),
+    "heritage": (1.0, 0.96, 0.90),
+    "qilou": (1.02, 1.0, 0.94),
+    "brick": (1.04, 0.90, 0.82),
 }
 PALETTE_ROOF = {
-    "cbd_blue": [(66, 82, 98), (72, 88, 104)],
-    "cbd_silver": [(86, 90, 96), (98, 100, 104)],
-    "city_teal": [(72, 88, 92)],
-    "qilou": [(76, 82, 86)],
-    "civic": [(98, 88, 78), (110, 100, 88)],
-    "mall": [(104, 100, 94)],
-    "campus": [(112, 68, 56), (92, 74, 62)],
-    "station": [(84, 92, 100)],
-    "hotel": [(90, 82, 74)],
+    "cbd_blue": [(58, 76, 94), (66, 84, 102)],
+    "cbd_silver": [(82, 88, 96), (96, 102, 108)],
+    "city_teal": [(64, 86, 92)],
+    "old_tile_white": [(62, 68, 76), (72, 86, 102)],
+    "old_cream_ochre": [(138, 72, 54), (72, 74, 80)],
+    "old_terracotta": [(126, 62, 48), (112, 58, 46)],
+    "old_sage_gray": [(64, 72, 78), (74, 90, 96)],
+    "old_mosaic_sand": [(128, 76, 56), (74, 78, 84)],
+    "old_warm": [(126, 68, 54), (68, 72, 78)],
+    "hgt_camel": [(98, 78, 62), (76, 70, 66)],
+    "hgt_modern_gray": [(68, 74, 82), (82, 88, 94)],
+    "hgt_terracotta": [(124, 68, 52), (96, 64, 54)],
+    "hgt_champagne": [(112, 96, 78), (86, 82, 76)],
+    "qilou": [(68, 74, 80)],
+    "civic": [(104, 90, 76), (82, 86, 92)],
+    "mall": [(96, 92, 86)],
+    "campus": [(128, 66, 52), (88, 72, 60)],
+    "station": [(76, 88, 100)],
+    "hotel": [(86, 76, 68)],
+}
+PALETTE_TRIM = {
+    "old_tile_white": (228, 232, 236),
+    "old_cream_ochre": (236, 228, 206),
+    "old_terracotta": (226, 214, 198),
+    "old_sage_gray": (186, 194, 192),
+    "old_mosaic_sand": (232, 218, 198),
+    "hgt_camel": (148, 114, 82),
+    "hgt_modern_gray": (78, 84, 92),
+    "hgt_terracotta": (152, 96, 72),
+    "hgt_champagne": (186, 164, 132),
+    "cbd_blue": (140, 164, 184),
+    "cbd_silver": (184, 192, 200),
+}
+PALETTE_DECK = {
+    "old_tile_white": (122, 128, 134),
+    "old_cream_ochre": (134, 124, 112),
+    "old_terracotta": (118, 102, 96),
+    "old_sage_gray": (106, 114, 114),
+    "old_mosaic_sand": (128, 116, 106),
+    "hgt_camel": (112, 100, 88),
+    "hgt_modern_gray": (92, 98, 104),
+    "hgt_terracotta": (116, 94, 84),
+    "hgt_champagne": (124, 116, 104),
+    "cbd_blue": (84, 98, 112),
+    "cbd_silver": (102, 108, 114),
 }
 
 
@@ -365,28 +412,52 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                 _window(img, x0 + 3, y0 + 14, cw - 6, fh - 38, cell, r, 0.6, em_img)
                 img.rect(x0, y0, x0 + 2, y0 + fh, _shade(wall, 0.88))
             elif cell in ("residential", "highrise"):
-                # balcony band on lower half of each floor
-                rail = (226, 222, 212) if cell == "highrise" else (198, 196, 190)
-                img.rect(x0 + 1, y0 + 30, x0 + cw - 1, y0 + fh - 9, _shade(rail, 0.84))
-                img.rect(x0 + 3, y0 + 33, x0 + cw - 3, y0 + fh - 12, _shade(wall, 0.72))
+                # Two-tone Nanchang apartment articulation: projecting pier/wing tone on outer bay,
+                # recessed balcony with solid half-wall, dark bronze frames, and AC louver strip.
+                rail = (232, 228, 220) if cell == "highrise" else (210, 206, 198)
+                pier = _shade(wall, 0.72) if cell == "highrise" else _shade(wall, 0.80)
+                if b == 0 or b == BAYS_PER_CELL - 1:
+                    img.rect(x0, y0, x0 + cw, y0 + fh, pier)
+                    img.rect(x0 + cw - 2, y0, x0 + cw, y0 + fh, _shade(pier, 0.78))
+                # balcony recess + solid half-wall + metal/glass balustrade
+                img.rect(x0 + 1, y0 + 30, x0 + cw - 1, y0 + fh - 8, _shade(rail, 0.80))
+                img.rect(x0 + 3, y0 + 33, x0 + cw - 3, y0 + fh - 11, _shade(wall, 0.62))
+                if cell == "highrise":
+                    # dark tinted glass railing panel
+                    img.rect(x0 + 3, y0 + 34, x0 + cw - 3, y0 + 43, (68, 86, 100))
+                    img.rect(x0 + 2, y0 + 32, x0 + cw - 2, y0 + 34, (58, 56, 54))
+                else:
+                    for bx in range(x0 + 3, x0 + cw - 2, 5):
+                        img.rect(bx, y0 + 31, bx + 2, y0 + fh - 9, rail)
                 _window(img, x0 + 4, y0 + 8, cw - 8, 24, cell, r, 0.4, em_img)
-                for bx in range(x0 + 3, x0 + cw - 2, 5):
-                    img.rect(bx, y0 + 31, bx + 2, y0 + fh - 9, rail)
-                if r2 > 0.72:   # AC condenser on balcony
-                    img.rect(x0 + cw - 11, y0 + 44, x0 + cw - 4, y0 + 54, (188, 190, 190))
+                if r2 > 0.64:   # AC condenser louver niche
+                    img.rect(x0 + cw - 11, y0 + 44, x0 + cw - 4, y0 + 54, (152, 154, 152))
+                    for ly in range(y0 + 46, y0 + 54, 2):
+                        img.rect(x0 + cw - 10, ly, x0 + cw - 5, ly + 1, (96, 98, 98))
             elif cell == "brick":
+                # Pale cement lintel over crisp red-brown brick windows
+                img.rect(x0 + 4, y0 + 8, x0 + cw - 4, y0 + 12, (218, 212, 200))
                 _window(img, x0 + 6, y0 + 12, cw - 12, fh - 32, cell, r, 0.5, em_img)
-                if r2 > 0.8:
-                    img.rect(x0 + 4, y0 + fh - 22, x0 + 12, y0 + fh - 14, (176, 180, 180))
-            else:  # oldtown / stucco
+                if r2 > 0.72:
+                    img.rect(x0 + 4, y0 + fh - 22, x0 + 12, y0 + fh - 14, (186, 190, 190))
+            else:  # oldtown / stucco — ceramic tile seams, subtle sill weathering, security cages
+                if cell == "oldtown":
+                    for ty in range(y0 + 8, y0 + fh, 12):
+                        img.rect(ox, ty, ox + CELL_PX, ty + 1, _shade(wall, 0.92))
+                    # accent horizontal band on lower slab
+                    img.rect(ox, y0 + fh - 9, ox + CELL_PX, y0 + fh - 5, _shade(wall, 0.70))
                 _window(img, x0 + 7, y0 + 12, cw - 14, fh - 34, cell, r, 0.4, em_img)
-                if r2 > 0.62:   # AC condenser under window (very Chinese street)
+                if cell == "oldtown" and r > 0.55:
+                    # subtle rainwater weathering streak beneath sill
+                    img.rect(x0 + 8, y0 + fh - 20, x0 + cw - 8, y0 + fh - 12, _shade(wall, 0.86))
+                if r2 > 0.58:   # AC condenser under window (authentic old Nanchang street)
                     img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 12, (202, 204, 202))
-                    img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 20, (150, 152, 152))
-                if _cell_rng(cell, bay=b, ix=2, iy=f) > 0.86:  # balcony cage
-                    img.rect(x0 + 2, y0 + 36, x0 + cw - 2, y0 + fh - 8, (110, 116, 120))
+                    img.rect(x0 + 4, y0 + fh - 22, x0 + 13, y0 + fh - 20, (144, 146, 146))
+                if _cell_rng(cell, bay=b, ix=2, iy=f) > 0.72:  # welded balcony security cage
+                    cage_glass = (94, 126, 134) if r > 0.45 else (112, 118, 124)
+                    img.rect(x0 + 2, y0 + 36, x0 + cw - 2, y0 + fh - 8, cage_glass)
                     for bx in range(x0 + 4, x0 + cw - 3, 4):
-                        img.rect(bx, y0 + 36, bx + 1, y0 + fh - 8, (176, 182, 186))
+                        img.rect(bx, y0 + 36, bx + 1, y0 + fh - 8, (186, 192, 196))
 
 
 def _draw_shopfront_cell(img: _Img, ox: int, oy: int, em_img: _Img | None = None) -> None:
@@ -604,12 +675,12 @@ def _cell_uv(atlas_cols: int, atlas_rows: int, cell: int, u0: float, v0: float, 
 
 def _tint_linear(b: dict, style: str) -> tuple[float, float, float]:
     r = _hash2(b["x"], b["z"])
-    m = 0.88 + 0.16 * r
+    m = 0.84 + 0.24 * r
     if style in ("glass", "office_stone", "public", "industrial"):
-        cool = 0.96 + 0.08 * r
+        cool = 0.94 + 0.12 * r
         tint = (m * 0.94, m * 0.98, m * cool)
     else:
-        tint = (m, m * (0.97 + 0.04 * r), m * (0.90 + 0.10 * r))
+        tint = (m, m * (0.96 + 0.06 * r), m * (0.92 + 0.10 * r))
     pt = PALETTE_TINT.get(b.get("pal", "default"), (1.0, 1.0, 1.0))
     return (min(1.0, tint[0] * pt[0]), min(1.0, tint[1] * pt[1]), min(1.0, tint[2] * pt[2]))
 
@@ -919,7 +990,9 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
     tint = _tint_linear(b, style)
     wall_srgb = WALL_BASE.get(style, WALL_BASE["oldtown"])
     wall_color = lin(tuple(c * (0.90 + 0.12 * _hash2(b["x"], b["z"])) for c in wall_srgb))
-    trim_color = lin((196, 188, 172) if style not in ("glass", "industrial") else (150, 158, 164))
+    pal = b.get("pal", "default")
+    trim_srgb = PALETTE_TRIM.get(pal, (196, 188, 172) if style not in ("glass", "industrial") else (150, 158, 164))
+    trim_color = lin(trim_srgb)
     seed = _hash2(b["x"] + 7.3, b["z"] - 3.1)
     cx, cz = b["x"], b["z"]
     area = wm.polygon_area(ring)
@@ -954,8 +1027,11 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         crown_top = h - spire_h
         _emit_walls(mesh, crown, crown_y0, crown_top, style, False, atlas_cols, atlas_rows, cell_of, tint, b, False)
         _emit_cap(mesh, crown, crown_top, lin((88, 92, 98)))
-        # crown rim band (glass/office only; residential crowns stay simple)
-        if style != "highrise":
+        # crown rim band: Honggutan residential towers get crisp open cornice trim; glass/office get metallic parapet.
+        if style == "highrise":
+            _emit_cornice(mesh, crown, crown_top - 0.55, crown_top, trim_color, 0.5)
+            _emit_parapet(mesh, crown, crown_top, crown_top + 0.75, trim_color, 0.34)
+        else:
             _emit_parapet(mesh, crown, crown_top, crown_top + 0.55, lin((168, 176, 182)), 0.3)
         if spire_h > 0:
             mesh.box(cx, crown_top, cz, 1.1, spire_h * 0.72, 1.1, yaw, lin((188, 196, 202)))
@@ -975,6 +1051,8 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         roof_h = max(1.4, min(3.4, 0.22 * h, cross * 0.36))
         eave_y = h - roof_h
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+        if style != "qilou":
+            _emit_cornice(mesh, ring, eave_y - 0.45, eave_y, lin((232, 228, 220)), 0.38)
         roof_col = lin(_roof_tile_color(b, style, seed))
         fill_ratio = abs(wm.signed_area(ring)) / max(0.1, float(b["w"]) * float(b["d"]))
         # Fall back to a polygon-following hip roof when the footprint is skewed or non-rectangular.
@@ -989,6 +1067,8 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
         roof_h = max(1.6, min(5.0, 0.30 * h))
         eave_y = h - roof_h
         _emit_walls(mesh, ring, 0.0, eave_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
+        if style != "qilou":
+            _emit_cornice(mesh, ring, eave_y - 0.45, eave_y, lin((232, 228, 220)), 0.38)
         roof_col = lin(_roof_tile_color(b, style, seed))
         _emit_hip_roof(mesh, ring, b, eave_y, h, roof_col)
         if style != "qilou":
@@ -1009,12 +1089,12 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
     ph = PARAPET_H
     deck_y = h - ph
     _emit_walls(mesh, ring, 0.0, deck_y, style, ground_shop, atlas_cols, atlas_rows, cell_of, tint, b, True)
-    roof_srgb = {
-        "glass": (102, 108, 114), "office_stone": (132, 128, 120), "highrise": (132, 128, 122),
-        "residential": (126, 122, 116), "oldtown": (124, 120, 114), "stucco": (130, 128, 124),
-        "brick": (118, 114, 110), "public": (138, 132, 122), "heritage": (74, 80, 84),
-        "industrial": (112, 116, 114),
-    }.get(style, (128, 124, 118))
+    roof_srgb = PALETTE_DECK.get(pal, {
+        "glass": (92, 102, 112), "office_stone": (128, 124, 116), "highrise": (120, 114, 106),
+        "residential": (122, 118, 112), "oldtown": (120, 116, 110), "stucco": (128, 126, 122),
+        "brick": (118, 108, 102), "public": (136, 130, 120), "heritage": (74, 80, 84),
+        "industrial": (110, 116, 116),
+    }.get(style, (124, 120, 114)))
     deck_col = lin(roof_srgb)
     _emit_cap(mesh, ring, deck_y, deck_col)
     trim = trim_color
