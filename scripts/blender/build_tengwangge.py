@@ -84,7 +84,7 @@ MAT_RIDGE = material("roof_ridge_gold", 0xF4C244, roughness=0.28, metallic=0.48)
 MAT_FRIEZE = material("frieze_teal", 0x1D6E7A, roughness=0.52)
 MAT_GOLD = material("gold", 0xF6C64A, roughness=0.26, metallic=0.55)
 MAT_BRONZE = material("bronze", 0x8A6A3A, roughness=0.45, metallic=0.55)
-MAT_PLAQUE = material("plaque_blue", 0x122A54, roughness=0.38, metallic=0.08)
+MAT_PLAQUE = material("plaque_blue", 0x122A54, roughness=0.62, metallic=0.05)
 MAT_GLASS_DARK = material("window_dark", 0x3D2118, roughness=0.35)
 MAT_GLASS_WARM = material("window_warm", 0xE89B42, roughness=0.38, emission=0xFFB84D, emission_strength=0.85)
 MAT_LANTERN = material("lantern_red", 0xD63B2A, roughness=0.55, emission=0xB5321E, emission_strength=0.9)
@@ -2586,9 +2586,10 @@ def build() -> None:
     plaque_uv(gy - 1.72, pz + 0.04, 4.8, 1.25, 4, sides=(1,))
     box(MAT_COLUMN, 4.7, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
 
-    plaque(t3 - 6.95, 8.45, 7.6, 2.25, 3, row=0)   # 滕王阁 (top indigo-gold plaque)
-    plaque(t2 - 6.45, 10.45, 6.8, 1.95, 4, row=1)  # 瑰伟绝特
-    plaque(t1 - 6.55, 12.25, 6.8, 1.95, 4, row=2)  # 栋宇凌空
+    # Position the three main-tower plaques proud of the outer colonnade & balcony rail, centered clear of eaves
+    plaque(t3 - 10.6, 10.45, 8.6, 2.55, 3, row=0)   # 滕王阁 (top indigo-gold plaque)
+    plaque(t2 - 9.8, 12.60, 7.6, 2.20, 4, row=1)    # 瑰伟绝特
+    plaque(t1 - 12.8, 14.35, 7.4, 2.15, 4, row=2)   # 栋宇凌空
     for sx in (-13.0, -5.0, 5.0, 13.0):
         for zf in (1, -1):
             lantern(sx, t1 - 7.4, zf * 13.8, 0.48)
@@ -2638,8 +2639,8 @@ def build() -> None:
     cb(0.0, 0.0, 56.2, 56.8, 3.92)
     cb(-0.45, 0.0, 45.7, 48.0, 9.50)
     # tower body and east porch
-    cb(0.0, 0.0, 22.4, 27.9, 58.4)
-    cb(14.6, 0.0, 8.2, 8.4, 28.0)
+    cb(0.0, 0.0, 25.4, 32.0, 59.3)
+    cb(16.2, 0.0, 8.8, 9.2, 28.0)
     # upper terrace balustrades (west, north, south and the two east segments flanking the stairs)
     cb(-21.7, 0.0, 0.5, 45.6, 10.75)
     cb(0.0, -22.8, 43.4, 0.5, 10.75)
