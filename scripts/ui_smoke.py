@@ -15,6 +15,7 @@ Env:
   SHOTS_DIR      optional directory for screenshots
 """
 import os
+import re
 import sys
 import time
 
@@ -41,9 +42,68 @@ def shot(page, name):
         page.screenshot(path=os.path.join(SHOTS_DIR, name))
 
 
+def open_more_item(page, label):
+    """Click a secondary entry from the desktop '更多' popover."""
+    more = page.locator("button[data-testid=desktop-dock-more]")
+    if more.count() > 0:
+        more.click()
+        page.locator(".desktop-more-popover .dmore-item", has_text=label).first.click()
+    else:
+        page.locator("button[data-testid=dock-more]").click()
+        page.locator(".mobile-more-sheet .more-item", has_text=label).first.click()
+
+
+def teleport_to(page, pos):
+    page.evaluate("([x, z]) => window.__nc && window.__nc.teleportTo(x, z)", [pos["x"], pos["z"]])
+    page.wait_for_timeout(600)
+
+
+def wallet_balance(page):
+    m = re.search(r"(\d+)", page.locator(".wallet-card .v").inner_text())
+    return int(m.group(1)) if m else -1
+
+
+def quality_buffer_sizes(browser, base):
+    """Measure the 3D backing buffer at 2x DPR across quality tiers."""
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=2, locale="zh-CN")
+    page = ctx.new_page()
+    page.goto(base, wait_until="load", timeout=60000)
+    for _ in range(48):
+        page.wait_for_timeout(500)
+        if page.evaluate("() => !!document.querySelector('canvas.scene-canvas') && !!document.querySelector('.hud') && !document.body.innerText.includes('正在铺开街巷')"):
+            break
+    page.locator("button[data-testid=desktop-dock-more]").click()
+    page.locator(".desktop-more-popover .dmore-item", has_text="设置").first.click()
+    page.wait_for_selector(".panel select", timeout=15000)
+    out = {}
+    for mode in ("high", "low"):
+        page.locator(".panel select").first.select_option(mode)
+        page.wait_for_timeout(600)
+        out[mode] = page.evaluate("() => { const c = document.querySelector('canvas.scene-canvas'); return { w: c.width, cw: c.clientWidth }; }")
+    ctx.close()
+    return out
+
+
+def launch_browser(p):
+    args = ["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"]
+    try:
+        return p.chromium.launch(headless=not HEADED, args=args)
+    except Exception as exc:
+        if "Executable doesn't exist" not in str(exc):
+            raise
+        # Playwright's headless shell may be absent on host machines; use system Chrome if available.
+        override = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH")
+        candidates = [override] if override else ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+        for path in candidates:
+            if path and os.path.isfile(path):
+                print("using chromium executable:", path)
+                return p.chromium.launch(headless=not HEADED, executable_path=path, args=args)
+        raise
+
+
 def main():
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=not HEADED, args=["--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist", "--enable-unsafe-swiftshader"])
+        browser = launch_browser(p)
         ctx = browser.new_context(viewport={"width": 1440, "height": 900}, locale="zh-CN", accept_downloads=True)
         page = ctx.new_page()
         page.on("console", lambda m: logs.append(f"{m.type}: {m.text}"))
@@ -58,6 +118,7 @@ def main():
         page.wait_for_timeout(700)
         check("booted 3d canvas", booted)
         shot(page, "ui-initial.png")
+        content = page.evaluate("() => fetch('/world/content.json').then(r => r.json())")
 
         # register through the real modal
         page.locator("button", has_text="注册 / 登录").first.click()
@@ -72,8 +133,9 @@ def main():
         page.wait_for_timeout(1500)
         body = page.locator("body").inner_text()
         check("registered, HUD shows resident", f"界面{stamp[-4:]}" in body and "游客模式" not in body, body[:200])
+        balance0 = wallet_balance(page)
 
-        page.locator("button", has_text="护照").first.click()
+        open_more_item(page, "护照")
         page.wait_for_timeout(300)
         panel = page.locator("body").inner_text()
         check("passport panel opens", "十桥护照" in panel and "已盖印章" in panel)
@@ -85,9 +147,10 @@ def main():
         panel_text = page.locator(".panel").inner_text()
         check("resident panel shows resident number", "居民号" in panel_text and len([c for c in panel_text if c.isdigit()]) >= 15, panel_text[:200])
         page.locator(".panel .swatch", has_text="南昌大学").first.click()
-        page.wait_for_timeout(250)
-        page.locator(".panel button", has_text="母校打卡").first.click()
-        page.wait_for_timeout(900)
+        # The server requires the uniform to be synced before accepting alumni check-in (1.5s save debounce).
+        page.wait_for_timeout(2000)
+        page.locator(".panel .alumni-checkin button", has_text="母校打卡").first.click()
+        page.wait_for_timeout(1200)
         checkin_text = page.locator(".panel").inner_text()
         check("alumni check-in grants reward", "已打卡" in checkin_text and "母校打卡成功" in page.locator("body").inner_text(), checkin_text[-240:])
         shot(page, "ui-resident-checkin.png")
@@ -107,17 +170,21 @@ def main():
         page.locator("button", has_text="地图").first.click()
         page.wait_for_timeout(300)
         check("map panel opens", "南昌探索地图" in page.locator("body").inner_text())
-        check("map panel offers navigation buttons", page.locator(".poi-row button").count() > 0)
+        map_rows = page.locator(".map-row")
+        check("map panel offers navigation buttons",
+              map_rows.count() > 0 and page.locator(".map-row button", has_text="导航").count() > 0
+              and page.locator(".map-row button", has_text="传送").count() > 0)
         shot(page, "ui-map.png")
         page.locator(".panel-close").first.click()
         page.wait_for_timeout(200)
 
         # leaderboards panel (dock button + three tabs)
-        page.locator(".dock button", has_text="排行").first.click()
+        open_more_item(page, "排行")
         page.wait_for_timeout(900)
         lb_text = page.locator(".panel").inner_text()
         check("leaderboard panel opens with three boards",
-              "南昌三榜" in lb_text and "十桥打卡榜" in lb_text and "拌粉速度榜" in lb_text and "校友人气榜" in lb_text, lb_text[:200])
+              "南昌榜单" in lb_text and "十桥打卡榜" in lb_text and "拌粉速度榜" in lb_text and "校友人气榜" in lb_text
+              and "赣江夜钓榜" in lb_text and "灯谜榜" in lb_text and "校园联赛" in lb_text, lb_text[:200])
         page.locator(".panel .tabs button", has_text="拌粉速度榜").click()
         page.wait_for_timeout(250)
         lb_bf = page.locator(".panel").inner_text()
@@ -139,8 +206,8 @@ def main():
         page.wait_for_timeout(200)
 
         # night market stall minigame: teleport to 蛤蟆街夜市, interact with E, serve one customer
-        page.evaluate("() => window.__nc && window.__nc.teleportTo(4718.2, 1893.2)")
-        page.wait_for_timeout(600)
+        market_pos = next(m["pos"] for m in content["night_markets"] if m["id"] == "nm_hamajie")
+        teleport_to(page, market_pos)
         page.keyboard.press("e")
         page.wait_for_timeout(600)
         stall_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
@@ -158,12 +225,14 @@ def main():
                 page.wait_for_timeout(250)
                 check("stall serves matching customer", page.locator(".panel .mg-food.right").count() >= 1)
             shot(page, "ui-stall.png")
-        page.locator(".panel-close").first.click()
-        page.wait_for_timeout(200)
+        if page.locator(".panel-close").count() > 0:
+            page.locator(".panel-close").first.click()
+            page.wait_for_timeout(200)
 
         # Ganjiang river cruise: teleport to 滕王阁码头, board, skip animation, arrive at 秋水广场码头
-        page.evaluate("() => window.__nc && window.__nc.teleportTo(3948.0, 2396.0)")
-        page.wait_for_timeout(600)
+        cruise = next(c for c in content["cruises"] if {"dock_tengwangge", "dock_qiushui"} <= {d["id"] for d in c["docks"]})
+        dock_pos = next(d["pos"] for d in cruise["docks"] if d["id"] == "dock_tengwangge")
+        teleport_to(page, dock_pos)
         page.keyboard.press("e")
         page.wait_for_timeout(600)
         cruise_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
@@ -206,15 +275,25 @@ def main():
         page.wait_for_timeout(1500)
         body = page.locator("body").inner_text()
         shot(page, "ui-after-move.png")
-        check("vehicle + downstairs quest", ("1/4" in body) or ("任务完成：下楼取车" in body), body[:300])
-        check("wallet increased to 25 (checkin 5 + cruise 10 + quest 10)", "洪城币\n25" in body or "\n25\n" in body, body[:300])
+        check("vehicle + downstairs quest",
+              f"今日任务 · 1/{len(content['quests'])}" in body or "任务完成：下楼取车" in body, body[:300])
+        expected_gain = (content["economy"]["alumni_checkin_reward"]
+                         + cruise["daily_reward"]
+                         + content["economy"]["quest_rewards"]["q_downstairs"])
+        balance1 = wallet_balance(page)
+        check("wallet increased by checkin + cruise + downstairs quest rewards",
+              balance1 >= balance0 + expected_gain,
+              f"before={balance0} after={balance1} expected_gain>={expected_gain}")
 
         # quest guidance: 带路 sets a waypoint pill, clear dismisses it
         if page.locator(".q-go").count() > 0:
             page.locator(".q-go").first.click()
             page.wait_for_timeout(700)
             nav_text = page.locator(".hud-nav").inner_text().replace("\n", " ") if page.locator(".hud-nav").count() else ""
-            check("quest guide sets waypoint", "带路" in nav_text and "m" in nav_text, nav_text)
+            check("quest guide sets waypoint",
+                  "带路：" in page.locator("body").inner_text()
+                  and re.search(r"\d+(?:\.\d+)?\s*(?:m|km)", nav_text) is not None
+                  and page.locator(".hud-nav .nav-clear").count() == 1, nav_text)
             if page.locator(".hud-nav .nav-clear").count() > 0:
                 page.locator(".hud-nav .nav-clear").first.click()
                 page.wait_for_timeout(300)
@@ -224,19 +303,17 @@ def main():
         page.wait_for_timeout(300)
         check("shop panel opens", "车库与公寓" in page.locator("body").inner_text() and "洪城小卡" in page.locator("body").inner_text())
         page.locator(".panel-close").first.click()
-        page.locator("button", has_text="设置").first.click()
+        open_more_item(page, "设置")
         page.wait_for_timeout(300)
         settings_text = page.locator("body").inner_text()
         check("settings panel opens", "暂停与设置" in settings_text and "地图数据来自 OpenStreetMap" in settings_text)
         check("settings lists 24 voice clips", "语音试听（24 条）" in settings_text, settings_text[:300])
-        page.locator(".panel select").first.select_option("low")
-        page.wait_for_timeout(600)
-        canvas_wh = page.evaluate("() => { const c = document.querySelector('canvas.scene-canvas'); return { w: c.width, cw: c.clientWidth }; }")
-        check("quality tier applies to renderer", 0 < canvas_wh["w"] < canvas_wh["cw"], canvas_wh)
-        page.locator(".panel select").first.select_option("auto")
-        page.wait_for_timeout(300)
-        voice_ok = page.evaluate("(base) => fetch(base + '/voices/voice_metro_01.m4a').then(r => r.ok && r.headers.get('content-type') || 'missing')", BASE + "/voices")
-        check("voice clip served", voice_ok not in (False, 'missing', None), voice_ok)
+        # The renderer caps pixel ratio at >=1x, so quality tiers diverge on high-DPR displays.
+        qbuf = quality_buffer_sizes(browser, BASE)
+        check("quality tier applies to renderer",
+              qbuf["high"]["w"] > qbuf["low"]["w"] == qbuf["low"]["cw"] == qbuf["high"]["cw"], qbuf)
+        voice_ok = page.evaluate("(base) => fetch(base + '/voices/voice_metro_01.m4a').then(r => r.ok && (r.headers.get('content-type') || '') || 'missing')", BASE)
+        check("voice clip served", isinstance(voice_ok, str) and voice_ok.startswith("audio/"), voice_ok)
         decoded = page.evaluate("""async (base) => {
             try {
                 const AC = window.AudioContext || window.webkitAudioContext;
@@ -246,7 +323,7 @@ def main():
                 await ctx.close();
                 return audio.duration;
             } catch (e) { return 'decode-error: ' + e; }
-        }""", BASE + "/voices")
+        }""", BASE)
         check("voice clip decodes with Web Audio", isinstance(decoded, (int, float)) and decoded > 0.5, decoded)
         page.locator(".panel-close").first.click()
 
