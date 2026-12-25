@@ -20,6 +20,8 @@ export interface MapRenderOptions {
   mini?: boolean;
   player?: { x: number; z: number; yaw: number } | null;
   waypoint?: { x: number; z: number; name?: string } | null;
+  /** Road-following Amap navigation polyline rendered in place of the straight dashed line. */
+  route?: readonly { x: number; z: number }[] | null;
   selectedId?: string | null;
   hoverId?: string | null;
   /** Journal spot ids already recorded; discovered markers get a gold rim and check badge. */
@@ -998,15 +1000,66 @@ function paintCityMapOverlay(
   height: number,
   player: MapRenderOptions['player'],
   waypoint: MapRenderOptions['waypoint'],
+  route?: MapRenderOptions['route'],
 ): void {
   // Match the canvas state left by the base pass before the overlay is drawn.
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  // ---- waypoint route ----
+  // ---- waypoint route (Amap-style jade-emerald polyline with white direction chevrons) ----
   if (waypoint) {
     const wx = tf.sx(waypoint.x);
     const wy = tf.sy(waypoint.z);
-    if (player) {
+    if (route && route.length >= 2) {
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tf.sx(route[0].x), tf.sy(route[0].z));
+      for (let i = 1; i < route.length; i++) {
+        ctx.lineTo(tf.sx(route[i].x), tf.sy(route[i].z));
+      }
+      // Crisp white halo + deep border + vibrant jade-emerald Amap core
+      ctx.lineWidth = mini ? 4.8 : 7.8;
+      ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
+      ctx.stroke();
+      ctx.lineWidth = mini ? 3.2 : 5.6;
+      ctx.strokeStyle = '#116e52';
+      ctx.stroke();
+      ctx.lineWidth = mini ? 2.1 : 3.6;
+      ctx.strokeStyle = '#20b085';
+      ctx.stroke();
+
+      // White forward chevrons spaced along screen path length.
+      const stepPx = mini ? 18 : 28;
+      const chevSize = mini ? 2.2 : 3.4;
+      let acc = stepPx * 0.5;
+      ctx.strokeStyle = 'rgba(255, 253, 248, 0.96)';
+      ctx.lineWidth = mini ? 1.15 : 1.7;
+      for (let i = 1; i < route.length; i++) {
+        const ax = tf.sx(route[i - 1].x);
+        const ay = tf.sy(route[i - 1].z);
+        const bx = tf.sx(route[i].x);
+        const by = tf.sy(route[i].z);
+        const seg = Math.hypot(bx - ax, by - ay);
+        if (seg < 1e-2) continue;
+        const ux = (bx - ax) / seg;
+        const uy = (by - ay) / seg;
+        while (acc <= seg) {
+          const cx = ax + ux * acc;
+          const cy = ay + uy * acc;
+          if (cx >= -6 && cx <= width + 6 && cy >= -6 && cy <= height + 6) {
+            ctx.beginPath();
+            ctx.moveTo(cx - ux * chevSize - uy * chevSize * 0.72, cy - uy * chevSize + ux * chevSize * 0.72);
+            ctx.lineTo(cx + ux * chevSize * 0.55, cy + uy * chevSize * 0.55);
+            ctx.lineTo(cx - ux * chevSize + uy * chevSize * 0.72, cy - uy * chevSize - ux * chevSize * 0.72);
+            ctx.stroke();
+          }
+          acc += stepPx;
+        }
+        acc -= seg;
+      }
+      ctx.restore();
+    } else if (player) {
       const px = tf.sx(player.x);
       const py = tf.sy(player.z);
       ctx.save();
@@ -1018,7 +1071,7 @@ function paintCityMapOverlay(
       ctx.stroke();
       ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(wx, wy);
       ctx.lineWidth = mini ? 1.3 : 2.0;
-      ctx.strokeStyle = '#c8402e';
+      ctx.strokeStyle = '#189872';
       ctx.stroke();
       ctx.restore();
     }
@@ -1063,14 +1116,14 @@ function paintCityMapOverlay(
     }
     if (!mini && waypoint.name) {
       ctx.font = '700 11px -apple-system, "PingFang SC", sans-serif';
-      const text = `带路 · ${waypoint.name}`;
+      const text = `终 · ${waypoint.name}`;
       const w = Math.ceil(ctx.measureText(text).width) + 16;
       const x = Math.max(6, Math.min(width - w - 6, wx - w / 2));
       const y = Math.max(6, wy - 36);
       roundRect(ctx, x, y, w, 21, 7);
-      ctx.fillStyle = '#c8402e';
+      ctx.fillStyle = '#126b55';
       ctx.fill();
-      ctx.fillStyle = '#fff8ef';
+      ctx.fillStyle = '#fffaf0';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       ctx.fillText(text, x + 8, y + 11);
@@ -1134,7 +1187,7 @@ function paintCityMapOverlay(
 export function drawCityMapOverlay(o: MapRenderOptions): MapTransform {
   const { tf, mini, dpr } = mapLayout(o);
   o.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paintCityMapOverlay(o.ctx, tf, mini, o.width, o.height, o.player, o.waypoint);
+  paintCityMapOverlay(o.ctx, tf, mini, o.width, o.height, o.player, o.waypoint, o.route);
   return tf;
 }
 
@@ -1401,7 +1454,7 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
   }
 
   // ---- dynamic overlay: waypoint route/marker + player cone/marker ----
-  if (!o.baseOnly) paintCityMapOverlay(ctx, tf, mini, width, height, o.player, o.waypoint);
+  if (!o.baseOnly) paintCityMapOverlay(ctx, tf, mini, width, height, o.player, o.waypoint, o.route);
 
   // ---- chrome: north compass, properly sized scale bar, attribution ----
   if (!mini) {

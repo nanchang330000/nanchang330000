@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { ContentPack, DignityZone, GameEvent, Landmark, Manifest, TileBuilding, TileDoc } from './contentTypes';
+import {
+  buildNavGraph, computeNavRoute, evaluateNavGuidance,
+  type NavGraph, type NavManeuver, type NavPoint, type NavRoute,
+} from './navigation';
 import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from './landmarks';
 import { buildBridge, bridgeColliders } from './bridges';
 import { buildGreenery } from './greenery';
@@ -55,7 +59,19 @@ export interface Interactable {
 export interface PromptInfo { title: string; action: string }
 export interface VehicleState { name: string; kind: string; lightsOn: boolean; lightsAuto: boolean }
 export interface ScreenPeer { id: string; nickname: string; sx: number; sy: number; distance: number }
-export interface MinimapState { x: number; z: number; yaw: number; nav?: { dist: number; angle: number } | null }
+export interface MinimapNavState {
+  dist: number;
+  angle: number;
+  maneuver?: NavManeuver;
+  headline?: string;
+  subline?: string;
+  distToNext?: number;
+  etaSec?: number;
+  crossings?: string[];
+  routed?: boolean;
+  offRoute?: boolean;
+}
+export interface MinimapState { x: number; z: number; yaw: number; nav?: MinimapNavState | null; route?: readonly NavPoint[] | null }
 export interface EngineCallbacks {
   onOpenPanel(panel: string, payload?: unknown): void;
   onPrompt(info: PromptInfo | null): void;
@@ -199,6 +215,13 @@ export class Engine {
   private elapsed = 0;
   private waypoint: { x: number; z: number; label: string } | null = null;
   private beacon: THREE.Group | null = null;
+  private navGraph: NavGraph | null = null;
+  private navRoute: NavRoute | null = null;
+  private navRibbon: THREE.Mesh | null = null;
+  private navRibbonTex: THREE.CanvasTexture | null = null;
+  private navOffRouteSince = 0;
+  private navLastRerouteAt = 0;
+  private navRibbonKey = '';
   private qualityMode: QualityMode = 'auto';
   private qualityTier: QualityTier = 'medium';
   private startedAt = 0;
@@ -554,6 +577,19 @@ export class Engine {
     this.waterLook = null;
     this.groundDetailTex?.dispose();
     this.groundDetailTex = null;
+    this.beacon?.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.geometry.dispose();
+        (o.material as THREE.Material).dispose();
+      }
+    });
+    if (this.navRibbon) {
+      this.navRibbon.geometry.dispose();
+      (this.navRibbon.material as THREE.Material).dispose();
+      this.navRibbon = null;
+    }
+    this.navRibbonTex?.dispose();
+    this.navRibbonTex = null;
     this.groundMat?.map?.dispose();
     this.groundMat?.dispose();
     this.groundMat = null;
@@ -1458,17 +1494,154 @@ export class Engine {
     this.scene.add(beacon);
   }
 
+  private createNavRibbonTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    // Translucent jade-emerald Amap road corridor with darker casing edges.
+    ctx.fillStyle = 'rgba(24, 152, 114, 0.86)';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = 'rgba(13, 98, 72, 0.95)';
+    ctx.fillRect(0, 0, 11, 128);
+    ctx.fillRect(117, 0, 11, 128);
+    // Crisp bright-white directional chevron pointing toward +V (forward along route).
+    ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
+    ctx.lineWidth = 12;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(32, 86);
+    ctx.lineTo(64, 44);
+    ctx.lineTo(96, 86);
+    ctx.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  private ensureNavRibbon(): THREE.Mesh {
+    if (!this.navRibbon) {
+      this.navRibbonTex = this.createNavRibbonTexture();
+      const mat = new THREE.MeshBasicMaterial({
+        map: this.navRibbonTex,
+        transparent: true,
+        opacity: 0.92,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      });
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+      mesh.renderOrder = 5;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.navRibbon = mesh;
+      this.scene.add(mesh);
+    }
+    return this.navRibbon;
+  }
+
+  private updateNavRibbonGeometry(ahead: NavPoint[]): void {
+    const mesh = this.ensureNavRibbon();
+    if (ahead.length < 2) {
+      mesh.visible = false;
+      return;
+    }
+    const key = ahead.map((p) => `${Math.round(p.x)},${Math.round(p.z)}`).join('|');
+    if (key === this.navRibbonKey && mesh.visible) return;
+    this.navRibbonKey = key;
+
+    const hw = 1.15;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+    let s = 0;
+    const tileLen = 6.5;
+
+    for (let i = 0; i < ahead.length; i++) {
+      const p = ahead[i];
+      if (i > 0) s += Math.hypot(p.x - ahead[i - 1].x, p.z - ahead[i - 1].z);
+      const prev = ahead[Math.max(0, i - 1)];
+      const next = ahead[Math.min(ahead.length - 1, i + 1)];
+      const dx = next.x - prev.x;
+      const dz = next.z - prev.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const y = Math.max(0.28, this.elevationAt(p.x, p.z).y + 0.24);
+      positions.push(p.x - nx * hw, y, p.z - nz * hw);
+      positions.push(p.x + nx * hw, y, p.z + nz * hw);
+      const v = s / tileLen;
+      uvs.push(0, v, 1, v);
+      if (i > 0) {
+        const b = (i - 1) * 2;
+        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    mesh.geometry.dispose();
+    mesh.geometry = geo;
+    mesh.visible = true;
+  }
+
+  getNavRoute(): readonly NavPoint[] | null {
+    return this.navRoute?.points ?? null;
+  }
+
   setWaypoint(x: number, z: number, label: string): void {
     this.waypoint = { x, z, label };
     if (this.beacon) {
       this.beacon.position.set(x, 0, z);
       this.beacon.visible = true;
     }
+    if (!this.navGraph && this.manifest) {
+      this.navGraph = buildNavGraph(this.manifest);
+    }
+    this.navRoute = this.navGraph
+      ? computeNavRoute(this.navGraph, { x: this.pos.x, z: this.pos.z }, { x, z })
+      : null;
+    this.navOffRouteSince = 0;
+    this.navLastRerouteAt = performance.now();
+    this.navRibbonKey = '';
+    if (this.navRoute) {
+      const guide = evaluateNavGuidance(this.navRoute, this.pos, this.camYaw, this.riding ? 12 : 4.5);
+      this.updateNavRibbonGeometry(guide.aheadPoints);
+      this.cb.onMinimap({
+        x: this.pos.x,
+        z: this.pos.z,
+        yaw: this.camYaw,
+        route: this.navRoute.points,
+        nav: {
+          dist: guide.remainingDist,
+          angle: guide.arrowAngle,
+          maneuver: guide.nextStep.maneuver,
+          headline: guide.headline,
+          subline: guide.subline,
+          distToNext: guide.distToNext,
+          etaSec: guide.etaSec,
+          crossings: guide.route.crossings,
+          routed: guide.route.routed,
+          offRoute: guide.offRoute,
+        },
+      });
+    }
   }
 
   clearWaypoint(): void {
     this.waypoint = null;
+    this.navRoute = null;
+    this.navRibbonKey = '';
+    this.navOffRouteSince = 0;
     if (this.beacon) this.beacon.visible = false;
+    if (this.navRibbon) this.navRibbon.visible = false;
   }
 
   private fetchLanduse(): Promise<LanduseDoc | null> {
@@ -3373,7 +3546,12 @@ export class Engine {
       }
     }
 
-    // minimap
+    // animate Amap navigation ribbon chevrons toward the destination
+    if (this.navRibbon?.visible && this.navRibbonTex) {
+      this.navRibbonTex.offset.y -= dt * 1.45;
+    }
+
+    // minimap + live turn-by-turn navigation guidance
     if (now - this.minimapAt > 100) {
       this.minimapAt = now;
       let nav: MinimapState['nav'] = null;
@@ -3381,19 +3559,54 @@ export class Engine {
         const dx = this.waypoint.x - this.pos.x;
         const dz = this.waypoint.z - this.pos.z;
         const d = Math.hypot(dx, dz);
-        if (d < 8) {
+        if (d < 10) {
           const label = this.waypoint.label;
           this.clearWaypoint();
           this.cb.onWaypointReached(label);
         } else {
-          const targetYaw = Math.atan2(dx, dz);
-          let rel = this.camYaw - targetYaw;
-          while (rel > Math.PI) rel -= Math.PI * 2;
-          while (rel < -Math.PI) rel += Math.PI * 2;
-          nav = { dist: d, angle: rel };
+          if (!this.navGraph && this.manifest) {
+            this.navGraph = buildNavGraph(this.manifest);
+          }
+          if (!this.navRoute && this.navGraph) {
+            this.navRoute = computeNavRoute(this.navGraph, { x: this.pos.x, z: this.pos.z }, this.waypoint);
+          }
+          if (this.navRoute) {
+            const speed = this.riding ? 12 : 4.5;
+            const guide = evaluateNavGuidance(this.navRoute, this.pos, this.camYaw, speed);
+            if (guide.offRoute) {
+              if (!this.navOffRouteSince) this.navOffRouteSince = now;
+              if (now - this.navOffRouteSince > 1500 && now - this.navLastRerouteAt > 3000 && this.navGraph) {
+                this.navRoute = computeNavRoute(this.navGraph, { x: this.pos.x, z: this.pos.z }, this.waypoint);
+                this.navLastRerouteAt = now;
+                this.navOffRouteSince = 0;
+                this.navRibbonKey = '';
+              }
+            } else {
+              this.navOffRouteSince = 0;
+            }
+            this.updateNavRibbonGeometry(guide.aheadPoints);
+            nav = {
+              dist: guide.remainingDist,
+              angle: guide.arrowAngle,
+              maneuver: guide.nextStep.maneuver,
+              headline: guide.headline,
+              subline: guide.subline,
+              distToNext: guide.distToNext,
+              etaSec: guide.etaSec,
+              crossings: guide.route.crossings,
+              routed: guide.route.routed,
+              offRoute: guide.offRoute,
+            };
+          } else {
+            const targetYaw = Math.atan2(dx, dz);
+            let rel = this.camYaw - targetYaw;
+            while (rel > Math.PI) rel -= Math.PI * 2;
+            while (rel < -Math.PI) rel += Math.PI * 2;
+            nav = { dist: d, angle: rel };
+          }
         }
       }
-      this.cb.onMinimap({ x: this.pos.x, z: this.pos.z, yaw: this.camYaw, nav });
+      this.cb.onMinimap({ x: this.pos.x, z: this.pos.z, yaw: this.camYaw, nav, route: this.navRoute?.points ?? null });
       this.emitPeerLabels();
     }
   }

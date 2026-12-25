@@ -13,6 +13,7 @@ import { collectJournalSpots, journalProgress } from '../game/journal';
 const props = defineProps<{
   player: { x: number; z: number; yaw: number };
   waypoint?: { x: number; z: number; label?: string; name?: string } | null;
+  route?: readonly { x: number; z: number }[] | null;
   teleporting?: boolean;
 }>();
 const emit = defineEmits<{
@@ -101,6 +102,7 @@ function draw(): void {
     center: center.value ?? worldCenter.value,
     player: props.player,
     waypoint: wp.value,
+    route: props.route ?? null,
     selectedId: selectedId.value,
     hoverId: hoverId.value,
     discovered: store.discoveries,
@@ -301,7 +303,7 @@ watch(filter, () => {
 });
 watch([selectedId, hoverId, zoom, center], scheduleDraw);
 watch(() => store.discoveries.join('|'), scheduleDraw);
-watch(() => [props.player.x, props.player.z, props.player.yaw, props.waypoint?.x, props.waypoint?.z], scheduleDraw);
+watch(() => [props.player.x, props.player.z, props.player.yaw, props.waypoint?.x, props.waypoint?.z, props.route?.length], scheduleDraw);
 
 onMounted(() => {
   const wrap = mapEl.value;

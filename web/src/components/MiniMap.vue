@@ -13,6 +13,7 @@ const props = defineProps<{
   followPlayer?: boolean;
   miniSquare?: boolean;
   waypoint?: { x: number; z: number } | null;
+  route?: readonly { x: number; z: number }[] | null;
 }>();
 
 const canvas = ref<HTMLCanvasElement | null>(null);
@@ -51,6 +52,7 @@ function draw(forceBase = false): void {
   const content = toRaw(props.content);
   const player = props.player;
   const wp = props.waypoint;
+  const rt = props.route ?? null;
   const follow = props.followPlayer ?? false;
   const zoom = effectiveZoom();
   const mId = objectId(manifest);
@@ -59,9 +61,10 @@ function draw(forceBase = false): void {
     ? clampMapCenter(manifest, w, h, zoom, 0, { x: player.x, z: player.z })
     : undefined;
   // Quantized visible-state key: skip all canvas work while nothing on screen changed.
+  const rtKey = rt && rt.length ? `${rt.length}:${Math.round(rt[0].x)},${Math.round(rt[rt.length - 1].x)}` : '-';
   const stateKey = `${w}x${h}@${dpr}:${mId}:${cId}:${follow ? 1 : 0}:${zoom.toFixed(3)}|`
     + `${Math.round(player.x * 10)},${Math.round(player.z * 10)},${Math.round(player.yaw * 1000)}|`
-    + `${wp ? `${Math.round(wp.x * 10)},${Math.round(wp.z * 10)}` : '-'}`;
+    + `${wp ? `${Math.round(wp.x * 10)},${Math.round(wp.z * 10)}` : '-'}|${rtKey}`;
   const sizeDirty = el.width !== bw || el.height !== bh;
   if (!forceBase && !sizeDirty && stateKey === lastKey) return;
   if (sizeDirty) {
@@ -78,6 +81,7 @@ function draw(forceBase = false): void {
       zoom, followPlayer: true, center,
       manifest, content, player,
       waypoint: wp ? { x: wp.x, z: wp.z } : null,
+      route: rt,
     });
     lastKey = stateKey;
     return;
@@ -95,6 +99,7 @@ function draw(forceBase = false): void {
         zoom, followPlayer: false,
         manifest, content, player,
         waypoint: wp ? { x: wp.x, z: wp.z } : null,
+        route: rt,
       });
       lastKey = stateKey;
       return;
@@ -118,6 +123,7 @@ function draw(forceBase = false): void {
     zoom, followPlayer: false,
     manifest, content, player,
     waypoint: wp ? { x: wp.x, z: wp.z } : null,
+    route: rt,
   });
   lastKey = stateKey;
 }
@@ -129,6 +135,7 @@ watch(
     props.player.yaw,
     props.waypoint?.x,
     props.waypoint?.z,
+    props.route?.length,
     props.size,
     props.zoom,
     props.followPlayer,

@@ -137,7 +137,17 @@ const presenceDot = computed(() => (ui.presence === 'connected' ? 'on' : ui.pres
 
 const nav = computed(() => {
   if (!ui.waypoint || !ui.minimap.nav) return null;
-  return { label: ui.waypoint.label, dist: ui.minimap.nav.dist, angle: ui.minimap.nav.angle };
+  const n = ui.minimap.nav;
+  return {
+    label: ui.waypoint.label,
+    dist: n.dist,
+    angle: n.angle,
+    maneuver: n.maneuver ?? 'straight',
+    headline: n.headline ?? `沿方向前往 ${ui.waypoint.label}`,
+    subline: n.subline ?? `${n.dist >= 1000 ? (n.dist / 1000).toFixed(1) + ' km' : Math.round(n.dist) + ' m'}`,
+    offRoute: !!n.offRoute,
+    routed: !!n.routed,
+  };
 });
 
 const showUpdateBanner = computed(() => store.updateAvailable && !store.maintenance && !store.error);
@@ -855,6 +865,7 @@ function stopAerialTourFromTouch(): void {
             :content="store.content"
             :player="ui.minimap"
             :waypoint="ui.waypoint"
+            :route="ui.minimap.route"
             :size="isCoarse ? 104 : 182"
             :zoom="isCoarse ? 2.3 : 1"
             :follow-player="isCoarse"
@@ -1012,16 +1023,41 @@ function stopAerialTourFromTouch(): void {
         </div>
       </template>
 
-      <!-- waypoint navigation pill -->
-      <div v-if="nav && !ui.panel" class="hud-nav">
-        <span class="nav-arrow">
-          <svg viewBox="0 0 24 24" :style="{ transform: `rotate(${nav.angle}rad)` }" aria-hidden="true">
+      <!-- Amap-style turn-by-turn navigation card -->
+      <div v-if="nav && !ui.panel" class="hud-nav" :class="{ 'is-offroute': nav.offRoute }" role="status" aria-live="polite">
+        <span class="nav-arrow" :class="`mv-${nav.maneuver}`" aria-hidden="true">
+          <svg v-if="nav.maneuver === 'left' || nav.maneuver === 'sharp_left'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 19v-7a3 3 0 0 0-3-3H6" />
+            <path d="M10 5 6 9l4 4" />
+          </svg>
+          <svg v-else-if="nav.maneuver === 'slight_left'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 19v-6L8 6" />
+            <path d="M13 6H8v5" />
+          </svg>
+          <svg v-else-if="nav.maneuver === 'right' || nav.maneuver === 'sharp_right'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 19v-7a3 3 0 0 1 3-3h7" />
+            <path d="M14 5l4 4-4 4" />
+          </svg>
+          <svg v-else-if="nav.maneuver === 'slight_right'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 19v-6l7-7" />
+            <path d="M11 6h5v5" />
+          </svg>
+          <svg v-else-if="nav.maneuver === 'bridge' || nav.maneuver === 'tunnel'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 16h18M4 16V10M20 16V10M4 13a8 8 0 0 1 16 0M9 10v6M15 10v6" />
+          </svg>
+          <svg v-else-if="nav.maneuver === 'arrive'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z" />
+            <circle cx="12" cy="10" r="2.4" fill="currentColor" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" :style="{ transform: `rotate(${nav.angle}rad)` }">
             <path d="M12 3.5 19 19l-7-3.6L5 19 12 3.5Z" fill="currentColor" />
           </svg>
         </span>
-        <span class="nav-text">带路 · {{ nav.label }}</span>
-        <b class="mono">{{ nav.dist >= 1000 ? (nav.dist / 1000).toFixed(1) + ' km' : Math.round(nav.dist) + ' m' }}</b>
-        <button class="nav-clear" aria-label="取消带路" @click="clearWaypoint()">×</button>
+        <div class="nav-body">
+          <strong class="nav-headline">{{ nav.headline }}</strong>
+          <span class="nav-subline">{{ nav.label }} · {{ nav.subline }}</span>
+        </div>
+        <button class="nav-clear" aria-label="取消导航" title="取消导航" @click="clearWaypoint()">×</button>
       </div>
 
       <!-- interaction prompt -->
@@ -1229,7 +1265,7 @@ function stopAerialTourFromTouch(): void {
 
       <!-- panels -->
       <div v-if="ui.panel === 'map'" class="panel-layer">
-        <MapPanel :player="ui.minimap" :waypoint="ui.waypoint" :teleporting="teleporting" @waypoint="onMapWaypoint" @teleport="onMapTeleport" @close="closePanel" />
+        <MapPanel :player="ui.minimap" :waypoint="ui.waypoint" :route="ui.minimap.route" :teleporting="teleporting" @waypoint="onMapWaypoint" @teleport="onMapTeleport" @close="closePanel" />
       </div>
       <QuestPanel v-else-if="ui.panel === 'quests'" @close="closePanel" @guide="(id: string) => guideToQuest(id, true)" @open-panel="(p: string) => openPanel(p)" />
       <PassportPanel v-else-if="ui.panel === 'passport'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
