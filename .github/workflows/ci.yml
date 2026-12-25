@@ -14,6 +14,12 @@ jobs:
         run: cp deploy/.env.example deploy/.env
       - name: Build world pack in tools container
         run: make world
+      - name: Upload world pack for browser smoke
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-build
+          path: world-build/
+          retention-days: 1
       - name: Verify in tools container
         run: make verify
       - name: Integration tests on ephemeral PostgreSQL and Redis
@@ -22,47 +28,43 @@ jobs:
   ui-smoke:
     runs-on: macos-latest
     needs: verify
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@v4
         with:
-          python-version: "3.12"
-      - name: Install Playwright Chromium
-        run: pip install playwright && python3 -m playwright install chromium
-      # GitHub-hosted macOS runners ship without a Docker daemon; macOS Metal keeps the 3D
-      # scene fast (Linux software WebGL is far too slow for this smoke), so provision a
-      # lightweight Colima VM and point the Docker CLI at it.
-      - name: Provision Docker (Colima)
+          name: world-build
+          path: world-build/
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # GitHub-hosted macOS arm64 runners are virtualized (kern.hv_support=0), so a
+      # Docker daemon (Colima VZ/QEMU) cannot start there, and Linux software WebGL
+      # is too slow for the 3D city. Run the stack natively against Metal instead.
+      - name: Install native runtime dependencies
+        run: brew install postgresql@15 redis caddy
+      - name: Set up Playwright in a venv
         run: |
-          if ! command -v docker >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-            brew install colima docker docker-compose docker-buildx
-            mkdir -p ~/.docker/cli-plugins
-            ln -sf "$(brew --prefix)/bin/docker-compose" ~/.docker/cli-plugins/docker-compose
-            ln -sf "$(brew --prefix)/bin/docker-buildx" ~/.docker/cli-plugins/docker-buildx
-            for attempt in 1 2; do
-              if colima start --cpu 3 --memory 5 --disk 20 --vm-type vz --mount-type virtiofs; then break; fi
-              colima delete -f || true
-            done
-          fi
-          docker version
-          docker compose version
-      - name: Start local stack
-        run: make up
-      - name: Wait for gateway
-        run: |
-          for i in $(seq 1 90); do
-            if curl -fsS http://localhost:8088/healthz >/dev/null; then exit 0; fi
-            sleep 2
-          done
-          echo "gateway did not become healthy" >&2
-          exit 1
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install playwright
+          "$RUNNER_TEMP/venv/bin/python" -m playwright install chromium
+      - name: Start native stack
+        run: bash scripts/ci-ui-stack.sh
       - name: Run browser smoke on macOS
         run: |
           set -a
           source deploy/.env
           set +a
-          python3 scripts/ui_smoke.py http://localhost:8088
-      - name: Show compose logs on failure
+          "$RUNNER_TEMP/venv/bin/python" scripts/ui_smoke.py http://127.0.0.1:8088
+      - name: Show native stack logs on failure
         if: failure()
-        run: docker compose -f deploy/compose.yaml logs --tail=200
+        run: |
+          for f in "$RUNNER_TEMP/nc-ui-stack"/*.log; do
+            [ -f "$f" ] || continue
+            echo "=== $f ==="
+            tail -80 "$f" || true
+          done
