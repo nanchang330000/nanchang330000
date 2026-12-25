@@ -257,20 +257,20 @@ def _shade(c: tuple[int, int, int], f: float) -> tuple[int, int, int]:
 def _emissive_window_color(style: str, r: float, r2: float) -> tuple[int, int, int] | None:
     """Deterministic night-window glow colour; None keeps the window dark."""
     if style in ("glass", "office_stone"):
-        if r > 0.56:
-            return (200, 226, 255) if r2 > 0.55 else (255, 214, 138)
+        if r > 0.72:
+            return (176, 206, 238) if r2 > 0.55 else (230, 188, 118)
         return None
     if style == "heritage":
-        return (255, 198, 108) if r > 0.28 else None
+        return (232, 178, 96) if r > 0.45 else None
     if style == "public":
-        return (255, 222, 156) if r > 0.55 else None
+        return (228, 196, 134) if r > 0.72 else None
     if style in ("residential", "highrise"):
-        if r > 0.68:
-            return (255, 206, 120) if r2 > 0.28 else (228, 232, 216)
+        if r > 0.80:
+            return (230, 184, 108) if r2 > 0.28 else (198, 204, 190)
         return None
     if style in ("brick", "oldtown", "stucco"):
-        return (255, 188, 104) if r > 0.72 else None
-    return (212, 230, 240) if r > 0.68 else None
+        return (230, 168, 92) if r > 0.82 else None
+    return (188, 206, 218) if r > 0.80 else None
 
 
 def _ac_unit(img: _Img, x: int, y: int, w: int, h: int, chassis=(206, 208, 206)) -> None:
@@ -422,8 +422,8 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                 # fine gasket shadow seam
                 img.rect(px0, py0, px1, py0 + 2, _shade(wall, 0.48))
                 img.rect(px0, py0, px0 + 2, py1, _shade(wall, 0.56))
-                if em_img is not None and r > 0.62:
-                    glow = (148, 188, 226) if (floor_cool or r2 > 0.55) else (234, 188, 112)
+                if em_img is not None and r > 0.76:
+                    glow = (132, 168, 206) if (floor_cool or r2 > 0.55) else (214, 170, 98)
                     em_img.rect(px0 + 6, py0 + 10, px1 - 6, py1 - 10, glow)
                     em_img.rect(px0 + 6, py0 + 10, px1 - 6, py0 + 26, _shade(glow, 0.86))
                     # vertical blind silhouette lines inside lit office bay
@@ -466,8 +466,8 @@ def _draw_standard_cell(img: _Img, ox: int, oy: int, cell: str, em_img: _Img | N
                 for gx in range(wx0 + 14, wx1 - 4, 15):
                     img.rect(gx, wy0, gx + 2, wy1, (74, 80, 84))
                 img.rect(wx0, wy0 + 20, wx1, wy0 + 22, (74, 80, 84))
-                if em_img is not None and r > 0.68:
-                    em_img.rect(wx0 + 2, wy0 + 2, wx1 - 2, wy1 - 2, (214, 232, 240))
+                if em_img is not None and r > 0.80:
+                    em_img.rect(wx0 + 2, wy0 + 2, wx1 - 2, wy1 - 2, (186, 204, 214))
                     for gx in range(wx0 + 14, wx1 - 4, 15):
                         em_img.rect(gx, wy0, gx + 2, wy1, (20, 22, 24))
         return
@@ -885,20 +885,40 @@ class _Mesh:
             self.tri((cx, top_y, cz), (a[0], top_y, a[1]), (b[0], top_y, b[1]), top_c, (0, 1, 0))
 
     # --- facade primitive helper ---
-    def facade_quad(self, xa, za, xb, zb, ya, yb, nx, nz, u0, u1, v_bot, v_top, tint) -> None:
+    def facade_quad(self, xa, za, xb, zb, ya, yb, nx, nz, u0, u1, v_bot, v_top,
+                    tint, tint_top=None) -> None:
         """Wall quad from (xa,za)->(xb,zb); u0/u1 left->right, v_bot/v_top image V."""
+        top_c = tint if tint_top is None else tint_top
         base = len(self.w_pos) // 3
-        for (x, z, y, u, v) in ((xa, za, ya, u0, v_bot), (xb, zb, ya, u1, v_bot),
-                                (xb, zb, yb, u1, v_top), (xa, za, yb, u0, v_top)):
+        for (x, z, y, u, v, col) in ((xa, za, ya, u0, v_bot, tint), (xb, zb, ya, u1, v_bot, tint),
+                                     (xb, zb, yb, u1, v_top, top_c), (xa, za, yb, u0, v_top, top_c)):
             self.w_pos.extend((x, y, z))
             self.w_nor.extend((nx, 0.0, nz))
             self.w_uv.extend((u, v))
-            self.w_col.extend((tint[0], tint[1], tint[2], 1.0))
+            self.w_col.extend((col[0], col[1], col[2], 1.0))
         self.w_idx.extend((base, base + 1, base + 2, base, base + 2, base + 3))
 
 
 def _shade_lin(c: tuple[float, float, float], f: float) -> tuple[float, float, float]:
     return (min(1.0, c[0] * f), min(1.0, c[1] * f), min(1.0, c[2] * f))
+
+
+def _wall_ao(y: float, top_y: float) -> float:
+    """Linear-space vertical AO: darker near ground contact (0..10 m) and slightly under eaves."""
+    if y < 10.0:
+        t = max(0.0, min(1.0, y / 10.0))
+        ground_ao = 0.58 + 0.42 * (t ** 0.72)
+    else:
+        ground_ao = 1.0
+    if top_y >= 8.0:
+        dist_top = max(0.0, top_y - y)
+        if dist_top < 2.8:
+            eave_ao = 0.91 + 0.09 * (dist_top / 2.8)
+        else:
+            eave_ao = 1.0
+    else:
+        eave_ao = 1.0
+    return ground_ao * eave_ao
 
 
 def _cell_uv(atlas_cols: int, atlas_rows: int, cell: int, u0: float, v0: float, u1: float, v1: float):
@@ -988,15 +1008,18 @@ def _emit_walls(mesh: _Mesh, ring, y0: float, y1: float, style: str, ground_shop
             v_top = cv / atlas_rows + pad_v
             v_bottom = (cv + 1) / atlas_rows - pad_v
             v_top_cropped = v_bottom - (v_bottom - v_top) * v_frac
+            b_h = float(b["h"])
             for r_i in range(rows):
                 ya = ry0 + r_i * row_h
                 yb = ya + row_h
+                tint_bot = _shade_lin(tint, _wall_ao(ya, b_h))
+                tint_top = _shade_lin(tint, _wall_ao(yb, b_h))
                 for c_i in range(nchunks):
                     t0, t1 = c_i / nchunks, (c_i + 1) / nchunks
                     pxa, pza = ax + dx * t0, az + dz * t0
                     pxb, pzb = ax + dx * t1, az + dz * t1
                     mesh.facade_quad(pxa, pza, pxb, pzb, ya, yb, nx, nz,
-                                     u_left, u_right, v_bottom, v_top_cropped, tint)
+                                     u_left, u_right, v_bottom, v_top_cropped, tint_bot, tint_top)
 
 
 def _emit_cap(mesh: _Mesh, ring, y: float, color, up: bool = True) -> None:

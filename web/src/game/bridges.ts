@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Collider } from './worldMath';
 import type { Manifest } from './contentTypes';
+import { createAsphaltTexture, createSidewalkTexture } from './streetscape';
 
 export interface CrossingGeometry {
   bridge_deck_length_pad: number;
@@ -59,6 +60,25 @@ class GeoBatch {
     if (ry) geo.rotateY(ry);
     if (rz) geo.rotateZ(rz);
     geo.translate(x, y, z);
+    this.add(geo, material);
+  }
+
+  boxTiled(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, uvScale: number): void {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    geo.translate(x, y, z);
+    const pos = geo.attributes.position;
+    const nor = geo.attributes.normal;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      const pz = pos.getZ(i);
+      const nx = Math.abs(nor.getX(i));
+      const ny = Math.abs(nor.getY(i));
+      if (ny > 0.5) uv.setXY(i, pz / uvScale, px / uvScale);
+      else if (nx > 0.5) uv.setXY(i, pz / uvScale, py / uvScale);
+      else uv.setXY(i, px / uvScale, py / uvScale);
+    }
     this.add(geo, material);
   }
 
@@ -166,20 +186,37 @@ function bridgePalette(id: string): Palette {
 function materialSet(p: Palette): Record<string, THREE.Material> {
   const lam = (c: number) => new THREE.MeshLambertMaterial({ color: c });
   const basic = (c: number) => new THREE.MeshBasicMaterial({ color: c, toneMapped: false });
+  const mark = (c: number) => new THREE.MeshLambertMaterial({
+    color: c,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
+  });
+  const hasCanvas = typeof document !== 'undefined';
   return {
-    asphalt: lam(p.asphalt),
+    asphalt: new THREE.MeshStandardMaterial({
+      color: p.asphalt,
+      map: hasCanvas ? createAsphaltTexture() : null,
+      roughness: 0.86,
+      metalness: 0.05,
+    }),
     concrete: lam(p.concrete),
     pylon: lam(p.pylon),
     parapet: lam(p.parapet),
     rail: lam(p.rail),
-    sidewalk: lam(p.sidewalk),
+    sidewalk: new THREE.MeshStandardMaterial({
+      color: hasCanvas ? 0xf5f2ec : p.sidewalk,
+      map: hasCanvas ? createSidewalkTexture() : null,
+      roughness: 0.9,
+      metalness: 0.02,
+    }),
     curb: lam(p.curb),
     cable: lam(p.cable),
     lampPole: lam(p.lampPole),
     accent: lam(p.accent),
     structure: lam(p.structure),
-    yellow: lam(0xd6b14a),
-    white: lam(0xe2dfd5),
+    yellow: mark(0xd6b14a),
+    white: mark(0xe2dfd5),
     beacon: basic(0xe8543e),
     lampGlow: basic(0xffdf9e),
     portalDark: lam(0x181b1f),
@@ -334,9 +371,9 @@ function addDeck(
   const halfLen = len / 2;
   const spansOf = (side: -1 | 1): SideSpan[] => opts.sideSpans ? opts.sideSpans[side < 0 ? '-1' : '1'] : [[-halfLen, halfLen]];
 
-  // structural slab + asphalt carriageway
+  // structural slab + asphalt carriageway (world-scaled UVs prevent texture stretching)
   batch.box(len, 0.72, totalW, mats.structure, 0, -0.34, 0);
-  batch.box(len, 0.08, roadW, mats.asphalt, 0, 0.04, 0);
+  batch.boxTiled(len, 0.08, roadW, mats.asphalt, 0, 0.04, 0, 10);
   for (const side of [-1, 1] as const) {
     const spans = spansOf(side);
     const gaps = subtractSpans(-halfLen, halfLen, spans, 0.05);
@@ -345,31 +382,31 @@ function addDeck(
     for (const [a, b] of spans) {
       const segLen = b - a;
       const cx = (a + b) / 2;
-      batch.box(segLen, 0.13, sidewalkW, mats.sidewalk, cx, 0.065, swZ);
+      batch.boxTiled(segLen, 0.13, sidewalkW, mats.sidewalk, cx, 0.065, swZ, 3);
       batch.box(segLen, 0.17, curbW, mats.curb, cx, 0.075, curbZ);
     }
     // Fill road openings flush with asphalt so intersecting roads have no kerb step.
     const apronW = sidewalkW + curbW;
     const apronZ = side * (roadW / 2 + apronW / 2);
     for (const [a, b] of gaps) {
-      batch.box(b - a, 0.08, apronW, mats.asphalt, (a + b) / 2, 0.04, apronZ);
+      batch.boxTiled(b - a, 0.08, apronW, mats.asphalt, (a + b) / 2, 0.04, apronZ, 10);
     }
   }
-  // double yellow centre + dashed white lane dividers (lifted cleanly above asphalt to stop z-fighting)
-  for (const dz of [-0.22, 0.22]) batch.box(len, 0.025, 0.14, mats.yellow, 0, 0.13, dz);
+  // double yellow centre + dashed white lane dividers sitting flush on asphalt (y = 0.08) with polygonOffset
+  for (const dz of [-0.22, 0.22]) batch.box(len, 0.016, 0.14, mats.yellow, 0, 0.088, dz);
   const laneOffsets = [-roadW * 0.34, -roadW * 0.17, roadW * 0.17, roadW * 0.34];
   const dashLen = 5.0;
   const dashPitch = 12.0;
   for (const z of laneOffsets) {
     for (let x0 = -halfLen + 6; x0 + dashLen <= halfLen - 6; x0 += dashPitch) {
-      batch.box(dashLen, 0.025, 0.11, mats.white, x0 + dashLen / 2, 0.13, z);
+      batch.box(dashLen, 0.016, 0.11, mats.white, x0 + dashLen / 2, 0.088, z);
     }
   }
   // edge lines break cleanly across landward road openings
   for (const side of [-1, 1] as const) {
     for (const [a, b] of spansOf(side)) {
       if (b - a < 1.0) continue;
-      batch.box(b - a, 0.025, 0.16, mats.white, (a + b) / 2, 0.13, side * (roadW / 2 - 0.9));
+      batch.box(b - a, 0.016, 0.16, mats.white, (a + b) / 2, 0.088, side * (roadW / 2 - 0.9));
     }
   }
 
@@ -391,7 +428,8 @@ function addDeck(
         const balusters = Math.round(segLen / 1.8);
         for (let i = 1; i < balusters; i++) {
           const x = a + (i * segLen) / balusters;
-          batch.box(0.12, 0.44, 0.14, mats.parapet, x, 0.72, z);
+          // spans y = 0.50..0.98 so spindles seat solidly into parapet top (0.52) and rail underside (0.97)
+          batch.box(0.12, 0.48, 0.14, mats.parapet, x, 0.74, z);
         }
       }
     }
@@ -461,22 +499,41 @@ function addCableStay(
         batch.box(3.0, 0.36, z * 2 + 2.6, mats.accent, tx, y + 1.1, 0);
       }
     }
-    // stay cables fanning both ways along the deck
+    // stay cables fanning both ways along the deck, spanning close to mid-span
     const sideList = style === 'h' ? [1, -1] : [1, -1];
     const anchorZ = half - 1.8;
+    const maxInward = Math.abs(tx) - 16;
     for (const side of sideList) {
       const topZ = style === 'h' ? side * (half + 2.2) : side * 3.2;
       for (const dir of [-1, 1]) {
-        const offsets = [20, 42, 66, 92, 120, 150];
+        const inward = dir * tx < 0;
+        const offsets = [22, 46, 72, 100, 130, 162, 196, 232];
         offsets.forEach((off, idx) => {
+          if (inward && off > maxInward) return;
           const ax = tx + dir * off;
           if (Math.abs(ax) > len / 2 - 20) return;
-          const top = new THREE.Vector3(tx, height - 2.5 - idx * 1.3, topZ * 0.94);
+          const top = new THREE.Vector3(tx, height - 2.4 - idx * 1.15, topZ * 0.94);
           const bottom = new THREE.Vector3(ax, 0.95, side * anchorZ);
           batch.beam(top, bottom, 0.15, 5, mats.cable);
           cables++;
         });
       }
+    }
+  }
+  // outer approach piers under the long spans beyond the cable-stayed towers
+  const roadW = totalW - 2 * Math.min(4.4, totalW * 0.078) - 0.52;
+  const towerDist = Math.abs(towerXs[0]);
+  const maxApproach = len / 2 - 42;
+  for (const end of [-1, 1]) {
+    for (let dist = towerDist + 110; dist <= maxApproach; dist += 110) {
+      const x = end * dist;
+      for (const side of [-1, 1]) {
+        const z = side * roadW * 0.29;
+        batch.cyl(1.0, 1.25, 5.2, 10, mats.structure, x, -3.05, z);
+        batch.cyl(1.2, 1.1, 0.7, 10, mats.parapet, x, -0.42, z);
+      }
+      batch.box(2.9, 0.95, roadW * 0.74, mats.structure, x, -0.82, 0);
+      batch.box(3.3, 0.35, roadW * 0.78, mats.parapet, x, -0.32, 0);
     }
   }
   return { pylons: towerXs.length, cables };
@@ -526,12 +583,12 @@ function buildTunnelPortals(
     const out = end;
     // approach carriageway leading to each portal
     const roadX = px + out * (rampLen / 2);
-    batch.box(rampLen, 0.1, mouthHalf * 2 + 5, mats.asphalt, roadX, 0.01, 0);
-    // painted approach lanes and edge lines
-    for (const dz of [-0.2, 0.2]) batch.box(rampLen - 4, 0.02, 0.13, mats.yellow, roadX, 0.075, dz);
+    batch.boxTiled(rampLen, 0.1, mouthHalf * 2 + 5, mats.asphalt, roadX, 0.01, 0, 10);
+    // painted approach lanes and edge lines flush on approach asphalt (y = 0.06)
+    for (const dz of [-0.2, 0.2]) batch.box(rampLen - 4, 0.016, 0.13, mats.yellow, roadX, 0.068, dz);
     for (const side of [-1, 1]) {
-      batch.box(rampLen - 4, 0.02, 0.12, mats.white, roadX, 0.075, side * mouthHalf * 0.42);
-      batch.box(rampLen - 4, 0.02, 0.12, mats.white, roadX, 0.075, side * mouthHalf * 0.78);
+      batch.box(rampLen - 4, 0.016, 0.12, mats.white, roadX, 0.068, side * mouthHalf * 0.42);
+      batch.box(rampLen - 4, 0.016, 0.12, mats.white, roadX, 0.068, side * mouthHalf * 0.78);
       // concrete barrier walls with steel rail along the approach
       const zBar = side * (mouthHalf + 2.9);
       batch.box(rampLen - 3, 0.72, 0.4, mats.concrete, px + out * (rampLen / 2 + 1.5), 0.36, zBar);
@@ -571,15 +628,21 @@ function buildTunnelPortals(
   }
 }
 
-function buildNightStrip(bridge: BridgeDef, meta: BridgeMeta, len: number, span: number, totalW: number): THREE.Mesh | null {
+function buildNightStrip(
+  bridge: BridgeDef, meta: BridgeMeta, len: number, span: number, totalW: number, sideSpans?: SideSpanMap,
+): THREE.Mesh | null {
   if (meta.kind === 'tunnel') return null;
   const color = bridge.id === 'br_bayidaqiao' ? 0xff7b4d : bridge.id === 'br_chaoyangdaqiao' ? 0xffb347 : 0xffdf99;
   const mat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
   const batch = new GeoBatch();
   const half = totalW / 2;
-  for (const side of [-1, 1]) {
+  const halfLen = len / 2;
+  for (const side of [-1, 1] as const) {
     const zDeck = side * (half - 0.16);
-    batch.box(len, 0.22, 0.22, mat, 0, 1.12, zDeck);
+    const spans = sideSpans ? sideSpans[side < 0 ? '-1' : '1'] : [[-halfLen, halfLen] as SideSpan];
+    for (const [a, b] of spans) {
+      batch.box(b - a, 0.22, 0.22, mat, (a + b) / 2, 1.12, zDeck);
+    }
     batch.box(len, 0.24, 0.18, mat, 0, -0.58, side * half);
   }
   if (meta.kind === 'cable') {
@@ -667,12 +730,13 @@ export function bridgeColliders(
       out.push({ shape: 'circle', x, z, r, h });
     };
     if (b.kind === 'tunnel') {
-      const mouthHalf = Math.max(9, f.half - 7.5);
+      const mouthHalf = Math.max(geom.tunnel_mouth_min_half, f.half - geom.tunnel_mouth_inset);
+      const rampLen = geom.tunnel_ramp_length;
       for (const end of [-1, 1]) {
         const px = (end * f.span) / 2;
         for (const side of [-1, 1]) {
           // concrete barrier + steel rail along the approach
-          pushBox(px + end * 40.5, side * (mouthHalf + 2.9), 75, 0.4, 1.15);
+          pushBox(px + end * (rampLen / 2 + 1.5), side * (mouthHalf + 2.9), rampLen - 3, 0.4, 1.15);
           // portal jamb and sloped wing wall
           pushBox(px, side * (mouthHalf + 1.6), 4.2, 3.2, 6.9);
           pushBox(px + end * 4.7, side * (mouthHalf + 2.25), 5.4, 0.5, 2.9, side * end * 0.32);
@@ -748,10 +812,11 @@ export function buildBridge(
     pylons: 0, cables: 0, piers: 0, lamps: 0,
   };
 
+  let sideSpans: SideSpanMap | undefined;
   if (bridge.kind === 'tunnel') {
     buildTunnelPortals(batch, mats, span, totalW, geom);
   } else {
-    const sideSpans = bridgeSideSpans(bridge, manifest, geom);
+    sideSpans = bridgeSideSpans(bridge, manifest, geom);
     meta.lamps = addDeck(batch, mats, len, totalW, {
       lampSpacing: meta.kind === 'cable' ? 74 : 68,
       parapetStyle: bridge.id === 'br_nanchangdaqiao' ? 'balustrade' : 'solid',
@@ -769,7 +834,7 @@ export function buildBridge(
     }
   }
   batch.finish(group);
-  const strip = buildNightStrip(bridge, meta, len, span, totalW);
+  const strip = buildNightStrip(bridge, meta, len, span, totalW, sideSpans);
   if (strip) {
     group.add(strip);
     group.userData.nightStrip = strip;

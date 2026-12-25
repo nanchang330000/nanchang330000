@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Manifest, Road } from './contentTypes';
 import { frameAt, roadNetwork, type RoadEdge, type RoadFrame } from './roadNetwork';
-import type { BoxCollider } from './worldMath';
+import { inWater, type BoxCollider } from './worldMath';
 
 /**
  * Elevated urban viaducts / interchanges.
@@ -220,15 +220,39 @@ interface ElevationProfile {
   length: number;
   startConnected: boolean;
   endConnected: boolean;
+  startY: number;
+  endY: number;
   ramp: number;
   deckY: number;
 }
 
+function distToSegSq(px: number, pz: number, x1: number, z1: number, x2: number, z2: number): number {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const lenSq = dx * dx + dz * dz;
+  const t = lenSq > 1e-8 ? Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / lenSq)) : 0;
+  const rx = px - (x1 + dx * t);
+  const rz = pz - (z1 + dz * t);
+  return rx * rx + rz * rz;
+}
+
 function elevationAt(profile: ElevationProfile, s: number): number {
-  const { length, startConnected, endConnected, ramp, deckY } = profile;
+  const { length, startConnected, endConnected, startY, endY, ramp, deckY } = profile;
+  if (length <= 1e-4) return deckY;
+  const wStart = Math.max(0, 1 - s / ramp);
+  const wEnd = Math.max(0, 1 - (length - s) / ramp);
+  if (wStart + wEnd <= 1) {
+    return deckY + wStart * (startY - deckY) + wEnd * (endY - deckY);
+  }
+  if (startConnected && endConnected) {
+    return startY + (endY - startY) * Math.max(0, Math.min(1, s / length));
+  }
   const a = startConnected ? 1 : Math.max(0, Math.min(1, s / ramp));
   const b = endConnected ? 1 : Math.max(0, Math.min(1, (length - s) / ramp));
-  return deckY * Math.min(a, b);
+  const rampVal = deckY * Math.min(a, b);
+  if (startConnected) return Math.min(rampVal, startY) + Math.max(0, rampVal - startY);
+  if (endConnected) return Math.min(rampVal, endY) + Math.max(0, rampVal - endY);
+  return rampVal;
 }
 
 function sampleElevation(profile: ElevationProfile, s: number): number {
@@ -246,27 +270,81 @@ function sampleElevation(profile: ElevationProfile, s: number): number {
   return profile.ys[profile.ys.length - 1];
 }
 
-function buildProfile(edge: RoadEdge, endCount: Map<string, number>, spanX: number, spanZ: number): ElevationProfile {
+interface ElevSegRef {
+  edgeIdx: number;
+  x1: number; z1: number; x2: number; z2: number;
+  hw: number; deckY: number;
+}
+
+function buildProfile(
+  edgeIdx: number,
+  edge: RoadEdge,
+  endHeights: Map<string, number[]>,
+  elevGrid: Map<string, ElevSegRef[]>,
+  elevCell: number,
+  spanX: number,
+  spanZ: number,
+): ElevationProfile {
   const raw = edge.frames;
   const length = raw[raw.length - 1].s;
   const layer = Math.max(1, Math.round(edge.road.layer ?? 1));
-  const deckY = viaductDeckY(layer);
+  const ownDeckY = viaductDeckY(layer);
   const first = raw[0];
   const last = raw[raw.length - 1];
   const atEdge = (x: number, z: number) => x < 1 || z < 1 || x > spanX - 1 || z > spanZ - 1;
-  const startConnected = (endCount.get(keyOf(first.x, first.z)) ?? 0) > 1 || atEdge(first.x, first.z);
-  const endConnected = (endCount.get(keyOf(last.x, last.z)) ?? 0) > 1 || atEdge(last.x, last.z);
+  const resolveEnd = (x: number, z: number): { connected: boolean; y: number } => {
+    if (atEdge(x, z)) return { connected: true, y: ownDeckY };
+    const hs = endHeights.get(keyOf(x, z));
+    if (hs && hs.length > 1) {
+      let sum = 0;
+      for (const h of hs) sum += h;
+      return { connected: true, y: sum / hs.length };
+    }
+    // Detect T-junctions where an elevated ramp ends on the interior of another elevated deck.
+    const cx = Math.floor(x / elevCell);
+    const cz = Math.floor(z / elevCell);
+    let bestDistSq = Infinity;
+    let bestY: number | null = null;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = elevGrid.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (const seg of list) {
+          if (seg.edgeIdx === edgeIdx) continue;
+          const tol = seg.hw + 2.5;
+          const d2 = distToSegSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2);
+          if (d2 <= tol * tol && d2 < bestDistSq) {
+            bestDistSq = d2;
+            bestY = seg.deckY;
+          }
+        }
+      }
+    }
+    if (bestY !== null) return { connected: true, y: bestY };
+    return { connected: false, y: 0 };
+  };
+  const startInfo = resolveEnd(first.x, first.z);
+  const endInfo = resolveEnd(last.x, last.z);
+  const startConnected = startInfo.connected;
+  const endConnected = endInfo.connected;
+  // Cap peak height of short isolated creek/channel bridges so they form gentle arches instead of steep humps.
+  const deckY = (!startConnected && !endConnected && length < 80)
+    ? Math.min(ownDeckY, Math.max(1.2, length * 0.5 * 0.085))
+    : ownDeckY;
   const ramp = Math.min(length * 0.5, VIADUCT.rampBase + VIADUCT.rampPerLevel * layer);
   // OSM ways can be a single long segment; resample so ramps and the flat
   // deck top are represented instead of linearly collapsing to y=0 at both ends.
   const stops = new Set<number>([0, length]);
   const step = 12;
   for (let s = step; s < length; s += step) stops.add(s);
-  if (!startConnected) stops.add(Math.min(ramp, length));
-  if (!endConnected) stops.add(Math.max(length - ramp, 0));
+  if (!startConnected || Math.abs(startInfo.y - deckY) > 0.1) stops.add(Math.min(ramp, length));
+  if (!endConnected || Math.abs(endInfo.y - deckY) > 0.1) stops.add(Math.max(length - ramp, 0));
   const keys = [...stops].filter((s) => s >= 0 && s <= length).sort((a, b) => a - b);
   const frames = keys.map((s) => frameAt(raw, s));
-  const profile: ElevationProfile = { frames, ys: [], length, startConnected, endConnected, ramp, deckY };
+  const profile: ElevationProfile = {
+    frames, ys: [], length, startConnected, endConnected,
+    startY: startInfo.y, endY: endInfo.y, ramp, deckY,
+  };
   profile.ys = frames.map((f) => elevationAt(profile, f.s));
   return profile;
 }
@@ -281,15 +359,80 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
   const elevated = network.edges.filter((e) => isElevatedRoad(e.road));
   if (!elevated.length) return null;
 
-  const endCount = new Map<string, number>();
-  for (const edge of elevated) {
+  const endHeights = new Map<string, number[]>();
+  const elevGrid = new Map<string, ElevSegRef[]>();
+  const ELEV_CELL = 40;
+  elevated.forEach((edge, edgeIdx) => {
     const f = edge.frames;
-    if (f.length < 2) continue;
+    if (f.length < 2) return;
+    const deckY = viaductDeckY(Math.max(1, Math.round(edge.road.layer ?? 1)));
     for (const p of [f[0], f[f.length - 1]]) {
       const k = keyOf(p.x, p.z);
-      endCount.set(k, (endCount.get(k) ?? 0) + 1);
+      let list = endHeights.get(k);
+      if (!list) { list = []; endHeights.set(k, list); }
+      list.push(deckY);
+    }
+    for (let i = 0; i < f.length - 1; i++) {
+      const ref: ElevSegRef = {
+        edgeIdx, x1: f[i].x, z1: f[i].z, x2: f[i + 1].x, z2: f[i + 1].z, hw: edge.halfWidth, deckY,
+      };
+      const pad = edge.halfWidth + 3;
+      const x0 = Math.floor((Math.min(ref.x1, ref.x2) - pad) / ELEV_CELL);
+      const x1 = Math.floor((Math.max(ref.x1, ref.x2) + pad) / ELEV_CELL);
+      const z0 = Math.floor((Math.min(ref.z1, ref.z2) - pad) / ELEV_CELL);
+      const z1 = Math.floor((Math.max(ref.z1, ref.z2) + pad) / ELEV_CELL);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const k = `${cx},${cz}`;
+          let list = elevGrid.get(k);
+          if (!list) { list = []; elevGrid.set(k, list); }
+          list.push(ref);
+        }
+      }
+    }
+  });
+
+  // Spatial grid of ground-level carriageways so viaduct piers never stand on surface roads.
+  interface GroundSeg { x1: number; z1: number; x2: number; z2: number; hw: number }
+  const groundGrid = new Map<string, GroundSeg[]>();
+  const GROUND_CELL = 40;
+  for (const r of manifest.roads) {
+    if (isElevatedRoad(r) || r.crossing_id || r.class === 'tunnel' || r.class === 'footway' || r.class === 'path') continue;
+    const hw = r.width / 2;
+    const pts = r.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const seg: GroundSeg = { x1: pts[i][0], z1: pts[i][1], x2: pts[i + 1][0], z2: pts[i + 1][1], hw };
+      const pad = hw + 3;
+      const x0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / GROUND_CELL);
+      const x1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / GROUND_CELL);
+      const z0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / GROUND_CELL);
+      const z1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / GROUND_CELL);
+      for (let cx = x0; cx <= x1; cx++) {
+        for (let cz = z0; cz <= z1; cz++) {
+          const k = `${cx},${cz}`;
+          let list = groundGrid.get(k);
+          if (!list) { list = []; groundGrid.set(k, list); }
+          list.push(seg);
+        }
+      }
     }
   }
+  const pierBlocked = (x: number, z: number, pad: number): boolean => {
+    if (inWater(x, z, manifest)) return true;
+    const cx = Math.floor(x / GROUND_CELL);
+    const cz = Math.floor(z / GROUND_CELL);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const list = groundGrid.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (const seg of list) {
+          const lim = seg.hw + pad;
+          if (distToSegSq(x, z, seg.x1, seg.z1, seg.x2, seg.z2) < lim * lim) return true;
+        }
+      }
+    }
+    return false;
+  };
 
   const spanX = manifest.world_span_x_m ?? manifest.world_span_m;
   const spanZ = manifest.world_span_z_m ?? manifest.world_span_m;
@@ -316,11 +459,12 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
   };
   let lengthM = 0;
 
-  for (const edge of elevated) {
+  for (let edgeIdx = 0; edgeIdx < elevated.length; edgeIdx++) {
+    const edge = elevated[edgeIdx];
     const road = edge.road;
     if (edge.frames.length < 2) continue;
-    const profile = buildProfile(edge, endCount, spanX, spanZ);
-    const { frames, ys, length, deckY } = profile;
+    const profile = buildProfile(edgeIdx, edge, endHeights, elevGrid, ELEV_CELL, spanX, spanZ);
+    const { frames, ys, length } = profile;
     const hw = edge.halfWidth;
     const t = VIADUCT.deckThickness;
     const bh = VIADUCT.barrierHeight;
@@ -362,10 +506,13 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
         const p2i = (y: number): number[] => [f2.x + n2x * latInner, y, f2.z + n2z * latInner];
         // slab edge fascia below the deck
         pushSolidQuad(structure, p1o(y1 - t), p2o(y2 - t), p2o(y2), p1o(y1), CONCRETE_DARK, [nx1, 0, nz1]);
+        // taper parapet smoothly down at unconnected ramp toes (y < 0.8 m)
+        const bh1 = y1 < 0.8 ? bh * Math.max(0.05, y1 / 0.8) : bh;
+        const bh2 = y2 < 0.8 ? bh * Math.max(0.05, y2 / 0.8) : bh;
         // parapet outer / inner faces and top cap
-        pushSolidQuad(structure, p1o(y1), p2o(y2), p2o(y2 + bh), p1o(y1 + bh), CONCRETE, [nx1, 0, nz1]);
-        pushSolidQuad(structure, p1i(y1), p2i(y2), p2i(y2 + bh), p1i(y1 + bh), CONCRETE, [-nx1, 0, -nz1]);
-        pushSolidQuad(structure, p1i(y1 + bh), p2i(y2 + bh), p2o(y2 + bh), p1o(y1 + bh), CAP, [0, 1, 0]);
+        pushSolidQuad(structure, p1o(y1), p2o(y2), p2o(y2 + bh2), p1o(y1 + bh1), CONCRETE, [nx1, 0, nz1]);
+        pushSolidQuad(structure, p1i(y1), p2i(y2), p2i(y2 + bh2), p1i(y1 + bh1), CONCRETE, [-nx1, 0, -nz1]);
+        pushSolidQuad(structure, p1i(y1 + bh1), p2i(y2 + bh2), p2o(y2 + bh2), p1o(y1 + bh1), CAP, [0, 1, 0]);
       }
     }
 
@@ -394,23 +541,38 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
       }
     }
 
-    // piers under the flat (non-ramp) portion of the deck
+    // piers under the flat (non-ramp) portion of the deck, nudged clear of ground roads and water
     const spacing = VIADUCT.pierSpacing;
     const firstPier = profile.startConnected ? spacing * 0.5 : profile.ramp + spacing * 0.5;
     const lastPier = profile.endConnected ? length - spacing * 0.5 : length - profile.ramp - spacing * 0.5;
+    const across = Math.max(VIADUCT.pierAcrossMin, Math.min(VIADUCT.pierAcrossMax, hw * 0.24));
+    const capHalfAcross = Math.max(1.4, hw - 0.35);
+    let lastPlacedS = -Infinity;
     for (let s = firstPier; s <= lastPier; s += spacing) {
-      const yTop = sampleElevation(profile, s);
+      let chosenS: number | null = null;
+      for (const off of [0, 6, -6, 12, -12]) {
+        const cs = s + off;
+        if (cs < firstPier - 2 || cs > lastPier + 2) continue;
+        if (cs - lastPlacedS < 16) continue;
+        const yCheck = sampleElevation(profile, cs);
+        if (yCheck - t < 1.4) continue;
+        const fc = frameAt(frames, cs);
+        if (pierBlocked(fc.x, fc.z, across / 2 + 0.35)) continue;
+        chosenS = cs;
+        break;
+      }
+      if (chosenS === null) continue;
+      lastPlacedS = chosenS;
+      const yTop = sampleElevation(profile, chosenS);
       const deckBottom = yTop - t;
-      if (deckBottom < 1.4) continue;
-      const f = frameAt(frames, s);
+      const f = frameAt(frames, chosenS);
       const capH = Math.min(VIADUCT.pierCapHeight, deckBottom - 0.4);
       const capY0 = deckBottom - capH;
-      const across = Math.max(VIADUCT.pierAcrossMin, Math.min(VIADUCT.pierAcrossMax, hw * 0.24));
       const colY1 = Math.max(0.4, capY0);
       if (colY1 > 0.5) {
         pushOrientedBox(structure, f.x, f.z, f.tx, f.tz, VIADUCT.pierAlong / 2, across / 2, 0, colY1, CONCRETE_DARK);
       }
-      pushOrientedBox(structure, f.x, f.z, f.tx, f.tz, VIADUCT.pierCapAlong / 2, (hw + 0.7), capY0, deckBottom, CAP);
+      pushOrientedBox(structure, f.x, f.z, f.tx, f.tz, VIADUCT.pierCapAlong / 2, capHalfAcross, capY0, deckBottom, CAP);
       colliders.push({
         x: f.x, z: f.z, w: VIADUCT.pierAlong, d: across,
         h: Math.max(1.0, colY1), yaw: Math.atan2(-f.tz, f.tx),

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
-import { hash2, type CircleCollider } from './worldMath';
+import { hash2, inWater, isNearRoad, type CircleCollider } from './worldMath';
 
 export type LightColor = 'green' | 'yellow' | 'red';
 export type SignalAxis = 0 | 1; // 0 = East-West (|ux| >= |uz|), 1 = North-South
@@ -155,9 +155,23 @@ export function collectSignalJunctions(
       // Right-hand side for a driver traveling inward along (-ux, -uz) is (uz, -ux).
       const rightX = a.uz;
       const rightZ = -a.ux;
-      const lat = a.width / 2 + 0.9;
-      const px = jx + a.ux * stopDist + rightX * lat;
-      const pz = jz + a.uz * stopDist + rightZ * lat;
+      const baseLat = a.width / 2 + 0.9;
+      // Nudge pole slightly along the arm or further onto the sidewalk if the nominal spot lands in a road or water.
+      let placed: { x: number; z: number; dist: number } | null = null;
+      const nudges: [number, number][] = [
+        [0, 0], [0, 0.9], [3.0, 0], [3.0, 0.9], [6.0, 0], [6.0, 0.9], [0, 1.8], [4.5, 1.8], [8.5, 0.9],
+      ];
+      for (const [dDist, dLat] of nudges) {
+        const d = stopDist + dDist;
+        const lat = baseLat + dLat;
+        const cx = Math.round((jx + a.ux * d + rightX * lat) * 10) / 10;
+        const cz = Math.round((jz + a.uz * d + rightZ * lat) * 10) / 10;
+        if (inWater(cx, cz, manifest)) continue;
+        if (isNearRoad(cx, cz, manifest, 0.3)) continue;
+        placed = { x: cx, z: cz, dist: d };
+        break;
+      }
+      if (!placed) continue;
       // Rotate local +z to face outward (+ux, +uz) toward approaching traffic.
       // Check: with rotateY(yaw), local +z -> (sin, cos) = (ux, uz); local +x -> (cos, -sin) = (uz, -ux) = right!
       // Therefore the cantilever extends along local -x (left, over the approaching lane).
@@ -165,15 +179,15 @@ export function collectSignalJunctions(
       const armLen = Math.min(5.2, Math.max(2.6, a.width * 0.45));
       arms.push({
         key,
-        x: Math.round(px * 10) / 10,
-        z: Math.round(pz * 10) / 10,
+        x: Math.round(placed.x * 10) / 10,
+        z: Math.round(placed.z * 10) / 10,
         ux: a.ux,
         uz: a.uz,
         width: a.width,
         axis: axisFromDir(a.ux, a.uz),
         yaw,
         armLen,
-        stopDist,
+        stopDist: placed.dist,
       });
     }
     if (!arms.length) continue;

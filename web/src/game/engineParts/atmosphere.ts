@@ -147,7 +147,20 @@ export function warmPostFxShaders(eng: Engine): void {
   }
 
 
-export function bakeEnvironment(eng: Engine): void {
+const envTexCache = new WeakMap<Engine, Partial<Record<TimeOfDay, THREE.Texture>>>();
+
+export function bakeEnvironment(eng: Engine, tod: TimeOfDay = eng.timeOfDay): void {
+    let cache = envTexCache.get(eng);
+    if (!cache) {
+      cache = {};
+      envTexCache.set(eng, cache);
+    }
+    const cached = cache[tod];
+    if (cached) {
+      eng.envTex = cached;
+      eng.scene.environment = cached;
+      return;
+    }
     try {
       const pmrem = new THREE.PMREMGenerator(eng.renderer);
       const envScene = new THREE.Scene();
@@ -155,9 +168,10 @@ export function bakeEnvironment(eng: Engine): void {
         new THREE.SphereGeometry(20, 16, 12),
         new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide }),
       );
-      applySkyColors(dome, ATMOSPHERE_PRESETS.day);
+      applySkyColors(dome, ATMOSPHERE_PRESETS[tod]);
       envScene.add(dome);
       const rt = pmrem.fromScene(envScene, 0.04);
+      cache[tod] = rt.texture;
       eng.envTex = rt.texture;
       eng.scene.environment = eng.envTex;
       dome.geometry.dispose();
@@ -194,6 +208,7 @@ export function applyAtmosphere(eng: Engine): void {
     eng.renderer.toneMappingExposure = p.exposure;
     eng.scene.background = new THREE.Color(p.background);
     eng.scene.environmentIntensity = p.envIntensity;
+    bakeEnvironment(eng, eng.timeOfDay);
     const fog = eng.scene.fog as THREE.Fog | null;
     if (fog) {
       fog.color.setHex(p.fogColor);

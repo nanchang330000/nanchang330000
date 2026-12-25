@@ -167,7 +167,10 @@ export function buildStaticWorld(eng: Engine): void {
     const asphalt = createAsphaltTexture();
     eng.roadMats = {
       arterial: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.86, metalness: 0.05, envMapIntensity: 0.35 }),
-      local: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.32 }),
+      local: new THREE.MeshStandardMaterial({
+        color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.88, metalness: 0.04, envMapIntensity: 0.32,
+        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+      }),
       bridge: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.85, metalness: 0.06, envMapIntensity: 0.36 }),
       tunnel: new THREE.MeshStandardMaterial({ color: 0x262b35, map: asphalt, roughness: 0.9, metalness: 0.04, envMapIntensity: 0.2 }),
     };

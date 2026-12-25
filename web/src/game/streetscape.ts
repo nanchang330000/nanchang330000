@@ -371,11 +371,11 @@ export function makeLampPoleGeometry(): THREE.BufferGeometry {
   boxPart(parts, 0.5, 0.05, 0.21, 0xfff0c4, 1.2, 5.955, 0);
   // gold finial
   cylPart(parts, 0.005, 0.075, 0.32, 5, gold, 0, 5.95, 0);
-  // civic banners hanging over the sidewalk, facing along the road
+  // civic banners hanging over the sidewalk, seated directly on the two dark brackets (z = 0)
   for (const y of [4.72, 3.24]) boxPart(parts, 0.58, 0.045, 0.05, dark, 0.44, y, 0);
-  boxPart(parts, 0.54, 1.42, 0.035, 0xb0332a, 0.42, 3.98, 0.22);
-  boxPart(parts, 0.54, 0.09, 0.045, gold, 0.42, 4.62, 0.22);
-  boxPart(parts, 0.54, 0.09, 0.045, gold, 0.42, 3.34, 0.22);
+  boxPart(parts, 0.54, 1.42, 0.035, 0xb0332a, 0.42, 3.98, 0);
+  boxPart(parts, 0.54, 0.09, 0.045, gold, 0.42, 4.62, 0);
+  boxPart(parts, 0.54, 0.09, 0.045, gold, 0.42, 3.34, 0);
   return mergeColoredParts(parts);
 }
 
@@ -892,7 +892,7 @@ export function buildRoadRibbons(manifest: Manifest): Partial<Record<'arterial' 
     if (!pos[cls]) { pos[cls] = []; idx[cls] = []; uv[cls] = []; }
     const frames = edge.frames;
     const hw = edge.halfWidth;
-    const y = cls === 'bridge' ? SECTION.bridgeY : SECTION.roadY;
+    const y = cls === 'bridge' ? SECTION.bridgeY : cls === 'local' ? SECTION.localRoadY : SECTION.roadY;
     for (let i = 0; i < frames.length - 1; i++) {
       pushFramedQuad(pos[cls], idx[cls], frames[i], frames[i + 1], -hw, hw, y, uv[cls], SECTION.roadUvScale);
     }
@@ -945,7 +945,8 @@ interface SurfaceBuffers {
 
 /** Road cross-section shared by ribbons, sidewalks, kerbs and curb colliders (metres). */
 const SECTION = {
-  roadY: 0.045,
+  roadY: 0.048,
+  localRoadY: 0.042,
   bridgeY: 0.066,
   junctionDiscY: 0.020,
   sidewalkInset: 0.02,
@@ -961,7 +962,7 @@ const SECTION = {
   paintY: 0.094,
   lanePaintY: 0.100,
   crosswalkY: 0.106,
-  apronY: -0.005,
+  apronY: 0.015,
   junctionDiscPad: 1.2,
   apronPad: 4.0,
   junctionDiscUvScale: 10,
@@ -985,32 +986,78 @@ function addSidewalks(frames: RoadFrame[], hw: number, kerbSkip: [number, number
         if (s1 - s0 < 0.05) continue;
         const f1 = frameAt(frames, s0);
         const f2 = frameAt(frames, s1);
+        const segDx = f2.x - f1.x;
+        const segDz = f2.z - f1.z;
+        const segLen = Math.hypot(segDx, segDz);
+        if (segLen < 0.05) continue;
+        const ux = segDx / segLen;
+        const uz = segDz / segLen;
+        const keepFrames = f1.tx * ux + f1.tz * uz > 0.15
+          && f2.tx * ux + f2.tz * uz > 0.15
+          && Math.hypot(f1.nx, f1.nz) > 0.5
+          && Math.hypot(f2.nx, f2.nz) > 0.5;
+        const n1x = keepFrames ? f1.nx : -uz;
+        const n1z = keepFrames ? f1.nz : ux;
+        const n2x = keepFrames ? f2.nx : -uz;
+        const n2z = keepFrames ? f2.nz : ux;
         pushFramedQuad(buf.swPos, buf.swIdx, f1, f2, latLow, latHigh, SECTION.sidewalkY, buf.swUv, SECTION.sidewalkUvScale);
         // outer sidewalk vertical skirt down to ground so raised slabs stay grounded
         const oLat = side * outer;
         const oa = buf.swPos.length / 3;
         buf.swPos.push(
-          f1.x + f1.nx * oLat, 0.0, f1.z + f1.nz * oLat,
-          f1.x + f1.nx * oLat, SECTION.sidewalkY, f1.z + f1.nz * oLat,
-          f2.x + f2.nx * oLat, 0.0, f2.z + f2.nz * oLat,
-          f2.x + f2.nx * oLat, SECTION.sidewalkY, f2.z + f2.nz * oLat,
+          f1.x + n1x * oLat, 0.0, f1.z + n1z * oLat,
+          f1.x + n1x * oLat, SECTION.sidewalkY, f1.z + n1z * oLat,
+          f2.x + n2x * oLat, 0.0, f2.z + n2z * oLat,
+          f2.x + n2x * oLat, SECTION.sidewalkY, f2.z + n2z * oLat,
         );
         buf.swUv.push(0, s0 / 3, 0.04, s0 / 3, 0, s1 / 3, 0.04, s1 / 3);
         if (side > 0) buf.swIdx.push(oa, oa + 2, oa + 1, oa + 1, oa + 2, oa + 3);
         else buf.swIdx.push(oa, oa + 1, oa + 2, oa + 1, oa + 3, oa + 2);
-        // raised kerb top face (12 mm proud of sidewalk to avoid distant z-fighting)
+        // raised kerb top face
         pushFramedQuad(buf.kerbPos, buf.kerbIdx, f1, f2, kLow, kHigh, SECTION.kerbTopY);
         // road-facing vertical kerb face (wound outward toward the carriageway)
         const a = buf.kerbPos.length / 3;
         const lat = side * kIn;
         buf.kerbPos.push(
-          f1.x + f1.nx * lat, SECTION.kerbFaceFootY, f1.z + f1.nz * lat,
-          f1.x + f1.nx * lat, SECTION.kerbTopY, f1.z + f1.nz * lat,
-          f2.x + f2.nx * lat, SECTION.kerbFaceFootY, f2.z + f2.nz * lat,
-          f2.x + f2.nx * lat, SECTION.kerbTopY, f2.z + f2.nz * lat,
+          f1.x + n1x * lat, SECTION.kerbFaceFootY, f1.z + n1z * lat,
+          f1.x + n1x * lat, SECTION.kerbTopY, f1.z + n1z * lat,
+          f2.x + n2x * lat, SECTION.kerbFaceFootY, f2.z + n2z * lat,
+          f2.x + n2x * lat, SECTION.kerbTopY, f2.z + n2z * lat,
         );
         if (side > 0) buf.kerbIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         else buf.kerbIdx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+        // sidewalk-facing vertical kerb face (closes the 4cm slit between kerb top and sidewalk)
+        const b = buf.kerbPos.length / 3;
+        const latOut = side * kOut;
+        buf.kerbPos.push(
+          f1.x + n1x * latOut, SECTION.sidewalkY, f1.z + n1z * latOut,
+          f1.x + n1x * latOut, SECTION.kerbTopY, f1.z + n1z * latOut,
+          f2.x + n2x * latOut, SECTION.sidewalkY, f2.z + n2z * latOut,
+          f2.x + n2x * latOut, SECTION.kerbTopY, f2.z + n2z * latOut,
+        );
+        if (side > 0) buf.kerbIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        else buf.kerbIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        // close kerb start/end caps at junction breaks
+        if (s0 > frames[i].s + 0.05 || i === 0) {
+          const c0 = buf.kerbPos.length / 3;
+          buf.kerbPos.push(
+            f1.x + n1x * lat, SECTION.kerbFaceFootY, f1.z + n1z * lat,
+            f1.x + n1x * lat, SECTION.kerbTopY, f1.z + n1z * lat,
+            f1.x + n1x * latOut, SECTION.kerbFaceFootY, f1.z + n1z * latOut,
+            f1.x + n1x * latOut, SECTION.kerbTopY, f1.z + n1z * latOut,
+          );
+          buf.kerbIdx.push(c0, c0 + 1, c0 + 2, c0 + 1, c0 + 3, c0 + 2);
+        }
+        if (s1 < frames[i + 1].s - 0.05 || i === frames.length - 2) {
+          const c1 = buf.kerbPos.length / 3;
+          buf.kerbPos.push(
+            f2.x + n2x * lat, SECTION.kerbFaceFootY, f2.z + n2z * lat,
+            f2.x + n2x * lat, SECTION.kerbTopY, f2.z + n2z * lat,
+            f2.x + n2x * latOut, SECTION.kerbFaceFootY, f2.z + n2z * latOut,
+            f2.x + n2x * latOut, SECTION.kerbTopY, f2.z + n2z * latOut,
+          );
+          buf.kerbIdx.push(c1, c1 + 2, c1 + 1, c1 + 1, c1 + 2, c1 + 3);
+        }
         // one solid low box per contiguous kerb run; local x runs along the tangent
         const mid = frameAt(frames, (s0 + s1) / 2);
         const curbLat = side * (hw + SECTION.curbColliderOffset);
@@ -1088,8 +1135,27 @@ function paintCrosswalks(manifest: Manifest, ri: number, edge: RoadEdge, layout:
       const ux = dx / segLen;
       const uz = dz / segLen;
       const crossDist = jn.maxHalf + 2.2;
+      const sCross = f.s + (j > i ? crossDist : -crossDist);
+      if (edge.paintSkip.some(([a, b]) => !(f.s >= a && f.s <= b) && sCross >= a && sCross <= b)) continue;
       const cx = f.x + ux * crossDist;
       const cz = f.z + uz * crossDist;
+      if (inWater(cx, cz, manifest)) continue;
+      // Skip crosswalks that would paint over a river-crossing bridge deck.
+      const onBridgeDeck = (manifest.bridges ?? []).some((br) => {
+        if (br.kind === 'tunnel') return false;
+        const bdx = br.x2 - br.x1;
+        const bdz = br.z2 - br.z1;
+        const bLen = Math.hypot(bdx, bdz);
+        if (bLen < 1) return false;
+        const bux = bdx / bLen;
+        const buz = bdz / bLen;
+        const rx = cx - (br.x1 + br.x2) / 2;
+        const rz = cz - (br.z1 + br.z2) / 2;
+        const along = Math.abs(rx * bux + rz * buz);
+        const across = Math.abs(-rx * buz + rz * bux);
+        return along <= bLen / 2 + 40 && across <= br.half_width + 1.5;
+      });
+      if (onBridgeDeck) continue;
       const stepBar = 1.0;
       const bars = Math.max(3, Math.floor((zebraHalf * 2) / stepBar));
       const barPitch = (zebraHalf * 2) / bars;
