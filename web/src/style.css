@@ -839,6 +839,9 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 45; pointer-events: none;
   max-width: calc(100vw - 24px);
 }
+.toasts.has-nav:not(.is-touch) {
+  top: 84px;
+}
 .toast {
   position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 13px;
   border-radius: var(--r-md); background: var(--ink); color: var(--paper); font-weight: 700; font-size: 13px;

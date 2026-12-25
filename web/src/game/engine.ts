@@ -38,10 +38,12 @@ import { heightScale, normalizeAppearance, type AvatarAppearance } from './appea
 import { buildApartmentSite } from './residential';
 import { resolveHomeApartment } from './apartments';
 import { buildRiverLife, type RiverLife } from './riverLife';
+import { buildRiverfrontDetails, type RiverfrontVisual } from './riverfront';
 import { buildCityWalkers, type CityWalkers } from './cityLife';
 import { buildCityTraffic, type CityTraffic } from './traffic';
 import { buildTrafficSignalSystem, type TrafficSignalSystem } from './trafficSignals';
 import { paintLanduseTexture, scatterLanduseTrees, type LanduseDoc } from './landuse';
+import { buildSportsCourts, type SportsCourtsVisual } from './sportsCourts';
 import { buildInfillMeshes, generateInfillBuildings, type InfillBuilding } from './infill';
 import { angleDiff, resolveControlMode, TOUCH_CONSTANTS, ZERO_MOVE, type MoveInput, type PlayControlMode } from './touchInput';
 
@@ -235,6 +237,7 @@ export class Engine {
   private highUpgradeBlockedUntil = 0;
   private treesVisible = true;
   private landuseTrees: THREE.InstancedMesh[] = [];
+  private sportsCourtsVisual: SportsCourtsVisual | null = null;
   private infillVisual: { group: THREE.Group; dispose(): void } | null = null;
   private infillGrid = new Map<string, InfillBuilding[]>();
   private fpsAcc = 0;
@@ -274,6 +277,7 @@ export class Engine {
   private tourCurve: THREE.CatmullRomCurve3 | null = null;
   private tourLookCurve: THREE.CatmullRomCurve3 | null = null;
   private riverLife: RiverLife | null = null;
+  private riverfrontVisual: RiverfrontVisual | null = null;
   private cityWalkers: CityWalkers | null = null;
   private cityTraffic: CityTraffic | null = null;
   private citySignals: TrafficSignalSystem | null = null;
@@ -503,11 +507,21 @@ export class Engine {
       this.infillVisual.dispose();
       this.infillVisual = null;
     }
+    if (this.sportsCourtsVisual) {
+      this.scene.remove(this.sportsCourtsVisual.group);
+      this.sportsCourtsVisual.dispose();
+      this.sportsCourtsVisual = null;
+    }
     this.infillGrid.clear();
     if (this.riverLife) {
       this.scene.remove(this.riverLife.group);
       this.riverLife.dispose();
       this.riverLife = null;
+    }
+    if (this.riverfrontVisual) {
+      this.scene.remove(this.riverfrontVisual.group);
+      this.riverfrontVisual.dispose();
+      this.riverfrontVisual = null;
     }
     if (this.cityWalkers) {
       this.scene.remove(this.cityWalkers.group);
@@ -1464,6 +1478,8 @@ export class Engine {
     // ambient river life: sailboats, wupeng boats and circling river gulls
     this.riverLife = buildRiverLife(this.manifest);
     this.scene.add(this.riverLife.group);
+    this.riverfrontVisual = buildRiverfrontDetails(this.manifest);
+    this.scene.add(this.riverfrontVisual.group);
     // neighbourhood walkers on landmark plazas
     this.cityWalkers = buildCityWalkers();
     this.scene.add(this.cityWalkers.group);
@@ -1854,6 +1870,14 @@ export class Engine {
         this.groundMat.map = tex;
         this.groundMat.needsUpdate = true;
         oldMap?.dispose();
+      }
+      // Instantiate 3D basketball courts (hoops/backboards/rims) & soccer pitches (turf/goals) from real OSM pitch data.
+      if (!this.sportsCourtsVisual) {
+        const courts = buildSportsCourts(doc);
+        if (courts) {
+          this.scene.add(courts.group);
+          this.sportsCourtsVisual = courts;
+        }
       }
       const existingTrees = [...this.treeMap.values()].flat();
       const { infill, spots } = await this.computeLanduse(doc, existingTrees);

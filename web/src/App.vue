@@ -1384,7 +1384,7 @@ function stopAerialTourFromTouch(): void {
     <button type="button" @click="reloadPage">立即刷新</button>
   </div>
 
-  <TransitionGroup name="toast" tag="div" class="toasts" :class="{ 'panel-open': !!ui.panel, 'is-touch': isCoarse }">
+  <TransitionGroup name="toast" tag="div" class="toasts" :class="{ 'panel-open': !!ui.panel, 'is-touch': isCoarse, 'has-nav': !!nav && !ui.panel }">
     <div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.kind">{{ t.text }}</div>
   </TransitionGroup>
 </template>
