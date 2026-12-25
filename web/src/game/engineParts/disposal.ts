@@ -67,6 +67,7 @@ export function dispose(eng: Engine): void {
       eng.sportsCourtsVisual = null;
     }
     eng.infillGrid.clear();
+    eng.infillBuildingCount = 0;
     if (eng.riverLife) {
       eng.scene.remove(eng.riverLife.group);
       eng.riverLife.dispose();

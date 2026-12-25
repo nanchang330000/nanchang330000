@@ -52,8 +52,8 @@ PALETTES = (
     "old_warm", "old_tile_white", "old_cream_ochre", "old_terracotta",
     "old_sage_gray", "old_mosaic_sand",
     "res_warm", "hgt_camel", "hgt_modern_gray", "hgt_terracotta", "hgt_champagne",
-    "civic", "campus", "mall", "hotel",
-    "station", "industrial", "heritage", "qilou", "brick",
+    "civic", "campus", "campus_brick", "hospital", "mall", "hotel",
+    "station", "sports", "industrial", "heritage", "qilou", "brick",
 )
 
 OLD_TOWN_PALETTES = (
@@ -518,11 +518,11 @@ ARCHETYPES = {
     "government": {"kind": "government", "style": "office_stone", "roof": "cornice", "palette": "civic"},
     "civic_hall": {"kind": "civic", "style": "public", "roof": "cornice", "palette": "civic"},
     "civic_stone": {"kind": "civic", "style": "office_stone", "roof": "cornice", "palette": "civic"},
-    "hospital": {"kind": "hospital", "style": "public", "roof": "cornice", "palette": "civic"},
+    "hospital": {"kind": "hospital", "style": "public", "roof": "cornice", "palette": "hospital"},
     "station": {"kind": "train_station", "style": "public", "roof": "cornice", "palette": "station"},
     "campus_public": {"kind": "school", "style": "public", "roof": "cornice", "palette": "campus"},
-    "campus_brick": {"kind": "school", "style": "brick", "roof": "parapet", "palette": "campus"},
-    "sports_hall": {"kind": "grandstand", "style": "public", "roof": "gable", "palette": "industrial", "ground_shop": False},
+    "campus_brick": {"kind": "school", "style": "brick", "roof": "parapet", "palette": "campus_brick"},
+    "sports_hall": {"kind": "grandstand", "style": "public", "roof": "gable", "palette": "sports", "ground_shop": False},
     "auto_showroom": {"kind": "retail", "style": "industrial", "roof": "parapet", "palette": "industrial"},
     "temple": {"kind": "heritage", "style": "heritage", "roof": "hip", "palette": "heritage"},
     "heritage_brick": {"kind": "heritage", "style": "brick", "roof": "hip", "palette": "heritage"},
@@ -783,7 +783,20 @@ def _name_kind(type_: str, name: str) -> str | None:
     return None
 
 
-def classify_kind(type_: str, name: str, area: float) -> str:
+FUNC_TO_KIND = {
+    "school": "school",
+    "hospital": "hospital",
+    "mall": "commercial",
+    "station": "train_station",
+    "sports": "grandstand",
+    "civic": "civic",
+    "government": "government",
+    "hotel": "hotel",
+    "heritage": "heritage",
+}
+
+
+def classify_kind(type_: str, name: str, area: float, func: str = "") -> str:
     t = (type_ or "yes").lower()
     if name and NAME_PAVILION.search(name) and t in ("yes", "building", "", "pavilion", "roof"):
         return "pavilion"
@@ -791,6 +804,11 @@ def classify_kind(type_: str, name: str, area: float) -> str:
         hint = _name_kind(t, name)
         if hint:
             return hint
+        if func in FUNC_TO_KIND:
+            # Tiny outbuildings inside campuses/hospitals stay sheds unless sports/station.
+            if area < 45.0 and func not in ("sports", "station"):
+                return "shed"
+            return FUNC_TO_KIND[func]
         if area < 65.0:
             return "shed"
         if area > 1400.0:
@@ -809,7 +827,7 @@ def classify_kind(type_: str, name: str, area: float) -> str:
              "static_caravan", "grandstand", "roof"):
         return t
     hint = _name_kind(t, name)
-    return hint or "residential"
+    return hint or FUNC_TO_KIND.get(func, "residential")
 
 
 def floor_height(kind: str) -> float:
@@ -833,6 +851,17 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
     if isinstance(levels, (int, float)) and 1 <= levels <= 90:
         h = float(levels) * fh
         return round(max(3.0, min(340.0, h)), 1), int(levels), "levels"
+
+    gba_h = b.get("gba_height")
+    if isinstance(gba_h, (int, float)) and 3.2 <= float(gba_h) <= 220.0:
+        h = float(gba_h)
+        if min_dim is not None and min_dim > 0.0:
+            if min_dim < 7.0:
+                h = min(h, max(10.0, min_dim * 3.5))
+            else:
+                h = min(h, min_dim * MAX_ESTIMATED_SLENDERNESS)
+        h = max(3.2, min(220.0, h))
+        return round(h, 1), max(1, round(h / fh)), "gba"
 
     r = h01(f"b-{b.get('id')}")
     name = str(b.get("name", "") or "")
@@ -978,19 +1007,24 @@ def _block_palette(x: float, z: float, b_id, choices: tuple[str, ...], salt: str
 
 def choose_palette(kind: str, style: str, h: float, b: dict, x: float, z: float) -> str:
     name = str(b.get("name", "") or "")
+    func = str(b.get("func", "") or "")
     bid = b.get("id")
     if style == "qilou":
         return "qilou"
     if kind == "heritage":
         return "heritage"
-    if kind in ("commercial", "retail") and NAME_MALL.search(name):
+    if kind == "hospital" or func == "hospital":
+        return "hospital"
+    if kind in ("grandstand", "sports") or func == "sports":
+        return "sports"
+    if kind in ("commercial", "retail") and (NAME_MALL.search(name) or func == "mall"):
         return "mall"
     if kind == "hotel":
         return "hotel"
-    if kind in ("civic", "government", "public", "grandstand"):
+    if kind in ("civic", "government", "public"):
         return "civic"
     if kind in ("school", "university", "kindergarten", "dormitory"):
-        return "campus"
+        return "campus_brick" if style == "brick" else "campus"
     if kind in ("train_station", "transportation"):
         return "station"
     if style == "glass":
@@ -1119,7 +1153,8 @@ def _rectish(ring: list[tuple[float, float]], w: float, d: float) -> bool:
 def model_building(b: dict, ring: list[tuple[float, float]], area: float,
                    cx: float, cz: float, w: float, d: float, yaw: float) -> BuildingSpec:
     name = str(b.get("name", "") or "")
-    kind = classify_kind(str(b.get("type", "yes")), name, area)
+    func = str(b.get("func", "") or "")
+    kind = classify_kind(str(b.get("type", "yes")), name, area, func=func)
     ov = BUILDING_OVERRIDES.get(int(b.get("id", 0) or 0))
     if ov and ov.get("name") and ov["name"] != name:
         ov = None

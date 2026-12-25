@@ -37,7 +37,9 @@ import sys
 from pathlib import Path
 
 import glb_writer
+import world_data_merge as wdm
 import world_model as wm
+from data_coverage import compute_coverage
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTENT_PATH = ROOT / "content" / "content.json"
@@ -905,8 +907,12 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     crossing_names = {c["name"] for c in content["crossings"]}
     dual_carriageways = detect_dual_carriageways(roads_doc["roads"], crossing_names)
     crossing_zones = wm.crossing_exclusion_zones(content["crossings"], wm.crossing_geometry_spec(), margin=-2.0)
+    raw_osm_buildings = buildings_doc["buildings"]
+    combined_buildings, merge_stats = wdm.merge_supplementary_buildings(
+        raw_osm_buildings, DATA_DIR, to_world, SPAN_X, SPAN_Z, min_extra_area_m2=60.0,
+    )
     building_obbs: list[tuple[float, float, float, float, float]] = []
-    for b in buildings_doc["buildings"]:
+    for b in raw_osm_buildings:
         ring_w = [to_world(lon, lat) for lon, lat in b["ring"]]
         ring_w = clip_polygon(ring_w, 2.0, 2.0, SPAN_X - 2.0, SPAN_Z - 2.0)
         if len(ring_w) < 3 or polygon_area(ring_w) < 20.0:
@@ -929,6 +935,19 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         + load_crossing_exclusion_shapes(content, margin=1.0)
     )
     exclusions: list[tuple[float, float, float]] = []
+    # Also exclude satellite-only gba_lod1 footprints from curated hero-landmark
+    # park lawns defined in web/src/game/greenery.ts (single source of truth).
+    gba_lawn_ovals: list[tuple[float, float, float, float]] = []
+    greenery_ts = ROOT / "web" / "src" / "game" / "greenery.ts"
+    if greenery_ts.exists():
+        g_src = greenery_ts.read_text(encoding="utf-8")
+        m_lawns = re.search(r"export const LAWNS:\s*LawnSpec\[\]\s*=\s*\[(.*?)\];", g_src, re.S)
+        if m_lawns:
+            for ml in re.finditer(
+                r"x:\s*([\d.]+)\s*,\s*z:\s*([\d.]+)\s*,\s*rx:\s*([\d.]+)\s*,\s*rz:\s*([\d.]+)",
+                m_lawns.group(1),
+            ):
+                gba_lawn_ovals.append((float(ml.group(1)), float(ml.group(2)), float(ml.group(3)), float(ml.group(4))))
     lm_colliders = {}
     lc_path = ROOT / "content" / "landmark_colliders.json"
     if lc_path.exists():
@@ -956,7 +975,7 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     river_rejected = 0
     non_building_rejected = 0
     candidates: list[dict] = []
-    for b in buildings_doc["buildings"]:
+    for b in combined_buildings:
         ring_w = [to_world(lon, lat) for lon, lat in b["ring"]]
         ring_w = clip_polygon(ring_w, 2.0, 2.0, SPAN_X - 2.0, SPAN_Z - 2.0)
         if len(ring_w) < 3:
@@ -1006,12 +1025,22 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
                 if math.hypot(cx - ex, cz - ez) < er + max(w, d) * 0.25:
                     skip = True
                     break
+        if not skip and b.get("source") == "gba_lod1" and gba_lawn_ovals:
+            for lx, lz, rx, rz in gba_lawn_ovals:
+                pad_x, pad_z = rx + 2.0, rz + 2.0
+                for px, pz in [(cx, cz)] + foot:
+                    if ((px - lx) / pad_x) ** 2 + ((pz - lz) / pad_z) ** 2 <= 1.0:
+                        skip = True
+                        break
+                if skip:
+                    break
         if skip:
             continue
         spec = wm.model_building(b, ring, polygon_area(ring), cx, cz, w, d, yaw)
         candidates.append({
             "spec": spec, "ring": ring, "foot": foot, "used_obb": used_obb,
             "cx": cx, "cz": cz, "w": w, "d": d, "yaw": yaw,
+            "source": b.get("source"), "func": b.get("func"),
         })
 
     candidates, coarse_parents_removed = drop_coarse_parent_buildings(candidates)
@@ -1036,8 +1065,12 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             "floors": spec.floors, "style": spec.style, "roof": spec.roof,
             "foot": [[x, z] for x, z in foot],
         }
-        if spec.h_src in ("height", "levels"):
+        if spec.h_src in ("height", "levels", "gba"):
             rec["hsrc"] = spec.h_src
+        if cand.get("source"):
+            rec["src"] = cand["source"]
+        if cand.get("func"):
+            rec["func"] = cand["func"]
         if spec.ground_shop:
             rec["ground"] = True
         if spec.tower:
@@ -1088,12 +1121,13 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
     stats = {"buildings": kept, "road_segments": len(roads),
              "viaduct_roads": len(viaducts), "viaduct_length_m": round(viaduct_length, 1),
              "water_bodies": len(river_polys) + len(lakes),
-             "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(buildings_doc["buildings"]),
+             "river_polygons": len(river_polys), "lake_polygons": len(lakes), "osm_buildings": len(raw_osm_buildings),
              "osm_roads": len(roads_doc["roads"]), "road_overlaps_removed": road_rejected,
              "river_overlaps_removed": river_rejected, "non_buildings_removed": non_building_rejected,
              "coarse_parents_removed": coarse_parents_removed, "duplicate_water_removed": dup_water_removed,
              "oneway_roads": oneway_count,
-             "osm_fetched_at": meta.get("fetched_at")}
+             "osm_fetched_at": meta.get("fetched_at"),
+             "merge": merge_stats}
     return tiles, roads, water, stats, model_counts
 
 
@@ -1311,6 +1345,7 @@ def strip_content_version(content: dict) -> dict:
 LANDUSE_KINDS = [
     "residential", "commercial", "industrial", "construction",
     "campus", "parking", "beach", "park", "wood", "pitch",
+    "school", "hospital", "mall", "station", "sports",
 ]
 LANDUSE_KIND_CODE = {k: i for i, k in enumerate(LANDUSE_KINDS)}
 PATH_CLASSES = ["service", "living_street", "pedestrian", "footway", "path"]
@@ -1333,6 +1368,12 @@ def build_landuse_doc(tile_buildings: dict[str, list[dict]]) -> dict | None:
             flat.append(int(round(min(max(x, 0.0), SPAN_X))))
             flat.append(int(round(min(max(z, 0.0), SPAN_Z))))
         if len(flat) >= 6:
+            areas.append([code, flat])
+    # Layer enriched functional polygons (school, hospital, mall, station, sports)
+    # on top of legacy broad landuse areas for sharper midground ground context.
+    for kind_name, flat in wdm.load_extra_functional_landuse(DATA_DIR, to_world, SPAN_X, SPAN_Z):
+        code = LANDUSE_KIND_CODE.get(kind_name)
+        if code is not None:
             areas.append([code, flat])
     paths: list[list] = []
     for p in raw.get("paths", []):
@@ -1389,8 +1430,8 @@ def main() -> int:
 
     tile_buildings, roads, water, stats, model_counts = build_osm(content)
     total_buildings = sum(len(v) for v in tile_buildings.values())
-    if not (8000 <= total_buildings <= 12000):
-        print(f"building count {total_buildings} outside target 8000..12000", file=sys.stderr)
+    if not (8000 <= total_buildings <= 16000):
+        print(f"building count {total_buildings} outside target 8000..16000", file=sys.stderr)
         return 1
     pois = count_pois(content)
     if pois != 60:
@@ -1441,7 +1482,7 @@ def main() -> int:
         "world_version": "",
         "content_version": content_version,
         "generated_at": GENERATED_AT,
-        "source": "openstreetmap+content",
+        "source": "openstreetmap+gba_lod1+content",
         "bbox": BBOX,
         "origin": ORIGIN,
         "tile_size_m": TILE_SIZE,
@@ -1486,6 +1527,9 @@ def main() -> int:
     draco_compress_tiles(manifest_tiles, OUT_DIR)
     manifest["stats"]["glb_tiles"] = sum(1 for t in manifest_tiles if t.get("glb"))
     manifest["stats"]["glb_bytes"] = sum(t.get("glb_bytes", 0) for t in manifest_tiles)
+    # Inventory truth for midground review: real OSM footprints only. Runtime
+    # procedural infill is reported separately and never counted here.
+    manifest["data_coverage"] = compute_coverage(OUT_DIR, manifest)
 
     canon = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     world_version = hashlib.sha256(canon.encode("utf-8")).hexdigest()[:12]

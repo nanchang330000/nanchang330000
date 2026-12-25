@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "pipeline") not in sys.path:
     sys.path.insert(0, str(ROOT / "pipeline"))
 import world_model as wm  # noqa: E402
+from data_coverage import compute_coverage  # noqa: E402
 
 WORLD = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "world-build"
 
@@ -41,8 +42,24 @@ ALLOWED_ROOFS = {"parapet", "cornice", "gable", "hip", "sawtooth", "mech", "crow
 
 # Quality thresholds. These sit with headroom under the current pack and far
 # above the old "one box per building" model (10 tris, 0 pitched, 0 polygons).
+# Updated 2026-12-25 at world_version 04c2f9bf198e after integrating legal
+# GlobalBuildingAtlas LoD1 (heights + non-overlapping ours2 footprints) and
+# OSM functional polygons (schools/hospitals/malls/stations/sports/civic):
+# - 11,378 buildings / 63.36 km2 = 179.6 per km2 (was 8,446 / 133.3)
+# - footprint area 9.08 km2 / 14.3% coverage (was 6.62 km2 / 10.4%)
+# - height sources: 302 OSM height+levels (unchanged; 3.28% of 9,202 raw OSM),
+#   8,130 GBA LoD1 (71.5%), 11 manual overrides, 2,935 rule estimates (25.8%;
+#   was 96.3%). Data-backed height ratio jumped 3.7% -> 74.2%.
+#   min_real_height_ratio (total-denominator) is replaced by two stricter checks:
+#   min_osm_height_ratio_of_osm=0.03 (keeps OSM tag density locked even as real
+#   non-OSM footprints expand) and min_data_backed_height_ratio=0.70.
+# - tiles: 89/99 populated, 10 empty, 15 <=10 (was 88, 11, 21).
+# - functional: 2,195 (19.3%, was 1,051): school=494 (was 114), hospital=102
+#   (was 19), commercial_mall=1,050 (mall_tagged=303, was 29), station=8 (was 5),
+#   sports=16 (was 5), civic=170 (was 43), hotel=94, office=64, industrial=163,
+#   heritage=34; landuse_areas=2,814 across 15 kinds (was 2,504 across 10).
 GATES = {
-    "min_buildings": 8000, "max_buildings": 12000,
+    "min_buildings": 11000, "max_buildings": 14000,
     "min_footprint_ratio": 0.95,
     "min_nonrect_ratio": 0.10,
     "max_obb_fallback_ratio": 0.02,
@@ -50,7 +67,23 @@ GATES = {
     "min_tower_ratio": 0.05, "max_tower_ratio": 0.35,
     "min_styles_used": 8,
     "min_roof_kinds_used": 6,
-    "min_real_height_count": 150,
+    "min_real_height_count": 300,
+    "min_osm_height_ratio_of_osm": 0.03,
+    "min_gba_height_count": 7500,
+    "min_data_backed_height_ratio": 0.70,
+    "min_building_density_per_km2": 170.0,
+    "min_footprint_area_m2": 8_500_000,
+    "min_footprint_coverage_ratio": 0.13,
+    "min_tiles_with_buildings": 89,
+    "max_empty_building_tiles": 10,
+    "max_tiles_le_10_buildings": 16,
+    "min_functional_buildings": 2000,
+    "min_school_buildings": 450,
+    "min_hospital_buildings": 90,
+    "min_station_buildings": 8,
+    "min_sports_buildings": 15,
+    "min_civic_buildings": 150,
+    "min_mall_tagged_buildings": 250,
     "min_triangles_per_building": 80,
     "min_glb_primitives": 2,
     "max_images_per_tile": 2,
@@ -376,6 +409,7 @@ def main() -> int:
 
     # --- population-level gates ---
     g = GATES
+    coverage = compute_coverage(WORLD, manifest)
     if not (g["min_buildings"] <= total_buildings <= g["max_buildings"]):
         fail(f"building count {total_buildings} outside {g['min_buildings']}..{g['max_buildings']}")
     if total_buildings == 0:
@@ -406,6 +440,48 @@ def main() -> int:
     real_h = model.get("height_sources", {}).get("height", 0) + model.get("height_sources", {}).get("levels", 0)
     if real_h < g["min_real_height_count"]:
         fail(f"real OSM heights+levels used {real_h} < {g['min_real_height_count']}")
+    cov_height = coverage["height"]
+    if coverage["buildings"] != total_buildings:
+        fail(f"data coverage buildings {coverage['buildings']} != tile total {total_buildings}")
+    osm_raw_count = int(stats.get("osm_buildings", total_buildings)) or total_buildings
+    osm_height_ratio = real_h / osm_raw_count
+    if osm_height_ratio < g["min_osm_height_ratio_of_osm"]:
+        fail(f"OSM height/levels ratio vs raw OSM {osm_height_ratio:.3f} < {g['min_osm_height_ratio_of_osm']}")
+    gba_h = int(cov_height.get("gba_heights", 0))
+    if gba_h < g["min_gba_height_count"]:
+        fail(f"GBA LoD1 height count {gba_h} < {g['min_gba_height_count']}")
+    data_backed_ratio = float(cov_height.get("data_backed_ratio", 0.0))
+    if data_backed_ratio < g["min_data_backed_height_ratio"]:
+        fail(f"data-backed height ratio {data_backed_ratio:.3f} < {g['min_data_backed_height_ratio']}")
+    if coverage["building_density_per_km2"] < g["min_building_density_per_km2"]:
+        fail(f"building density {coverage['building_density_per_km2']}/km2 < {g['min_building_density_per_km2']}")
+    if coverage["footprint_area_m2"] < g["min_footprint_area_m2"]:
+        fail(f"real footprint area {coverage['footprint_area_m2']:.0f} m2 < {g['min_footprint_area_m2']}")
+    if coverage["footprint_coverage_ratio"] < g["min_footprint_coverage_ratio"]:
+        fail(f"footprint coverage {coverage['footprint_coverage_ratio']:.3f} < {g['min_footprint_coverage_ratio']}")
+    cov_tiles = coverage["tiles"]
+    if cov_tiles["with_buildings"] < g["min_tiles_with_buildings"]:
+        fail(f"tiles with buildings {cov_tiles['with_buildings']} < {g['min_tiles_with_buildings']}")
+    if cov_tiles["empty"] > g["max_empty_building_tiles"]:
+        fail(f"empty building tiles {cov_tiles['empty']} > {g['max_empty_building_tiles']}")
+    if cov_tiles["le_10"] > g["max_tiles_le_10_buildings"]:
+        fail(f"tiles with <=10 buildings {cov_tiles['le_10']} > {g['max_tiles_le_10_buildings']}")
+    cov_func = coverage["functional"]
+    fb = cov_func["buildings"]
+    if cov_func["total_functional_tagged"] < g["min_functional_buildings"]:
+        fail(f"functional buildings {cov_func['total_functional_tagged']} < {g['min_functional_buildings']}")
+    if fb["school"] < g["min_school_buildings"]:
+        fail(f"school buildings {fb['school']} < {g['min_school_buildings']}")
+    if fb["hospital"] < g["min_hospital_buildings"]:
+        fail(f"hospital buildings {fb['hospital']} < {g['min_hospital_buildings']}")
+    if fb["station"] < g["min_station_buildings"]:
+        fail(f"station buildings {fb['station']} < {g['min_station_buildings']}")
+    if fb["sports"] < g["min_sports_buildings"]:
+        fail(f"sports buildings {fb['sports']} < {g['min_sports_buildings']}")
+    if fb["civic"] < g["min_civic_buildings"]:
+        fail(f"civic buildings {fb['civic']} < {g['min_civic_buildings']}")
+    if cov_func["mall_tagged"] < g["min_mall_tagged_buildings"]:
+        fail(f"mall-tagged buildings {cov_func['mall_tagged']} < {g['min_mall_tagged_buildings']}")
     tpb = total_tris / total_buildings
     if tpb < g["min_triangles_per_building"]:
         fail(f"triangles per building {tpb:.1f} < {g['min_triangles_per_building']} (details missing?)")
@@ -481,6 +557,14 @@ def main() -> int:
         f"pitched={pitched_ratio:.1%} towers={tower_ratio:.1%} styles={len(style_seen)} roofs={len(roof_seen)} "
         f"real_height_tags={real_h} tris/bldg={tpb:.1f} max_tile_tris={max_tile_tris}/{tile_max} "
         f"glb_tiles={stats.get('glb_tiles')} max_textures={max_images} height={height_min}..{height_max}m "
+        f"osm_real_ratio={osm_height_ratio:.1%} gba_heights={gba_h} data_backed={data_backed_ratio:.1%} "
+        f"density={coverage['building_density_per_km2']}/km2 "
+        f"footprint_coverage={coverage['footprint_coverage_ratio']:.1%} empty_tiles={cov_tiles['empty']} "
+        f"tiles_le_10={cov_tiles['le_10']} "
+        f"func={cov_func['total_functional_tagged']}({cov_func['functional_ratio']:.1%},"
+        f"school={fb['school']},hospital={fb['hospital']},station={fb['station']},"
+        f"sports={fb['sports']},civic={fb['civic']},mall={cov_func['mall_tagged']}) "
+        f"runtime_infill=excluded "
         f"road_overlaps={road_overlaps} crossing_overlaps={crossing_overlaps} "
         f"river_overlaps={river_center_overlaps} dup_water={dup_water} "
         f"slender={slenderness_violations} coarse_parents={coarse_overlaps}"

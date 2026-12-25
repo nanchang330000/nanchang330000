@@ -681,6 +681,7 @@ async function startEngine(): Promise<void> {
     getSoundscape: () => soundscapeStatus(),
     getControlMode: () => eng.getControlMode(),
     getVehicleState: () => eng.getVehicleState(),
+    getInventoryStats: () => eng.getInventoryStats(),
     isNearVehicle: () => eng.isNearVehicle(),
     isTouchUi: () => isCoarse.value,
   };

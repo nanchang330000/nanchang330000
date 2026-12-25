@@ -99,12 +99,48 @@ export interface TileBuilding {
 export interface TileDoc { id: string; col: number; row: number; buildings: TileBuilding[] }
 export interface Road { class: string; width: number; points: [number, number][]; crossing_id?: string; oneway?: boolean; layer?: number }
 export interface Bridge { id: string; name: string; kind: string; stamp_id: string; x1: number; z1: number; x2: number; z2: number; half_width: number }
+export interface ManifestDataCoverage {
+  schema_version?: number;
+  area_km2?: number;
+  buildings?: number;
+  real_footprint_polygons?: number;
+  obb_fallback_footprints?: number;
+  footprint_polygon_ratio?: number;
+  building_density_per_km2?: number;
+  footprint_area_m2?: number;
+  footprint_coverage_ratio?: number;
+  mean_footprint_m2?: number;
+  height?: {
+    real_tags?: number;
+    real_ratio?: number;
+    estimated?: number;
+    estimated_ratio?: number;
+    manual_overrides?: number;
+    sources?: Record<string, number>;
+    min_m?: number;
+    max_m?: number;
+  };
+  functional?: {
+    buildings?: Record<string, number>;
+    mall_tagged?: number;
+    total_functional_tagged?: number;
+    functional_ratio?: number;
+  };
+}
 export interface Manifest {
   schema_version: number; world_version: string; content_version: string; generated_at: string; source: string;
   tile_size_m: number; grid: { cols: number; rows: number }; world_span_m: number;
   world_span_x_m?: number; world_span_z_m?: number;
   budgets: Record<string, number>;
   stats: { buildings: number; road_segments: number; water_bodies: number; pois: number; glb_tiles?: number; glb_bytes?: number };
+  model?: {
+    schema_version?: number;
+    footprint_polygons?: number;
+    obb_fallbacks?: number;
+    height_sources?: Record<string, number>;
+    kinds?: Record<string, number>;
+  };
+  data_coverage?: ManifestDataCoverage;
   tiles: { id: string; col: number; row: number; file: string; buildings: number; bytes: number; glb?: string; glb_bytes?: number; glb_draco?: boolean }[];
   roads: Road[];
   water: { river: { name: string; polygons: number[][][] }; lakes: { name: string; polygon: number[][]; kind?: string }[] };

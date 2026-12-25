@@ -90,6 +90,7 @@ export async function loadLanduse(eng: Engine): Promise<void> {
         const visual = buildInfillMeshes(infill, eng.facadeGeo, eng.facadeMat);
         eng.scene.add(visual.group);
         eng.infillVisual = visual;
+        eng.infillBuildingCount = infill.length;
         const cell = 120;
         for (const b of infill) {
           const k = `${Math.floor(b.x / cell)},${Math.floor(b.z / cell)}`;
@@ -98,6 +99,8 @@ export async function loadLanduse(eng: Engine): Promise<void> {
           list.push(b);
         }
         eng.settleCollision();
+      } else {
+        eng.infillBuildingCount = 0;
       }
       // Populate real OSM mapped trees plus deterministic park/woodland groves in 3 instanced draw calls.
       if (eng.treeGeos.length > 0) {

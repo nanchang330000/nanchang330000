@@ -218,6 +218,7 @@ export class Engine {
   sportsCourtsVisual: SportsCourtsVisual | null = null;
   infillVisual: { group: THREE.Group; dispose(): void } | null = null;
   infillGrid = new Map<string, InfillBuilding[]>();
+  infillBuildingCount = 0;
   fpsAcc = 0;
   fpsFrames = 0;
   lowFpsWindows = 0;
@@ -555,6 +556,37 @@ export class Engine {
 
   getPlayerLocation(): { x: number; z: number; yaw: number; y: number } {
     return { x: this.pos.x, z: this.pos.z, yaw: this.yaw, y: this.groundY };
+  }
+
+  getInventoryStats(): {
+    realBuildings: number;
+    realFootprintPolygons: number | null;
+    realHeightTags: number | null;
+    runtimeInfillBuildings: number;
+    runtimeInfillIncludedInReal: false;
+    loadedTiles: number;
+  } {
+    const cov = this.manifest.data_coverage;
+    const model = this.manifest.model;
+    const hs = model?.height_sources;
+    const realFootprintPolygons = typeof cov?.real_footprint_polygons === 'number'
+      ? cov.real_footprint_polygons
+      : typeof model?.footprint_polygons === 'number'
+        ? model.footprint_polygons
+        : null;
+    const realHeightTags = typeof cov?.height?.real_tags === 'number'
+      ? cov.height.real_tags
+      : hs
+        ? (hs.height ?? 0) + (hs.levels ?? 0)
+        : null;
+    return {
+      realBuildings: cov?.buildings ?? this.manifest.stats.buildings,
+      realFootprintPolygons,
+      realHeightTags,
+      runtimeInfillBuildings: this.infillBuildingCount,
+      runtimeInfillIncludedInReal: false,
+      loadedTiles: this.tiles.size,
+    };
   }
 
   applyUniformColor(): void {

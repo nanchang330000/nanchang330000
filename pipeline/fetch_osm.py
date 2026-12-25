@@ -489,8 +489,103 @@ def fetch_landuse() -> dict:
     }
 
 
+def fetch_functional() -> dict:
+    """Fetch OSM functional polygons & POIs (schools, hospitals, malls, stations, sports, civic)."""
+    q = (
+        f"[out:json][timeout:120];("
+        f'way["amenity"~"^(school|university|college|kindergarten|hospital|clinic|bus_station|marketplace|community_centre|townhall|courthouse|police|place_of_worship|library|theatre|cinema|arts_centre)$"]({BBOX_STR});'
+        f'relation["amenity"~"^(school|university|college|kindergarten|hospital|clinic|bus_station|marketplace)$"]({BBOX_STR});'
+        f'way["shop"~"^(mall|department_store|supermarket)$"]({BBOX_STR});'
+        f'way["leisure"~"^(stadium|sports_centre|sports_hall|fitness_centre)$"]({BBOX_STR});'
+        f'relation["leisure"~"^(stadium|sports_centre)$"]({BBOX_STR});'
+        f'way["railway"="station"]({BBOX_STR});'
+        f'way["public_transport"="station"]({BBOX_STR});'
+        f'node["railway"="station"]({BBOX_STR});'
+        f'node["public_transport"="station"]({BBOX_STR});'
+        f'node["amenity"~"^(hospital|school|university|college|kindergarten|bus_station|marketplace)$"]({BBOX_STR});'
+        f'node["shop"~"^(mall|department_store)$"]({BBOX_STR});'
+        f'way["office"="government"]({BBOX_STR});'
+        f'way["tourism"~"^(museum|gallery|hotel)$"]({BBOX_STR});'
+        f");out geom;"
+    )
+    raw = overpass(q)
+
+    def _cat(tags: dict) -> tuple[str | None, str | None]:
+        am, sh, le = tags.get("amenity", ""), tags.get("shop", ""), tags.get("leisure", "")
+        rw, pt, of, to = tags.get("railway", ""), tags.get("public_transport", ""), tags.get("office", ""), tags.get("tourism", "")
+        if am in ("school", "university", "college", "kindergarten"):
+            return "school", am
+        if am in ("hospital", "clinic"):
+            return "hospital", am
+        if sh in ("mall", "department_store", "supermarket") or am == "marketplace":
+            return "mall", (sh or am)
+        if rw == "station" or pt == "station" or am in ("bus_station", "ferry_terminal"):
+            return "station", (rw or pt or am)
+        if le in ("stadium", "sports_centre", "sports_hall", "fitness_centre"):
+            return "sports", le
+        if to in ("museum", "gallery") or am in ("community_centre", "library", "theatre", "cinema", "arts_centre"):
+            return "civic", (to or am)
+        if of == "government" or am in ("townhall", "courthouse", "police"):
+            return "government", (of or am)
+        if to == "hotel":
+            return "hotel", to
+        if am == "place_of_worship":
+            return "heritage", am
+        return None, None
+
+    areas: list[dict] = []
+    pois: list[dict] = []
+    stats: dict[str, int] = {}
+    for el in raw.get("elements", []):
+        tags = el.get("tags") or {}
+        cat, sub = _cat(tags)
+        if not cat:
+            continue
+        name = str(tags.get("name") or "").strip()[:80]
+        if el.get("type") == "node":
+            lon, lat = el.get("lon"), el.get("lat")
+            if lon is None or lat is None:
+                continue
+            if BBOX["west"] <= lon <= BBOX["east"] and BBOX["south"] <= lat <= BBOX["north"]:
+                pois.append({"id": el["id"], "cat": cat, "sub": sub, "name": name, "lon": r5(lon), "lat": r5(lat)})
+                k = f"poi:{cat}"
+                stats[k] = stats.get(k, 0) + 1
+        elif el.get("type") == "way":
+            geom = el.get("geometry") or []
+            ring = [[r5(p["lon"]), r5(p["lat"])] for p in geom if p and "lon" in p and "lat" in p]
+            if len(ring) < 4:
+                continue
+            if ring[0] != ring[-1]:
+                ring.append(ring[0])
+            if len(ring) > 64:
+                step = max(1, len(ring) // 64)
+                ring = ring[::step]
+                if ring[0] != ring[-1]:
+                    ring.append(ring[0])
+            areas.append({"id": el["id"], "cat": cat, "sub": sub, "name": name, "ring": ring})
+            k = f"area:{cat}"
+            stats[k] = stats.get(k, 0) + 1
+    return {
+        "source": "openstreetmap",
+        "license": "ODbL-1.0",
+        "attribution": "© OpenStreetMap contributors, ODbL",
+        "fetched_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "bbox": BBOX,
+        "stats": dict(sorted(stats.items())),
+        "areas": areas,
+        "pois": pois,
+    }
+
+
 def main() -> int:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if "--functional-only" in sys.argv:
+        print("fetching functional polygons and POIs...", flush=True)
+        doc = fetch_functional()
+        out_path = DATA_DIR / "osm_functional.json"
+        out_path.write_text(json.dumps(doc, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(f"wrote {out_path.name}: {out_path.stat().st_size} bytes, stats={doc['stats']}")
+        return 0
     if "--water-only" in sys.argv:
         print("fetching water...", flush=True)
         water = fetch_water()
