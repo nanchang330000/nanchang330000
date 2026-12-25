@@ -165,5 +165,28 @@ describe('map model', () => {
         expect(endDist, poi.id).toBeLessThanOrEqual(400);
       }
     });
+
+    it('keeps resolved landing points within the server 500 m validation radius', () => {
+      const segmentDist = (px: number, pz: number, x1: number, z1: number, x2: number, z2: number): number => {
+        const dx = x2 - x1;
+        const dz = z2 - z1;
+        const l2 = dx * dx + dz * dz;
+        if (l2 === 0) return Math.hypot(px - x1, pz - z1);
+        const t = Math.max(0, Math.min(1, ((px - x1) * dx + (pz - z1) * dz) / l2));
+        return Math.hypot(px - (x1 + t * dx), pz - (z1 + t * dz));
+      };
+      const pois = collectMapPois(content, 'all', manifest);
+      expect(pois.length).toBeGreaterThan(40);
+      for (const poi of pois) {
+        const t = resolveTeleportTarget(poi, { manifest, content });
+        if (poi.kind === 'bridge') {
+          const b = manifest.bridges.find((br) => br.id === poi.id);
+          expect(b, poi.id).toBeTruthy();
+          expect(segmentDist(t.x, t.z, b!.x1, b!.z1, b!.x2, b!.z2), poi.id).toBeLessThanOrEqual(500);
+        } else {
+          expect(Math.hypot(t.x - poi.x, t.z - poi.z), poi.id).toBeLessThanOrEqual(500);
+        }
+      }
+    });
   });
 });

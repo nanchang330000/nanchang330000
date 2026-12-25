@@ -338,6 +338,98 @@ def main():
         }""", BASE)
         check("voice clip decodes with Web Audio", isinstance(decoded, (int, float)) and decoded > 0.5, decoded)
         page.locator(".panel-close").first.click()
+        page.wait_for_timeout(200)
+
+        # night fishing: teleport to 南昌之星夜钓台, interact with E, then start a round
+        fish_spot = next(s for s in content["fishing_spots"] if s["id"] == "fish_ncstar")
+        teleport_to(page, fish_spot["pos"])
+        page.keyboard.press("e")
+        page.wait_for_timeout(800)
+        fish_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+        check("fishing panel opens at fishing spot",
+              "赣江夜钓 · 看漂提竿" in fish_text and "抛竿，开钓！" in fish_text and "赣江鱼类图鉴" in fish_text,
+              fish_text[:200])
+        if "抛竿，开钓！" in fish_text:
+            page.locator(".panel button", has_text="抛竿，开钓！").click()
+            page.wait_for_timeout(900)
+            fish_play = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+            check("fishing round starts with five casts",
+                  "本局得分" in fish_play and "/5" in fish_play, fish_play[:200])
+            shot(page, "ui-fishing.png")
+        if page.locator(".panel-close").count() > 0:
+            page.locator(".panel-close").first.click()
+            page.wait_for_timeout(300)
+
+        # Shengjinta riddle: teleport to the riddle stand, start a round, expect four options
+        riddle_spot = content["riddle_spots"][0]
+        teleport_to(page, riddle_spot["pos"])
+        page.keyboard.press("e")
+        page.wait_for_timeout(800)
+        riddle_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+        check("riddle panel opens at Shengjinta",
+              "绳金塔灯谜会" in riddle_text and "掌灯，猜谜！" in riddle_text, riddle_text[:200])
+        if "掌灯，猜谜！" in riddle_text:
+            page.locator(".panel button", has_text="掌灯，猜谜！").click()
+            page.wait_for_timeout(900)
+            riddle_play = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+            check("riddle round starts with four options",
+                  "灯谜 1" in riddle_play and page.locator(".panel .riddle-option").count() == 4, riddle_play[:200])
+            shot(page, "ui-riddle.png")
+        if page.locator(".panel-close").count() > 0:
+            page.locator(".panel-close").first.click()
+            page.wait_for_timeout(300)
+
+        # field journal: opened from More, shows 53 spots across five chapters with discoveries
+        open_more_item(page, "手记")
+        page.wait_for_timeout(500)
+        journal_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+        check("journal panel opens with chapters and discoveries",
+              "洪城手记" in journal_text and "/ 53" in journal_text
+              and all(label in journal_text for label in ("全部", "名胜", "街巷", "烟火", "通达", "江畔"))
+              and page.locator(".panel .jr-row.found").count() > 0, journal_text[:200])
+        shot(page, "ui-journal.png")
+        if page.locator(".panel-close").count() > 0:
+            page.locator(".panel-close").first.click()
+            page.wait_for_timeout(250)
+
+        # social panel: friends, private messages, ride share and channel entry
+        open_more_item(page, "社交")
+        page.wait_for_timeout(700)
+        social_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
+        social_placeholder = page.locator(".panel .social-input").get_attribute("placeholder") if page.locator(".panel .social-input").count() else ""
+        check("social panel opens with friends and channel entry",
+              "街坊社交" in social_text and "城市频道" in social_text and "我的好友" in social_text
+              and social_placeholder == "输入 15 位居民号添加好友", social_text[:200])
+        shot(page, "ui-social.png")
+        if page.locator(".panel-close").count() > 0:
+            page.locator(".panel-close").first.click()
+            page.wait_for_timeout(250)
+
+        # paid map teleport: choosing a POI spends 10 coins, moves the player and announces arrival
+        before_tp_bal = wallet_balance(page)
+        before_tp_loc = page.evaluate("() => window.__nc.getLocation()")
+        page.locator("button", has_text="地图").first.click()
+        page.wait_for_timeout(400)
+        tp_row = page.locator("#poi-row-lm_tengwangge")
+        row_text = re.sub(r"\s+", "", tp_row.inner_text()) if tp_row.count() else ""
+        check("map row offers paid teleport", tp_row.count() == 1 and "传送" in row_text and "10币" in row_text, row_text[:120])
+        if tp_row.count():
+            tp_row.locator("button", has_text="传送").click()
+            for _ in range(60):
+                page.wait_for_timeout(100)
+                if page.locator(".map-row").count() == 0:
+                    break
+            page.wait_for_timeout(200)
+            after_tp_loc = page.evaluate("() => window.__nc.getLocation()")
+            after_tp_bal = wallet_balance(page)
+            tp_toast = " ".join(page.locator(".toast").all_inner_texts())
+            moved = abs(after_tp_loc["x"] - before_tp_loc["x"]) + abs(after_tp_loc["z"] - before_tp_loc["z"])
+            check("paid teleport moves player and charges 10 coins",
+                  "已传送至" in tp_toast and after_tp_bal == before_tp_bal - 10 and moved > 50,
+                  f"toast={tp_toast[:120]!r} before={before_tp_bal} after={after_tp_bal} moved={moved:.1f}")
+        if page.locator(".panel-close").count() > 0:
+            page.locator(".panel-close").first.click()
+            page.wait_for_timeout(200)
 
         check("no uncaught page errors", len(errors) == 0, errors[:3])
         real_errors = [l for l in logs if l.startswith("error:") and "401" not in l]
