@@ -24,7 +24,8 @@ func (s *Server) handleTeleport(c *gin.Context) {
 	}
 	if req.PoiID == "" || len(req.PoiID) > 128 ||
 		math.IsNaN(req.X) || math.IsNaN(req.Z) || math.IsInf(req.X, 0) || math.IsInf(req.Z, 0) ||
-		req.X < 0 || req.X > 20000 || req.Z < 0 || req.Z > 20000 {
+		req.X < 0 || req.X > 20000 || req.Z < 0 || req.Z > 20000 ||
+		!s.content.TeleportPoiValid(req.PoiID, req.X, req.Z) {
 		fail(c, 400, "invalid_param", "传送目标无效")
 		return
 	}

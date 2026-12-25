@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"math"
 	"os"
 	"regexp"
 	"sort"
@@ -994,6 +995,93 @@ func (p *Pack) JournalSpotIDs() map[string]bool {
 // JournalSpot reports whether id is a discoverable journal spot.
 func (p *Pack) JournalSpot(id string) bool {
 	return p.JournalSpotIDs()[id]
+}
+
+// TeleportPoiRadiusM is the maximum distance between a teleport landing point
+// and its map POI anchor (or crossing segment). resolveTeleportTarget in
+// web/src/game/mapModel.ts searches rings up to 340 m around approach offsets,
+// so 500 m accepts every client-computed landing while rejecting coordinates
+// that belong to somewhere else.
+const TeleportPoiRadiusM = 500
+
+// TeleportPoiValid reports whether id is a teleportable map POI and (x, z) is a
+// plausible landing point for it. Point POIs are checked against their anchor;
+// bridges and the tunnel are checked against their crossing segment.
+func (p *Pack) TeleportPoiValid(id string, x, z float64) bool {
+	if math.IsNaN(x) || math.IsNaN(z) || math.IsInf(x, 0) || math.IsInf(z, 0) {
+		return false
+	}
+	nearPos := func(pos Pos) bool {
+		return math.Hypot(x-pos.X, z-pos.Z) <= TeleportPoiRadiusM
+	}
+	for _, v := range p.Landmarks {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.Streets {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.Foods {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.EarlyStalls {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.Metro.Stations {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.NightMarkets {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, cr := range p.Cruises {
+		for _, d := range cr.Docks {
+			if d.ID == id {
+				return nearPos(d.Pos)
+			}
+		}
+	}
+	for _, v := range p.FishingSpots {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.RiddleSpots {
+		if v.ID == id {
+			return nearPos(v.Pos)
+		}
+	}
+	for _, v := range p.Crossings {
+		if v.ID == id {
+			return distToSegment(x, z, v.Trigger.X1, v.Trigger.Z1, v.Trigger.X2, v.Trigger.Z2) <= TeleportPoiRadiusM
+		}
+	}
+	return false
+}
+
+func distToSegment(px, pz, x1, z1, x2, z2 float64) float64 {
+	dx, dz := x2-x1, z2-z1
+	l2 := dx*dx + dz*dz
+	if l2 == 0 {
+		return math.Hypot(px-x1, pz-z1)
+	}
+	t := ((px-x1)*dx + (pz-z1)*dz) / l2
+	if t < 0 {
+		t = 0
+	} else if t > 1 {
+		t = 1
+	}
+	return math.Hypot(px-(x1+t*dx), pz-(z1+t*dz))
 }
 
 // JournalTitleFor returns the highest milestone title reached at count
