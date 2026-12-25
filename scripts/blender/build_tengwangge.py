@@ -27,6 +27,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "web", "public", "models", "lm_tengwangge.glb")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pbr_textures  # noqa: E402
+import flora  # noqa: E402
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
@@ -73,7 +74,7 @@ MAT_STONE_TRIM = material("stone_trim", 0xC4B9A6, roughness=0.88)
 MAT_STONE_DARK = material("stone_dark", 0x9C9384, roughness=0.90)
 MAT_WALL = material("wall_red", 0xC83E26, roughness=0.62)
 MAT_COLUMN = material("column_red", 0xBA2D1A, roughness=0.40)
-MAT_LATTICE = material("lattice_dark", 0x5E2014, roughness=0.62)
+MAT_LATTICE = material("lattice_dark", 0x4F3324, roughness=0.78)
 MAT_WOOD_RED = material("wood_red", 0xA8301E, roughness=0.56)
 MAT_BALCONY = material("balcony_cream", 0xF2E8D2, roughness=0.72)
 MAT_WHITE = material("balustrade_white", 0xF4EEE0, roughness=0.80)
@@ -95,8 +96,8 @@ MAT_CAIHUA_BLUE = material("caihua_blue", 0x275C74, roughness=0.55)
 MAT_MARBLE = material("marble_white", 0xDCD3C0, roughness=0.66)
 MAT_PAVE = material("pave_gray", 0xAFA694, roughness=0.88)
 MAT_PAVE_DARK = material("pave_dark", 0x8F8778, roughness=0.9)
-MAT_TREE = material("tree_green", 0x3F6B3A, roughness=0.85)
-MAT_TREE_LIGHT = material("tree_green_light", 0x557D48, roughness=0.85)
+MAT_TREE = material("tree_green", 0x2D5F36, roughness=0.86)
+MAT_TREE_LIGHT = material("tree_green_light", 0x4F8849, roughness=0.82)
 
 BMS: dict[str, bmesh.types.BMesh] = {}
 
@@ -906,12 +907,8 @@ def lantern_post(x: float, z: float, h: float = 5.4, y0: float = 0.0, r: float =
 def planter_tree(x: float, z: float, scale: float = 1.0) -> None:
     box(MAT_STONE_TRIM, 2.8, 0.55, 2.8, x, 0.0, z)
     box(MAT_STONE_LIGHT, 2.3, 0.25, 2.3, x, 0.55, z)
-    box(MAT_TREE, 2.0, 0.18, 2.0, x, 0.8, z)
-    cyl(MAT_WOOD_RED, 0.16 * scale, 0.24 * scale, 3.0 * scale, 7, x, 0.85, z)
-    sphere(MAT_TREE, 1.55 * scale, x, 4.1 * scale, z, 1, 1.0, 0.82, 1.0)
-    sphere(MAT_TREE_LIGHT, 1.1 * scale, x - 0.8 * scale, 4.9 * scale, z + 0.4 * scale, 1, 1.0, 0.8, 1.0)
-    sphere(MAT_TREE_LIGHT, 0.95 * scale, x + 0.9 * scale, 4.7 * scale, z - 0.35 * scale, 1, 1.0, 0.82, 1.0)
-    sphere(MAT_TREE, 1.0 * scale, x + 0.1 * scale, 5.4 * scale, z + 0.1 * scale, 1, 1.0, 0.8, 1.0)
+    box(MAT_PAVE_DARK, 2.0, 0.18, 2.0, x, 0.8, z)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, 0.90, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT])
 
 
 def gate_house(z_pos: float) -> None:
@@ -1573,38 +1570,14 @@ def garden_gallery(w: float, d: float, h: float = 4.1) -> None:
 def garden_tree(x: float, z: float, scale: float = 1.0) -> None:
     cyl(MAT_STONE_TRIM, 1.35, 1.5, 0.26, 8, x, 0.0, z)
     cyl(MAT_PAVE_DARK, 1.05, 1.05, 0.08, 8, x, 0.24, z)
-    cyl(MAT_WOOD_RED, 0.13 * scale, 0.2 * scale, 2.5 * scale, 6, x, 0.28, z)
-    sphere(MAT_TREE, 1.35 * scale, x, 3.6 * scale, z, 1, 1.08, 0.86, 1.04)
-    sphere(MAT_TREE_LIGHT, 0.96 * scale, x - 0.72 * scale, 4.1 * scale, z + 0.36 * scale, 1, 1.05, 0.84, 1.0)
-    sphere(MAT_TREE, 0.88 * scale, x + 0.68 * scale, 3.95 * scale, z - 0.34 * scale, 1, 1.0, 0.82, 1.04)
-    sphere(MAT_TREE_LIGHT, 0.78 * scale, x + 0.12 * scale, 4.7 * scale, z + 0.08 * scale, 1, 1.0, 0.82, 1.0)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, 0.28, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT])
 
 
 def weeping_willow(x: float, z: float, scale: float = 1.0) -> None:
-    """Water-side willow: stone ring, leaning trunk, multi-lobed crown and tapered drooping fronds."""
+    """Water-side willow: stone ring, leaning bark trunk, layered crown and slender curved fronds."""
     cyl(MAT_STONE_TRIM, 1.25, 1.4, 0.22, 8, x, 0.0, z)
     cyl(MAT_PAVE_DARK, 0.98, 0.98, 0.07, 8, x, 0.2, z)
-    cyl(MAT_WOOD_RED, 0.19 * scale, 0.29 * scale, 3.5 * scale, 7, x, 0.24, z)
-    for i in range(4):
-        a = i * math.pi * 0.5 + 0.35
-        beam(MAT_WOOD_RED, (x, 2.6 * scale, z), (x + math.cos(a) * 1.15 * scale, 4.35 * scale, z + math.sin(a) * 1.15 * scale), 0.09 * scale, 5)
-    crown = [
-        (1.65, 0.0, 5.05, 0.0, MAT_TREE),
-        (1.28, -1.05, 4.9, 0.52, MAT_TREE_LIGHT),
-        (1.22, 1.02, 4.95, -0.45, MAT_TREE_LIGHT),
-        (1.08, 0.15, 5.75, 0.18, MAT_TREE_LIGHT),
-        (1.0, -0.35, 4.65, -0.92, MAT_TREE),
-        (0.95, 0.48, 4.62, 0.95, MAT_TREE),
-    ]
-    for r, bx, by, bz, m in crown:
-        sphere(m, r * scale, x + bx * scale, by * scale, z + bz * scale, 1, 1.08, 0.78, 1.06)
-    for i in range(12):
-        a = i * math.pi * 2.0 / 12.0 + 0.18
-        rr = (1.42 + 0.28 * (i % 2)) * scale
-        hh = (2.6 + 0.45 * (i % 3)) * scale
-        cx_ = x + math.cos(a) * rr
-        cz_ = z + math.sin(a) * rr
-        cyl(MAT_TREE_LIGHT if i % 2 == 0 else MAT_TREE, 0.14 * scale, 0.035 * scale, hh, 4, cx_, 4.35 * scale - hh, cz_)
+    flora.add_weeping_willow(bm_for, to_bl, x, 0.24, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT])
 
 
 def jiuqu_bridge(pts: list[tuple[float, float]]) -> None:

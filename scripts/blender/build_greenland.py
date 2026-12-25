@@ -176,17 +176,10 @@ def stairs(width: float, steps: int, base_y: float, top_y: float, z_edge: float,
         box(MAT_STONE, width, top - base_y, run + 0.02, 0.0, base_y, z_edge + run * (i + 0.5))
 
 
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.4) -> None:
-    cyl(MAT_INK, 0.17 * scale, 0.27 * scale, 2.8 * scale, 7, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_INK, (x, base_y + 2.1 * scale, z), (x + math.cos(a) * 1.0 * scale, base_y + 3.5 * scale, z + math.sin(a) * 1.0 * scale), 0.09 * scale, 5)
-    blobs = [
-        (1.55, 0.0, 3.85, 0.0), (1.18, -1.02, 3.6, 0.3), (1.12, 0.95, 3.72, -0.28),
-        (1.05, 0.12, 4.65, -0.1), (0.9, 0.28, 3.45, 0.88),
-    ]
-    for r, bx, by, bz in blobs:
-        sphere(MAT_LEAF, r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 2 if r > 1.0 else 1, 1.05, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_INK, [MAT_LEAF], compact=True)
 
 
 def flag_wave(mat, x0: float, y_bottom: float, z: float, width: float, height: float, direction: float = 1.0) -> None:

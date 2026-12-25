@@ -187,18 +187,12 @@ def lantern(x: float, y: float, z: float, r: float = 0.34) -> None:
     cyl(MAT_LANTERN, 0.055, 0.02, 0.32, 4, x, y - r * 1.55, z)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.3) -> None:
-    cyl(MAT_WOOD, 0.19 * scale, 0.3 * scale, 3.1 * scale, 8, x, base_y, z)
-    cyl(MAT_WOOD, 0.34 * scale, 0.44 * scale, 0.34 * scale, 8, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_WOOD, (x, base_y + 2.3 * scale, z), (x + math.cos(a) * 1.15 * scale, base_y + 3.9 * scale, z + math.sin(a) * 1.15 * scale), 0.1 * scale, 5)
-    blobs = [
-        (1.7, 0.0, 4.25, 0.0), (1.3, -1.12, 3.95, 0.32), (1.25, 1.05, 4.1, -0.28),
-        (1.2, 0.15, 5.3, -0.12), (0.98, 0.3, 3.8, 1.0),
-    ]
-    for r, bx, by, bz in blobs:
-        sphere(MAT_LEAF, r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 2 if r > 1.0 else 1, 1.05, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_WOOD, [MAT_LEAF])
 
 
 def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, lift: float = 1.2, curve: float = 1.18, tile=MAT_TILE, fascia=MAT_TILE_DARK, ridge_mat=MAT_GOLD, ridge: bool = False, ribs: bool = True) -> None:
@@ -816,7 +810,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

@@ -282,17 +282,12 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
     sphere(MAT_GOLD, 0.26, x0, y0 + H + 0.2, z0, 1)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.35) -> None:
-    cyl(MAT_BROWN_D, 0.17 * scale, 0.27 * scale, 2.8 * scale, 7, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_BROWN_D, (x, base_y + 2.1 * scale, z), (x + math.cos(a) * 1.0 * scale, base_y + 3.5 * scale, z + math.sin(a) * 1.0 * scale), 0.09 * scale, 5)
-    blobs = [
-        (1.55, 0.0, 3.85, 0.0), (1.18, -1.02, 3.6, 0.3), (1.12, 0.95, 3.72, -0.28),
-        (1.05, 0.12, 4.65, -0.1), (0.9, 0.28, 3.45, 0.88),
-    ]
-    for i, (r, bx, by, bz) in enumerate(blobs):
-        sphere(MAT_LEAF[i % len(MAT_LEAF)], r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 1, 1.05, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_BROWN_D, MAT_LEAF)
 
 
 def flag_wave(mat, x0: float, y_bottom: float, z: float, width: float, height: float, direction: float = 1.0) -> None:
@@ -661,7 +656,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

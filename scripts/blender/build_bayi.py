@@ -238,17 +238,12 @@ def star_prism(mat, cx: float, cy: float, z_center: float, thickness: float, r_o
     add_mesh(mat, verts, faces)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.4) -> None:
-    cyl(MAT_WOOD, 0.16 * scale, 0.27 * scale, 2.9 * scale, 7, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_WOOD, (x, base_y + 2.2 * scale, z), (x + math.cos(a) * 1.0 * scale, base_y + 3.6 * scale, z + math.sin(a) * 1.0 * scale), 0.085 * scale, 5)
-    blobs = [
-        (1.55, 0.0, 3.95, 0.0), (1.18, -1.02, 3.68, 0.3), (1.12, 0.95, 3.8, -0.28),
-        (1.08, 0.12, 4.75, -0.1), (0.92, 0.28, 3.5, 0.88),
-    ]
-    for i, (r, bx, by, bz) in enumerate(blobs):
-        sphere(MAT_LEAF[i % len(MAT_LEAF)], r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 1, 1.05, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_WOOD, MAT_LEAF)
 
 
 def planter(px: float, pz: float, yaw: float, mat_flower, base_y: float = 0.4) -> None:
@@ -589,7 +584,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

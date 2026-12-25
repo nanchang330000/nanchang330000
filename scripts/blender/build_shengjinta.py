@@ -504,17 +504,12 @@ def lantern(x: float, y: float, z: float, r: float = 0.36) -> None:
     cyl(MAT_LANTERN, 0.06, 0.02, 0.38, 4, x, y - r * 1.55, z)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.35) -> None:
-    cyl(MAT_WOOD_WARM, 0.2 * scale, 0.3 * scale, 3.0 * scale, 7, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_WOOD_WARM, (x, base_y + 2.4 * scale, z), (x + math.cos(a) * 1.1 * scale, base_y + 3.9 * scale, z + math.sin(a) * 1.1 * scale), 0.1 * scale, 5)
-    blobs = [
-        (1.7, 0.0, 4.3, 0.0), (1.25, -1.1, 4.0, 0.35), (1.2, 1.0, 4.1, -0.3),
-        (1.15, 0.15, 5.15, -0.1), (0.95, 0.3, 3.85, 0.95),
-    ]
-    for i, (r, bx, by, bz) in enumerate(blobs):
-        sphere(MAT_LEAF[i % 3], r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 1, 1.06, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_WOOD_WARM, MAT_LEAF)
 
 
 def banner(x: float, y_top: float, z: float, direction: float) -> None:
@@ -804,7 +799,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

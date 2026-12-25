@@ -400,18 +400,12 @@ def stone_lantern(x: float, z: float, base_y: float = 0.3) -> None:
     sphere(MAT_GOLD, 0.12, x, base_y + 3.5, z, 1)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.3) -> None:
-    cyl(MAT_WOOD_WARM, 0.2 * scale, 0.32 * scale, 3.1 * scale, 8, x, base_y, z)
-    cyl(MAT_WOOD_WARM, 0.34 * scale, 0.44 * scale, 0.36 * scale, 8, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_WOOD_WARM, (x, base_y + 2.4 * scale, z), (x + math.cos(a) * 1.2 * scale, base_y + 4.1 * scale, z + math.sin(a) * 1.2 * scale), 0.11 * scale, 5)
-    blobs = [
-        (1.8, 0.0, 4.45, 0.0), (1.35, -1.2, 4.1, 0.35), (1.3, 1.12, 4.3, -0.3),
-        (1.25, 0.18, 5.55, -0.15), (1.05, 0.35, 3.95, 1.1), (1.0, -0.4, 4.2, -1.05),
-    ]
-    for i, (r, bx, by, bz) in enumerate(blobs):
-        sphere(MAT_LEAF[i % len(MAT_LEAF)], r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 1, 1.06, 0.9, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_WOOD_WARM, MAT_LEAF)
 
 
 def stone_lion(x: float, z: float, base_y: float = 0.3) -> None:
@@ -779,7 +773,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

@@ -205,17 +205,12 @@ def lantern(x: float, y: float, z: float, r: float = 0.3) -> None:
     cyl(MAT_INK, 0.025, 0.025, 0.45, 4, x, y + r * 1.35, z)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.35) -> None:
-    cyl(MAT_WOOD_D, 0.16 * scale, 0.25 * scale, 2.7 * scale, 7, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_WOOD_D, (x, base_y + 2.0 * scale, z), (x + math.cos(a) * 0.9 * scale, base_y + 3.4 * scale, z + math.sin(a) * 0.9 * scale), 0.08 * scale, 5)
-    blobs = [
-        (1.45, 0.0, 3.75, 0.0), (1.1, -0.95, 3.5, 0.28), (1.05, 0.9, 3.6, -0.25),
-        (0.98, 0.1, 4.45, -0.1), (0.85, 0.25, 3.35, 0.82),
-    ]
-    for r, bx, by, bz in blobs:
-        sphere(MAT_LEAF, r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 1, 1.04, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_WOOD_D, [MAT_LEAF])
 
 
 def gable_roof_x(w: float, d: float, h: float, x0: float, y0: float, z0: float, tile=MAT_ROOF_TILE) -> None:
@@ -579,7 +574,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

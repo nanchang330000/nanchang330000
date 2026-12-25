@@ -322,18 +322,12 @@ def hip_roof(W: float, D: float, H: float, x0: float, y0: float, z0: float, *, l
             sphere(MAT_GOLD, 0.14, pts[-1][0], pts[-1][1] + 0.05, pts[-1][2], 1)
 
 
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import flora  # noqa: E402
+
 def tree(x: float, z: float, scale: float, base_y: float = 0.42) -> None:
-    cyl(MAT_WOOD, 0.16 * scale, 0.26 * scale, 2.8 * scale, 7, x, base_y, z)
-    for i in range(3):
-        a = i * 2.1 + 0.4
-        beam(MAT_WOOD, (x, base_y + 2.1 * scale, z), (x + math.cos(a) * 1.0 * scale, base_y + 3.5 * scale, z + math.sin(a) * 1.0 * scale), 0.09 * scale, 5)
-    leaves = [MAT_LEAF, MAT_LEAF_DARK, MAT_LEAF_LIGHT]
-    blobs = [
-        (1.55, 0.0, 3.85, 0.0), (1.15, -1.0, 3.6, 0.3), (1.1, 0.92, 3.72, -0.28),
-        (1.05, 0.12, 4.65, -0.1), (0.9, 0.28, 3.45, 0.85),
-    ]
-    for i, (r, bx, by, bz) in enumerate(blobs):
-        sphere(leaves[i % 3], r * scale, x + bx * scale, base_y + by * scale, z + bz * scale, 1, 1.05, 0.88, 1.02)
+    flora.add_broadleaf_tree(bm_for, to_bl, x, base_y, z, scale, MAT_WOOD, [MAT_LEAF_DARK, MAT_LEAF, MAT_LEAF_LIGHT], compact=True)
 
 
 def bench(bx: float, bz: float, yaw: float, width: float, seat_y: float, slats: bool = True) -> None:
@@ -602,7 +596,7 @@ def build() -> None:
         export_format="GLB",
         export_apply=True,
         export_yup=True,
-        export_texcoords=False,
+        export_texcoords=True,
         export_tangents=False,
         export_normals=True,
         export_materials="EXPORT",

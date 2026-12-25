@@ -63,6 +63,89 @@ export function bindLandmarkModelHook(id: string, group: THREE.Object3D): Landma
   return {};
 }
 
+const FOLIAGE_MAT_RE = /^(leaf(_|$)|tree_green(_|$))/i;
+
+let cachedFoliageTex: THREE.CanvasTexture | null = null;
+let cachedFoliageBump: THREE.CanvasTexture | null = null;
+
+function foliageHash(seed: number): number {
+  let t = (seed * 374761393 + 668265263) | 0;
+  t = (t ^ (t >>> 13)) * 1274126177 | 0;
+  t = t ^ (t >>> 16);
+  return ((t >>> 0) % 100000) / 100000;
+}
+
+/**
+ * Neutral high-luminance leaf-dapple albedo + bump maps cached once in memory so
+ * Blender landmark trees inherit painterly leaf clusters without adding GLB bytes.
+ */
+function getFoliageTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedFoliageTex && cachedFoliageBump) {
+    return { map: cachedFoliageTex, bump: cachedFoliageBump };
+  }
+  const size = 256;
+  const col = document.createElement('canvas');
+  col.width = size;
+  col.height = size;
+  const ctx = col.getContext('2d');
+  const bump = document.createElement('canvas');
+  bump.width = size;
+  bump.height = size;
+  const bctx = bump.getContext('2d');
+  if (!ctx || !bctx) return null;
+
+  ctx.fillStyle = '#aebfa0';
+  ctx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#555555';
+  bctx.fillRect(0, 0, size, size);
+
+  const shades = ['#6e8064', '#859877', '#9fb38f', '#b8ca9f', '#d6e3be', '#f2f9e5'];
+  for (let i = 0; i < 820; i++) {
+    const x = foliageHash(i * 11 + 1) * size;
+    const y = foliageHash(i * 11 + 2) * size;
+    const rx = 4 + foliageHash(i * 11 + 3) * 9;
+    const ry = rx * (0.44 + foliageHash(i * 11 + 4) * 0.42);
+    const rot = foliageHash(i * 11 + 5) * Math.PI * 2;
+    const tier = Math.min(shades.length - 1, Math.floor((i / 820) * shades.length));
+    const gray = 60 + Math.round((tier / (shades.length - 1)) * 185);
+    const drawAt = (ox: number, oy: number) => {
+      ctx.save();
+      ctx.translate(x + ox, y + oy);
+      ctx.rotate(rot);
+      ctx.fillStyle = shades[tier];
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      bctx.save();
+      bctx.translate(x + ox, y + oy);
+      bctx.rotate(rot);
+      bctx.fillStyle = `rgb(${gray},${gray},${gray})`;
+      bctx.beginPath();
+      bctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      bctx.fill();
+      bctx.restore();
+    };
+    drawAt(0, 0);
+    if (x < 18) drawAt(size, 0);
+    if (x > size - 18) drawAt(-size, 0);
+    if (y < 18) drawAt(0, size);
+    if (y > size - 18) drawAt(0, -size);
+  }
+
+  cachedFoliageTex = new THREE.CanvasTexture(col);
+  cachedFoliageTex.wrapS = cachedFoliageTex.wrapT = THREE.RepeatWrapping;
+  cachedFoliageTex.colorSpace = THREE.SRGBColorSpace;
+  cachedFoliageTex.anisotropy = 4;
+
+  cachedFoliageBump = new THREE.CanvasTexture(bump);
+  cachedFoliageBump.wrapS = cachedFoliageBump.wrapT = THREE.RepeatWrapping;
+  cachedFoliageBump.anisotropy = 4;
+  return { map: cachedFoliageTex, bump: cachedFoliageBump };
+}
+
 /**
  * Normalize imported glTF PBR materials so landmarks keep specular highlights,
  * metallic roofs and emissive lanterns under the shared city environment map.
@@ -76,21 +159,26 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
     if (cached) return cached;
     const std = src as THREE.MeshStandardMaterial;
     const baseEmissive = typeof std.emissiveIntensity === 'number' ? std.emissiveIntensity : 1;
+    const isFoliage = Boolean(src.name && FOLIAGE_MAT_RE.test(src.name) && !std.map);
+    const foliageTex = isFoliage ? getFoliageTextures() : null;
+    const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
+    if (foliageTex) baseColor.multiplyScalar(1.36);
     const mat = new THREE.MeshStandardMaterial({
-      color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
-      roughness: typeof std.roughness === 'number' ? Math.max(0.25, Math.min(0.95, std.roughness)) : 0.72,
-      metalness: typeof std.metalness === 'number' ? Math.max(0, Math.min(0.72, std.metalness)) : 0.08,
+      color: baseColor,
+      roughness: typeof std.roughness === 'number' ? Math.max(0.25, Math.min(0.95, std.roughness)) : (isFoliage ? 0.88 : 0.72),
+      metalness: typeof std.metalness === 'number' ? Math.max(0, Math.min(0.72, std.metalness)) : (isFoliage ? 0.0 : 0.08),
       emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
       emissiveIntensity: baseEmissive,
-      map: std.map ?? null,
+      map: std.map ?? foliageTex?.map ?? null,
       normalMap: std.normalMap ?? null,
       roughnessMap: std.roughnessMap ?? null,
       metalnessMap: std.metalnessMap ?? null,
       emissiveMap: std.emissiveMap ?? null,
       alphaMap: std.alphaMap ?? null,
       aoMap: std.aoMap ?? null,
-      bumpMap: std.bumpMap ?? null,
-      side: src.side,
+      bumpMap: std.bumpMap ?? foliageTex?.bump ?? null,
+      bumpScale: foliageTex ? 0.34 : 1,
+      side: isFoliage ? THREE.DoubleSide : src.side,
       transparent: src.transparent,
       opacity: src.opacity,
       depthWrite: src.depthWrite,
