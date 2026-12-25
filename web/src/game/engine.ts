@@ -218,7 +218,13 @@ export class Engine {
   private navGraph: NavGraph | null = null;
   private navRoute: NavRoute | null = null;
   private navRibbon: THREE.Mesh | null = null;
-  private navRibbonTex: THREE.CanvasTexture | null = null;
+  private navRibbonMat: THREE.ShaderMaterial | null = null;
+  private navChevrons: THREE.InstancedMesh | null = null;
+  private navChevronItems: { x: number; y: number; z: number; yaw: number; s: number; scale: number }[] = [];
+  private navDummy = new THREE.Object3D();
+  private navColTmp = new THREE.Color();
+  private navBaseCol = new THREE.Color('#0c8c68');
+  private navGlowCol = new THREE.Color('#5ef2c1');
   private navOffRouteSince = 0;
   private navLastRerouteAt = 0;
   private navRibbonKey = '';
@@ -528,6 +534,20 @@ export class Engine {
       this.riverReflections.dispose();
       this.riverReflections = null;
     }
+    if (this.navRibbon) {
+      this.scene.remove(this.navRibbon);
+      this.navRibbon.geometry.dispose();
+      this.navRibbonMat?.dispose();
+      this.navRibbon = null;
+      this.navRibbonMat = null;
+    }
+    if (this.navChevrons) {
+      this.scene.remove(this.navChevrons);
+      this.navChevrons.geometry.dispose();
+      (this.navChevrons.material as THREE.Material).dispose();
+      this.navChevrons = null;
+      this.navChevronItems.length = 0;
+    }
     if (this.tpFx) {
       this.scene.remove(this.tpFx.group);
       this.tpFx.dispose();
@@ -583,13 +603,6 @@ export class Engine {
         (o.material as THREE.Material).dispose();
       }
     });
-    if (this.navRibbon) {
-      this.navRibbon.geometry.dispose();
-      (this.navRibbon.material as THREE.Material).dispose();
-      this.navRibbon = null;
-    }
-    this.navRibbonTex?.dispose();
-    this.navRibbonTex = null;
     this.groundMat?.map?.dispose();
     this.groundMat?.dispose();
     this.groundMat = null;
@@ -1494,42 +1507,47 @@ export class Engine {
     this.scene.add(beacon);
   }
 
-  private createNavRibbonTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    // Translucent jade-emerald Amap road corridor with darker casing edges.
-    ctx.fillStyle = 'rgba(24, 152, 114, 0.86)';
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.fillStyle = 'rgba(13, 98, 72, 0.95)';
-    ctx.fillRect(0, 0, 11, 128);
-    ctx.fillRect(117, 0, 11, 128);
-    // Crisp bright-white directional chevron pointing toward +V (forward along route).
-    ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
-    ctx.lineWidth = 12;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(32, 86);
-    ctx.lineTo(64, 44);
-    ctx.lineTo(96, 86);
-    ctx.stroke();
-    const tex = new THREE.CanvasTexture(c);
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    return tex;
-  }
+  private static readonly MAX_NAV_CHEVRONS = 42;
 
   private ensureNavRibbon(): THREE.Mesh {
     if (!this.navRibbon) {
-      this.navRibbonTex = this.createNavRibbonTexture();
-      const mat = new THREE.MeshBasicMaterial({
-        map: this.navRibbonTex,
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uTotalDist: { value: 120 },
+          uBaseColor: { value: new THREE.Color('#0b946e') },
+          uCoreColor: { value: new THREE.Color('#7cf7cf') },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying float vDist;
+          void main() {
+            vUv = uv;
+            vDist = uv.y;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uTotalDist;
+          uniform vec3 uBaseColor;
+          uniform vec3 uCoreColor;
+          varying vec2 vUv;
+          varying float vDist;
+          void main() {
+            float across = abs(vUv.x - 0.5) * 2.0;
+            float outer = pow(max(0.0, 1.0 - across), 1.45);
+            float core = exp(-across * across * 16.0);
+            float flow = 0.74 + 0.26 * sin(vDist * 0.68 - uTime * 4.0);
+            float fadeStart = smoothstep(2.0, 5.2, vDist);
+            float fadeEnd = (1.0 - smoothstep(130.0, 200.0, vDist)) * smoothstep(0.0, 2.2, uTotalDist - vDist);
+            float alpha = (outer * 0.50 + core * 0.42) * flow * fadeStart * fadeEnd;
+            if (alpha < 0.01) discard;
+            vec3 col = mix(uBaseColor, uCoreColor, clamp(core * 0.72, 0.0, 1.0));
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
         transparent: true,
-        opacity: 0.92,
         depthWrite: false,
         side: THREE.DoubleSide,
         polygonOffset: true,
@@ -1540,56 +1558,180 @@ export class Engine {
       mesh.renderOrder = 5;
       mesh.frustumCulled = false;
       mesh.visible = false;
+      this.navRibbonMat = mat;
       this.navRibbon = mesh;
       this.scene.add(mesh);
     }
     return this.navRibbon;
   }
 
+  private ensureNavChevrons(): THREE.InstancedMesh {
+    if (!this.navChevrons) {
+      // Swept aerodynamic V-wing chevron lying flat on XZ, tip pointing +Z.
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0.44);
+      shape.lineTo(0.64, -0.30);
+      shape.lineTo(0.42, -0.38);
+      shape.lineTo(0, 0.11);
+      shape.lineTo(-0.42, -0.38);
+      shape.lineTo(-0.64, -0.30);
+      shape.closePath();
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.055, bevelEnabled: false });
+      geo.rotateX(Math.PI / 2);
+      geo.translate(0, 0.0275, 0);
+
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const mesh = new THREE.InstancedMesh(geo, mat, Engine.MAX_NAV_CHEVRONS);
+      mesh.count = 0;
+      mesh.renderOrder = 6;
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.navChevrons = mesh;
+      this.scene.add(mesh);
+    }
+    return this.navChevrons;
+  }
+
+  private animateNavGuide(): void {
+    if (this.navRibbon?.visible && this.navRibbonMat) {
+      this.navRibbonMat.uniforms.uTime.value = this.elapsed;
+    }
+    if (this.navChevrons?.visible && this.navChevronItems.length > 0) {
+      const dummy = this.navDummy;
+      const col = this.navColTmp;
+      const base = this.navBaseCol;
+      const glow = this.navGlowCol;
+      const t = this.elapsed;
+      for (let i = 0; i < this.navChevronItems.length; i++) {
+        const it = this.navChevronItems[i];
+        const wave = Math.pow(Math.max(0, Math.sin(it.s * 0.24 - t * 4.2)), 3.0);
+        const s = it.scale * (1 + 0.14 * wave);
+        dummy.position.set(it.x, it.y + wave * 0.055, it.z);
+        dummy.rotation.set(0, it.yaw, 0);
+        dummy.scale.set(s, 1, s);
+        dummy.updateMatrix();
+        this.navChevrons.setMatrixAt(i, dummy.matrix);
+        col.copy(base).lerp(glow, wave * 0.88);
+        this.navChevrons.setColorAt(i, col);
+      }
+      this.navChevrons.instanceMatrix.needsUpdate = true;
+      if (this.navChevrons.instanceColor) this.navChevrons.instanceColor.needsUpdate = true;
+    }
+  }
+
   private updateNavRibbonGeometry(ahead: NavPoint[]): void {
     const mesh = this.ensureNavRibbon();
+    const chevrons = this.ensureNavChevrons();
     if (ahead.length < 2) {
       mesh.visible = false;
+      chevrons.visible = false;
+      this.navChevronItems.length = 0;
       return;
     }
     const key = ahead.map((p) => `${Math.round(p.x)},${Math.round(p.z)}`).join('|');
     if (key === this.navRibbonKey && mesh.visible) return;
     this.navRibbonKey = key;
 
-    const hw = 1.15;
-    const positions: number[] = [];
-    const uvs: number[] = [];
-    const indices: number[] = [];
-    let s = 0;
-    const tileLen = 6.5;
-
-    for (let i = 0; i < ahead.length; i++) {
-      const p = ahead[i];
-      if (i > 0) s += Math.hypot(p.x - ahead[i - 1].x, p.z - ahead[i - 1].z);
-      const prev = ahead[Math.max(0, i - 1)];
-      const next = ahead[Math.min(ahead.length - 1, i + 1)];
-      const dx = next.x - prev.x;
-      const dz = next.z - prev.z;
-      const len = Math.hypot(dx, dz) || 1;
-      const nx = -dz / len;
-      const nz = dx / len;
-      const y = Math.max(0.28, this.elevationAt(p.x, p.z).y + 0.24);
-      positions.push(p.x - nx * hw, y, p.z - nz * hw);
-      positions.push(p.x + nx * hw, y, p.z + nz * hw);
-      const v = s / tileLen;
-      uvs.push(0, v, 1, v);
-      if (i > 0) {
-        const b = (i - 1) * 2;
-        indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
-      }
+    // Build cumulative arc length along aheadPoints.
+    const cum = new Array<number>(ahead.length);
+    cum[0] = 0;
+    for (let i = 1; i < ahead.length; i++) {
+      cum[i] = cum[i - 1] + Math.hypot(ahead[i].x - ahead[i - 1].x, ahead[i].z - ahead[i - 1].z);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    geo.setIndex(indices);
-    mesh.geometry.dispose();
-    mesh.geometry = geo;
-    mesh.visible = true;
+    const totalLen = cum[cum.length - 1];
+    if (totalLen < 2.6) {
+      mesh.visible = false;
+      chevrons.visible = false;
+      this.navChevronItems.length = 0;
+      return;
+    }
+
+    // Trim the first 2.0 m so the guide starts smoothly ahead of the player, never under their shoes.
+    const startOffset = 2.0;
+    const trimmed: { x: number; z: number; s: number }[] = [];
+    for (let i = 1; i < ahead.length; i++) {
+      const a = ahead[i - 1];
+      const b = ahead[i];
+      const sa = cum[i - 1];
+      const sb = cum[i];
+      if (sb <= startOffset) continue;
+      if (trimmed.length === 0) {
+        const t = sb > sa ? (startOffset - sa) / (sb - sa) : 0;
+        trimmed.push({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, s: startOffset });
+      }
+      trimmed.push({ x: b.x, z: b.z, s: sb });
+    }
+
+    if (trimmed.length >= 2) {
+      const hwBase = 0.78;
+      const positions: number[] = [];
+      const uvs: number[] = [];
+      const indices: number[] = [];
+      for (let i = 0; i < trimmed.length; i++) {
+        const p = trimmed[i];
+        const prev = trimmed[Math.max(0, i - 1)];
+        const next = trimmed[Math.min(trimmed.length - 1, i + 1)];
+        const dx = next.x - prev.x;
+        const dz = next.z - prev.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = -dz / len;
+        const nz = dx / len;
+        // Subtle width taper right as the trail emerges ahead of the player.
+        const emerge = Math.min(1, Math.max(0.25, (p.s - startOffset) / 2.8));
+        const hw = hwBase * emerge;
+        const y = Math.max(0.22, this.elevationAt(p.x, p.z).y + 0.16);
+        positions.push(p.x - nx * hw, y, p.z - nz * hw);
+        positions.push(p.x + nx * hw, y, p.z + nz * hw);
+        uvs.push(0, p.s, 1, p.s);
+        if (i > 0) {
+          const b = (i - 1) * 2;
+          indices.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(indices);
+      mesh.geometry.dispose();
+      mesh.geometry = geo;
+      if (this.navRibbonMat) {
+        this.navRibbonMat.uniforms.uTotalDist.value = totalLen;
+      }
+      mesh.visible = true;
+    } else {
+      mesh.visible = false;
+    }
+
+    // Place evenly spaced sculpted 3D floating chevrons starting 3.0 m ahead of the player.
+    this.navChevronItems.length = 0;
+    const step = 3.8;
+    const maxS = Math.min(totalLen - 1.2, 160);
+    let targetS = 3.0;
+    let segIdx = 1;
+    while (targetS <= maxS && this.navChevronItems.length < Engine.MAX_NAV_CHEVRONS) {
+      while (segIdx < ahead.length - 1 && cum[segIdx] < targetS) segIdx++;
+      const a = ahead[segIdx - 1];
+      const b = ahead[segIdx];
+      const segLen = cum[segIdx] - cum[segIdx - 1];
+      const t = segLen > 1e-4 ? Math.max(0, Math.min(1, (targetS - cum[segIdx - 1]) / segLen)) : 0;
+      const x = a.x + (b.x - a.x) * t;
+      const z = a.z + (b.z - a.z) * t;
+      const yaw = Math.atan2(b.x - a.x, b.z - a.z);
+      const y = Math.max(0.36, this.elevationAt(x, z).y + 0.30);
+      const nearScale = Math.min(1, 0.80 + ((targetS - 3.0) / 4.2) * 0.20);
+      const farScale = targetS > 95 ? Math.max(0.45, 1 - ((targetS - 95) / 70) * 0.55) : 1;
+      this.navChevronItems.push({ x, y, z, yaw, s: targetS, scale: nearScale * farScale });
+      targetS += step;
+    }
+    chevrons.count = this.navChevronItems.length;
+    chevrons.visible = this.navChevronItems.length > 0;
+    this.animateNavGuide();
   }
 
   getNavRoute(): readonly NavPoint[] | null {
@@ -1642,6 +1784,11 @@ export class Engine {
     this.navOffRouteSince = 0;
     if (this.beacon) this.beacon.visible = false;
     if (this.navRibbon) this.navRibbon.visible = false;
+    if (this.navChevrons) {
+      this.navChevrons.visible = false;
+      this.navChevrons.count = 0;
+    }
+    this.navChevronItems.length = 0;
   }
 
   private fetchLanduse(): Promise<LanduseDoc | null> {
@@ -3546,10 +3693,8 @@ export class Engine {
       }
     }
 
-    // animate Amap navigation ribbon chevrons toward the destination
-    if (this.navRibbon?.visible && this.navRibbonTex) {
-      this.navRibbonTex.offset.y -= dt * 1.45;
-    }
+    // animate luminous navigation trail and floating 3D chevrons toward the destination
+    this.animateNavGuide();
 
     // minimap + live turn-by-turn navigation guidance
     if (now - this.minimapAt > 100) {

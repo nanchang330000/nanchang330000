@@ -1019,22 +1019,22 @@ function paintCityMapOverlay(
         ctx.lineTo(tf.sx(route[i].x), tf.sy(route[i].z));
       }
       // Crisp white halo + deep border + vibrant jade-emerald Amap core
-      ctx.lineWidth = mini ? 4.8 : 7.8;
+      ctx.lineWidth = mini ? 3.6 : 6.2;
       ctx.strokeStyle = 'rgba(255, 253, 248, 0.94)';
       ctx.stroke();
-      ctx.lineWidth = mini ? 3.2 : 5.6;
+      ctx.lineWidth = mini ? 2.5 : 4.4;
       ctx.strokeStyle = '#116e52';
       ctx.stroke();
-      ctx.lineWidth = mini ? 2.1 : 3.6;
+      ctx.lineWidth = mini ? 1.65 : 2.9;
       ctx.strokeStyle = '#20b085';
       ctx.stroke();
 
       // White forward chevrons spaced along screen path length.
-      const stepPx = mini ? 18 : 28;
-      const chevSize = mini ? 2.2 : 3.4;
+      const stepPx = mini ? 20 : 30;
+      const chevSize = mini ? 1.7 : 2.6;
       let acc = stepPx * 0.5;
       ctx.strokeStyle = 'rgba(255, 253, 248, 0.96)';
-      ctx.lineWidth = mini ? 1.15 : 1.7;
+      ctx.lineWidth = mini ? 1.0 : 1.45;
       for (let i = 1; i < route.length; i++) {
         const ax = tf.sx(route[i - 1].x);
         const ay = tf.sy(route[i - 1].z);
@@ -1077,13 +1077,17 @@ function paintCityMapOverlay(
     }
     const inView = wx >= 8 && wx <= width - 8 && wy >= 8 && wy <= height - 8;
     if (!mini || inView) {
-      const d = mini ? 4.2 : 5.8;
+      const d = mini ? 3.8 : 5.4;
       ctx.save();
       ctx.translate(wx, wy);
+      ctx.beginPath();
+      ctx.arc(0, 0, mini ? 6.8 : 9.8, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(200, 64, 46, 0.22)';
+      ctx.fill();
       ctx.rotate(Math.PI / 4);
       ctx.fillStyle = '#c8402e';
       ctx.strokeStyle = '#fffdf8';
-      ctx.lineWidth = mini ? 1.4 : 2.0;
+      ctx.lineWidth = mini ? 1.3 : 1.9;
       ctx.fillRect(-d, -d, d * 2, d * 2);
       ctx.strokeRect(-d, -d, d * 2, d * 2);
       ctx.restore();

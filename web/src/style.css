@@ -1613,18 +1613,18 @@ button.list-item { width: 100%; text-align: left; }
   text-overflow: ellipsis;
 }
 .hud.touch-hud .hud-action-stack .hud-nav {
-  width: min(100%, 346px);
+  width: min(100%, 366px);
   min-width: 0;
   max-width: 100%;
-  padding: 7px 9px 7px 7px;
-  gap: 9px;
+  padding: 6px 8px 6px 6px;
+  gap: 8px;
   border-radius: 15px;
   pointer-events: auto;
 }
-.hud.touch-hud .hud-action-stack .hud-nav .nav-arrow { width: 36px; height: 36px; border-radius: 11px; }
-.hud.touch-hud .hud-action-stack .hud-nav .nav-arrow svg { width: 21px; height: 21px; }
-.hud.touch-hud .hud-action-stack .hud-nav .nav-headline { font-size: 14px; }
-.hud.touch-hud .hud-action-stack .hud-nav .nav-subline { font-size: 11px; }
+.hud.touch-hud .hud-action-stack .hud-nav .nav-arrow { width: 34px; height: 34px; border-radius: 10px; }
+.hud.touch-hud .hud-action-stack .hud-nav .nav-arrow svg { width: 20px; height: 20px; }
+.hud.touch-hud .hud-action-stack .hud-nav .nav-headline { font-size: 13.5px; }
+.hud.touch-hud .hud-action-stack .hud-nav .nav-subline { font-size: 10.5px; letter-spacing: -0.01em; }
 .hud.touch-hud .hud-action-stack .hud-prompt { pointer-events: none; }
 
 @media (max-width: 520px) {
