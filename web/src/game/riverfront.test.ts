@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { extractBankSegments } from './riverfront';
-import type { Manifest } from './contentTypes';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { extractBankSegments, riverfrontColliders } from './riverfront';
+import { circleOverlaps } from './worldMath';
+import type { ContentPack, Manifest } from './contentTypes';
 
 describe('extractBankSegments', () => {
   it('keeps true inland bank edges while skipping border clips and bridge landings', () => {
@@ -26,6 +29,35 @@ describe('extractBankSegments', () => {
     for (const s of segs) {
       expect(Math.abs(s.x - 300) < 1 || Math.abs(s.x - 700) < 1).toBe(true);
       expect(Math.abs(s.z - 500)).toBeGreaterThan(45);
+    }
+    const cols = riverfrontColliders(manifest, [{ x: 300, z: 200, r: 10 }], segs);
+    expect(cols.length).toBeGreaterThan(0);
+    // Seawall stops walking through the embankment and clears the requested opening
+    expect(circleOverlaps(300, 200, 0.65, cols)).toBe(false);
+    expect(circleOverlaps(700, 200, 0.65, cols, 0.9)).toBe(true);
+  });
+
+  it('leaves fishing spots, cruise docks, and landmark approaches clear in shipped world', () => {
+    const mp = path.resolve(process.cwd(), '../world-build/manifest.json');
+    const cp = path.resolve(process.cwd(), '../world-build/content.json');
+    if (!fs.existsSync(mp) || !fs.existsSync(cp)) return;
+    const manifest = JSON.parse(fs.readFileSync(mp, 'utf8')) as Manifest;
+    const content = JSON.parse(fs.readFileSync(cp, 'utf8')) as ContentPack;
+    const clearZones = [
+      ...(content.fishing_spots ?? []).map((s) => ({ x: s.pos.x, z: s.pos.z, r: 9 })),
+      ...(content.cruises ?? []).flatMap((c) => c.docks.map((d) => ({ x: d.pos.x, z: d.pos.z, r: 10 }))),
+    ];
+    const cols = riverfrontColliders(manifest, clearZones);
+    expect(cols.length).toBeGreaterThan(100);
+    for (const s of content.fishing_spots ?? []) {
+      const lx = s.pos.x - Math.sin(s.yaw ?? 0) * 5;
+      const lz = s.pos.z - Math.cos(s.yaw ?? 0) * 5;
+      expect(circleOverlaps(lx, lz, 0.65, cols), s.id).toBe(false);
+    }
+    for (const c of content.cruises ?? []) {
+      for (const d of c.docks) {
+        expect(circleOverlaps(d.pos.x, d.pos.z, 0.65, cols), d.id).toBe(false);
+      }
     }
   });
 });

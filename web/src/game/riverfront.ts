@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
-import { inWater, pointInPolygon, spanX, spanZ } from './worldMath';
+import { inWater, pointInPolygon, spanX, spanZ, type BoxCollider } from './worldMath';
 
 export interface SeawallSegment {
   x: number;
@@ -9,9 +9,16 @@ export interface SeawallSegment {
   yaw: number;
 }
 
+export interface RiverfrontClearZone {
+  x: number;
+  z: number;
+  r: number;
+}
+
 export interface RiverfrontVisual {
   group: THREE.Group;
   segments: number;
+  colliders: BoxCollider[];
   dispose(): void;
 }
 
@@ -96,14 +103,57 @@ export function extractBankSegments(manifest: Manifest): SeawallSegment[] {
 }
 
 /**
+ * Solid colliders matching the Ganjiang granite seawall and promenade balustrade.
+ * Leaves clean gaps around water-edge fishing platforms and cruise docks so
+ * players can approach those interactions without getting blocked.
+ */
+export function riverfrontColliders(
+  manifest: Manifest,
+  clearZones: RiverfrontClearZone[] = [],
+  segs: SeawallSegment[] = extractBankSegments(manifest),
+): BoxCollider[] {
+  const out: BoxCollider[] = [];
+  for (const s of segs) {
+    let blocked = false;
+    for (const cz of clearZones) {
+      if (Math.hypot(s.x - cz.x, s.z - cz.z) < cz.r + s.len * 0.5) {
+        // Test exact segment distance so long seawall runs only drop when actually overlapping the clearance circle.
+        const cos = Math.cos(s.yaw);
+        const sin = Math.sin(s.yaw);
+        const ax = s.x - cos * s.len * 0.5;
+        const az = s.z - sin * s.len * 0.5;
+        const bx = s.x + cos * s.len * 0.5;
+        const bz = s.z + sin * s.len * 0.5;
+        if (distToSeg(cz.x, cz.z, ax, az, bx, bz) < cz.r) {
+          blocked = true;
+          break;
+        }
+      }
+    }
+    if (blocked) continue;
+    out.push({
+      shape: 'box',
+      x: s.x,
+      z: s.z,
+      w: s.len,
+      d: 1.35,
+      h: 1.15,
+      yaw: -s.yaw,
+    });
+  }
+  return out;
+}
+
+/**
  * Add granite Ganjiang riverfront seawalls + promenade balustrades plus
  * two iconic distant horizon bridge silhouettes (英雄大桥 north, 生米大桥 south).
  */
-export function buildRiverfrontDetails(manifest: Manifest): RiverfrontVisual {
+export function buildRiverfrontDetails(manifest: Manifest, clearZones: RiverfrontClearZone[] = []): RiverfrontVisual {
   const group = new THREE.Group();
   group.name = 'ganjiang-riverfront';
   const disposables: { dispose(): void }[] = [];
   const segs = extractBankSegments(manifest);
+  const colliders = riverfrontColliders(manifest, clearZones, segs);
 
   if (segs.length > 0) {
     // Low stone seawall embankment + coping ledge + crisp white promenade railing
@@ -180,6 +230,7 @@ export function buildRiverfrontDetails(manifest: Manifest): RiverfrontVisual {
   return {
     group,
     segments: segs.length,
+    colliders,
     dispose() {
       for (const d of disposables) d.dispose();
     },

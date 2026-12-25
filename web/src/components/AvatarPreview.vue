@@ -151,6 +151,7 @@ onBeforeUnmount(() => {
     else m?.dispose();
   });
   renderer?.dispose();
+  renderer?.forceContextLoss();
   renderer = null;
   scene = null;
   camera = null;

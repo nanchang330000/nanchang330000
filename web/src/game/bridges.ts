@@ -692,6 +692,27 @@ export function bridgeColliders(
         pushBox((a + bEnd) / 2, side * (f.half - 0.34), bEnd - a, 0.42, 1.12);
       }
     }
+    if (cable) {
+      const isH = b.id === 'br_bayidaqiao';
+      const towerXs = [-f.span * 0.172, f.span * 0.172];
+      const legZ = f.half + (isH ? 2.2 : 2.8);
+      const legW = isH ? 4.0 : 4.2;
+      const legH = isH ? 63 : 59;
+      for (const tx of towerXs) {
+        for (const side of [-1, 1] as const) {
+          pushBox(tx, side * legZ, legW, 3.6, legH);
+        }
+      }
+    } else {
+      const count = Math.max(3, Math.round(f.span / 118));
+      for (let i = 0; i < count; i++) {
+        const px = -f.span / 2 + ((i + 1) * f.span) / (count + 1);
+        for (const side of [-1, 1] as const) {
+          if (!inAnySpan(px, sideSpans[side < 0 ? '-1' : '1'], 1.0)) continue;
+          pushBox(px, side * (f.half - 0.34), 0.9, 0.52, 2.38);
+        }
+      }
+    }
     const spacing = cable ? 74 : 68;
     const lamps = Math.max(2, Math.round(f.len / spacing));
     for (let i = 0; i <= lamps; i++) {

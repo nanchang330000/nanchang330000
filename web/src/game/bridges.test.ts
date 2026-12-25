@@ -172,6 +172,19 @@ describe('bridge solid colliders', () => {
     expect(circleOverlaps(end.x, end.z, PLAYER, cols)).toBe(false);
     // a jump cannot clear the parapet rail either
     expect(circleOverlaps(4400, 4500 + 31.6, PLAYER, cols, 0.9)).toBe(true);
+    // cable-stayed H-frame pylon pedestals block walking through the tower legs
+    const tx = 4000 + 400 - 800 * 0.172;
+    expect(circleOverlaps(tx, 4500 + 32 + 2.2, PLAYER, cols, 10)).toBe(true);
+    expect(circleOverlaps(tx, 4500 - 32 - 2.2, PLAYER, cols, 10)).toBe(true);
+    // beam-bridge deck railing pylons are also solid
+    const beam = {
+      id: 'br_nanchangdaqiao', name: '南昌大桥', kind: 'bridge',
+      x1: 4000, z1: 4500, x2: 4800, z2: 4500, half_width: 34,
+    };
+    const beamCols = bridgeColliders([beam]);
+    const count = Math.max(3, Math.round(800 / 118));
+    const px = 4400 - 400 + 800 / (count + 1);
+    expect(circleOverlaps(px, 4500 + 34 - 0.34, PLAYER, beamCols, 1.8)).toBe(true);
   });
 
   it('tunnel portal barriers and jambs are solid but the tunnel mouth stays walkable', () => {

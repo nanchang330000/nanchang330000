@@ -138,6 +138,7 @@ onBeforeUnmount(() => {
   interior?.dispose();
   cleanupArms?.();
   renderer?.dispose();
+  renderer?.forceContextLoss();
   renderer = null;
   scene = null;
   camera = null;

@@ -36,6 +36,21 @@ export interface ViaductBuild {
   colliders: BoxCollider[];
   roads: number;
   lengthM: number;
+  /** Walkable deck/ramp elevation near curY; returns null when walking on ground under a high overpass. */
+  surfaceAt(x: number, z: number, curY: number): { y: number; ramp: boolean } | null;
+  /** Side parapet barriers active at curY (elevated decks + lower solid ramp edges, leaving ramp toes open). */
+  sideCollidersNear(x: number, z: number, curY: number): BoxCollider[];
+}
+
+interface ViaductDeckSeg {
+  x1: number; z1: number; y1: number;
+  x2: number; z2: number; y2: number;
+  len: number;
+  tx: number; tz: number;
+  nx: number; nz: number;
+  hw: number;
+  yaw: number;
+  isRamp: boolean;
 }
 
 export function isElevatedRoad(road: Road): boolean {
@@ -282,6 +297,23 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
   const structure: SolidBuf = { pos: [], col: [], idx: [] };
   const markings: SolidBuf = { pos: [], col: [], idx: [] };
   const colliders: BoxCollider[] = [];
+  const segGrid = new Map<string, ViaductDeckSeg[]>();
+  const SEG_CELL = 48;
+  const addSeg = (seg: ViaductDeckSeg): void => {
+    const pad = seg.hw + 2;
+    const x0 = Math.floor((Math.min(seg.x1, seg.x2) - pad) / SEG_CELL);
+    const x1 = Math.floor((Math.max(seg.x1, seg.x2) + pad) / SEG_CELL);
+    const z0 = Math.floor((Math.min(seg.z1, seg.z2) - pad) / SEG_CELL);
+    const z1 = Math.floor((Math.max(seg.z1, seg.z2) + pad) / SEG_CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = `${cx},${cz}`;
+        let list = segGrid.get(k);
+        if (!list) { list = []; segGrid.set(k, list); }
+        list.push(seg);
+      }
+    }
+  };
   let lengthM = 0;
 
   for (const edge of elevated) {
@@ -300,7 +332,18 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
       const f2 = frames[i + 1];
       const y1 = ys[i];
       const y2 = ys[i + 1];
-      if (Math.hypot(f2.x - f1.x, f2.z - f1.z) < 0.05) continue;
+      const segDx = f2.x - f1.x;
+      const segDz = f2.z - f1.z;
+      const segLen = Math.hypot(segDx, segDz);
+      if (segLen < 0.05) continue;
+      const stx = segDx / segLen;
+      const stz = segDz / segLen;
+      addSeg({
+        x1: f1.x, z1: f1.z, y1, x2: f2.x, z2: f2.z, y2,
+        len: segLen, tx: stx, tz: stz, nx: -stz, nz: stx, hw,
+        yaw: Math.atan2(-stz, stx),
+        isRamp: Math.abs(y2 - y1) > 0.05,
+      });
       const [n1x, n1z, n2x, n2z] = miterNormals(f1, f2);
       // asphalt deck top
       pushRibbon(deck.pos, deck.idx, deck.uv, f1, y1, f2, y2, -hw, hw, true);
@@ -369,7 +412,7 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
       }
       pushOrientedBox(structure, f.x, f.z, f.tx, f.tz, VIADUCT.pierCapAlong / 2, (hw + 0.7), capY0, deckBottom, CAP);
       colliders.push({
-        x: f.x, z: f.z, w: VIADUCT.pierAlong, d: across * 2,
+        x: f.x, z: f.z, w: VIADUCT.pierAlong, d: across,
         h: Math.max(1.0, colY1), yaw: Math.atan2(-f.tz, f.tx),
       });
     }
@@ -396,6 +439,62 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
     markingsGeo.computeVertexNormals();
   }
 
+  const surfaceAt = (x: number, z: number, curY: number): { y: number; ramp: boolean } | null => {
+    const list = segGrid.get(`${Math.floor(x / SEG_CELL)},${Math.floor(z / SEG_CELL)}`);
+    if (!list) return null;
+    let best: { y: number; ramp: boolean; diff: number } | null = null;
+    for (const s of list) {
+      const rx = x - s.x1;
+      const rz = z - s.z1;
+      const along = rx * s.tx + rz * s.tz;
+      if (along < -0.5 || along > s.len + 0.5) continue;
+      const lat = rx * s.nx + rz * s.nz;
+      if (Math.abs(lat) > s.hw - 0.15) continue;
+      const t = Math.max(0, Math.min(1, along / s.len));
+      const dY = s.y1 + (s.y2 - s.y1) * t;
+      const diff = Math.abs(dY - curY);
+      if (diff > 1.25) continue;
+      if (!best || diff < best.diff) best = { y: dY, ramp: s.isRamp, diff };
+    }
+    return best ? { y: best.y, ramp: best.ramp } : null;
+  };
+
+  const sideCollidersNear = (x: number, z: number, curY: number): BoxCollider[] => {
+    const list = segGrid.get(`${Math.floor(x / SEG_CELL)},${Math.floor(z / SEG_CELL)}`);
+    if (!list) return [];
+    const out: BoxCollider[] = [];
+    const bt = VIADUCT.barrierThickness;
+    const bh = VIADUCT.barrierHeight;
+    for (const s of list) {
+      const rx = x - s.x1;
+      const rz = z - s.z1;
+      const along = rx * s.tx + rz * s.tz;
+      if (along < -2.5 || along > s.len + 2.5) continue;
+      const t = Math.max(0, Math.min(1, along / s.len));
+      const dY = s.y1 + (s.y2 - s.y1) * t;
+      // Block falling off elevated decks OR walking sideways into solid concrete lower ramp wedges (leaving ramp toes open).
+      const onDeck = Math.abs(dY - curY) <= 1.25 && dY > 0.25;
+      const lowRampWall = curY < 0.8 && s.isRamp && dY > 0.25 && dY - VIADUCT.deckThickness < 1.9;
+      if (!onDeck && !lowRampWall) continue;
+      const cx = (s.x1 + s.x2) / 2;
+      const cz = (s.z1 + s.z2) / 2;
+      const wallTop = Math.max(s.y1, s.y2) + bh + 0.3;
+      const lat = s.hw - bt / 2;
+      for (const side of [-1, 1]) {
+        out.push({
+          shape: 'box',
+          x: cx + s.nx * lat * side,
+          z: cz + s.nz * lat * side,
+          w: s.len,
+          d: bt,
+          h: wallTop,
+          yaw: s.yaw,
+        });
+      }
+    }
+    return out;
+  };
+
   return {
     deck: deckGeo,
     structure: structureGeo,
@@ -403,5 +502,7 @@ export function buildViaducts(manifest: Manifest): ViaductBuild | null {
     colliders,
     roads: elevated.length,
     lengthM,
+    surfaceAt,
+    sideCollidersNear,
   };
 }

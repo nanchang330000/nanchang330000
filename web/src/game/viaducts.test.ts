@@ -59,6 +59,21 @@ describe('elevated viaducts', () => {
       expect(Number.isFinite(c.x) && Number.isFinite(c.z) && Number.isFinite(c.h)).toBe(true);
       expect(c.h).toBeGreaterThanOrEqual(1);
     }
+    // Walk underneath the high middle deck at y=0 without snapping onto the 5.8m deck.
+    expect(build!.surfaceAt(300, 300, 0)).toBeNull();
+    // On the elevated deck, surfaceAt keeps the player on top and side parapets guard the edges.
+    const top = build!.surfaceAt(300, 300, VIADUCT.baseDeckY);
+    expect(top?.y).toBeCloseTo(VIADUCT.baseDeckY, 2);
+    expect(build!.sideCollidersNear(300, 300, VIADUCT.baseDeckY).length).toBeGreaterThanOrEqual(2);
+    // Ramp toe starts at grade (walkable & open), mid-ramp lifts cleanly and blocks sideways clipping.
+    const toe = build!.surfaceAt(22, 300, 0);
+    expect(toe?.ramp).toBe(true);
+    expect(toe!.y).toBeLessThan(0.5);
+    expect(build!.sideCollidersNear(20, 300, 0).length).toBe(0);
+    expect(build!.sideCollidersNear(36, 300, 0).length).toBeGreaterThanOrEqual(2);
+    // Pier collider width matches the rendered pier cross-section.
+    const expectedAcross = Math.max(VIADUCT.pierAcrossMin, Math.min(VIADUCT.pierAcrossMax, 7 * 0.24));
+    expect(build!.colliders[0].d).toBeCloseTo(expectedAcross, 3);
   });
 
   it('keeps full height where two elevated ways meet', () => {

@@ -33,7 +33,7 @@ import {
 } from './streetscape';
 import { buildFirstPersonCockpit, buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
-import { buildViaducts } from './viaducts';
+import { buildViaducts, type ViaductBuild } from './viaducts';
 import { heightScale, normalizeAppearance, type AvatarAppearance } from './appearance';
 import { buildApartmentSite } from './residential';
 import { resolveHomeApartment } from './apartments';
@@ -211,6 +211,7 @@ export class Engine {
   private envTex: THREE.Texture | null = null;
   private postFx: PostFxPipeline | null = null;
   private postFxLoading = false;
+  private postFxDisabled = false;
   private postFxSizedForBloom = false;
   private timeOfDay: TimeOfDay = 'day';
   private shadowAnchor: [number, number] = [Number.NaN, Number.NaN];
@@ -278,6 +279,7 @@ export class Engine {
   private tourLookCurve: THREE.CatmullRomCurve3 | null = null;
   private riverLife: RiverLife | null = null;
   private riverfrontVisual: RiverfrontVisual | null = null;
+  private viaductBuild: ViaductBuild | null = null;
   private cityWalkers: CityWalkers | null = null;
   private cityTraffic: CityTraffic | null = null;
   private citySignals: TrafficSignalSystem | null = null;
@@ -377,6 +379,7 @@ export class Engine {
     this.startedAt = performance.now();
     this.setQuality(this.store.saveState?.settings.quality ?? 'auto');
     this.setTimeOfDay(normalizeTimeOfDay(this.store.saveState?.settings.timeOfDay ?? this.timeOfDay));
+    this.emitControlMode();
     this.lastT = performance.now();
     this.raf = requestAnimationFrame(this.loop);
     this.prewarm();
@@ -390,9 +393,21 @@ export class Engine {
     const dt = Math.min(0.05, Math.max(0.001, (t - this.lastT) / 1000));
     this.lastT = t;
     this.update(dt, t);
-    if (this.shouldUseBloom() && this.postFx) this.postFx.render();
-    else this.renderer.render(this.scene, this.camera);
-    this.raf = requestAnimationFrame(this.loop);
+    if (this.shouldUseBloom() && this.postFx) {
+      try {
+        this.postFx.render();
+      } catch (err) {
+        console.warn('[engine] postFx render failed, falling back to direct render', err);
+        this.postFxDisabled = true;
+        this.postFx?.dispose();
+        this.postFx = null;
+        this.postFxSizedForBloom = false;
+        this.renderer.render(this.scene, this.camera);
+      }
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+    if (!this.disposed) this.raf = requestAnimationFrame(this.loop);
   };
 
   /**
@@ -629,6 +644,7 @@ export class Engine {
       this.keys.clear();
       this.clearTouchInput();
     }
+    this.emitControlMode();
   }
 
   setTouchMove(input: MoveInput): void {
@@ -671,6 +687,14 @@ export class Engine {
     this.touchBoost = false;
     this.touchBrake = false;
     this.jumpBufferUntil = 0;
+  }
+
+  private emitControlMode(): void {
+    const m = this.getControlMode();
+    if (m !== this.lastControlMode) {
+      this.lastControlMode = m;
+      this.cb.onControlMode?.(m);
+    }
   }
 
   getControlMode(): PlayControlMode {
@@ -783,11 +807,11 @@ export class Engine {
   }
 
   private shouldUseBloom(): boolean {
-    return this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength > 0.01;
+    return !this.postFxDisabled && this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].bloomStrength > 0.01;
   }
 
   private ensurePostFx(): void {
-    if (this.postFx || this.postFxLoading || this.disposed) return;
+    if (this.postFxDisabled || this.postFx || this.postFxLoading || this.disposed) return;
     this.postFxLoading = true;
     void import('./postFx').then(({ createPostFx }) => {
       if (this.disposed) return;
@@ -801,7 +825,11 @@ export class Engine {
         this.warmPostFxShaders();
       }
     }).catch(() => {
-      // fall back to direct rendering if postprocessing fails to load
+      // fall back to direct rendering if postprocessing fails to load or initialize
+      this.postFxDisabled = true;
+      this.postFx?.dispose();
+      this.postFx = null;
+      this.postFxSizedForBloom = false;
     }).finally(() => {
       this.postFxLoading = false;
     });
@@ -1175,6 +1203,7 @@ export class Engine {
 
     // raised viaducts and interchanges from OSM bridge=yes + layer tags
     const viaducts = buildViaducts(this.manifest);
+    this.viaductBuild = viaducts;
     if (viaducts) {
       const deckMesh = new THREE.Mesh(viaducts.deck, this.roadMats.bridge ?? this.roadMats.arterial);
       deckMesh.receiveShadow = true;
@@ -1478,8 +1507,13 @@ export class Engine {
     // ambient river life: sailboats, wupeng boats and circling river gulls
     this.riverLife = buildRiverLife(this.manifest);
     this.scene.add(this.riverLife.group);
-    this.riverfrontVisual = buildRiverfrontDetails(this.manifest);
+    const riverClearZones = [
+      ...(this.content.fishing_spots ?? []).map((s) => ({ x: s.pos.x, z: s.pos.z, r: 9 })),
+      ...(this.content.cruises ?? []).flatMap((c) => c.docks.map((d) => ({ x: d.pos.x, z: d.pos.z, r: 10 }))),
+    ];
+    this.riverfrontVisual = buildRiverfrontDetails(this.manifest, riverClearZones);
     this.scene.add(this.riverfrontVisual.group);
+    this.staticColliders.push(...this.riverfrontVisual.colliders);
     // neighbourhood walkers on landmark plazas
     this.cityWalkers = buildCityWalkers();
     this.scene.add(this.cityWalkers.group);
@@ -2937,6 +2971,7 @@ export class Engine {
     this.vehicleLightsAuto = true;
     this.syncVehicleNightRig();
     this.settleCollision();
+    this.emitControlMode();
     void this.completeDownstairsOnce();
   }
 
@@ -2948,6 +2983,7 @@ export class Engine {
     // place the vehicle a couple of metres to the side, on free ground
     this.placeVehicleNear();
     this.settleCollision();
+    this.emitControlMode();
     if (!auto) this.store.toast('已下车', 'info');
   }
 
@@ -2985,8 +3021,9 @@ export class Engine {
 
   /** Colliders near a point: static props/landmarks, loaded tile buildings and trees, plus the parked vehicle. */
   private nearbyColliders(x: number, z: number, includeVehicle = true): Collider[] {
+    const queryRange = Math.max(2.5, this.playerRadius() + 1.0);
     const out: Collider[] = this.staticColliderIndex
-      ? this.staticColliderIndex.query(x, z, 2)
+      ? this.staticColliderIndex.query(x, z, queryRange)
       : [...this.staticColliders];
     const size = this.manifest.tile_size_m;
     const pc = Math.floor(x / size);
@@ -2997,7 +3034,7 @@ export class Engine {
         const t = this.tiles.get(key);
         if (!t) continue;
         if (t.colliderIndex) {
-          const hits = t.colliderIndex.query(x, z, 1);
+          const hits = t.colliderIndex.query(x, z, queryRange);
           for (const c of hits) out.push(c);
           continue;
         }
@@ -3046,18 +3083,19 @@ export class Engine {
         }
       }
     }
-    if (this.landuseTreeIndex) out.push(...this.landuseTreeIndex.query(x, z, 2));
+    if (this.landuseTreeIndex) out.push(...this.landuseTreeIndex.query(x, z, queryRange));
     if (this.cityWalkers) out.push(...this.cityWalkers.collidersNear(x, z, 16));
-    if (this.curbIndex) out.push(...this.curbIndex.query(x, z, 2.5));
+    if (this.curbIndex) out.push(...this.curbIndex.query(x, z, queryRange));
     if (this.cityTraffic) out.push(...this.cityTraffic.collidersNear(x, z, 6));
     if (this.citySignals) out.push(...this.citySignals.collidersNear(x, z, 6));
+    if (this.viaductBuild) out.push(...this.viaductBuild.sideCollidersNear(x, z, this.groundY));
     if (includeVehicle && this.vehicleReady && !this.riding) {
-      out.push(vehicleCollider(this.vehicleKind, this.vehiclePos.x, this.vehiclePos.z, 0.8));
+      out.push(vehicleCollider(this.vehicleKind, this.vehiclePos.x, this.vehiclePos.z, this.vehiclePos.yaw - Math.PI / 2));
     }
     return out;
   }
 
-  private elevationAt(x: number, z: number): { y: number; ramp: boolean } {
+  private elevationAt(x: number, z: number, curY = this.groundY): { y: number; ramp: boolean } {
     let bestY = 0;
     let ramp = false;
     for (const site of this.elevationSites) {
@@ -3066,6 +3104,11 @@ export class Engine {
         bestY = hit.y;
         ramp = hit.ramp;
       }
+    }
+    const via = this.viaductBuild?.surfaceAt(x, z, curY);
+    if (via && via.y > bestY) {
+      bestY = via.y;
+      ramp = via.ramp;
     }
     return { y: bestY, ramp: bestY > 0.01 && ramp };
   }
@@ -3093,6 +3136,7 @@ export class Engine {
     if (this.riding) this.dismount(true);
     this.ferris = { active: true, startedAt: performance.now(), savedX: this.pos.x, savedZ: this.pos.z };
     this.cb.onFerris(true);
+    this.emitControlMode();
     this.store.toast('登上南昌之星，看一江两岸灯光', 'info');
   }
 
@@ -3107,10 +3151,10 @@ export class Engine {
     this.camAvoidYaw = 0;
     this.jumpY = 0;
     this.velY = 0;
-    this.groundY = this.elevationAt(x, z).y;
+    this.groundY = this.elevationAt(x, z, 0).y;
     this.onRamp = false;
     this.settleCollision();
-    this.groundY = this.elevationAt(this.pos.x, this.pos.z).y;
+    this.groundY = this.elevationAt(this.pos.x, this.pos.z, 0).y;
     this.updateStreaming(performance.now(), true);
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
     this.playTeleportArrival();
@@ -3141,7 +3185,7 @@ export class Engine {
     }
     this.tpPending = { x, z, yaw, t: 0 };
     this.curSpeed = 0;
-    this.tpFx.charge(this.pos.x, this.pos.z);
+    this.tpFx.charge(this.pos.x, this.pos.z, this.groundY);
     this.cb.onTeleportFlash?.('charge');
     playTone(523.25, 70, 'triangle', 0.045);
     window.setTimeout(() => playTone(659.25, 80, 'triangle', 0.045), 75);
@@ -3151,7 +3195,7 @@ export class Engine {
 
   private playTeleportArrival(): void {
     if (!this.tpFx) return;
-    this.tpFx.burst(this.pos.x, this.pos.z);
+    this.tpFx.burst(this.pos.x, this.pos.z, this.groundY);
     this.cb.onTeleportFlash?.('arrival');
     playTone(1318.5, 90, 'sine', 0.05);
     playTone(1760, 140, 'sine', 0.045);
@@ -3179,6 +3223,9 @@ export class Engine {
 
   stopRiding(): void {
     this.followPeerId = null;
+    this.tandemRiding = false;
+    this.tandemKind = null;
+    this.emitControlMode();
   }
 
   startTour(): void {
@@ -3204,6 +3251,7 @@ export class Engine {
     this.tour.manualPhase = -1;
     if (this.cockpitMesh) this.cockpitMesh.visible = false;
     this.cb.onTourChange?.(true);
+    this.emitControlMode();
   }
 
   stopTour(): void {
@@ -3211,6 +3259,7 @@ export class Engine {
     this.tour.active = false;
     this.tour.manualPhase = -1;
     this.cb.onTourChange?.(false);
+    this.emitControlMode();
   }
 
   toggleTour(): boolean {
@@ -3245,10 +3294,11 @@ export class Engine {
     this.ferris.active = false;
     this.pos.x = this.ferris.savedX;
     this.pos.z = this.ferris.savedZ;
-    this.groundY = this.elevationAt(this.pos.x, this.pos.z).y;
+    this.groundY = this.elevationAt(this.pos.x, this.pos.z, 0).y;
     this.settleCollision();
-    this.groundY = this.elevationAt(this.pos.x, this.pos.z).y;
+    this.groundY = this.elevationAt(this.pos.x, this.pos.z, 0).y;
     this.cb.onFerris(false);
+    this.emitControlMode();
   }
 
   private updateFerris(now: number): void {
@@ -3615,15 +3665,8 @@ export class Engine {
       const s = Math.max(0.55, 1 - this.jumpY * 0.22);
       this.blob.scale.set(s, s, 1);
     }
-    const emitMode = (): void => {
-      const m = this.getControlMode();
-      if (m !== this.lastControlMode) {
-        this.lastControlMode = m;
-        this.cb.onControlMode?.(m);
-      }
-    };
     if (this.ferris.active) {
-      emitMode();
+      this.emitControlMode();
       this.updateFerris(now);
       if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.25;
       this.emitPeerLabels();
@@ -3636,7 +3679,7 @@ export class Engine {
       if (cancelMove || this.keys.has('Escape')) {
         this.stopTour();
       } else {
-        emitMode();
+        this.emitControlMode();
         this.updateTour(now);
         if (this.ferrisWheel) this.ferrisWheel.rotation.z += dt * 0.06;
         return;
@@ -3644,7 +3687,7 @@ export class Engine {
     }
 
     this.handleMovement(dt);
-    emitMode();
+    this.emitControlMode();
     this.updateShadowAnchor(this.pos.x, this.pos.z);
     this.updateStreaming(now);
     this.updatePresence(now);
@@ -3864,10 +3907,11 @@ export class Engine {
         const walkFeetY = this.riding ? this.jumpY : Math.max(this.jumpY, 0.13);
         const moved = resolveGroundMove(
           this.pos.x, this.pos.z, nx, nz, this.playerRadius(), this.manifest, this.nearbyColliders(nx, nz), 0.3, walkFeetY,
-          (hx, hz) => this.elevationAt(hx, hz).y, this.riding ? 0.04 : 0.6, this.riding ? 0.04 : 0.85,
+          (hx, hz, curY) => this.elevationAt(hx, hz, curY ?? this.groundY).y, this.riding ? 0.08 : 0.6, this.riding ? 0.08 : 0.85,
         );
         this.pos.x = moved.x;
         this.pos.z = moved.z;
+        this.groundY = moved.y;
         if (len > 0 && !braking) {
           const desiredYaw = Math.atan2(mx, mz);
           const deltaYaw = angleDiff(desiredYaw, this.yaw);

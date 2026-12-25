@@ -539,7 +539,7 @@ export interface MoveResult { x: number; z: number; blocked: boolean; y: number 
 export function resolveGroundMove(
   prevX: number, prevZ: number, targetX: number, targetZ: number,
   radius: number, manifest: Manifest, colliders: Collider[], maxStep = 0.3, feetY = 0,
-  heightAt?: (x: number, z: number) => number, maxRise = 0.6, maxDrop = 0.85,
+  heightAt?: (x: number, z: number, curY?: number) => number, maxRise = 0.6, maxDrop = 0.85,
 ): MoveResult {
   const hasH = !!heightAt;
   let ground = hasH ? heightAt(prevX, prevZ) : 0;
@@ -551,7 +551,7 @@ export function resolveGroundMove(
   const len = Math.hypot(dx, dz);
   if (len < 1e-9) {
     const pushed = pushCircleOut(prevX, prevZ, radius, colliders, 4, feetFor(ground));
-    const g2 = hasH ? heightAt(pushed.x, pushed.z) : 0;
+    const g2 = hasH ? heightAt(pushed.x, pushed.z, ground) : 0;
     if (canLevel(g2) && ok(pushed.x, pushed.z, g2)) return { x: pushed.x, z: pushed.z, blocked: false, y: g2 };
     return { x: prevX, z: prevZ, blocked: false, y: ground };
   }
@@ -563,14 +563,14 @@ export function resolveGroundMove(
   let blocked = false;
   for (let i = 0; i < steps; i++) {
     const full = pushCircleOut(cx + sx, cz + sz, radius, colliders, 4, feetFor(ground));
-    const gf = hasH ? heightAt(full.x, full.z) : 0;
+    const gf = hasH ? heightAt(full.x, full.z, ground) : 0;
     if (canLevel(gf) && ok(full.x, full.z, gf)) { cx = full.x; cz = full.z; ground = gf; continue; }
     let moved = false;
     const ax = pushCircleOut(cx + sx, cz, radius, colliders, 4, feetFor(ground));
-    const gx = hasH ? heightAt(ax.x, ax.z) : 0;
+    const gx = hasH ? heightAt(ax.x, ax.z, ground) : 0;
     if (canLevel(gx) && ok(ax.x, ax.z, gx)) { cx = ax.x; cz = ax.z; ground = gx; moved = true; }
     const az = pushCircleOut(cx, cz + sz, radius, colliders, 4, feetFor(ground));
-    const gz = hasH ? heightAt(az.x, az.z) : 0;
+    const gz = hasH ? heightAt(az.x, az.z, ground) : 0;
     if (canLevel(gz) && ok(az.x, az.z, gz)) { cx = az.x; cz = az.z; ground = gz; moved = true; }
     if (!moved) blocked = true;
   }

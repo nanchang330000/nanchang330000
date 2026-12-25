@@ -86,7 +86,7 @@ MAT_GOLD = material("gold", 0xF2C14E, roughness=0.32, metallic=0.45)
 MAT_BRONZE = material("bronze", 0x8A6A3A, roughness=0.45, metallic=0.55)
 MAT_PLAQUE = material("plaque_blue", 0x1F2C40, roughness=0.5)
 MAT_GLASS_DARK = material("window_dark", 0x34231E, roughness=0.35)
-MAT_GLASS_WARM = material("window_warm", 0x7C4A2C, roughness=0.45, emission=0xFFB160, emission_strength=0.3)
+MAT_GLASS_WARM = material("window_warm", 0x9E5C2E, roughness=0.45, emission=0xE89B42, emission_strength=0.42)
 MAT_LANTERN = material("lantern_red", 0xD63B2A, roughness=0.55, emission=0xB5321E, emission_strength=0.9)
 MAT_LAMP_GLOW = material("lamp_glow", 0xFFDF9E, roughness=0.4, emission=0xFFC66B, emission_strength=1.2)
 MAT_FLAG = material("flag_red", 0xC8402E, roughness=0.72)
@@ -432,19 +432,28 @@ def hip_roof(
 
 
 def chiwen(x: float, y: float, z: float, direction: float, scale: float) -> None:
+    """Sculpted Song-style glazed emerald-and-gold ridge dragon-fish finial (鸱吻)."""
     pts = [
-        (x, y + 0.15, z),
-        (x + direction * 0.38 * scale, y + 0.7 * scale, z),
-        (x + direction * 0.18 * scale, y + 1.42 * scale, z),
-        (x - direction * 0.42 * scale, y + 2.05 * scale, z),
-        (x - direction * 0.95 * scale, y + 1.75 * scale, z),
+        (x, y + 0.14, z),
+        (x + direction * 0.44 * scale, y + 0.72 * scale, z),
+        (x + direction * 0.24 * scale, y + 1.52 * scale, z),
+        (x - direction * 0.46 * scale, y + 2.24 * scale, z),
+        (x - direction * 1.08 * scale, y + 1.88 * scale, z),
+        (x - direction * 0.88 * scale, y + 1.32 * scale, z),
     ]
     for i in range(len(pts) - 1):
-        beam(MAT_ROOF_DARK, pts[i], pts[i + 1], 0.26 * scale, 6)
-    sphere(MAT_ROOF_DARK, 0.42 * scale, x + direction * 0.32 * scale, y + 0.92 * scale, z, 1, 1.0, 1.15, 0.9)
-    sphere(MAT_GOLD, 0.12 * scale, x + direction * 0.52 * scale, y + 1.0 * scale, z + 0.3 * scale, 1)
-    sphere(MAT_GOLD, 0.12 * scale, x + direction * 0.52 * scale, y + 1.0 * scale, z - 0.3 * scale, 1)
-    boxc(MAT_GOLD, 0.9 * scale, 0.24 * scale, 0.62, x, y + 0.1, z)
+        rad = (0.34 - i * 0.03) * scale
+        beam(MAT_ROOF_LIGHT, pts[i], pts[i + 1], rad, 7)
+    # Golden dorsal crest spine & mouth collar
+    for i in range(len(pts) - 2):
+        ax, ay, az = pts[i]
+        bx, by, bz = pts[i + 1]
+        beam(MAT_GOLD, (ax - direction * 0.16 * scale, ay + 0.12 * scale, az),
+             (bx - direction * 0.16 * scale, by + 0.14 * scale, bz), 0.12 * scale, 5)
+    sphere(MAT_ROOF_LIGHT, 0.48 * scale, x + direction * 0.34 * scale, y + 0.94 * scale, z, 1, 1.05, 1.18, 0.92)
+    sphere(MAT_GOLD, 0.14 * scale, x + direction * 0.62 * scale, y + 1.08 * scale, z + 0.34 * scale, 1)
+    sphere(MAT_GOLD, 0.14 * scale, x + direction * 0.62 * scale, y + 1.08 * scale, z - 0.34 * scale, 1)
+    boxc(MAT_RIDGE, 1.05 * scale, 0.28 * scale, 0.76, x, y + 0.1, z)
 
 
 def gable_porch_roof(w: float, d: float, h: float, x0: float, y0: float, z0: float) -> None:
@@ -582,15 +591,17 @@ def bracket_row(x0: float, z0: float, length: float, y: float, count: int, along
             bx, bz = x0 - length / 2.0 + length * t, z0
         else:
             bx, bz = x0, z0 - length / 2.0 + length * t
-        # two stepped dougong tiers with painted arms
+        # Crisp 3-step Song-style dougong bracket cluster (斗拱) catching light under deep eaves
         if along_x:
-            box(MAT_BALCONY, 0.5, 0.26, 0.48, bx, y, bz)
-            box(MAT_FRIEZE, 1.0, 0.26, 0.38, bx, y + 0.26, bz + outward * 0.22)
-            box(MAT_GOLD, 0.34, 0.22, 0.34, bx, y + 0.52, bz + outward * 0.38)
+            box(MAT_BALCONY, 0.58, 0.26, 0.56, bx, y, bz)
+            box(MAT_CAIHUA_BLUE, 1.18, 0.26, 0.46, bx, y + 0.26, bz + outward * 0.26)
+            box(MAT_BALCONY, 0.96, 0.20, 0.52, bx, y + 0.52, bz + outward * 0.48)
+            box(MAT_GOLD, 0.46, 0.22, 0.42, bx, y + 0.72, bz + outward * 0.60)
         else:
-            box(MAT_BALCONY, 0.48, 0.26, 0.5, bx, y, bz)
-            box(MAT_FRIEZE, 0.38, 0.26, 1.0, bx + outward * 0.22, y + 0.26, bz)
-            box(MAT_GOLD, 0.34, 0.22, 0.34, bx + outward * 0.38, y + 0.52, bz)
+            box(MAT_BALCONY, 0.56, 0.26, 0.58, bx, y, bz)
+            box(MAT_CAIHUA_BLUE, 0.46, 0.26, 1.18, bx + outward * 0.26, y + 0.26, bz)
+            box(MAT_BALCONY, 0.52, 0.20, 0.96, bx + outward * 0.48, y + 0.52, bz)
+            box(MAT_GOLD, 0.42, 0.22, 0.46, bx + outward * 0.60, y + 0.72, bz)
 
 
 def tier(
@@ -627,7 +638,8 @@ def tier(
             cx_bay = (x_a + x_b) / 2.0
             if bay_w < 0.5:
                 continue
-            lit = (bay + index) % 5 == 2
+            mid = (cols - 1) / 2.0
+            lit = abs(bay + 0.5 - mid) <= 1.6
             glass = MAT_GLASS_WARM if lit else MAT_GLASS_DARK
             box(glass, bay_w, screen_h, 0.12, cx_bay, screen_bottom, z_screen)
             box(MAT_WOOD_RED, bay_w + 0.2, 0.2, 0.22, cx_bay, screen_bottom - 0.02, z_screen + zf * 0.07)
@@ -672,11 +684,11 @@ def tier(
         lift=0.72, curve=1.22, ridges=False, hip_ridges=True, ornaments=True, finials=False,
         rib_front=0, rib_side=0, ornament_scale=0.6,
     )
-    # main glazed roof
+    # main glazed roof with authentic sweeping Song-style upturned flying eaves
     roof_y = y + h + 0.78
     hip_roof(
         roof_w, roof_d, roof_h, 0.0, roof_y, 0.0,
-        lift=min(1.5, roof_h * 0.24), curve=1.24, gable=GABLE_INSET,
+        lift=min(2.25, roof_h * 0.35), curve=1.28, gable=GABLE_INSET,
         ridges=True, hip_ridges=True, ornaments=True, finials=False,
         rib_front=max(9, int(roof_w / 3.4)), rib_side=max(5, int(roof_d / 3.6)),
     )
@@ -698,13 +710,27 @@ def lantern(x: float, y: float, z: float, r: float = 0.42, lod: int = 1) -> None
 def plaque(y_bottom: float, z_face: float, w: float, h: float, glyphs: int) -> None:
     for zf in (1, -1):
         z = zf * (z_face + 0.18)
-        box(MAT_GOLD, w + 0.64, h + 0.58, 0.26, 0.0, y_bottom, z)
-        box(MAT_PLAQUE, w, h, 0.34, 0.0, y_bottom + 0.29, z + zf * 0.02)
-        box(MAT_GOLD, w - 0.34, 0.1, 0.04, 0.0, y_bottom + h + 0.08, z + zf * 0.2)
+        box(MAT_GOLD, w + 0.68, h + 0.62, 0.26, 0.0, y_bottom, z)
+        box(MAT_PLAQUE, w, h, 0.34, 0.0, y_bottom + 0.31, z + zf * 0.02)
+        box(MAT_GOLD, w - 0.3, 0.08, 0.05, 0.0, y_bottom + h + 0.12, z + zf * 0.2)
+        box(MAT_GOLD, w - 0.3, 0.08, 0.05, 0.0, y_bottom + 0.42, z + zf * 0.2)
+        cw_g = w / (glyphs + 0.55)
         for i in range(glyphs):
-            gx = (i - (glyphs - 1) / 2.0) * (w / (glyphs + 0.35))
-            box(MAT_GOLD, w / (glyphs + 2.2), h * 0.52, 0.09, gx, y_bottom + 0.32 + h * 0.18, z + zf * 0.2)
-            box(MAT_GOLD, w / (glyphs + 5.5), h * 0.1, 0.1, gx, y_bottom + 0.32 + h * 0.54, z + zf * 0.21)
+            gx = (i - (glyphs - 1) / 2.0) * cw_g
+            gh = h * 0.54
+            gy0 = y_bottom + 0.31 + h * 0.20
+            gw = cw_g * 0.58
+            # Varied multi-stroke gold calligraphic silhouettes (not identical solid rectangles)
+            box(MAT_GOLD, gw, gh * 0.12, 0.09, gx, gy0 + gh * 0.84, z + zf * 0.20)
+            box(MAT_GOLD, gw * 0.18, gh * 0.90, 0.09, gx, gy0 + gh * 0.05, z + zf * 0.20)
+            if i % 2 == 0:
+                box(MAT_GOLD, gw * 0.92, gh * 0.12, 0.09, gx, gy0 + gh * 0.48, z + zf * 0.20)
+                box(MAT_GOLD, gw * 0.16, gh * 0.44, 0.09, gx - gw * 0.36, gy0 + gh * 0.08, z + zf * 0.20)
+                box(MAT_GOLD, gw * 0.16, gh * 0.44, 0.09, gx + gw * 0.36, gy0 + gh * 0.08, z + zf * 0.20)
+            else:
+                box(MAT_GOLD, gw * 0.16, gh * 0.72, 0.09, gx - gw * 0.34, gy0 + gh * 0.14, z + zf * 0.20)
+                box(MAT_GOLD, gw * 0.16, gh * 0.72, 0.09, gx + gw * 0.34, gy0 + gh * 0.14, z + zf * 0.20)
+                box(MAT_GOLD, gw * 0.88, gh * 0.11, 0.09, gx, gy0 + gh * 0.14, z + zf * 0.20)
 
 
 def plaque_at(
@@ -1150,11 +1176,19 @@ def east_stairs() -> None:
                 top = t0 - ((t0 - b0) / n) * i
                 x, z = ap(s, side * (wdt / 2.0 + 0.32))
                 box(MAT_STONE_TRIM, run * 2.0 + 0.04, top + 0.42, 0.58, x, 0.0, z, AXIS)
-        # newel posts at top, landing, bottom
+        # newel posts at top, landing, bottom + sloped white marble handrails
         for (s, yy, wdt) in ((s_top, y_top, 18.0), (s_land + 0.65, y_lower_top, 18.0), (s_end - 0.1, 0.0, 14.0)):
             x, z = ap(s, side * (wdt / 2.0 + 0.32))
             box(MAT_WHITE, 0.48, 0.92, 0.48, x, yy + 0.42, z, AXIS)
             box(MAT_STONE_LIGHT, 0.62, 0.16, 0.62, x, yy + 1.34, z, AXIS)
+            sphere(MAT_GOLD, 0.12, x, yy + 1.62, z, 1)
+        for (sa, ya, wa, sb, yb, wb) in (
+            (s_top, y_top + 1.08, 18.0, s_land + 0.65, y_lower_top + 1.08, 18.0),
+            (s_low0, y_lower_top + 1.08, 14.0, s_end - 0.1, 1.08, 14.0),
+        ):
+            xa, za = ap(sa, side * (wa / 2.0 + 0.32))
+            xb, zb = ap(sb, side * (wb / 2.0 + 0.32))
+            beam(MAT_WHITE, (xa, ya, za), (xb, yb, zb), 0.13, 6)
             sphere(MAT_GOLD, 0.15, x, yy + 1.68, z, 1)
     # central ceremonial ramp on the lower flight, with cloud medallions
     ramp_y0, ramp_y1 = 0.22, y_lower_top + 0.18
@@ -2444,11 +2478,15 @@ def build() -> None:
             sphere(MAT_STONE_DARK, 0.55, sx * 33.34, 6.3, z, 1, 0.22, 1.0, 1.0)
             for zz in (-1.5, 1.5):
                 sphere(MAT_STONE_DARK, 0.34, sx * 33.34, 6.3, z + zz, 1, 0.22, 1.0, 1.0)
+    # Upper terrace front/back carved stone relief bays strictly inside Z=±23.0 and clear of front stairs
     for zf in (1, -1):
-        for i in range(-4, 5):
-            x = i * 8.2
-            box(MAT_STONE_DARK, 5.0, 2.1, 0.22, x, 5.4, zf * 28.1)
-            box(MAT_STONE_LIGHT, 4.4, 1.55, 0.1, x, 5.68, zf * 28.22)
+        xs = (-24.0, -16.0, 16.0, 24.0) if zf > 0 else (-24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0)
+        for x in xs:
+            box(MAT_STONE_DARK, 5.2, 2.3, 0.24, x, 5.4, zf * 23.08)
+            box(MAT_STONE_LIGHT, 4.5, 1.65, 0.12, x, 5.72, zf * 23.20)
+            sphere(MAT_STONE_DARK, 0.42, x, 6.55, zf * 23.28, 1, 1.0, 1.0, 0.25)
+    # Crisp carved base water-table plinth on lower terrace corners
+    box(MAT_STONE_DARK, 79.4, 0.55, 57.4, 0.0, 0.0, 0.0)
     balustrade_rect(63.4, 43.4, 9.5, 1.0, skip_front=True)
 
     y0 = 9.5
@@ -2480,32 +2518,40 @@ def build() -> None:
         beam(MAT_ROOF_LIGHT, (sx * 4.6, gy + 0.1, pz + 0.2), (sx * 5.9, gy + 0.75, pz + 0.8), 0.16, 5)
         sphere(MAT_GOLD, 0.16, sx * 5.95, gy + 0.82, pz + 0.82, 1)
     box(MAT_GOLD, 10.2, 0.28, 0.4, 0.0, gy - 0.12, pz + 0.2)
+    # Grounding vermilion porch columns supporting the projecting 抱厦 eaves down to terrace y=9.5
+    for sx in (-1, 1):
+        column(sx * 4.75, y0, pz - 0.65, gy - y0 - 0.1, 0.44)
+    box(MAT_COLUMN, 10.2, 0.52, 0.68, 0.0, gy - 0.62, pz - 0.65)
+    box(MAT_CAIHUA_BLUE, 10.4, 0.28, 0.34, 0.0, gy - 0.32, pz - 0.35)
     plaque_at(0.0, gy - 1.72, pz + 0.18, 4.4, 1.05, 4, sides=(1,))
     box(MAT_COLUMN, 4.3, 0.28, 0.34, 0.0, gy - 1.9, pz + 0.05)
 
     plaque(45.45, 6.3, 7.0, 1.9, 3)
     plaque(32.6, 8.6, 5.6, 1.65, 4)
-    plaque(16.95, 10.6, 6.4, 1.85, 4)
+    plaque(16.95, 10.6, 5.6, 1.80, 4)
     for sx in (-13.0, -5.0, 5.0, 13.0):
         for zf in (1, -1):
             lantern(sx, t1 - 7.4, zf * 13.8, 0.48)
-    # corner flagpoles with red banners (upper terrace corners)
+    # corner flagpoles with sleek tapered ceremonial pennants (upper terrace corners)
     for sx in (-1, 1):
         px, pz2 = sx * 31.2, 20.5
-        cyl(MAT_STONE_DARK, 0.24, 0.3, 0.35, 8, px, 9.5, pz2)
-        cyl(MAT_INK, 0.11, 0.16, 11.2, 8, px, 9.85, pz2)
-        sphere(MAT_GOLD, 0.24, px, 21.3, pz2, 2)
+        cyl(MAT_STONE_LIGHT, 0.52, 0.62, 0.45, 8, px, 9.5, pz2)
+        cyl(MAT_STONE_DARK, 0.26, 0.34, 0.38, 8, px, 9.95, pz2)
+        cyl(MAT_INK, 0.10, 0.15, 10.6, 8, px, 10.3, pz2)
+        sphere(MAT_GOLD, 0.22, px, 21.1, pz2, 2)
         bv = []
-        for i in range(5):
-            u = i / 4.0
-            bx = px + sx * (0.25 + u * 4.2)
-            wave = math.sin(u * math.pi * 1.6) * 0.34
-            top = 20.8 - u * 0.25
-            bot = 17.7 - u * 0.15
-            bv.append((bx, top, pz2 + wave))
-            bv.append((bx, bot, pz2 + wave))
+        segs = 8
+        for i in range(segs + 1):
+            u = i / segs
+            bx = px + sx * (0.20 + u * 3.1)
+            wave = math.sin(u * math.pi * 2.0) * 0.28 * u
+            taper = 1.0 - u * 0.28
+            mid_y = 19.65 - u * 0.35
+            hh = 1.05 * taper
+            bv.append((bx, mid_y + hh, pz2 + wave))
+            bv.append((bx, mid_y - hh, pz2 + wave))
         bf = []
-        for i in range(4):
+        for i in range(segs):
             a = i * 2
             b = a + 1
             c = a + 2
@@ -2513,7 +2559,8 @@ def build() -> None:
             bf.append((a, c, b) if sx > 0 else (a, b, c))
             bf.append((b, c, dd) if sx > 0 else (b, dd, c))
         add_mesh(MAT_FLAG, bv, bf, smooth=True)
-        sphere(MAT_GOLD, 0.22, px + sx * 1.1, 19.7, pz2 + 0.1, 1, 1.2, 1.2, 0.4)
+        # gold emblem & finial accent near hoist
+        sphere(MAT_GOLD, 0.18, px + sx * 0.88, 19.95, pz2 + 0.08, 1, 1.2, 1.2, 0.38)
 
     def main_xf(x: float, y: float, z: float) -> tuple[float, float, float]:
         ax_ = z
@@ -2583,6 +2630,7 @@ def build() -> None:
     uv_tiles = {
         "roof_green": 4.2,
         "stone_warm": 7.5,
+        "stone_light": 6.2,
         "wall_red": 5.5,
     }
     pbr_textures.wire_pbr_maps(
@@ -2594,6 +2642,13 @@ def build() -> None:
         MAT_STONE,
         pbr_textures.make_ashlar_stone_maps(256, base_rgb=(154, 162, 158), tag="tw_stone", rows_n=6, cols_n=4),
         normal_strength=0.65,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_STONE_LIGHT,
+        pbr_textures.make_ashlar_stone_maps(
+            128, base_rgb=(194, 198, 192), tag="tw_stone_lt", rows_n=6, cols_n=4,
+            include_norm=False, speckle=False,
+        ),
     )
     pbr_textures.wire_pbr_maps(
         MAT_WALL,
