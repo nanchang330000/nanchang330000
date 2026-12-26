@@ -18,10 +18,61 @@ export interface AvatarAppearance {
   sockColor?: string;
   shoeColor?: string;
   packColor?: string;
+  hatColor?: string;
+  beretColor?: string;
+  glassesColor?: string;
+  headphonesColor?: string;
+  scarfColor?: string;
+  toteColor?: string;
+  hairclipColor?: string;
+  maskColor?: string;
   idlePose?: string;
   headShape?: string;
   gender?: string;
   height?: string;
+}
+
+/** Shared mutex groups enforced identically by client UI, randomizer, share-code import, and Go presence.go. */
+export const ACCESSORY_MUTEX_GROUPS: readonly (readonly string[])[] = [
+  ['hat', 'beret', 'headphones'],
+  ['glasses', 'roundGlasses'],
+  ['mask', 'scarf'],
+  ['pack', 'tote'],
+];
+
+export const ACCESSORY_COLOR_OPTIONS = [
+  { id: 'auto', label: '默认', color: '' },
+  { id: 'obsidian', label: '玄黑', color: '#222630' },
+  { id: 'ivory', label: '米白', color: '#eee6d6' },
+  { id: 'slate', label: '雾灰', color: '#5c6675' },
+  { id: 'navy', label: '藏蓝', color: '#263a62' },
+  { id: 'wine', label: '酒红', color: '#8f303c' },
+  { id: 'forest', label: '森绿', color: '#2d5a46' },
+  { id: 'camel', label: '驼棕', color: '#9c714c' },
+  { id: 'sakura', label: '樱粉', color: '#d88fa3' },
+] as const;
+
+export function sanitizeAccessories(list: readonly string[]): { list: string[]; dropped: string[] } {
+  const out: string[] = [];
+  const dropped: string[] = [];
+  const seen = new Set<string>();
+  for (const id of list) {
+    if (seen.has(id)) continue;
+    let conflict = false;
+    for (const grp of ACCESSORY_MUTEX_GROUPS) {
+      if (grp.includes(id) && grp.some((other) => other !== id && seen.has(other))) {
+        conflict = true;
+        break;
+      }
+    }
+    if (conflict) {
+      dropped.push(id);
+      continue;
+    }
+    seen.add(id);
+    out.push(id);
+  }
+  return { list: out, dropped };
 }
 
 export const SKIN_OPTIONS = [
@@ -41,7 +92,7 @@ export const HAIR_STYLE_OPTIONS = [
 ] as const;
 
 export const HAIR_COLOR_OPTIONS = [
-  { id: 'ink', label: '墨黑', color: '#3a2a22' },
+  { id: 'ink', label: '墨黑', color: '#26242a' },
   { id: 'espresso', label: '黑茶', color: '#453229' },
   { id: 'chestnut', label: '栗棕', color: '#6b4230' },
   { id: 'flax', label: '亚麻', color: '#a8845c' },
@@ -122,6 +173,7 @@ export const EXPRESSION_OPTIONS = [
   { id: 'angry', label: '傲娇' },
   { id: 'sorrow', label: '软萌' },
   { id: 'wink', label: 'Wink' },
+  { id: 'surprised', label: '惊讶' },
 ] as const;
 
 export const PANTS_OPTIONS = [
@@ -235,6 +287,14 @@ export const DEFAULT_APPEARANCE: Required<AvatarAppearance> = {
   sockColor: 'default',
   shoeColor: 'default',
   packColor: 'slate',
+  hatColor: 'auto',
+  beretColor: 'auto',
+  glassesColor: 'auto',
+  headphonesColor: 'auto',
+  scarfColor: 'auto',
+  toteColor: 'auto',
+  hairclipColor: 'auto',
+  maskColor: 'auto',
   idlePose: 'casual',
   headShape: 'standard',
   gender: 'neutral',
@@ -262,6 +322,7 @@ const TIE_COLOR_IDS = toIds(TIE_COLOR_OPTIONS);
 const SOCK_COLOR_IDS = toIds(SOCK_COLOR_OPTIONS);
 const SHOE_COLOR_IDS = toIds(SHOE_COLOR_OPTIONS);
 const PACK_COLOR_IDS = toIds(PACK_COLOR_OPTIONS);
+const ACC_COLOR_IDS = toIds(ACCESSORY_COLOR_OPTIONS);
 const IDLE_POSE_IDS = toIds(IDLE_POSE_OPTIONS);
 const GENDER_IDS = toIds(GENDER_OPTIONS);
 const HEIGHT_IDS = toIds(HEIGHT_OPTIONS);
@@ -314,6 +375,14 @@ export function normalizeAppearance(input?: AvatarAppearance | null): Required<A
     sockColor: pickColor(input?.sockColor, SOCK_COLOR_IDS, DEFAULT_APPEARANCE.sockColor),
     shoeColor: pickColor(input?.shoeColor, SHOE_COLOR_IDS, DEFAULT_APPEARANCE.shoeColor),
     packColor: pickColor(input?.packColor, PACK_COLOR_IDS, DEFAULT_APPEARANCE.packColor),
+    hatColor: pickColor(input?.hatColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.hatColor),
+    beretColor: pickColor(input?.beretColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.beretColor),
+    glassesColor: pickColor(input?.glassesColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.glassesColor),
+    headphonesColor: pickColor(input?.headphonesColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.headphonesColor),
+    scarfColor: pickColor(input?.scarfColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.scarfColor),
+    toteColor: pickColor(input?.toteColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.toteColor),
+    hairclipColor: pickColor(input?.hairclipColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.hairclipColor),
+    maskColor: pickColor(input?.maskColor, ACC_COLOR_IDS, DEFAULT_APPEARANCE.maskColor),
     idlePose: pick(input?.idlePose, IDLE_POSE_IDS, DEFAULT_APPEARANCE.idlePose),
     headShape: pick(input?.headShape, HEAD_SHAPE_IDS, DEFAULT_APPEARANCE.headShape),
     gender: pick(input?.gender, GENDER_IDS, DEFAULT_APPEARANCE.gender),
@@ -327,7 +396,7 @@ function findColor(list: readonly { id: string; color: string }[], id: string, f
   return list.find((o) => o.id === id)?.color ?? fallback;
 }
 
-/** Compact shareable look code (`NC1-<base64url>`). Only encodes non-default keys. */
+/** Compact versioned shareable look code (`NC2-<base64url>`). Only encodes non-default keys. */
 export function encodeLookCode(
   appearance: AvatarAppearance,
   accessories: readonly string[],
@@ -338,25 +407,32 @@ export function encodeLookCode(
   for (const k of Object.keys(DEFAULT_APPEARANCE) as (keyof Required<AvatarAppearance>)[]) {
     if (norm[k] !== DEFAULT_APPEARANCE[k]) diff[k] = norm[k];
   }
+  const cleanAcc = sanitizeAccessories([...accessories].sort()).list;
   const payload = JSON.stringify({
-    v: 1,
+    v: 2,
     u: uniformId ?? '',
-    a: [...new Set(accessories)].sort(),
+    a: cleanAcc,
     p: diff,
   });
   const bytes = new TextEncoder().encode(payload);
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return 'NC1-' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return 'NC2-' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function decodeLookCode(raw: string): {
+export interface DecodedLookCode {
   appearance: Required<AvatarAppearance>;
   accessories: string[];
   uniformId: string | null;
-} | null {
+  version: 1 | 2;
+  warnings: string[];
+}
+
+export function decodeLookCode(raw: string): DecodedLookCode | null {
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('NC1-') || trimmed.length > 1024) return null;
+  const isV2 = trimmed.startsWith('NC2-');
+  const isV1 = trimmed.startsWith('NC1-');
+  if ((!isV2 && !isV1) || trimmed.length > 1400) return null;
   try {
     const b64 = trimmed.slice(4).replace(/-/g, '+').replace(/_/g, '/');
     const pad = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
@@ -369,19 +445,29 @@ export function decodeLookCode(raw: string): {
       a?: unknown;
       p?: Record<string, unknown>;
     };
-    if (parsed.v !== 1 || typeof parsed.p !== 'object' || parsed.p === null) return null;
-    const cleanAcc = Array.isArray(parsed.a)
+    if ((parsed.v !== 1 && parsed.v !== 2) || typeof parsed.p !== 'object' || parsed.p === null) return null;
+    const warnings: string[] = [];
+    const rawAcc = Array.isArray(parsed.a)
       ? parsed.a.filter((x): x is string => typeof x === 'string' && /^[a-zA-Z0-9]{1,16}$/.test(x))
       : ['pack'];
+    const { list: accessories, dropped } = sanitizeAccessories(rawAcc);
+    if (dropped.length) warnings.push(`已自动移除冲突配饰：${dropped.join('、')}`);
+    const knownKeys = new Set<string>(Object.keys(DEFAULT_APPEARANCE));
     const cleanApp: AvatarAppearance = {};
     for (const [k, val] of Object.entries(parsed.p)) {
+      if (!knownKeys.has(k)) {
+        warnings.push(`忽略未知字段：${k}`);
+        continue;
+      }
       if (typeof val === 'string') (cleanApp as Record<string, string>)[k] = val;
     }
     const uniformId = typeof parsed.u === 'string' && parsed.u.length > 0 && parsed.u.length <= 48 ? parsed.u : null;
     return {
       appearance: normalizeAppearance(cleanApp),
-      accessories: [...new Set(cleanAcc)],
+      accessories,
       uniformId,
+      version: parsed.v === 2 ? 2 : 1,
+      warnings,
     };
   } catch {
     return null;
@@ -403,6 +489,7 @@ export const tieColor = (id: string): string => findColor(TIE_COLOR_OPTIONS, id,
 export const sockColor = (id: string): string => findColor(SOCK_COLOR_OPTIONS, id, '');
 export const shoeColor = (id: string): string => findColor(SHOE_COLOR_OPTIONS, id, '');
 export const packColor = (id: string): string => findColor(PACK_COLOR_OPTIONS, id, '#323946');
+export const accessoryColor = (id: string): string => findColor(ACCESSORY_COLOR_OPTIONS, id, '');
 export const headScale = (id: string): [number, number, number] =>
   HEAD_SHAPE_OPTIONS.find((o) => o.id === id)?.scale ?? [1, 1, 1];
 export const heightScale = (id: string): number =>

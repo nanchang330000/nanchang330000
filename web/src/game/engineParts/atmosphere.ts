@@ -250,6 +250,9 @@ export function applyAtmosphere(eng: Engine): void {
     }
     syncPlayerNightFill(eng);
     eng.avatar?.setTimeOfDay?.(eng.timeOfDay);
+    for (const vis of eng.peerVisuals.values()) {
+      vis.avatar?.setTimeOfDay?.(eng.timeOfDay);
+    }
     eng.syncShadowMode();
     eng.shadowAnchor = [Number.NaN, Number.NaN];
     eng.updateShadowAnchor(eng.pos.x, eng.pos.z);

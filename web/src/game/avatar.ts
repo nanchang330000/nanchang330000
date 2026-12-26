@@ -76,7 +76,7 @@ export function rideHeightForVehicle(kind: string, hs = 1): number {
 
 export interface Avatar {
   group: THREE.Group;
-  pose(time: number, anim: string, seatedOrMount: boolean | AvatarMount): void;
+  pose(time: number, anim: string, seatedOrMount: boolean | AvatarMount, skipPhysics?: boolean): void;
   /** Returns true if updated in-place without reloading the VRM mesh. */
   updateLook?(
     primary?: THREE.ColorRepresentation,
@@ -1065,7 +1065,12 @@ export function createAvatar(
   primary: THREE.ColorRepresentation = DEFAULT_PRIMARY,
   accent: THREE.ColorRepresentation = DEFAULT_ACCENT,
   pattern: string = DEFAULT_PATTERN,
-  options: { accessories?: readonly string[]; appearance?: AvatarAppearance; useVrm?: boolean } = {},
+  options: {
+    accessories?: readonly string[];
+    appearance?: AvatarAppearance;
+    useVrm?: boolean;
+    onStatus?: (status: 'loading' | 'ready' | 'error') => void;
+  } = {},
 ): Avatar {
   const acc = accessorySet(options.accessories);
   const look = normalizeAppearance(options.appearance);
@@ -1486,7 +1491,7 @@ export function createAvatar(
   let lastTod: TimeOfDay = 'day';
 
   const restZ = 0.11;
-  const pose = (time: number, anim: string, seatedOrMount: boolean | AvatarMount): void => {
+  const pose = (time: number, anim: string, seatedOrMount: boolean | AvatarMount, skipPhysics = false): void => {
     const mount: AvatarMount = typeof seatedOrMount === 'boolean'
       ? (seatedOrMount ? 'ebike' : 'none')
       : seatedOrMount;
@@ -1495,7 +1500,7 @@ export function createAvatar(
     lastPoseMount = mount;
     if (vrmRig) {
       group.position.y = 0;
-      vrmRig.pose(time, anim, mount);
+      vrmRig.pose(time, anim, mount, skipPhysics);
       return;
     }
     if (!fallbackGroup.visible) return;
@@ -1695,6 +1700,7 @@ export function createAvatar(
   };
 
   if (useVrm) {
+    options.onStatus?.('loading');
     void buildVrmRig(primaryHex, accentHex, look, acc)
       .then((rig) => {
         if (!rig || disposed) {
@@ -1702,6 +1708,7 @@ export function createAvatar(
           if (!disposed) {
             fallbackGroup.visible = true;
             pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+            options.onStatus?.('error');
           }
           return;
         }
@@ -1710,16 +1717,19 @@ export function createAvatar(
         group.add(rig.root);
         rig.setTimeOfDay(lastTod);
         rig.pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+        options.onStatus?.('ready');
       })
       .catch((err) => {
         console.warn('[avatar] VRM fallback to procedural:', err);
         if (!disposed) {
           fallbackGroup.visible = true;
           pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+          options.onStatus?.('error');
         }
       });
   } else {
     pose(0, 'idle', false);
+    options.onStatus?.('ready');
   }
   const updateLook = (
     newPrimary: THREE.ColorRepresentation = DEFAULT_PRIMARY,

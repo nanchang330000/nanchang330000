@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import * as THREE from 'three';
 import { createAvatar, type Avatar } from '../game/avatar';
 import type { AvatarAppearance } from '../game/appearance';
@@ -12,13 +12,21 @@ const props = withDefaults(defineProps<{
   appearance: Required<AvatarAppearance>;
   focus?: 'full' | 'face' | 'feet';
   lighting?: 'day' | 'night';
+  anim?: 'idle' | 'walk' | 'run';
+  autoRotate?: boolean;
 }>(), {
   focus: 'full',
   lighting: 'day',
+  anim: 'idle',
+  autoRotate: false,
 });
 
 const wrapEl = ref<HTMLDivElement | null>(null);
 const canvasEl = ref<HTMLCanvasElement | null>(null);
+const loadState = ref<'loading' | 'ready' | 'error'>('loading');
+const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+const hintText = computed(() => (isTouch ? '单指旋转 · 双指缩放' : '拖动旋转 · 滚轮缩放'));
+
 let renderer: THREE.WebGLRenderer | null = null;
 let scene: THREE.Scene | null = null;
 let camera: THREE.PerspectiveCamera | null = null;
@@ -30,26 +38,42 @@ let avatar: Avatar | null = null;
 let raf = 0;
 let ro: ResizeObserver | null = null;
 let last = 0;
-let yaw = 0.24;
-let dragging = false;
-let lastX = 0;
+let yaw = 0.22;
+let pitch = 0.04;
 let zoomOffset = 0;
 let lastFocus = 'full';
-const camPos = new THREE.Vector3(0, 1.32, 4.35);
-const camTarget = new THREE.Vector3(0, 0.94, 0);
+let lastGender = props.appearance.gender;
+const activePointers = new Map<number, { x: number; y: number }>();
+let lastPinchDist = 0;
 
-function targetCamera(): { pos: [number, number, number]; look: [number, number, number] } {
+// Pre-allocated vectors to avoid per-frame GC churn.
+const camPos = new THREE.Vector3(0, 1.15, 4.95);
+const camTarget = new THREE.Vector3(0, 0.88, 0);
+const _goalPos = new THREE.Vector3();
+const _goalLook = new THREE.Vector3();
+
+function updateGoalVectors(): void {
   const f = props.focus;
+  let dist = 4.95;
+  let lookY = 0.88;
+  let baseY = 1.05;
   if (f === 'face') {
-    const z = Math.max(1.05, Math.min(2.6, 1.48 + zoomOffset * 0.4));
-    return { pos: [0, 1.54, z], look: [0, 1.50, 0] };
+    dist = Math.max(1.15, Math.min(2.7, 1.62 + zoomOffset * 0.42));
+    lookY = 1.50;
+    baseY = 1.54;
+  } else if (f === 'feet') {
+    dist = Math.max(1.5, Math.min(3.8, 2.35 + zoomOffset * 0.5));
+    lookY = 0.34;
+    baseY = 0.48;
+  } else {
+    dist = Math.max(2.6, Math.min(6.4, 4.95 + zoomOffset));
+    lookY = 0.88;
+    baseY = 1.05;
   }
-  if (f === 'feet') {
-    const z = Math.max(1.5, Math.min(3.8, 2.35 + zoomOffset * 0.5));
-    return { pos: [0, 0.52, z], look: [0, 0.36, 0] };
-  }
-  const z = Math.max(2.4, Math.min(5.6, 4.15 + zoomOffset));
-  return { pos: [0, 1.26, z], look: [0, 0.92, 0] };
+  const elev = Math.sin(pitch) * dist * 0.55;
+  const horiz = Math.cos(pitch * 0.65) * dist;
+  _goalLook.set(0, lookY, 0);
+  _goalPos.set(0, Math.max(0.22, baseY + elev), horiz);
 }
 
 function applyLighting(): void {
@@ -57,20 +81,21 @@ function applyLighting(): void {
   if (props.lighting === 'night') {
     hemiLight.color.setHex(0x6c80ad);
     hemiLight.groundColor.setHex(0x1f222e);
-    hemiLight.intensity = 0.65;
+    hemiLight.intensity = 0.62;
     sunLight.color.setHex(0xffd2a1);
-    sunLight.intensity = 0.95;
+    sunLight.intensity = 0.85;
     rimLight.color.setHex(0x7ca2f0);
-    rimLight.intensity = 1.65;
+    rimLight.intensity = 1.15;
   } else {
     hemiLight.color.setHex(0xf6f4ee);
     hemiLight.groundColor.setHex(0x3b4a46);
-    hemiLight.intensity = 0.95;
+    hemiLight.intensity = 0.92;
     sunLight.color.setHex(0xffe9ce);
-    sunLight.intensity = 1.75;
+    sunLight.intensity = 1.72;
     rimLight.color.setHex(0x9cb8ea);
-    rimLight.intensity = 1.15;
+    rimLight.intensity = 0.95;
   }
+  avatar?.setTimeOfDay?.(props.lighting);
 }
 
 function mountAvatar(): void {
@@ -80,12 +105,22 @@ function mountAvatar(): void {
     avatar.dispose();
     avatar = null;
   }
-  // Keep user's inspected angle when tweaking colors/accessories, but face front on gender switch
+  loadState.value = 'loading';
   avatar = createAvatar(props.primary, props.accent, props.pattern, {
     accessories: props.accessories,
     appearance: props.appearance,
+    onStatus: (s) => {
+      loadState.value = s;
+    },
   });
+  avatar.setTimeOfDay?.(props.lighting);
   pivot.add(avatar.group);
+}
+
+function resetCamera(): void {
+  yaw = props.focus === 'face' ? 0.08 : 0.22;
+  pitch = 0.04;
+  zoomOffset = 0;
 }
 
 function resize(): void {
@@ -97,64 +132,105 @@ function resize(): void {
   camera.updateProjectionMatrix();
 }
 
+function pinchDistance(): number {
+  if (activePointers.size < 2) return 0;
+  const pts = [...activePointers.values()];
+  return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+}
+
 function onDown(e: PointerEvent): void {
-  dragging = true;
-  lastX = e.clientX;
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  if (activePointers.size === 2) lastPinchDist = pinchDistance();
 }
+
 function onMove(e: PointerEvent): void {
-  if (!dragging) return;
-  yaw -= (e.clientX - lastX) * 0.012;
-  lastX = e.clientX;
+  const prev = activePointers.get(e.pointerId);
+  if (!prev) return;
+  const dx = e.clientX - prev.x;
+  const dy = e.clientY - prev.y;
+  prev.x = e.clientX;
+  prev.y = e.clientY;
+
+  if (activePointers.size >= 2) {
+    const d = pinchDistance();
+    if (lastPinchDist > 0 && d > 0) {
+      zoomOffset = Math.max(-1.6, Math.min(1.6, zoomOffset + (lastPinchDist - d) * 0.012));
+    }
+    lastPinchDist = d;
+    return;
+  }
+  yaw -= dx * 0.012;
+  pitch = Math.max(-0.18, Math.min(0.55, pitch + dy * 0.008));
 }
+
 function onUp(e: PointerEvent): void {
-  dragging = false;
+  activePointers.delete(e.pointerId);
+  if (activePointers.size < 2) lastPinchDist = 0;
   (e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId);
 }
+
 function onWheel(e: WheelEvent): void {
-  zoomOffset = Math.max(-1.4, Math.min(1.4, zoomOffset + e.deltaY * 0.002));
+  zoomOffset = Math.max(-1.6, Math.min(1.6, zoomOffset + e.deltaY * 0.002));
 }
+
+function captureCanvas(): HTMLCanvasElement | null {
+  if (!renderer || !scene || !camera) return null;
+  renderer.render(scene, camera);
+  return renderer.domElement;
+}
+
+defineExpose({ resetCamera, captureCanvas });
 
 onMounted(() => {
   const canvas = canvasEl.value;
   const wrap = wrapEl.value;
   if (!canvas || !wrap) return;
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    alpha: true,
+    powerPreference: 'high-performance',
+    preserveDrawingBuffer: true,
+  });
   renderer.shadowMap.enabled = false;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.02;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x000000, 0);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
+  camera = new THREE.PerspectiveCamera(26, 1, 0.1, 30);
+  updateGoalVectors();
+  camPos.copy(_goalPos);
+  camTarget.copy(_goalLook);
   camera.position.copy(camPos);
   camera.lookAt(camTarget);
 
-  hemiLight = new THREE.HemisphereLight(0xf6f4ee, 0x3b4a46, 0.95);
-  sunLight = new THREE.DirectionalLight(0xffe9ce, 1.75);
+  hemiLight = new THREE.HemisphereLight(0xf6f4ee, 0x3b4a46, 0.92);
+  sunLight = new THREE.DirectionalLight(0xffe9ce, 1.72);
   sunLight.position.set(3.0, 4.8, 3.8);
-  rimLight = new THREE.DirectionalLight(0x9cb8ea, 1.15);
+  rimLight = new THREE.DirectionalLight(0x9cb8ea, 0.95);
   rimLight.position.set(-2.6, 3.2, -3.6);
   scene.add(hemiLight, sunLight, rimLight);
   applyLighting();
 
   const base = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.78, 0.84, 0.1, 36),
+    new THREE.CylinderGeometry(0.68, 0.74, 0.09, 36),
     new THREE.MeshLambertMaterial({ color: 0x2f3c3a }),
   );
-  base.position.y = -0.05;
+  base.position.y = -0.045;
   scene.add(base);
   const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.76, 0.020, 8, 48),
+    new THREE.TorusGeometry(0.66, 0.018, 8, 48),
     new THREE.MeshBasicMaterial({ color: 0xe7b94f, toneMapped: false }),
   );
   ring.rotation.x = Math.PI / 2;
   ring.position.y = 0.008;
   scene.add(ring);
   const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.55, 28),
-    new THREE.MeshBasicMaterial({ color: 0x121a19, transparent: true, opacity: 0.35, depthWrite: false }),
+    new THREE.CircleGeometry(0.46, 28),
+    new THREE.MeshBasicMaterial({ color: 0x121a19, transparent: true, opacity: 0.32, depthWrite: false }),
   );
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.004;
@@ -172,15 +248,15 @@ onMounted(() => {
     if (!renderer || !scene || !camera || !pivot) return;
     const dt = last ? Math.min(0.05, (t - last) / 1000) : 0;
     last = t;
-    if (!dragging && props.focus === 'full') yaw += dt * 0.24;
+    if (props.autoRotate && activePointers.size === 0) yaw += dt * 0.28;
     pivot.rotation.y += (yaw - pivot.rotation.y) * Math.min(1, dt * 8 + 0.08);
-    const goal = targetCamera();
-    const k = Math.min(1, dt * 6 + 0.12);
-    camPos.lerp(new THREE.Vector3(...goal.pos), k);
-    camTarget.lerp(new THREE.Vector3(...goal.look), k);
+    updateGoalVectors();
+    const k = Math.min(1, dt * 6 + 0.14);
+    camPos.lerp(_goalPos, k);
+    camTarget.lerp(_goalLook, k);
     camera.position.copy(camPos);
     camera.lookAt(camTarget);
-    avatar?.pose(t / 1000, 'idle', false);
+    avatar?.pose(t / 1000, props.anim, false);
     renderer.render(scene, camera);
     raf = requestAnimationFrame(tick);
   };
@@ -191,23 +267,28 @@ watch(() => props.focus, (f) => {
   if (f !== lastFocus) {
     lastFocus = f;
     zoomOffset = 0;
-    if (f === 'face') yaw = 0.10;
+    pitch = f === 'face' ? 0.02 : 0.04;
+    if (f === 'face') yaw = 0.08;
   }
 });
 
 watch(() => props.lighting, applyLighting);
 
-watch(() => props.appearance.gender, () => {
-  yaw = 0.22;
+watch(() => props.appearance.gender, (g) => {
+  if (g !== lastGender) {
+    lastGender = g;
+    yaw = 0.22;
+    pitch = 0.04;
+  }
 });
 
 watch(
   () => [
-    props.primary, props.accent, props.pattern, props.accessories.join(','),
-    Object.values(props.appearance).join('|'),
+    props.primary, props.accent, props.pattern,
+    [...props.accessories].sort().join(','),
+    JSON.stringify(props.appearance),
   ],
   () => {
-    // Prefer instant zero-flicker in-place look update; fall back to full remount only on gender/variant change.
     if (avatar?.updateLook?.(props.primary, props.accent, {
       accessories: props.accessories,
       appearance: props.appearance,
@@ -249,16 +330,27 @@ onBeforeUnmount(() => {
     class="avatar-preview"
     :class="{ night: lighting === 'night' }"
     role="img"
-    aria-label="3D 形象试穿，可拖动旋转与滚轮缩放"
+    :aria-label="'3D 形象试穿，' + hintText"
     @pointerdown="onDown"
     @pointermove="onMove"
     @pointerup="onUp"
     @pointercancel="onUp"
+    @dblclick="resetCamera"
     @wheel.prevent="onWheel"
   >
     <canvas ref="canvasEl" />
     <span class="avatar-preview-badge">3D 试穿</span>
-    <span class="avatar-preview-hint">拖动旋转 · 滚轮缩放</span>
+    <button type="button" class="avatar-reset-btn" title="重置视角" aria-label="重置视角" @pointerdown.stop @click.stop="resetCamera">↺</button>
+    <span class="avatar-preview-hint">{{ hintText }}</span>
+
+    <div v-if="loadState === 'loading'" class="avatar-overlay">
+      <span class="spinner" />
+      <span>模型加载中…</span>
+    </div>
+    <div v-else-if="loadState === 'error'" class="avatar-overlay error">
+      <span>模型加载失败，已切换简化形象</span>
+      <button type="button" class="retry-btn" @pointerdown.stop @click.stop="mountAvatar">重试</button>
+    </div>
   </div>
 </template>
 
@@ -295,4 +387,29 @@ onBeforeUnmount(() => {
 }
 .avatar-preview-badge { left: 10px; top: 10px; }
 .avatar-preview-hint { right: 10px; bottom: 10px; }
+.avatar-reset-btn {
+  position: absolute; right: 10px; top: 10px; z-index: 2;
+  width: 26px; height: 26px; padding: 0; border-radius: 50%;
+  border: 1px solid rgba(255, 248, 235, .24); background: rgba(12, 18, 18, .58);
+  color: rgba(255, 248, 235, .92); font-size: 13px; line-height: 1; cursor: pointer;
+  backdrop-filter: blur(6px); transition: background-color 140ms ease;
+}
+.avatar-reset-btn:hover { background: rgba(12, 18, 18, .85); }
+.avatar-overlay {
+  position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px;
+  background: rgba(14, 20, 20, .42); backdrop-filter: blur(2px);
+  color: rgba(255, 248, 235, .92); font-size: 12px; font-weight: 700;
+}
+.avatar-overlay.error { background: rgba(28, 18, 18, .58); }
+.spinner {
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 2.5px solid rgba(255, 248, 235, .25); border-top-color: #f2c14e;
+  animation: spin 0.75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.retry-btn {
+  padding: 5px 12px; border-radius: 999px; border: 1px solid rgba(255, 248, 235, .36);
+  background: rgba(242, 193, 78, .9); color: #16181c; font-size: 11px; font-weight: 800; cursor: pointer;
+}
 </style>

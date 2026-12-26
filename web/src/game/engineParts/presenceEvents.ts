@@ -93,7 +93,7 @@ export function updatePeerVisuals(eng: Engine, dt: number): void {
     for (const [id, peer] of eng.peers) {
       const look = normalizeAppearance(peer.appearance as AvatarAppearance | null | undefined);
       const accessories = accessorySet(peer.accessories ?? undefined);
-      const appKey = `${look.skin},${look.hairStyle},${look.hairColor},${look.pants},${look.headShape},${look.gender},${look.height}`;
+      const appKey = Object.values(look).join(',');
       const lookKey = `${peer.uniform ?? ''}|${appKey}|${[...accessories].sort().join(',')}`;
       let vis = eng.peerVisuals.get(id);
       if (!vis) {
@@ -108,19 +108,19 @@ export function updatePeerVisuals(eng: Engine, dt: number): void {
         eng.peerVisuals.set(id, vis);
       }
       if (vis.lookKey !== lookKey) {
-        if (vis.avatar) {
-          vis.avatarGroup.remove(vis.avatar.group);
-          vis.avatar.dispose();
-        }
         const uniform = eng.content.uniforms.find((u) => u.id === peer.uniform);
-        const avatar = createAvatar(
-          uniform?.palette?.[0] ?? '#3a6ea5',
-          uniform?.palette?.[1] ?? DEFAULT_ACCENT,
-          uniform?.pattern,
-          { accessories: [...accessories], appearance: look },
-        );
-        vis.avatarGroup.add(avatar.group);
-        vis.avatar = avatar;
+        const primary = uniform?.palette?.[0] ?? '#3a6ea5';
+        const accent = uniform?.palette?.[1] ?? DEFAULT_ACCENT;
+        if (!vis.avatar?.updateLook?.(primary, accent, { accessories: [...accessories], appearance: look })) {
+          if (vis.avatar) {
+            vis.avatarGroup.remove(vis.avatar.group);
+            vis.avatar.dispose();
+          }
+          const avatar = createAvatar(primary, accent, uniform?.pattern, { accessories: [...accessories], appearance: look });
+          avatar.setTimeOfDay?.(eng.timeOfDay);
+          vis.avatarGroup.add(avatar.group);
+          vis.avatar = avatar;
+        }
         vis.lookKey = lookKey;
       }
       const vehicleId = peer.vehicle && eng.content.vehicles.some((v) => v.id === peer.vehicle) ? peer.vehicle : null;
@@ -151,7 +151,8 @@ export function updatePeerVisuals(eng: Engine, dt: number): void {
         riding ? rideHeightForVehicle(peerKind, hs) : 0,
         0,
       );
-      vis.avatar?.pose(eng.elapsed, peer.anim, peerMount);
+      const peerDist = dist(eng.pos.x, eng.pos.z, peer.x, peer.z);
+      vis.avatar?.pose(eng.elapsed, peer.anim, peerMount, peerDist > 18);
       vis.targetX = peer.x;
       vis.targetZ = peer.z;
       vis.targetYaw = peer.yaw;

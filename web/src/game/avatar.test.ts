@@ -5,7 +5,7 @@ import {
 import {
   DEFAULT_APPEARANCE, GENDER_OPTIONS, HAIR_COLOR_OPTIONS, HAIR_STYLE_OPTIONS, HEAD_SHAPE_OPTIONS,
   HEIGHT_OPTIONS, PANTS_OPTIONS, SKIN_OPTIONS, decodeCustomHex, decodeLookCode, encodeCustomHex,
-  encodeLookCode, genderBuild, headScale, heightScale, normalizeAppearance,
+  encodeLookCode, genderBuild, headScale, heightScale, normalizeAppearance, sanitizeAccessories,
 } from './appearance';
 
 describe('avatar accessories', () => {
@@ -78,16 +78,34 @@ describe('avatar appearance', () => {
     expect(normalized.vestColor).toBe('c224466');
 
     const code = encodeLookCode(normalized, ['beret', 'roundGlasses', 'tote'], 'ncu');
-    expect(code.startsWith('NC1-')).toBe(true);
+    expect(code.startsWith('NC2-')).toBe(true);
     const decoded = decodeLookCode(code);
     expect(decoded).not.toBeNull();
+    expect(decoded?.version).toBe(2);
     expect(decoded?.uniformId).toBe('ncu');
     expect(decoded?.accessories).toEqual(['beret', 'roundGlasses', 'tote']);
     expect(decoded?.appearance.hairColor).toBe('cff66aa');
     expect(decoded?.appearance.eyeColor).toBe('c33aaff');
     expect(decoded?.appearance.expression).toBe('wink');
+    expect(decoded?.warnings).toEqual([]);
+
+    // Backward-compatible NC1- import + conflict & unknown-key warnings
+    const nc1Payload = btoa(JSON.stringify({ v: 1, u: 'ncu', a: ['hat', 'beret', 'glasses', 'roundGlasses', 'pack', 'tote'], p: { expression: 'surprised', unknownField: 'x', hatColor: 'c112233' } })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const dec1 = decodeLookCode('NC1-' + nc1Payload);
+    expect(dec1?.version).toBe(1);
+    expect(dec1?.accessories).toEqual(['hat', 'glasses', 'pack']);
+    expect(dec1?.appearance.expression).toBe('surprised');
+    expect(dec1?.appearance.hatColor).toBe('c112233');
+    expect(dec1?.warnings.length).toBe(2);
+
+    // Shared mutex group helper
+    const sanitized = sanitizeAccessories(['hat', 'headphones', 'mask', 'scarf', 'pack', 'tote', 'hairclip']);
+    expect(sanitized.list).toEqual(['hat', 'mask', 'pack', 'hairclip']);
+    expect(sanitized.dropped).toEqual(['headphones', 'scarf', 'tote']);
+
     expect(decodeLookCode('garbage')).toBeNull();
     expect(decodeLookCode('NC1-!!!invalid!!!')).toBeNull();
+    expect(decodeLookCode('NC2-!!!invalid!!!')).toBeNull();
   });
 });
 

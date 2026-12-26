@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
 import { DEFAULT_ACCENT, DEFAULT_PRIMARY } from '../game/avatar';
 import {
+  ACCESSORY_COLOR_OPTIONS,
+  ACCESSORY_MUTEX_GROUPS,
   BLUSH_OPTIONS,
   BROW_COLOR_OPTIONS,
   DEFAULT_APPEARANCE,
@@ -32,6 +34,7 @@ import {
   encodeLookCode,
   isCustomHexId,
   normalizeAppearance,
+  sanitizeAccessories,
   type AvatarAppearance,
 } from '../game/appearance';
 import AvatarPreview from './AvatarPreview.vue';
@@ -44,6 +47,9 @@ const exporting = ref('');
 const checking = ref(false);
 
 type CustomTab = 'base' | 'face' | 'hair' | 'outfit' | 'acc';
+const previewRef = ref<InstanceType<typeof AvatarPreview> | null>(null);
+const previewAnim = ref<'idle' | 'walk' | 'run'>('idle');
+const autoRotate = ref(false);
 const activeTab = ref<CustomTab>('base');
 const previewLighting = ref<'day' | 'night'>('day');
 const manualFocus = ref<'auto' | 'full' | 'face' | 'feet'>('auto');
@@ -59,11 +65,8 @@ interface LookSnapshot {
 const PRESET_KEY = 'nc-look-presets-v1';
 const presets = ref<(LookSnapshot | null)[]>([null, null, null]);
 const undoStack = ref<LookSnapshot[]>([]);
-
-const MUTEX_GROUPS: readonly (readonly string[])[] = [
-  ['hat', 'beret'],
-  ['glasses', 'roundGlasses'],
-];
+const redoStack = ref<LookSnapshot[]>([]);
+const MUTEX_GROUPS = ACCESSORY_MUTEX_GROUPS;
 
 const TABS: { id: CustomTab; label: string; focus: 'full' | 'face' | 'feet' }[] = [
   { id: 'base', label: '基础', focus: 'full' },
@@ -112,14 +115,15 @@ function currentSnapshot(): LookSnapshot {
 
 function pushUndo(): void {
   undoStack.value.push(currentSnapshot());
-  if (undoStack.value.length > 20) undoStack.value.shift();
+  if (undoStack.value.length > 25) undoStack.value.shift();
+  redoStack.value = [];
 }
 
 function applySnapshot(snap: LookSnapshot): void {
   const validUniform = snap.uniformId && uniformList.value.some((u) => u.id === snap.uniformId) ? snap.uniformId : null;
   store.updateSave((s) => {
     s.inventory.active_uniform = validUniform;
-    s.inventory.accessories = [...snap.accessories];
+    s.inventory.accessories = sanitizeAccessories(snap.accessories).list;
     s.appearance = { ...normalizeAppearance(snap.appearance) };
   });
 }
@@ -127,7 +131,15 @@ function applySnapshot(snap: LookSnapshot): void {
 function undoLook(): void {
   const prev = undoStack.value.pop();
   if (!prev) return;
+  redoStack.value.push(currentSnapshot());
   applySnapshot(prev);
+}
+
+function redoLook(): void {
+  const next = redoStack.value.pop();
+  if (!next) return;
+  undoStack.value.push(currentSnapshot());
+  applySnapshot(next);
 }
 
 function savePreset(slot: number): void {
@@ -161,12 +173,69 @@ async function copyLookCode(): Promise<void> {
 function importLookCode(): void {
   const decoded = decodeLookCode(lookCodeInput.value);
   if (!decoded) {
-    store.toast('形象码格式不正确（应以 NC1- 开头）', 'warn');
+    store.toast('形象码格式不正确（应以 NC2- 或 NC1- 开头）', 'warn');
     return;
   }
   pushUndo();
   applySnapshot(decoded);
-  store.toast('已导入形象码', 'success');
+  if (decoded.warnings.length > 0) {
+    store.toast(`已导入（v${decoded.version}）：${decoded.warnings[0]}`, 'info');
+  } else {
+    store.toast(`已导入形象码（v${decoded.version}）`, 'success');
+  }
+}
+
+async function exportAvatarPhoto(): Promise<void> {
+  if (exporting.value) return;
+  const srcCanvas = previewRef.value?.captureCanvas();
+  if (!srcCanvas) {
+    store.toast('3D 预览尚未就绪', 'warn');
+    return;
+  }
+  exporting.value = 'avatar_photo';
+  try {
+    const out = document.createElement('canvas');
+    out.width = 720;
+    out.height = 960;
+    const ctx = out.getContext('2d')!;
+    const bg = ctx.createLinearGradient(0, 0, 0, out.height);
+    if (previewLighting.value === 'night') {
+      bg.addColorStop(0, '#1b2236');
+      bg.addColorStop(1, '#0b0e18');
+    } else {
+      bg.addColorStop(0, '#31423f');
+      bg.addColorStop(1, '#141d1c');
+    }
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, out.width, out.height);
+    // Draw live 3D avatar preserving aspect ratio
+    const sw = srcCanvas.width;
+    const sh = srcCanvas.height;
+    const scale = Math.min((out.width - 40) / Math.max(1, sw), (out.height - 200) / Math.max(1, sh));
+    const dw = sw * scale;
+    const dh = sh * scale;
+    ctx.drawImage(srcCanvas, (out.width - dw) / 2, 34, dw, dh);
+    // Footer resident badge
+    ctx.fillStyle = 'rgba(251, 247, 236, 0.96)';
+    ctx.fillRect(0, out.height - 152, out.width, 152);
+    ctx.fillStyle = '#16181c';
+    ctx.font = 'bold 34px serif';
+    ctx.fillText(store.isLoggedIn ? store.nickname : (signName.value.trim() || '南昌游客'), 36, out.height - 96);
+    ctx.fillStyle = '#4e5958';
+    ctx.font = '600 18px sans-serif';
+    const label = activeUniform.value ? `${activeUniform.value.school_name} · 校服形象` : '网上南昌 · 便装形象';
+    ctx.fillText(label, 36, out.height - 58);
+    const code = encodeLookCode(store.appearance, store.accessories, store.activeUniformId ?? null);
+    ctx.fillStyle = '#7d8380';
+    ctx.font = '500 12px monospace';
+    ctx.fillText(code.length > 62 ? code.slice(0, 62) + '…' : code, 36, out.height - 28);
+    await exportSharePng(out, 'nanchang-avatar-photo.png');
+    store.toast('已导出形象照 PNG', 'success');
+  } catch (e) {
+    store.toast(e instanceof Error ? e.message : '导出失败', 'warn');
+  } finally {
+    exporting.value = '';
+  }
 }
 
 function selectTab(id: CustomTab): void {
@@ -202,25 +271,54 @@ function setAppearance(key: keyof AvatarAppearance, id: string): void {
   });
 }
 
-let pendingColorRaf = 0;
+let colorTimer = 0;
+let colorDragPushed = false;
 let pendingColorPatch: { key: keyof AvatarAppearance; val: string } | null = null;
 
 function onCustomColor(key: keyof AvatarAppearance, ev: Event): void {
   const raw = (ev.target as HTMLInputElement).value;
   const enc = encodeCustomHex(raw);
   if (!enc) return;
+  if (!colorDragPushed) {
+    pushUndo();
+    colorDragPushed = true;
+  }
   pendingColorPatch = { key, val: enc };
-  if (pendingColorRaf) return;
-  pendingColorRaf = requestAnimationFrame(() => {
-    pendingColorRaf = 0;
+  if (colorTimer) return;
+  colorTimer = window.setTimeout(() => {
+    colorTimer = 0;
     const patch = pendingColorPatch;
     pendingColorPatch = null;
     if (!patch) return;
     store.updateSave((s) => {
       s.appearance = { ...normalizeAppearance(s.appearance), [patch.key]: patch.val };
     });
-  });
+  }, 120);
 }
+
+function onCustomColorDone(): void {
+  colorDragPushed = false;
+}
+
+const activeAccColorRows = computed(() => {
+  const defs: Array<{ acc: string; key: keyof AvatarAppearance; label: string; fallback: string }> = [
+    { acc: 'hat', key: 'hatColor', label: '帽色', fallback: previewPalette.value[0] || '#263a62' },
+    { acc: 'beret', key: 'beretColor', label: '贝雷', fallback: previewPalette.value[0] || '#5c3340' },
+    { acc: 'hairclip', key: 'hairclipColor', label: '发夹', fallback: '#f4c85a' },
+    { acc: 'glasses', key: 'glassesColor', label: '镜框', fallback: '#222630' },
+    { acc: 'roundGlasses', key: 'glassesColor', label: '镜框', fallback: '#ebd28a' },
+    { acc: 'headphones', key: 'headphonesColor', label: '耳机', fallback: '#222630' },
+    { acc: 'mask', key: 'maskColor', label: '口罩', fallback: '#f2f6f8' },
+    { acc: 'scarf', key: 'scarfColor', label: '围巾', fallback: '#b83c36' },
+    { acc: 'tote', key: 'toteColor', label: '斜挎', fallback: '#eee6d6' },
+  ];
+  const seenKeys = new Set<string>();
+  return defs.filter((d) => {
+    if (!hasAccessory(d.acc) || seenKeys.has(d.key)) return false;
+    seenKeys.add(d.key);
+    return true;
+  });
+});
 
 function pickerHex(id: string, fallback = '#6b4230'): string {
   return decodeCustomHex(id) || fallback;
@@ -345,11 +443,16 @@ async function exportCard(template: ShareTemplate): Promise<void> {
 }
 
 function pickUniform(id: string | null): void {
+  const cur = normalizeAppearance(store.appearance);
+  const hadCustom = cur.vestColor !== 'uniform' || cur.tieColor !== 'uniform';
   pushUndo();
   store.updateSave((s) => {
     s.inventory.active_uniform = id;
     s.appearance = { ...normalizeAppearance(s.appearance), vestColor: 'uniform', tieColor: 'uniform' };
   });
+  if (hadCustom) {
+    store.toast('已切换校服，马甲/领结恢复默认校色（可点撤销还原）', 'info');
+  }
 }
 
 async function doLogout(): Promise<void> {
@@ -357,13 +460,22 @@ async function doLogout(): Promise<void> {
   emit('close');
 }
 
+function onKeydown(ev: KeyboardEvent): void {
+  if (ev.key === 'Escape') {
+    ev.stopPropagation();
+    emit('close');
+  }
+}
+
 onBeforeUnmount(() => {
-  if (pendingColorRaf) cancelAnimationFrame(pendingColorRaf);
-  pendingColorRaf = 0;
+  window.removeEventListener('keydown', onKeydown);
+  if (colorTimer) clearTimeout(colorTimer);
+  colorTimer = 0;
   pendingColorPatch = null;
 });
 
 onMounted(() => {
+  window.addEventListener('keydown', onKeydown);
   try {
     const raw = localStorage.getItem(PRESET_KEY);
     if (!raw) return;
@@ -405,8 +517,8 @@ onMounted(() => {
         </div>
       </template>
       <template v-else>
-        <p>你正在以游客身份逛南昌。注册后可云存档、领取 15 位居民号、导出居民证，并看到同屏的其他居民。游客进度会在注册时合并。</p>
-        <div class="row" style="margin: 12px 0">
+        <p class="guest-intro">你正在以游客身份逛南昌。注册后可云存档、领取 15 位居民号、导出居民证，并看到同屏的其他居民。游客进度会在注册时合并。</p>
+        <div class="row guest-cta" style="margin: 10px 0">
           <button class="btn gold" @click="emit('open-panel', 'auth')">注册 / 登录领居民证</button>
         </div>
       </template>
@@ -415,6 +527,7 @@ onMounted(() => {
       <div class="tryon-grid">
         <div class="preview-col">
           <AvatarPreview
+            ref="previewRef"
             :primary="previewPalette[0] || DEFAULT_PRIMARY"
             :accent="previewPalette[1] || DEFAULT_ACCENT"
             :pattern="previewPattern"
@@ -422,13 +535,22 @@ onMounted(() => {
             :appearance="appearance"
             :focus="previewFocus"
             :lighting="previewLighting"
+            :anim="previewAnim"
+            :auto-rotate="autoRotate"
           />
           <div class="preview-tools">
             <button type="button" class="mini-tool" :class="{ active: previewLighting === 'day' }" @click="previewLighting = 'day'">昼光</button>
             <button type="button" class="mini-tool" :class="{ active: previewLighting === 'night' }" @click="previewLighting = 'night'">夜景</button>
             <button type="button" class="mini-tool" :class="{ active: previewFocus === 'feet' }" @click="manualFocus = previewFocus === 'feet' ? 'full' : 'feet'">鞋袜</button>
-            <button type="button" class="mini-tool" :disabled="!undoStack.length" @click="undoLook">撤销</button>
+            <button type="button" class="mini-tool" :class="{ active: autoRotate }" @click="autoRotate = !autoRotate">转台</button>
             <button type="button" class="mini-tool" @click="resetLook">重置</button>
+          </div>
+          <div class="preview-tools">
+            <button type="button" class="mini-tool" :class="{ active: previewAnim === 'idle' }" @click="previewAnim = 'idle'">待机</button>
+            <button type="button" class="mini-tool" :class="{ active: previewAnim === 'walk' }" @click="previewAnim = 'walk'">行走</button>
+            <button type="button" class="mini-tool" :class="{ active: previewAnim === 'run' }" @click="previewAnim = 'run'">奔跑</button>
+            <button type="button" class="mini-tool" :disabled="!undoStack.length" @click="undoLook">撤销</button>
+            <button type="button" class="mini-tool" :disabled="!redoStack.length" @click="redoLook">重做</button>
           </div>
         </div>
 
@@ -443,7 +565,7 @@ onMounted(() => {
           </div>
 
           <div v-if="showCodeBox" class="code-box">
-            <input v-model="lookCodeInput" class="code-input" placeholder="粘贴 NC1-... 形象码导入" maxlength="1024" />
+            <input v-model="lookCodeInput" class="code-input" placeholder="粘贴 NC2-... 或 NC1-... 形象码导入" maxlength="1400" />
             <button type="button" class="mini-tool" @click="copyLookCode">复制当前</button>
             <button type="button" class="mini-tool active" @click="importLookCode">导入</button>
           </div>
@@ -499,7 +621,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in EYE_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.eyeColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('eyeColor', o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.eyeColor) }" :style="isCustomHexId(appearance.eyeColor) ? { background: decodeCustomHex(appearance.eyeColor) } : undefined" title="自定义左瞳色">
-                    <input type="color" :value="pickerHex(appearance.eyeColor, '#3b66b8')" @input="onCustomColor('eyeColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.eyeColor, '#3b66b8')" @input="onCustomColor('eyeColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -508,7 +630,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in EYE_COLOR_R_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.eyeColorR === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('eyeColorR', o.id)">{{ o.color ? '' : '同' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.eyeColorR) }" :style="isCustomHexId(appearance.eyeColorR) ? { background: decodeCustomHex(appearance.eyeColorR) } : undefined" title="自定义右瞳色">
-                    <input type="color" :value="pickerHex(appearance.eyeColorR, '#d4862e')" @input="onCustomColor('eyeColorR', $event)" />
+                    <input type="color" :value="pickerHex(appearance.eyeColorR, '#d4862e')" @input="onCustomColor('eyeColorR', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -517,7 +639,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in BROW_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.browColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('browColor', o.id)">{{ o.color ? '' : '随' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.browColor) }" :style="isCustomHexId(appearance.browColor) ? { background: decodeCustomHex(appearance.browColor) } : undefined" title="自定义眉色">
-                    <input type="color" :value="pickerHex(appearance.browColor, '#5c3d2e')" @input="onCustomColor('browColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.browColor, '#5c3d2e')" @input="onCustomColor('browColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -558,7 +680,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in HAIR_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.hairColor === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('hairColor', o.id)" />
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.hairColor) }" :style="isCustomHexId(appearance.hairColor) ? { background: decodeCustomHex(appearance.hairColor) } : undefined" title="自定义主发色">
-                    <input type="color" :value="pickerHex(appearance.hairColor, '#6b4230')" @input="onCustomColor('hairColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.hairColor, '#6b4230')" @input="onCustomColor('hairColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -567,7 +689,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in HAIR_HIGHLIGHT_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.hairHighlight === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('hairHighlight', o.id)">{{ o.color ? '' : '无' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.hairHighlight) }" :style="isCustomHexId(appearance.hairHighlight) ? { background: decodeCustomHex(appearance.hairHighlight) } : undefined" title="自定义挑染色">
-                    <input type="color" :value="pickerHex(appearance.hairHighlight, '#d97b96')" @input="onCustomColor('hairHighlight', $event)" />
+                    <input type="color" :value="pickerHex(appearance.hairHighlight, '#d97b96')" @input="onCustomColor('hairHighlight', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -587,7 +709,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in SHIRT_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.shirtColor === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('shirtColor', o.id)" />
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.shirtColor) }" :style="isCustomHexId(appearance.shirtColor) ? { background: decodeCustomHex(appearance.shirtColor) } : undefined" title="自定义衬衫色">
-                    <input type="color" :value="pickerHex(appearance.shirtColor, '#f7f7f5')" @input="onCustomColor('shirtColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.shirtColor, '#f7f7f5')" @input="onCustomColor('shirtColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -596,7 +718,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in VEST_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.vestColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('vestColor', o.id)">{{ o.color ? '' : '校' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.vestColor) }" :style="isCustomHexId(appearance.vestColor) ? { background: decodeCustomHex(appearance.vestColor) } : undefined" title="自定义马甲色">
-                    <input type="color" :value="pickerHex(appearance.vestColor, previewPalette[0])" @input="onCustomColor('vestColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.vestColor, previewPalette[0])" @input="onCustomColor('vestColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -605,7 +727,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in TIE_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.tieColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('tieColor', o.id)">{{ o.color ? '' : '校' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.tieColor) }" :style="isCustomHexId(appearance.tieColor) ? { background: decodeCustomHex(appearance.tieColor) } : undefined" title="自定义领结色">
-                    <input type="color" :value="pickerHex(appearance.tieColor, previewPalette[1])" @input="onCustomColor('tieColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.tieColor, previewPalette[1])" @input="onCustomColor('tieColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -614,7 +736,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in PANTS_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.pants === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('pants', o.id)" />
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.pants) }" :style="isCustomHexId(appearance.pants) ? { background: decodeCustomHex(appearance.pants) } : undefined" title="自定义下装色">
-                    <input type="color" :value="pickerHex(appearance.pants, '#b39c76')" @input="onCustomColor('pants', $event)" />
+                    <input type="color" :value="pickerHex(appearance.pants, '#b39c76')" @input="onCustomColor('pants', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -623,7 +745,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in SOCK_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.sockColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('sockColor', o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.sockColor) }" :style="isCustomHexId(appearance.sockColor) ? { background: decodeCustomHex(appearance.sockColor) } : undefined" title="自定义袜色">
-                    <input type="color" :value="pickerHex(appearance.sockColor, '#ece9e4')" @input="onCustomColor('sockColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.sockColor, '#ece9e4')" @input="onCustomColor('sockColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -632,7 +754,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in SHOE_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.shoeColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('shoeColor', o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.shoeColor) }" :style="isCustomHexId(appearance.shoeColor) ? { background: decodeCustomHex(appearance.shoeColor) } : undefined" title="自定义鞋色">
-                    <input type="color" :value="pickerHex(appearance.shoeColor, '#7c482d')" @input="onCustomColor('shoeColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.shoeColor, '#7c482d')" @input="onCustomColor('shoeColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -661,7 +783,16 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in PACK_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.packColor === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('packColor', o.id)" />
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.packColor) }" :style="isCustomHexId(appearance.packColor) ? { background: decodeCustomHex(appearance.packColor) } : undefined" title="自定义包色">
-                    <input type="color" :value="pickerHex(appearance.packColor, '#323946')" @input="onCustomColor('packColor', $event)" />
+                    <input type="color" :value="pickerHex(appearance.packColor, '#323946')" @input="onCustomColor('packColor', $event)" @change="onCustomColorDone" />
+                  </label>
+                </div>
+              </div>
+              <div v-for="row in activeAccColorRows" :key="row.key" class="look-row">
+                <span class="look-label">{{ row.label }}</span>
+                <div class="look-dots">
+                  <button v-for="o in ACCESSORY_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance[row.key] === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance(row.key, o.id)">{{ o.color ? '' : '原' }}</button>
+                  <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance[row.key]) }" :style="isCustomHexId(appearance[row.key]) ? { background: decodeCustomHex(appearance[row.key]) } : undefined" :title="'自定义' + row.label">
+                    <input type="color" :value="pickerHex(appearance[row.key], row.fallback)" @input="onCustomColor(row.key, $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -704,7 +835,8 @@ onMounted(() => {
 
       <h3>带走一张图</h3>
       <div class="row wrap">
-        <button class="btn gold" :disabled="exporting !== ''" @click="exportCard('share_resident_card')">导出居民证 PNG</button>
+        <button class="btn gold" :disabled="exporting !== ''" @click="exportAvatarPhoto">导出形象照 PNG</button>
+        <button class="btn ghost" :disabled="exporting !== ''" @click="exportCard('share_resident_card')">导出居民证 PNG</button>
         <button class="btn ghost" :disabled="exporting !== ''" @click="exportCard('share_postcard')">导出滕王阁明信片 PNG</button>
       </div>
       <div v-if="!store.isLoggedIn" class="field" style="margin-top: 10px; max-width: 260px">
@@ -737,7 +869,7 @@ onMounted(() => {
 .preview-col { display: flex; flex-direction: column; gap: 8px; }
 .preview-tools { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; }
 .mini-tool {
-  padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line-soft);
+  padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line-soft);
   background: var(--card); color: var(--ink2); font-size: 11px; font-weight: 700;
   transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -840,8 +972,10 @@ onMounted(() => {
 .preset-slot { display: inline-flex; gap: 3px; align-items: center; }
 
 @media (max-width: 720px) {
+  .guest-intro { display: none; }
+  .guest-cta { margin: 6px 0 !important; }
   .tryon-grid { grid-template-columns: 1fr; gap: 10px; padding: 10px; }
-  .preview-col { max-width: 230px; margin: 0 auto; width: 100%; }
+  .preview-col { max-width: 240px; margin: 0 auto; width: 100%; }
   .custom-tabs { flex-wrap: nowrap; overflow-x: auto; gap: 5px; }
   .tab-btn { flex: 1 0 auto; padding: 5px 10px; font-size: 11.5px; text-align: center; }
   .title-actions { margin-left: 0; }

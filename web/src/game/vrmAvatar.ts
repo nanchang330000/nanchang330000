@@ -8,6 +8,7 @@ import {
   VRMUtils,
 } from '@pixiv/three-vrm';
 import {
+  accessoryColor as accessoryColorOf,
   blushColor as blushColorOf,
   browColor as browColorOf,
   eyeColor as eyeColorOf,
@@ -179,8 +180,8 @@ function tuneMToonMaterial(
     if (useHex) {
       mat.color.copy(tintColorPreservingShade(new THREE.Color(0xffffff), useHex, 0.88, 1.08));
       if (mat.shadeColorFactor) mat.shadeColorFactor.copy(new THREE.Color(useHex)).multiplyScalar(0.52);
-    } else if (look.hairColor === 'ink' && variant === 'boy') {
-      mat.color.set(low.includes('hair_00_hair_02') ? '#262024' : '#332b2d');
+    } else if (look.hairColor === 'ink') {
+      mat.color.set(low.includes('hair_00_hair_02') ? '#262024' : variant === 'boy' ? '#332b2d' : '#2e2a30');
       if (mat.shadeColorFactor) mat.shadeColorFactor.set('#18151a');
     }
     const sheen = resolveSheen(look.hairSheen);
@@ -272,7 +273,7 @@ export interface VrmRigHandle {
   root: THREE.Group;
   variant: VrmVariant;
   pack: THREE.Group | null;
-  pose(time: number, anim: string, mount: AvatarMount): void;
+  pose(time: number, anim: string, mount: AvatarMount, skipPhysics?: boolean): void;
   updateLook(
     primaryHex: string,
     accentHex: string,
@@ -507,6 +508,16 @@ export async function buildVrmRig(
       primaryHex: effPrimary,
       accentHex: effAccent,
       packHex: packColorOf(lk.packColor),
+      colors: {
+        hat: accessoryColorOf(lk.hatColor),
+        beret: accessoryColorOf(lk.beretColor),
+        glasses: accessoryColorOf(lk.glassesColor),
+        headphones: accessoryColorOf(lk.headphonesColor),
+        scarf: accessoryColorOf(lk.scarfColor),
+        tote: accessoryColorOf(lk.toteColor),
+        hairclip: accessoryColorOf(lk.hairclipColor),
+        mask: accessoryColorOf(lk.maskColor),
+      },
     });
     accMounted = m.mounted;
     accDisposables = m.disposables;
@@ -521,19 +532,24 @@ export async function buildVrmRig(
   const blinkPhase = (primaryHex.charCodeAt(1) + variant.charCodeAt(0)) * 0.23;
   let lastTime = 0;
 
-  // Apply chosen resting expression preset
+  // Apply chosen resting expression preset (real VRM blendshape weights)
   const applyExpression = (blinkVal: number): void => {
     const em = vrm.expressionManager;
     if (!em) return;
-    em.setValue('relaxed', currentLook.expression === 'relaxed' ? 0.22 : 0);
-    em.setValue('happy', currentLook.expression === 'happy' ? 0.55 : 0);
-    em.setValue('angry', currentLook.expression === 'angry' ? 0.36 : 0);
-    em.setValue('sad', currentLook.expression === 'sorrow' ? 0.32 : 0);
-    if (currentLook.expression === 'wink') {
+    const expr = currentLook.expression;
+    em.setValue('relaxed', expr === 'relaxed' ? 0.24 : expr === 'cool' ? 0.14 : 0);
+    em.setValue('happy', expr === 'happy' ? 0.58 : expr === 'wink' ? 0.34 : 0);
+    em.setValue('angry', expr === 'angry' ? 0.38 : expr === 'cool' ? 0.14 : 0);
+    em.setValue('sad', expr === 'sorrow' ? 0.34 : 0);
+    em.setValue('surprised', expr === 'surprised' ? 0.62 : 0);
+    if (expr === 'wink') {
       em.setValue('blink', 0);
       em.setValue('blinkLeft', 0.95);
       em.setValue('blinkRight', 0);
-      em.setValue('happy', 0.32);
+    } else if (expr === 'cool') {
+      em.setValue('blinkLeft', 0);
+      em.setValue('blinkRight', 0);
+      em.setValue('blink', Math.max(0.16, Math.min(1, blinkVal)));
     } else {
       em.setValue('blinkLeft', 0);
       em.setValue('blinkRight', 0);
@@ -552,7 +568,7 @@ export async function buildVrmRig(
     }
   };
 
-  const pose = (time: number, anim: string, mount: AvatarMount): void => {
+  const pose = (time: number, anim: string, mount: AvatarMount, skipPhysics = false): void => {
     const dt = lastTime > 0 ? Math.min(0.05, Math.max(0.001, time - lastTime)) : 0.016;
     lastTime = time;
     if (pack) pack.visible = mount !== 'car' && mount !== 'passenger_car';
@@ -752,35 +768,80 @@ export async function buildVrmRig(
       }
     }
 
-    // Drive live SpringBone physics (hair, ribbons, pleated skirt) & expressions
-    vrm.update(dt);
+    // Drive live SpringBone physics (skip on distant multiplayer peers for LOD performance) & expressions
+    if (skipPhysics) {
+      vrm.expressionManager?.update();
+      vrm.humanoid.update();
+    } else {
+      vrm.update(dt);
+    }
   };
 
   // Run a tiny warmup so SpringBones settle into a natural downward rest pose on frame 1.
   pose(0, 'idle', 'none');
   for (let i = 0; i < 6; i++) vrm.update(0.016);
 
+  let lastAccSig = [...accessories].sort().join(',');
+  let lastAccent = accentHex;
   const updateLook = (
     newPrimary: string,
     newAccent: string,
     newLook: Required<AvatarAppearance>,
     newAccessories: ReadonlySet<string>,
   ): void => {
-    currentPrimary = newPrimary;
-    currentLook = newLook;
-    normScale = (TARGET_HEIGHT_M / rawH) * heightScale(newLook.height);
-    vrm.scene.scale.setScalar(normScale);
-    vrm.scene.position.y = -baseMinY * normScale;
+    const prevLook = currentLook;
+    const prevPrimary = currentPrimary;
+    const prevAccent = lastAccent;
+    const nextAccSig = [...newAccessories].sort().join(',');
 
-    if (rawHead) {
+    currentPrimary = newPrimary;
+    lastAccent = newAccent;
+    currentLook = newLook;
+
+    if (prevLook.height !== newLook.height) {
+      normScale = (TARGET_HEIGHT_M / rawH) * heightScale(newLook.height);
+      vrm.scene.scale.setScalar(normScale);
+      vrm.scene.position.y = -baseMinY * normScale;
+    }
+
+    if (rawHead && prevLook.headShape !== newLook.headShape) {
       const [nhx, nhy, nhz] = headScale(newLook.headShape);
       rawHead.scale.set(nhx, nhy, nhz);
     }
 
-    // Restore base textures & colors before applying updated look, disposing stale dynamic CanvasTextures.
-    for (const tex of generatedTex) tex.dispose();
-    generatedTex.length = 0;
+    // Dirty-check each material slot so expression/pose/accessory edits skip heavy 2048px canvas rebuilds.
+    const topDirty = prevPrimary !== newPrimary || prevAccent !== newAccent
+      || prevLook.vestColor !== newLook.vestColor || prevLook.tieColor !== newLook.tieColor
+      || prevLook.shirtColor !== newLook.shirtColor;
+    const neckDirty = prevAccent !== newAccent || prevLook.tieColor !== newLook.tieColor;
+    const botDirty = prevLook.pants !== newLook.pants;
+    const shoeDirty = prevLook.shoeColor !== newLook.shoeColor;
+    const hairDirty = prevLook.hairColor !== newLook.hairColor || prevLook.hairHighlight !== newLook.hairHighlight
+      || prevLook.hairSheen !== newLook.hairSheen;
+    const browDirty = prevLook.browColor !== newLook.browColor || prevLook.hairColor !== newLook.hairColor;
+    const irisDirty = prevLook.eyeColor !== newLook.eyeColor || prevLook.eyeColorR !== newLook.eyeColorR;
+    const faceDirty = prevLook.blush !== newLook.blush || prevLook.lip !== newLook.lip
+      || prevLook.faceMark !== newLook.faceMark || prevLook.skin !== newLook.skin;
+    const bodyDirty = prevLook.sockColor !== newLook.sockColor || prevLook.skin !== newLook.skin;
+
     for (const snap of mtoonSnapshots) {
+      const low = snap.name.toLowerCase();
+      const dirty = (low.includes('tops_01_cloth') && topDirty)
+        || (low.includes('accessoryneck') && neckDirty)
+        || (low.includes('bottoms_01_cloth') && botDirty)
+        || (low.includes('shoes_01_cloth') && shoeDirty)
+        || (low.includes('hair') && hairDirty)
+        || (low.includes('facebrow') && browDirty)
+        || (low.includes('eyeiris') && irisDirty)
+        || (low.includes('face_00_skin') && faceDirty)
+        || (low.includes('body_00_skin') && bodyDirty);
+      if (!dirty) continue;
+
+      if (snap.mat.map && snap.mat.map !== snap.map) {
+        const oldIdx = generatedTex.indexOf(snap.mat.map);
+        if (oldIdx >= 0) generatedTex.splice(oldIdx, 1);
+        snap.mat.map.dispose();
+      }
       snap.mat.map = snap.map;
       snap.mat.shadeMultiplyTexture = snap.shadeMap;
       snap.mat.color.copy(snap.color);
@@ -798,7 +859,17 @@ export async function buildVrmRig(
       }
     }
 
-    rebuildAccessories(currentPrimary, newAccent, currentLook, newAccessories);
+    const accColorsDirty = prevLook.packColor !== newLook.packColor
+      || prevLook.hatColor !== newLook.hatColor || prevLook.beretColor !== newLook.beretColor
+      || prevLook.glassesColor !== newLook.glassesColor || prevLook.headphonesColor !== newLook.headphonesColor
+      || prevLook.scarfColor !== newLook.scarfColor || prevLook.toteColor !== newLook.toteColor
+      || prevLook.hairclipColor !== newLook.hairclipColor || prevLook.maskColor !== newLook.maskColor
+      || prevLook.vestColor !== newLook.vestColor || prevLook.tieColor !== newLook.tieColor
+      || prevPrimary !== newPrimary || prevAccent !== newAccent || prevLook.height !== newLook.height;
+    if (lastAccSig !== nextAccSig || accColorsDirty) {
+      lastAccSig = nextAccSig;
+      rebuildAccessories(currentPrimary, newAccent, currentLook, newAccessories);
+    }
     applyExpression(0);
   };
 
