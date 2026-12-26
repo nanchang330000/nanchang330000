@@ -867,10 +867,9 @@ function stopAerialTourFromTouch(): void {
         <div
           v-if="!isCoarse || showMiniMap"
           class="minimap-wrap"
-          style="width: 196px"
           role="button"
           tabindex="0"
-          title="打开南昌探索地图"
+          title="打开南昌探索地图（M）"
           aria-label="打开南昌探索地图"
           @click="openPanel('map')"
           @keydown.enter="openPanel('map')"
@@ -882,10 +881,10 @@ function stopAerialTourFromTouch(): void {
             :player="ui.minimap"
             :waypoint="ui.waypoint"
             :route="ui.minimap.route"
-            :size="isCoarse ? 104 : 182"
-            :zoom="isCoarse ? 2.3 : 1"
-            :follow-player="isCoarse"
-            :mini-square="isCoarse"
+            :size="isCoarse ? 104 : 162"
+            :zoom="isCoarse ? 2.6 : 2.55"
+            :follow-player="true"
+            :mini-square="true"
           />
           <span class="compass">N</span>
         </div>

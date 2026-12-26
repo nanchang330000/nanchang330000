@@ -299,6 +299,10 @@ export function handleMovement(eng: Engine, dt: number): void {
     if (eng.vehicleMesh) {
       eng.vehicleMesh.visible = eng.vehicleReady;
       if (eng.vehicleReady) {
+        const ksDown = eng.vehicleMesh.userData.kickstandDown as THREE.Object3D | undefined;
+        const ksUp = eng.vehicleMesh.userData.kickstandUp as THREE.Object3D | undefined;
+        if (ksDown) ksDown.visible = !eng.riding;
+        if (ksUp) ksUp.visible = eng.riding;
         if (eng.riding) {
           eng.vehicleMesh.position.set(
             eng.pos.x + fwdX * seatOffset,

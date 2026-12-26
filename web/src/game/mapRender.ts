@@ -773,24 +773,24 @@ function drawMarker(
 
   if (mini) {
     const radar = zoom >= 1.8;
-    // Tier-1 landmarks: crisp circular badge with real miniature vector glyph
+    // Tier-1 landmarks: crisp circular badge with refined thin rim & real miniature vector glyph
     if (poi.kind === 'landmark' && poi.major) {
       ctx.save();
-      ctx.shadowColor = 'rgba(20, 42, 60, 0.22)';
-      ctx.shadowBlur = 3.5;
-      ctx.shadowOffsetY = 1;
+      ctx.shadowColor = 'rgba(20, 28, 36, 0.22)';
+      ctx.shadowBlur = 2.6;
+      ctx.shadowOffsetY = 0.8;
       ctx.beginPath();
-      ctx.arc(px, py, r + 1.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#fffdf8';
+      ctx.arc(px, py, r + 0.8, 0, Math.PI * 2);
+      ctx.fillStyle = '#f8f2e2';
       ctx.fill();
       ctx.restore();
       ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.arc(px, py, r * 0.94, 0, Math.PI * 2);
       ctx.fillStyle = style.color;
       ctx.fill();
       ctx.save();
       ctx.translate(px, py);
-      drawPoiGlyph(ctx, poi, r * 0.64, true);
+      drawPoiGlyph(ctx, poi, r * 0.58, true);
       ctx.restore();
       return;
     }

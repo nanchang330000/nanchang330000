@@ -609,31 +609,28 @@ export async function buildVrmRig(
     } else if (mount === 'ebike' || mount === 'bike') {
       const isBike = mount === 'bike';
       const riding = anim === 'run' || anim === 'walk';
-      const lean = isBike ? 0.38 : 0.30;
-      const sway = riding ? Math.sin(time * 6.0) * (isBike ? 0.022 : 0.012) : Math.sin(time * 1.5) * 0.006;
+      const lean = isBike ? 0.42 : 0.36;
+      const sway = riding ? Math.sin(time * 6.0) * (isBike ? 0.022 : 0.012) : Math.sin(time * 1.5) * 0.005;
+      if (hips) hips.position.y = restHipsY - (isBike ? 0.02 : 0.07);
       if (spine) spine.rotation.set(-lean * 0.65, 0, sway);
       if (chest) chest.rotation.x = -lean * 0.35;
-      if (head) head.rotation.set(lean * 0.82, Math.sin(time * 0.8) * 0.05, -sway);
-      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.72 : 0.56, 0, isBike ? 1.06 : 1.08);
-      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.72 : 0.56, 0, isBike ? -1.06 : -1.08);
-      if (lLowerArm) lLowerArm.rotation.y = isBike ? -0.34 : -0.44;
-      if (rLowerArm) rLowerArm.rotation.y = isBike ? 0.34 : 0.44;
-      if (!riding) {
-        if (lUpperLeg) lUpperLeg.rotation.set(0.24, 0, 0.14);
-        if (lLowerLeg) lLowerLeg.rotation.x = -0.28;
-        if (rUpperLeg) rUpperLeg.rotation.set(1.04, 0, -0.08);
-        if (rLowerLeg) rLowerLeg.rotation.x = -1.16;
-      } else if (isBike) {
+      if (head) head.rotation.set(lean * 0.80, Math.sin(time * 0.8) * 0.05, -sway);
+      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.86 : 0.80, 0, isBike ? 1.18 : 1.16);
+      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.86 : 0.80, 0, isBike ? -1.18 : -1.16);
+      if (lLowerArm) lLowerArm.rotation.y = isBike ? -0.24 : -0.20;
+      if (rLowerArm) rLowerArm.rotation.y = isBike ? 0.24 : 0.20;
+      if (isBike && riding) {
         const pedal = Math.sin(time * 9.0) * 0.24;
         if (lUpperLeg) lUpperLeg.rotation.set(1.0 - pedal, 0, 0.05);
         if (lLowerLeg) lLowerLeg.rotation.x = -1.12 + pedal * 0.8;
         if (rUpperLeg) rUpperLeg.rotation.set(1.0 + pedal, 0, -0.05);
         if (rLowerLeg) rLowerLeg.rotation.x = -1.12 - pedal * 0.8;
       } else {
-        if (lUpperLeg) lUpperLeg.rotation.set(1.06, 0, 0.06);
-        if (rUpperLeg) rUpperLeg.rotation.set(1.06, 0, -0.06);
-        if (lLowerLeg) lLowerLeg.rotation.x = -1.16;
-        if (rLowerLeg) rLowerLeg.rotation.x = -1.16;
+        // Seated cleanly on saddle with both feet resting on the footboard (idle & riding)
+        if (lUpperLeg) lUpperLeg.rotation.set(1.08, 0, 0.08);
+        if (rUpperLeg) rUpperLeg.rotation.set(1.08, 0, -0.08);
+        if (lLowerLeg) lLowerLeg.rotation.x = -1.18;
+        if (rLowerLeg) rLowerLeg.rotation.x = -1.18;
       }
     } else if (anim === 'jump') {
       if (spine) spine.rotation.x = -0.14;

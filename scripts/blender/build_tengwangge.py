@@ -1655,23 +1655,36 @@ def _fr(seed: float) -> float:
     return v - math.floor(v)
 
 
-def reed_clump(x: float, z: float, n: int = 6, h: float = 1.5, spread: float = 0.55, seed: float = 0.0) -> None:
-    for k in range(n):
+def reed_clump(x: float, z: float, n: int = 3, h: float = 1.4, spread: float = 0.48, seed: float = 0.0) -> None:
+    """Graceful naturally-splayed waterside reed clump with bent stalks and subtle cattail tips."""
+    for k in range(min(n, 3)):
         a = _fr(seed + k * 1.7) * math.pi * 2.0
         rr = _fr(seed + k * 2.3 + 0.5) * spread
-        hh = h * (0.75 + 0.45 * _fr(seed + k * 3.1 + 0.2))
-        cyl(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, 0.02, 0.07, hh, 4, x + math.cos(a) * rr, 0.0, z + math.sin(a) * rr)
+        hh = h * (0.72 + 0.42 * _fr(seed + k * 3.1 + 0.2))
+        lean = 0.16 + 0.22 * _fr(seed + k * 2.9)
+        bx, bz = x + math.cos(a) * rr, z + math.sin(a) * rr
+        mx, mz = bx + math.cos(a) * hh * lean * 0.45, bz + math.sin(a) * hh * lean * 0.45
+        tx, tz = bx + math.cos(a) * hh * lean * 1.05, bz + math.sin(a) * hh * lean * 1.05
+        mat_r = MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE
+        beam(mat_r, (bx, -0.04, bz), (mx, hh * 0.54, mz), 0.024, 3)
+        beam(mat_r, (mx, hh * 0.52, mz), (tx, hh, tz), 0.014, 3)
+        if k == 0:
+            # slender warm-brown cattail head on the tallest stalk
+            beam(MAT_LATTICE, (mx + (tx - mx) * 0.65, hh * 0.84, mz + (tz - mz) * 0.65), (tx, hh + 0.08, tz), 0.028, 4)
 
 
 def lotus_cluster(x: float, z: float, radius: float = 2.4, count: int = 8, seed: float = 0.0) -> None:
+    """Rounded overlapping lotus pads resting flush on the pond surface with soft pink blossoms."""
     for k in range(count):
         a = _fr(seed + k * 1.3) * math.pi * 2.0
         rr = math.sqrt(_fr(seed + k * 2.1 + 0.3)) * radius
         lx, lz = x + math.cos(a) * rr, z + math.sin(a) * rr
-        pr = 0.42 + 0.34 * _fr(seed + k * 3.3)
-        cyl(MAT_TREE_LIGHT, pr, pr, 0.03, 6, lx, 0.03, lz)
-        if k % 3 == 0:
-            sphere(MAT_LANTERN, 0.16, lx + 0.12, 0.12, lz, 0, 1.0, 0.75, 1.0)
+        pr = 0.42 + 0.32 * _fr(seed + k * 3.3)
+        cyl(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, pr, pr * 0.96, 0.032, 9, lx, 0.015, lz)
+        if k % 4 == 0:
+            # slender lotus stem + multi-toned blossom bud
+            beam(MAT_TREE, (lx + 0.08, 0.02, lz), (lx + 0.12, 0.19, lz), 0.02, 4)
+            sphere(MAT_LANTERN, 0.13, lx + 0.12, 0.21, lz, 1, 1.0, 0.72, 1.0)
 
 
 def lake_islet(x: float, z: float, radius: float = 2.2, seed: float = 0.0, tree: bool = True) -> None:
@@ -1750,19 +1763,20 @@ def stone_bench(x: float, z: float, yaw: float = 0.0) -> None:
 def flower_bed(x: float, z: float, w: float = 3.4, d: float = 1.5, yaw: float = 0.0) -> None:
     box(MAT_STONE_TRIM, w, 0.34, d, x, 0.0, z, yaw)
     box(MAT_TREE, w - 0.36, 0.16, d - 0.32, x, 0.34, z, yaw)
+    # rounded foliage clusters nestled squarely inside the bed (zero low-poly floating blobs)
     for k in range(5):
         lx = (k - 2) * w * 0.17
         lz = (0.16 if k % 2 == 0 else -0.16) * d
         nx, _, nz = xf_yaw((lx, 0.0, lz), x, 0.0, z, yaw)
         rr = 0.34 if k % 2 == 0 else 0.28
-        sphere(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, rr, nx, 0.68, nz, 0, 1.0, 0.8, 1.0)
+        sphere(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, rr, nx, 0.62, nz, 1, 1.04, 0.78, 1.0)
         if k == 4:
-            sphere(MAT_GOLD, 0.12, nx - 0.2, 0.98, nz - 0.18, 0)
+            sphere(MAT_GOLD, 0.11, nx - 0.18, 0.90, nz - 0.14, 1)
         if k in (0, 2, 4):
-            sphere(MAT_LANTERN if k == 2 else MAT_BALCONY, 0.15, nx + 0.12, 0.96, nz + 0.1, 0)
+            sphere(MAT_LANTERN if k == 2 else MAT_BALCONY, 0.13, nx + 0.10, 0.88, nz + 0.08, 1)
     for k in (-1, 1):
         nx, _, nz = xf_yaw((k * (w / 2 - 0.5), 0.0, 0.0), x, 0.0, z, yaw)
-        sphere(MAT_TREE, 0.42, nx, 0.8, nz, 0, 1.0, 0.9, 1.0)
+        sphere(MAT_TREE, 0.40, nx, 0.70, nz, 1, 1.0, 0.82, 1.0)
 
 
 def garden_moon_wall(cx: float, cz: float, width: float, gate_x: float, h: float = 3.7) -> None:
@@ -1873,12 +1887,17 @@ def garden_extras() -> None:
                         (90.0, -340.0, 1.25), (56.0, -366.0, 1.4),
                         (5.0, -148.0, 0.6)]:
         flower_bed(fx, fz, 3.2, 1.4, fyw)
-    # low shrubs and reeds along lake edges
+    # grounded layered shrubs nestled cleanly along pond banks (skipping dry east-plaza paving)
     for sx_, sz_ in [(-6.0, -78.0), (-8.0, -101.0), (10.0, -82.0), (33.0, -123.5),
                      (61.0, -111.0), (65.5, -94.0), (55.0, -64.0), (24.0, -55.5),
-                     (36.0, -4.0), (65.0, -31.0), (38.0, 33.5), (2.5, 37.5), (-3.5, 47.0)]:
-        for k in range(2):
-            sphere(MAT_TREE_LIGHT if k == 0 else MAT_TREE, 0.45 - k * 0.08, sx_ + k * 0.55, 0.55, sz_ + k * 0.2, 0, 1.0, 0.75, 1.0)
+                     (65.0, -31.0), (38.0, 33.5), (2.5, 37.5), (-3.5, 47.0)]:
+        for k in range(3):
+            ox = (k - 1) * 0.36
+            oz = (0.18 if k == 1 else -0.10)
+            rr = 0.40 if k == 1 else 0.30
+            sy = 0.68
+            # center = rr * sy * 0.80 so bottom embeds cleanly into soil/bank at y <= 0
+            sphere(MAT_TREE_LIGHT if k == 1 else MAT_TREE, rr, sx_ + ox, rr * sy * 0.72, sz_ + oz, 1, 1.05, sy, 1.0)
     # stone lanterns, garden stele and a stone table set
     for lx, lz in [(3.2, -116.5), (17.8, -120.2), (35.0, -134.8), (46.5, -263.8),
                    (86.5, -343.2), (83.0, -406.8), (68.0, -382.8), (58.5, -181.5)]:
@@ -1898,12 +1917,10 @@ def garden_extras() -> None:
         for k in range(3):
             rr = 1.0 - k * 0.22
             sphere(MAT_STONE_DARK, rr * 0.62, bx + (k - 1) * 0.72, rr * 0.44, bz + (k % 2) * 0.5, 0, 1.0, 1.15, 1.0)
-    # reeds along the three lake banks
+    # naturally splayed reed clumps strictly inside the three lake banks (skipping dry plaza paving)
     for rx, rz in ((12.0, -78.5), (33.0, -80.0), (54.0, -69.5), (62.0, -105.0), (33.5, -53.5),
-                   (62.0, -30.0), (37.5, -6.0), (0.5, 39.5), (7.0, 61.0), (27.5, 62.0)):
-        for k in range(3):
-            cyl(MAT_TREE_LIGHT if k % 2 == 0 else MAT_TREE, 0.025, 0.075, 1.15 + 0.28 * k, 4,
-                rx + (k - 1) * 0.3, 0.0, rz + (k % 2) * 0.35 - 0.15)
+                   (62.0, -30.0), (0.5, 39.5), (7.0, 61.0), (27.5, 62.0)):
+        reed_clump(rx, rz, 5, 1.18, 0.36, rx * 0.37 + rz * 0.19)
     # stone medallion in the forecourt
     cyl(MAT_PAVE_DARK, 1.35, 1.35, 0.045, 14, 36.5, 0.075, -144.8)
     cyl(MAT_STONE_LIGHT, 0.78, 0.78, 0.05, 12, 36.5, 0.085, -144.8)
@@ -2387,33 +2404,33 @@ def street_shops() -> None:
 
 
 def plaza_and_core() -> None:
-    # plaza footprint x[42.8,125.1] z[-15.8,61.6]
+    # plaza footprint x[42.8,125.1] z[-15.8,61.6] — top kept flush near y=0 so wheels & shoes never sink
     cx, cz = ap(87.0, -2.5)
-    box(MAT_PAVE, 82.0, 0.12, 72.0, cx, 0.0, cz, AXIS)
+    box(MAT_PAVE, 82.0, 0.12, 72.0, cx, -0.12, cz, AXIS)
     # axial paving path from stairs to gate / paifang
     for (s0, s1, wdt, mat, y) in (
-        (52.0, 160.0, 5.2, MAT_PAVE_DARK, 0.12),
-        (52.0, 160.0, 1.1, MAT_STONE_LIGHT, 0.16),
-        (175.0, 206.0, 4.6, MAT_PAVE_DARK, 0.12),
-        (175.0, 206.0, 1.0, MAT_STONE_LIGHT, 0.16),
+        (52.0, 160.0, 5.2, MAT_PAVE_DARK, -0.04),
+        (52.0, 160.0, 1.1, MAT_STONE_LIGHT, -0.03),
+        (175.0, 206.0, 4.6, MAT_PAVE_DARK, -0.04),
+        (175.0, 206.0, 1.0, MAT_STONE_LIGHT, -0.03),
     ):
         x, z = ap((s0 + s1) / 2.0)
         box(mat, s1 - s0, 0.05, wdt, x, y, z, AXIS)
     for s in (56.0, 68.0, 80.0, 96.0, 112.0, 128.0):
         x, z = ap(s)
-        box(MAT_PAVE_DARK, 1.4, 0.04, 58.0, x, 0.12, z, AXIS)
+        box(MAT_PAVE_DARK, 1.4, 0.04, 58.0, x, -0.03, z, AXIS)
     for l in (-33.0, 33.0):
         x, z = ap(87.0, l)
-        box(MAT_PAVE_DARK, 82.0, 0.05, 1.4, x, 0.12, z, AXIS)
+        box(MAT_PAVE_DARK, 82.0, 0.05, 1.4, x, -0.04, z, AXIS)
     # plaza edge curbs
     for l in (-37.0, 32.5):
         x, z = ap(87.0, l)
-        box(MAT_STONE_LIGHT, 82.4, 0.14, 0.5, x, 0.1, z, AXIS)
+        box(MAT_STONE_LIGHT, 82.4, 0.14, 0.5, x, -0.02, z, AXIS)
     # east forecourt paving between plaza and paifang
     x, z = ap(190.0)
-    box(MAT_PAVE, 60.0, 0.12, 24.0, x, 0.0, z, AXIS)
+    box(MAT_PAVE, 60.0, 0.12, 24.0, x, -0.12, z, AXIS)
     x, z = ap(190.0)
-    box(MAT_PAVE_DARK, 60.0, 0.05, 1.2, x, 0.12, z, AXIS)
+    box(MAT_PAVE_DARK, 60.0, 0.05, 1.2, x, -0.04, z, AXIS)
     # 89-step east stairs + bronze urns
     east_stairs()
     # bronze "baguai" ding in front of the east porch, on the upper terrace

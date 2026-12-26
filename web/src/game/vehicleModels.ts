@@ -720,8 +720,12 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
   for (let rx = -0.24; rx <= 0.18; rx += 0.084) {
     box(0.018, 0.014, 0.28, 0x3b4046, rx, 0.503, 0);
   }
-  // Folded kickstand under floorboard
-  strut([-0.14, 0.40, 0.20], [-0.40, 0.36, 0.25], 0.012, DARK_METAL, 6);
+  // Folded kickstand (shown only while riding)
+  const kickstandUp = new THREE.Group();
+  kickstandUp.visible = false;
+  strut([-0.14, 0.28, 0.17], [-0.42, 0.30, 0.22], 0.013, DARK_METAL, 6, kickstandUp);
+  group.add(kickstandUp);
+  group.userData.kickstandUp = kickstandUp;
 
   // Curved front leg-shield apron + rounded neck cowling
   rbox(0.18, 0.68, isPersonal || isCruiser ? 0.38 : 0.26, 0.075, p.body, 0.46, 0.77, 0, 0.032, -0.22);
@@ -766,16 +770,17 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
     group.add(coil);
   }
 
-  // Contoured saddle + rear grab rail (exact contact height y ~1.045, center x = -0.24)
-  cyl(0.032, 0.036, 0.24, p.accent, -0.24, 0.82, 0, 0, 0.14, 10);
+  // Contoured saddle + solid molded seat pedestal connecting seamlessly to rear cowling (zero air gap!)
+  cyl(0.044, 0.052, 0.20, p.accent, -0.24, 0.80, 0, 0, 0.10, 10);
+  rbox(0.46, 0.15, 0.24, 0.05, p.accent, -0.24, 0.845, 0, 0.016);
   const seat = new THREE.Mesh(new THREE.CapsuleGeometry(isCruiser ? 0.11 : 0.095, 0.38, 6, 14), mat(p.seat, { roughness: 0.56 }));
   seat.rotation.z = Math.PI / 2;
   seat.scale.set(0.95, 0.86, isCruiser ? 1.15 : 1.04);
-  seat.position.set(-0.24, 0.96, 0);
+  seat.position.set(-0.24, 0.94, 0);
   group.add(seat);
   if (isPersonal || isCruiser) {
     // Low padded backrest lip on rear of rider saddle
-    rbox(0.08, 0.12, 0.20, 0.03, p.seat, -0.49, 1.04, 0, 0.015, 0.25);
+    rbox(0.08, 0.12, 0.20, 0.03, p.seat, -0.49, 1.02, 0, 0.015, 0.25);
   }
 
   // Passenger fold-out footpegs
@@ -797,31 +802,31 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
   addPlate('ev', 0.20, 0.095, -0.92, 0.52, 0, -Math.PI / 2);
 
   // Curved swept handlebar + grips + brake levers + backlit display + side mirrors
-  strut([0.40, 1.04, 0], [0.34, 1.14, 0], 0.026, DARK_METAL, 10);
+  strut([0.40, 1.02, 0], [0.29, 1.13, 0], 0.026, DARK_METAL, 10);
   tubePath([
-    [0.29, 1.15, -0.29],
-    [0.34, 1.16, -0.14],
-    [0.35, 1.16, 0],
-    [0.34, 1.16, 0.14],
-    [0.29, 1.15, 0.29],
+    [0.21, 1.14, -0.29],
+    [0.28, 1.15, -0.14],
+    [0.29, 1.15, 0],
+    [0.28, 1.15, 0.14],
+    [0.21, 1.14, 0.29],
   ], 0.024, isPersonal || isCruiser ? CHROME : p.accent, 18, 10);
   for (const side of [-1, 1]) {
-    cyl(0.036, 0.036, 0.13, p.seat, 0.30, 1.15, side * 0.27, Math.PI / 2, 0, 10);
+    cyl(0.036, 0.036, 0.13, p.seat, 0.22, 1.14, side * 0.27, Math.PI / 2, 0, 10);
     // Brake lever blade
-    strut([0.34, 1.145, side * 0.20], [0.37, 1.135, side * 0.30], 0.008, CHROME, 6);
+    strut([0.27, 1.135, side * 0.20], [0.30, 1.125, side * 0.30], 0.008, CHROME, 6);
     // Side mirror stalk + housing + glass
-    strut([0.33, 1.16, side * 0.21], [0.31, 1.32, side * 0.29], 0.011, isPersonal || isCruiser ? CHROME : DARK_METAL, 6);
+    strut([0.27, 1.15, side * 0.21], [0.26, 1.31, side * 0.29], 0.011, isPersonal || isCruiser ? CHROME : DARK_METAL, 6);
     if (isPersonal) {
-      cyl(0.056, 0.056, 0.028, CHROME, 0.31, 1.34, side * 0.30, 0, Math.PI / 2, 14);
-      cyl(0.044, 0.044, 0.030, p.glass, 0.30, 1.34, side * 0.30, 0, Math.PI / 2, 14);
+      cyl(0.056, 0.056, 0.028, CHROME, 0.26, 1.33, side * 0.30, 0, Math.PI / 2, 14);
+      cyl(0.044, 0.044, 0.030, p.glass, 0.25, 1.33, side * 0.30, 0, Math.PI / 2, 14);
     } else {
-      rbox(0.04, 0.07, 0.105, 0.02, DARK_METAL, 0.31, 1.34, side * 0.31, 0.01);
-      box(0.014, 0.052, 0.085, p.glass, 0.285, 1.34, side * 0.31);
+      rbox(0.04, 0.07, 0.105, 0.02, DARK_METAL, 0.26, 1.33, side * 0.31, 0.01);
+      box(0.014, 0.052, 0.085, p.glass, 0.235, 1.33, side * 0.31);
     }
   }
   // Backlit speedo housing
-  rbox(0.08, 0.095, 0.20, 0.02, DARK_METAL, 0.38, 1.20, 0, 0.014, -0.35);
-  box(0.015, 0.06, 0.15, 0xffe48e, 0.34, 1.205, 0, -0.35, true);
+  rbox(0.08, 0.095, 0.20, 0.02, DARK_METAL, 0.32, 1.19, 0, 0.014, -0.35);
+  box(0.015, 0.06, 0.15, 0xffe48e, 0.28, 1.195, 0, -0.35, true);
 
   // Round headlamp nacelle + chrome bezel + amber side markers
   cyl(0.095, 0.075, 0.11, DARK_METAL, 0.62, 0.89, 0, 0, Math.PI / 2, 16);
@@ -902,9 +907,12 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
     ], 0.021, CHROME, 26, 8);
   }
 
-  // Angled side kickstand resting on ground so parked e-bike reads grounded
-  strut([-0.14, 0.24, 0.14], [-0.28, 0.015, 0.25], 0.014, DARK_METAL, 6);
-  rbox(0.055, 0.016, 0.038, 0.006, DARK_METAL, -0.285, 0.01, 0.255, 0.004);
+  // Angled side kickstand resting on ground (hidden automatically while riding)
+  const kickstandDown = new THREE.Group();
+  strut([-0.14, 0.24, 0.14], [-0.28, 0.015, 0.25], 0.014, DARK_METAL, 6, kickstandDown);
+  rbox(0.055, 0.016, 0.038, 0.006, DARK_METAL, -0.285, 0.01, 0.255, 0.004, 0, 0, 0, kickstandDown);
+  group.add(kickstandDown);
+  group.userData.kickstandDown = kickstandDown;
 
   return group;
 }
