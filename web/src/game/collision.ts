@@ -135,7 +135,7 @@ export function treeCollider(spot: { x: number; z: number; s: number }): CircleC
  * instead of parking inside a tree crown. Not used for walking collision.
  */
 export function treeCameraCollider(spot: { x: number; z: number; s: number }): CircleCollider {
-  return { shape: 'circle', x: spot.x, z: spot.z, r: 1.9 * spot.s, h: 7.0 * spot.s, base: 2.3 * spot.s };
+  return { shape: 'circle', x: spot.x, z: spot.z, r: 2.4 * spot.s, h: 7.2 * spot.s, base: 1.8 * spot.s };
 }
 
 /** Oriented box for the player's parked vehicle; w runs along the vehicle's long (local x) axis. */

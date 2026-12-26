@@ -92,13 +92,22 @@ export function nearbyColliders(eng: Engine, x: number, z: number, includeVehicl
  * Here we query `range` metres around the follow target and add crown-band occluders for
  * trees in every tile, park cluster and landuse grove.
  */
+function cameraCollider(c: Collider): Collider {
+    // Landmark GLB trees are authored as thin trunk circles (r≈0.4, h≈4.5); widen them
+    // into a crown band so the camera cannot park inside their foliage.
+    if (c.shape === 'circle' && c.r >= 0.35 && c.r <= 0.65 && c.h >= 3 && c.h <= 6) {
+      return { shape: 'circle', x: c.x, z: c.z, r: Math.max(c.r, 2.2), h: c.h + 2.5, base: 1.6 };
+    }
+    return c;
+  }
+
 export function cameraOccluders(eng: Engine, x: number, z: number, range: number): Collider[] {
     const out: Collider[] = eng.staticColliderIndex
-      ? eng.staticColliderIndex.query(x, z, range)
+      ? eng.staticColliderIndex.query(x, z, range).map(cameraCollider)
       : eng.staticColliders.filter((c) => {
         const reach = (c.shape === 'circle' ? c.r : Math.hypot(c.w, c.d) / 2) + range;
         return Math.abs(c.x - x) < reach && Math.abs(c.z - z) < reach;
-      });
+      }).map(cameraCollider);
     const size = eng.manifest.tile_size_m;
     const pc = Math.floor(x / size);
     const pr = Math.floor(z / size);

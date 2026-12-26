@@ -548,7 +548,7 @@ describe('shipped city map collision audit', () => {
   it('treeCameraCollider wraps the crown as a vertical band above the trunk', () => {
     const crown = treeCameraCollider({ x: 10, z: 20, s: 1 });
     expect(crown.r).toBeGreaterThan(1);
-    expect(crown.base).toBeGreaterThan(2);
+    expect(crown.base).toBeGreaterThan(1.5);
     expect(crown.h).toBeGreaterThan((crown.base ?? 0) + 3);
   });
 
@@ -572,6 +572,6 @@ describe('shipped city map collision audit', () => {
     // The wall 8 m away is the boom's business; the old 2.5 m walking sweep never returned it.
     expect(cols.some((c) => c.shape === 'box' && c.x === 8)).toBe(true);
     // Tree crown occluder for the street tree 6 m away, with a vertical band.
-    expect(cols.some((c) => c.shape === 'circle' && c.x === -6 && c.r > 1 && (c.base ?? 0) > 2)).toBe(true);
+    expect(cols.some((c) => c.shape === 'circle' && c.x === -6 && c.r > 1 && (c.base ?? 0) > 1.5)).toBe(true);
   });
 });
