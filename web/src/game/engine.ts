@@ -336,7 +336,7 @@ export class Engine {
     this.manifest = manifest;
     this.content = content;
     for (const t of manifest.tiles) this.tileMetaMap.set(t.id, t);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: false, antialias: true, powerPreference: 'high-performance' });
     this.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy?.() || 1);
     // Avoid synchronous getProgramInfoLog stalls in production; keep diagnostics in dev.
     if (import.meta.env.PROD) this.renderer.debug.checkShaderErrors = false;

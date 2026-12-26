@@ -114,10 +114,10 @@ function skinMultiplyHex(skin: string): string | null {
   return null;
 }
 
-function resolveSheen(sheen: string): { mix: number; rimColor: [number, number, number]; power: number } {
-  if (sheen === 'matte') return { mix: 0.10, rimColor: [0.16, 0.18, 0.24], power: 5.2 };
-  if (sheen === 'glossy') return { mix: 0.36, rimColor: [0.34, 0.40, 0.52], power: 3.4 };
-  return { mix: 0.20, rimColor: [0.24, 0.28, 0.38], power: 4.5 };
+function resolveSheen(sheen: string): { mix: number; rimColor: [number, number, number]; power: number; matcapScale: number } {
+  if (sheen === 'matte') return { mix: 1.0, rimColor: [0, 0, 0], power: 6.0, matcapScale: 0.0 };
+  if (sheen === 'glossy') return { mix: 1.0, rimColor: [0.025, 0.028, 0.036], power: 5.5, matcapScale: 0.16 };
+  return { mix: 1.0, rimColor: [0.010, 0.012, 0.016], power: 6.0, matcapScale: 0.06 };
 }
 
 function applyTex(mat: MToonMaterial, tex: THREE.CanvasTexture | null, shadeHex = '#bfc2cd'): void {
@@ -138,13 +138,40 @@ function tuneMToonMaterial(
 ): void {
   const low = name.toLowerCase();
 
-  // Grounded stylized shading matching the PBR city environment (no chalky blown-out flats).
-  mat.rimLightingMixFactor = 0.18;
-  mat.parametricRimColorFactor.set(0.20, 0.22, 0.28);
-  mat.parametricRimFresnelPowerFactor = 4.2;
-  mat.parametricRimLiftFactor = 0.008;
+  // Kill MToon's additive grazing rim halo ("虚边") and VRoid's noisy baked _SphereAdd matcap sheen.
+  mat.rimLightingMixFactor = 1.0;
+  mat.parametricRimColorFactor.set(0, 0, 0);
+  mat.parametricRimFresnelPowerFactor = 6.0;
+  mat.parametricRimLiftFactor = 0.0;
+  if ('matcapTexture' in mat) mat.matcapTexture = null;
+  if ('matcapFactor' in mat && mat.matcapFactor) mat.matcapFactor.set(0, 0, 0);
+  // Zero VRoid's baked hair/cloth emissive streaks so dark hair never sparkles blue-white against dark backgrounds.
+  if (low.includes('hair') || low.includes('skin') || low.includes('cloth')) {
+    if ('emissive' in mat && mat.emissive) mat.emissive.set(0, 0, 0);
+    if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0;
+  }
   mat.shadingToonyFactor = Math.min(mat.shadingToonyFactor ?? 0.9, 0.66);
   if ('shadingShiftFactor' in mat) mat.shadingShiftFactor = -0.10;
+
+  // Eliminate alpha-discard stippling & ghostly BLEND fringes on hair, skin, and clothing.
+  // Verified across boy/girl/neutral VRMs: Tops, Shoes, Hair_01, Hair_02 have 0.0% transparent pixels.
+  if (low.includes('tops_01_cloth') || low.includes('shoes_01_cloth') || low.includes('hair_00_hair_01') || low.includes('hair_00_hair_02')) {
+    mat.transparent = false;
+    mat.alphaTest = 0;
+    mat.depthWrite = true;
+    mat.alphaToCoverage = false;
+  } else if (low.includes('hairback')) {
+    // 51-52% cutout with <0.7% semi-transparent pixels: switch from BLEND to A2C MASK to kill sorting halos.
+    mat.transparent = false;
+    mat.depthWrite = true;
+    mat.alphaTest = 0.42;
+    mat.alphaToCoverage = true;
+  } else if (low.includes('body_00_skin') || low.includes('bottoms_01_cloth') || low.includes('accessoryneck')) {
+    mat.transparent = false;
+    mat.depthWrite = true;
+    mat.alphaTest = Math.max(0.45, mat.alphaTest || 0.5);
+    mat.alphaToCoverage = true;
+  }
 
   if (low.includes('tops_01_cloth')) {
     const vestHex = vestColorOf(look.vestColor) || primaryHex;
@@ -189,9 +216,6 @@ function tuneMToonMaterial(
     mat.parametricRimColorFactor.set(sheen.rimColor[0], sheen.rimColor[1], sheen.rimColor[2]);
     mat.parametricRimFresnelPowerFactor = sheen.power;
     mat.parametricRimLiftFactor = 0.0;
-    if ('matcapFactor' in mat && mat.matcapFactor) {
-      mat.matcapFactor.multiplyScalar(0.55);
-    }
   } else if (low.includes('facebrow')) {
     const bHex = browColorOf(look.browColor) || (look.hairColor !== 'ink' ? hairColorOf(look.hairColor) : '');
     if (bHex) {
@@ -205,10 +229,12 @@ function tuneMToonMaterial(
       const irisTex = buildIrisTexture(mat.map, leftHex, rightHex, variant);
       if (irisTex) applyTex(mat, irisTex, '#d8d4de');
     }
-    mat.rimLightingMixFactor = 0.0;
+    mat.rimLightingMixFactor = 1.0;
+    mat.parametricRimColorFactor.set(0, 0, 0);
     mat.parametricRimLiftFactor = 0.0;
   } else if (low.includes('eye')) {
-    mat.rimLightingMixFactor = 0.0;
+    mat.rimLightingMixFactor = 1.0;
+    mat.parametricRimColorFactor.set(0, 0, 0);
     mat.parametricRimLiftFactor = 0.0;
   } else if (low.includes('face_00_skin')) {
     const makeupTex = buildFaceMakeupTexture(mat.map, blushColorOf(look.blush), look.blush, lipColorOf(look.lip), look.faceMark, variant);
@@ -218,9 +244,9 @@ function tuneMToonMaterial(
     if (mul) mat.color.multiply(new THREE.Color(mul));
     // Slight warm attenuation keeps skin from chalking white under direct midday sunlight.
     mat.color.multiplyScalar(0.92);
-    mat.rimLightingMixFactor = 0.10;
-    mat.parametricRimLiftFactor = 0.004;
-    mat.parametricRimColorFactor.set(0.36, 0.28, 0.26);
+    mat.rimLightingMixFactor = 1.0;
+    mat.parametricRimLiftFactor = 0.0;
+    mat.parametricRimColorFactor.set(0, 0, 0);
   } else if (low.includes('body_00_skin')) {
     const skTex = buildBodyWithSocksTexture(mat.map, sockColorOf(look.sockColor), variant);
     if (skTex) applyTex(mat, skTex, '#cba6ab');
@@ -228,17 +254,17 @@ function tuneMToonMaterial(
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
     mat.color.multiplyScalar(0.92);
-    mat.rimLightingMixFactor = 0.10;
-    mat.parametricRimLiftFactor = 0.004;
-    mat.parametricRimColorFactor.set(0.36, 0.28, 0.26);
+    mat.rimLightingMixFactor = 1.0;
+    mat.parametricRimLiftFactor = 0.0;
+    mat.parametricRimColorFactor.set(0, 0, 0);
   } else if (low.includes('skin')) {
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
     mat.color.multiplyScalar(0.92);
     if (mat.shadeColorFactor) mat.shadeColorFactor.set('#cba6ab');
-    mat.rimLightingMixFactor = 0.10;
-    mat.parametricRimLiftFactor = 0.004;
-    mat.parametricRimColorFactor.set(0.36, 0.28, 0.26);
+    mat.rimLightingMixFactor = 1.0;
+    mat.parametricRimLiftFactor = 0.0;
+    mat.parametricRimColorFactor.set(0, 0, 0);
   }
   mat.needsUpdate = true;
 }
@@ -352,9 +378,12 @@ export async function buildVrmRig(
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     mesh.frustumCulled = false;
-    const isLash = mesh.name.toLowerCase().includes('face') || mesh.name.toLowerCase().includes('eye');
+    const lowMesh = mesh.name.toLowerCase();
+    const isLash = lowMesh.includes('face') || lowMesh.includes('eye');
+    const isHair = lowMesh.includes('hair');
     mesh.castShadow = !isLash;
-    mesh.receiveShadow = true;
+    // Skip self-shadow reception on hair and face meshes to prevent blocky diagonal shadow acne.
+    mesh.receiveShadow = !isLash && !isHair;
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const cloned = mats.map((m) => {
@@ -609,16 +638,17 @@ export async function buildVrmRig(
     } else if (mount === 'ebike' || mount === 'bike') {
       const isBike = mount === 'bike';
       const riding = anim === 'run' || anim === 'walk';
-      const lean = isBike ? 0.42 : 0.36;
+      const lean = isBike ? 0.40 : 0.34;
       const sway = riding ? Math.sin(time * 6.0) * (isBike ? 0.022 : 0.012) : Math.sin(time * 1.5) * 0.005;
-      if (hips) hips.position.y = restHipsY - (isBike ? 0.02 : 0.07);
+      // Keep hips at restHipsY so shoes rest cleanly on top of the floorboard (never sunk through the deck).
+      if (hips) hips.position.y = restHipsY;
       if (spine) spine.rotation.set(-lean * 0.65, 0, sway);
       if (chest) chest.rotation.x = -lean * 0.35;
-      if (head) head.rotation.set(lean * 0.80, Math.sin(time * 0.8) * 0.05, -sway);
-      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.86 : 0.80, 0, isBike ? 1.18 : 1.16);
-      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.86 : 0.80, 0, isBike ? -1.18 : -1.16);
-      if (lLowerArm) lLowerArm.rotation.y = isBike ? -0.24 : -0.20;
-      if (rLowerArm) rLowerArm.rotation.y = isBike ? 0.24 : 0.20;
+      if (head) head.rotation.set(lean * 0.78, Math.sin(time * 0.8) * 0.05, -sway);
+      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.86 : 0.78, 0, isBike ? 1.18 : 1.16);
+      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.86 : 0.78, 0, isBike ? -1.18 : -1.16);
+      if (lLowerArm) lLowerArm.rotation.y = isBike ? -0.22 : -0.24;
+      if (rLowerArm) rLowerArm.rotation.y = isBike ? 0.22 : 0.24;
       if (isBike && riding) {
         const pedal = Math.sin(time * 9.0) * 0.24;
         if (lUpperLeg) lUpperLeg.rotation.set(1.0 - pedal, 0, 0.05);
@@ -626,9 +656,9 @@ export async function buildVrmRig(
         if (rUpperLeg) rUpperLeg.rotation.set(1.0 + pedal, 0, -0.05);
         if (rLowerLeg) rLowerLeg.rotation.x = -1.12 - pedal * 0.8;
       } else {
-        // Seated cleanly on saddle with both feet resting on the footboard (idle & riding)
-        if (lUpperLeg) lUpperLeg.rotation.set(1.08, 0, 0.08);
-        if (rUpperLeg) rUpperLeg.rotation.set(1.08, 0, -0.08);
+        // Knees slightly lifted above the deck so soles sit cleanly on top of the ribbed mat (y = 0.51).
+        if (lUpperLeg) lUpperLeg.rotation.set(1.18, 0, 0.08);
+        if (rUpperLeg) rUpperLeg.rotation.set(1.18, 0, -0.08);
         if (lLowerLeg) lLowerLeg.rotation.x = -1.18;
         if (rLowerLeg) rLowerLeg.rotation.x = -1.18;
       }

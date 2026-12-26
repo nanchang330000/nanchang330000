@@ -771,16 +771,16 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
   }
 
   // Contoured saddle + solid molded seat pedestal connecting seamlessly to rear cowling (zero air gap!)
-  cyl(0.044, 0.052, 0.20, p.accent, -0.24, 0.80, 0, 0, 0.10, 10);
-  rbox(0.46, 0.15, 0.24, 0.05, p.accent, -0.24, 0.845, 0, 0.016);
+  cyl(0.044, 0.052, 0.24, p.accent, -0.24, 0.82, 0, 0, 0.10, 10);
+  rbox(0.46, 0.20, 0.24, 0.05, p.accent, -0.24, 0.885, 0, 0.016);
   const seat = new THREE.Mesh(new THREE.CapsuleGeometry(isCruiser ? 0.11 : 0.095, 0.38, 6, 14), mat(p.seat, { roughness: 0.56 }));
   seat.rotation.z = Math.PI / 2;
   seat.scale.set(0.95, 0.86, isCruiser ? 1.15 : 1.04);
-  seat.position.set(-0.24, 0.94, 0);
+  seat.position.set(-0.24, 0.995, 0);
   group.add(seat);
   if (isPersonal || isCruiser) {
     // Low padded backrest lip on rear of rider saddle
-    rbox(0.08, 0.12, 0.20, 0.03, p.seat, -0.49, 1.02, 0, 0.015, 0.25);
+    rbox(0.08, 0.12, 0.20, 0.03, p.seat, -0.49, 1.075, 0, 0.015, 0.25);
   }
 
   // Passenger fold-out footpegs
@@ -801,8 +801,8 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
   brakeLights.push(tail);
   addPlate('ev', 0.20, 0.095, -0.92, 0.52, 0, -Math.PI / 2);
 
-  // Curved swept handlebar + grips + brake levers + backlit display + side mirrors
-  strut([0.40, 1.02, 0], [0.29, 1.13, 0], 0.026, DARK_METAL, 10);
+  // Curved swept handlebar + solid steering stem joining into the front apron
+  strut([0.44, 0.94, 0], [0.29, 1.14, 0], 0.030, DARK_METAL, 10);
   tubePath([
     [0.21, 1.14, -0.29],
     [0.28, 1.15, -0.14],
