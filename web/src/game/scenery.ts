@@ -1646,7 +1646,7 @@ function mergeColored(geos: THREE.BufferGeometry[], colors: THREE.Color[]): THRE
   return out;
 }
 
-export interface TreeSpot { x: number; z: number; s: number; r: number; v?: number; pit?: boolean }
+export interface TreeSpot { x: number; z: number; s: number; r: number; v?: number; pit?: boolean; y?: number }
 
 /**
  * Scatter street trees along OSM roads, bucketed by 800 m tile, skipping
@@ -1746,7 +1746,7 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
     const list = out.get(key) ?? [];
     if (list.length >= 130) continue;
     if (tooClose(spot.x, spot.z, 2.4)) continue;
-    list.push({ x: spot.x, z: spot.z, s: spot.s, r: spot.r, v: spot.v });
+    list.push({ x: spot.x, z: spot.z, s: spot.s, r: spot.r, v: spot.v, ...(spot.y !== undefined ? { y: spot.y } : {}) });
     out.set(key, list);
     recordPlaced(spot.x, spot.z);
   }

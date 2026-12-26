@@ -7,6 +7,8 @@ export interface LawnSpec {
   z: number;
   rx: number;
   rz: number;
+  /** Optional base elevation (e.g. a landmark plaza slab) the lawn and its planting sit on. */
+  y?: number;
 }
 
 /** Curated park lawns tucked beside landmarks; coordinates avoid water, roads, buildings and landmark solids. */
@@ -30,7 +32,8 @@ export const PARK_ZONES: ParkZone[] = [
 export const LAWNS: LawnSpec[] = [
   { id: 'lawn_tengwangge', x: 3951.8, z: 2352.6, rx: 6, rz: 5 },
   { id: 'lawn_qiushui', x: 2138, z: 2195, rx: 11, rz: 7 },
-  { id: 'lawn_bayi_square', x: 6290, z: 3162, rx: 16, rz: 6 },
+  // Bayi Square's GLB plaza slab sits at y=0.4; seat this parterre on the outer paving clear of the circular plaza.
+  { id: 'lawn_bayi_square', x: 6233.7, z: 3174.6, rx: 13, rz: 6.5, y: 0.4 },
   { id: 'lawn_bayi_memorial', x: 4895, z: 3155, rx: 14, rz: 9 },
   { id: 'lawn_nc_star', x: 1050, z: 5121, rx: 12, rz: 7 },
   { id: 'lawn_wanshougong', x: 4620, z: 3222, rx: 14, rz: 8 },
@@ -48,6 +51,8 @@ export interface GreenTreeSpot {
   s: number;
   r: number;
   v: number;
+  /** Optional trunk base elevation; defaults to the ground-level street tree offset. */
+  y?: number;
 }
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
@@ -59,6 +64,7 @@ export const LAWN_TREES: GreenTreeSpot[] = LAWNS.map((lawn, i) => ({
   s: 1.04 + (i % 3) * 0.09,
   r: round1(i * 1.37),
   v: [0, 3, 2, 4, 1, 5, 0, 2, 1, 3, 0, 5][i % 12],
+  ...(lawn.y !== undefined ? { y: round1(lawn.y + 0.02) } : {}),
 }));
 
 function h01(seed: number): number {
@@ -150,7 +156,7 @@ export function buildLawnSurface(spec: LawnSpec, seed: number): THREE.BufferGeom
     uv.setXY(i, (x / spec.rx * 0.5 + 0.5) * 2.6 + offU, (y / spec.rz * 0.5 + 0.5) * 1.7 + offV);
   }
   uv.needsUpdate = true;
-  geo.translate(spec.x, 0.026, spec.z);
+  geo.translate(spec.x, 0.026 + (spec.y ?? 0), spec.z);
   return geo;
 }
 
@@ -159,8 +165,9 @@ function buildCurbGeometry(spec: LawnSpec, seed: number): THREE.BufferGeometry {
   const n = 44;
   const pos: number[] = [];
   const idx: number[] = [];
-  const topY = 0.14;
-  const baseY = 0.03;
+  const dy = spec.y ?? 0;
+  const topY = 0.14 + dy;
+  const baseY = 0.03 + dy;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
     const wob = ellipseWobble(a, seed);
@@ -248,6 +255,7 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
   const moundGeo = new THREE.IcosahedronGeometry(0.24, 1);
   for (let li = 0; li < lawns.length; li++) {
     const lawn = lawns[li];
+    const dy = lawn.y ?? 0;
     const seed = seedBase + li + 1;
     // rounded shrubs along the inner rim, leaving the specimen tree spot open
     const shrubCount = 10;
@@ -261,11 +269,11 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
       const s = 0.88 + h01(seed * 71 + k) * 0.48;
       addPart(
         batch, shrubGeo.clone(), LEAF_TONES[(k + li) % LEAF_TONES.length],
-        x, 0.38 * s, z, 1.2 * s, 0.80 * s, 1.08 * s, a,
+        x, dy + 0.38 * s, z, 1.2 * s, 0.80 * s, 1.08 * s, a,
       );
       addPart(
         batch, highlightGeo.clone(), LEAF_HIGHLIGHTS[(k + li) % LEAF_HIGHLIGHTS.length],
-        x + 0.2 * s, 0.57 * s, z - 0.15 * s, 1.15 * s, 0.72 * s, 1.02 * s, a,
+        x + 0.2 * s, dy + 0.57 * s, z - 0.15 * s, 1.15 * s, 0.72 * s, 1.02 * s, a,
       );
     }
     // flower beds: four stone-edged clusters of low flattened blooms strictly inside kerb
@@ -279,7 +287,7 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
           const er = Math.min(0.84, rr + edge + (h01(seed * 211 + c * 13 + e) - 0.5) * 0.015);
           addPart(
             batch, stoneGeo.clone(), LEAF_HIGHLIGHTS[0].clone().lerp(new THREE.Color(0xc5b9a3), 0.82),
-            lawn.x + Math.cos(ea) * lawn.rx * er, 0.105,
+            lawn.x + Math.cos(ea) * lawn.rx * er, dy + 0.105,
             lawn.z + Math.sin(ea) * lawn.rz * er, 1, 1, 1, -ea + Math.PI / 2,
           );
         }
@@ -290,7 +298,7 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
         const a = baseA + da;
         const x = lawn.x + Math.cos(a) * lawn.rx * dr;
         const z = lawn.z + Math.sin(a) * lawn.rz * dr;
-        const y = 0.12 + h01(seed * 163 + c * 23 + j) * 0.10;
+        const y = dy + 0.12 + h01(seed * 163 + c * 23 + j) * 0.10;
         addPart(batch, leafGeo.clone(), LEAF_TONES[(j + c) % LEAF_TONES.length], x, y + 0.03, z, 1.5, 0.58, 1.35, a);
         const tone = BLOOM_TONES[(c + j + li) % BLOOM_TONES.length];
         const bloomCount = 3;
@@ -298,7 +306,7 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
           addPart(
             batch, bloomGeo.clone(), tone,
             x + (b - 1) * 0.14 + (h01(seed * 173 + j * 7 + b) - 0.5) * 0.08,
-            0.26 + (b % 2) * 0.07 + h01(seed * 179 + j * 11 + b) * 0.07,
+            dy + 0.26 + (b % 2) * 0.07 + h01(seed * 179 + j * 11 + b) * 0.07,
             z + (b - 1) * 0.06 + (h01(seed * 181 + j * 13 + b) - 0.5) * 0.11,
             1.1, 0.72, 1.05,
           );
@@ -313,12 +321,12 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
       const x = lawn.x + Math.cos(a) * lawn.rx * rr;
       const z = lawn.z + Math.sin(a) * lawn.rz * rr;
       const s = 0.85 + h01(seed * 229 + m) * 0.32;
-      addPart(batch, moundGeo.clone(), LEAF_TONES[(m + li + 2) % LEAF_TONES.length], x, 0.14 * s, z, 1.45 * s, 0.58 * s, 1.3 * s, a);
+      addPart(batch, moundGeo.clone(), LEAF_TONES[(m + li + 2) % LEAF_TONES.length], x, dy + 0.14 * s, z, 1.45 * s, 0.58 * s, 1.3 * s, a);
       for (let b = 0; b < 5; b++) {
         const ba = a + (b - 2) * 0.55;
         addPart(
           batch, bloomGeo.clone(), BLOOM_TONES[(m + b + li) % BLOOM_TONES.length],
-          x + Math.cos(ba) * 0.22 * s, 0.26 + (b % 2) * 0.05, z + Math.sin(ba) * 0.19 * s,
+          x + Math.cos(ba) * 0.22 * s, dy + 0.26 + (b % 2) * 0.05, z + Math.sin(ba) * 0.19 * s,
           1.12, 0.72, 1.08,
         );
       }
@@ -333,7 +341,7 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
       const s = 0.86 + h01(seed * 197 + t) * 0.5;
       addPart(
         batch, tuftGeo.clone(), LEAF_HIGHLIGHTS[(t + li) % LEAF_HIGHLIGHTS.length],
-        x, 0.23 * s, z, s, s, s, a,
+        x, dy + 0.23 * s, z, s, s, s, a,
       );
     }
   }

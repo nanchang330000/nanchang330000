@@ -209,7 +209,7 @@ export async function loadTile(eng: Engine, col: number, row: number): Promise<v
           if (!list.length) return;
           const mesh = new THREE.InstancedMesh(eng.treeGeos[vi], eng.treeMat, list.length);
           list.forEach((t, i) => {
-            pos.set(t.x, t.pit ? 0.14 : 0.02, t.z);
+            pos.set(t.x, t.y ?? (t.pit ? 0.14 : 0.02), t.z);
             q.setFromEuler(e.set(0, t.r, 0));
             scale.set(t.s, t.s, t.s);
             m.compose(pos, q, scale);
@@ -226,7 +226,7 @@ export async function loadTile(eng: Engine, col: number, row: number): Promise<v
           if (leafGeo) {
             const leaf = new THREE.InstancedMesh(leafGeo, eng.treeLeafMat, list.length);
             list.forEach((t, i) => {
-              pos.set(t.x, t.pit ? 0.14 : 0.02, t.z);
+              pos.set(t.x, t.y ?? (t.pit ? 0.14 : 0.02), t.z);
               q.setFromEuler(e.set(0, t.r, 0));
               scale.set(t.s, t.s, t.s);
               m.compose(pos, q, scale);

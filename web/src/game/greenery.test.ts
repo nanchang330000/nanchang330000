@@ -82,6 +82,18 @@ describe('park lawns and planting beds', () => {
     plantsB.dispose();
   });
 
+  it('seats the Bayi Square parterre on top of the landmark plaza slab', () => {
+    const i = LAWNS.findIndex((l) => l.id === 'lawn_bayi_square');
+    expect(i).toBeGreaterThanOrEqual(0);
+    const lawn = LAWNS[i];
+    expect(lawn.y).toBeGreaterThanOrEqual(0.4);
+    const surface = buildLawnSurface(lawn, 5);
+    surface.computeBoundingBox();
+    expect(surface.boundingBox!.min.y).toBeGreaterThan(0.4);
+    surface.dispose();
+    expect(LAWN_TREES[i].y).toBeGreaterThanOrEqual(0.4);
+  });
+
   it('keeps lawns and specimen trees clear of water when a world pack exists', () => {
     if (!manifest || !hasWorld) return;
     for (const lawn of LAWNS) {
