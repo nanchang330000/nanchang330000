@@ -749,12 +749,35 @@ def _draw_shopfront_cell(img: _Img, ox: int, oy: int, em_img: _Img | None = None
         img.rect(dx0 + 1, dy0 + 46, dx0 + 3, dy0 + 64, (216, 220, 222))
 
         if em_img is not None:
-            em_img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy1 - 2, _shade(sign, 0.88))
-            em_img.rect(sx0 + 22, sy0 + 15, sx0 + 22 + bar_w, sy0 + 20, (255, 246, 220))
-            em_img.rect(sx0 + 22, sy0 + 23, sx0 + 22 + max(10, bar_w - 8), sy0 + 27, (238, 226, 198))
-            em_img.rect(gx0 + 3, gy0 + 22, gx1 - 3, gy1 - 4, (255, 204, 126))
-            em_img.disc((gx0 + gx1) // 2, gy0 + 20, 5, (255, 232, 174))
-            em_img.rect(dx0 + 3, dy0 + 10, dx1 - 3, dy0 + 78, (214, 168, 96))
+            em_img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy1 - 2, _shade(sign, 0.72))
+            em_img.rect(sx0 + 22, sy0 + 15, sx0 + 22 + bar_w, sy0 + 20, (248, 236, 206))
+            em_img.rect(sx0 + 22, sy0 + 23, sx0 + 22 + max(10, bar_w - 8), sy0 + 27, (226, 212, 182))
+            closed = _cell_rng("shop_em", bay=b, ix=3, iy=1) > 0.76
+            if closed:
+                # After-hours bay: subtle security light near ceiling only
+                em_img.disc((gx0 + gx1) // 2, gy0 + 20, 3, (124, 102, 72))
+                em_img.rect(gx0 + 6, gy0 + 24, gx1 - 6, gy0 + 48, (34, 30, 26))
+                em_img.rect(dx0 + 5, dy0 + 16, dx1 - 5, dy0 + 42, (28, 30, 34))
+            else:
+                # Open storefront: warm ceiling glow fading down with dark interior counter/shelves
+                em_img.rect(gx0 + 3, gy0 + 22, gx1 - 3, gy0 + 52, (212, 168, 104))
+                em_img.rect(gx0 + 3, gy0 + 52, gx1 - 3, gy1 - 4, (132, 98, 60))
+                if interior == 0:
+                    em_img.rect(gx0 + 2, gy0 + 66, gx1 - 2, gy1 - 2, (48, 36, 24))
+                    em_img.rect(gx0 + 4, gy0 + 50, gx1 - 4, gy0 + 66, (76, 56, 36))
+                elif interior == 1:
+                    em_img.rect(gx0 + 2, gy0 + 42, gx1 - 2, gy1 - 2, (46, 38, 30))
+                    for sy in (gy0 + 52, gy0 + 70, gy0 + 88):
+                        if sy < gy1 - 6:
+                            em_img.rect(gx0 + 4, sy, gx1 - 4, sy + 3, (152, 118, 76))
+                else:
+                    em_img.rect(gx0 + 2, gy0 + 64, gx1 - 2, gy1 - 2, (64, 54, 42))
+                    em_img.disc(gx0 + 10, gy0 + 48, 5, (38, 54, 38))
+                # Glass reflection strip + mullion bar breaking flat yellow slabs
+                em_img.diag_band(gx0 + 3, gy0 + 22, gx1 - 3, gy1 - 4, offset=8, width=6, rgb=(188, 152, 102))
+                em_img.disc((gx0 + gx1) // 2, gy0 + 20, 5, (255, 226, 164))
+                em_img.rect(dx0 + 3, dy0 + 12, dx1 - 3, dy0 + 48, (168, 132, 82))
+                em_img.rect(dx0 + 3, dy0 + 48, dx1 - 3, dy0 + 78, (98, 76, 48))
 
         # Crisp striped fabric awning with dark shadow valance
         awn = awnings[int(_cell_rng("shop", bay=b, ix=1, iy=0) * len(awnings)) % len(awnings)]

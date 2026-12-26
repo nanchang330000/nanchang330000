@@ -548,8 +548,11 @@ def build() -> None:
     for px in (-26.0, -13.0, 13.0, 26.0):
         box(MAT_PLAZA_LINE, 6.2, 0.55, 2.2, px, 0.3, 11.0)
         box(MAT_LEAF[0], 5.8, 0.45, 1.8, px, 0.85, 11.0)
-        for k in range(-1, 2):
-            sphere(MAT_FLAG if k % 2 else MAT_GOLD, 0.36, px + k * 1.7, 1.52, 11.0, 1)
+        for k in range(-2, 3):
+            fx = px + k * 1.1
+            sphere(MAT_LEAF[1 if k % 2 else 0], 0.44, fx, 1.32, 11.0, 2, 1.25, 0.54, 1.12)
+            for ox, oz in ((-0.16, 0.08), (0.15, -0.07), (0.0, 0.14)):
+                sphere(MAT_FLAG if (k + (ox > 0)) % 2 else MAT_GOLD, 0.095, fx + ox, 1.54, 11.0 + oz, 2)
     for tx, tz, sc in ((-21.0, 16.0, 1.0), (19.0, 16.0, 1.0), (-28.0, 21.0, 0.9), (-34.0, 8.0, 0.85), (38.0, 14.0, 0.8)):
         tree(tx, tz, sc, 0.3)
     for sx in (-14.0, 14.0):

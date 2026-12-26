@@ -745,10 +745,10 @@ def build() -> None:
         box(MAT_STONE_DARK, 3.0, 0.45, 1.3, soil_x, 0.95, soil_z, yaw)
         for k in (-1, 0, 1):
             bx, bz = local_pt(px, pz, yaw, k * 0.95, 0.02)
-            sphere(MAT_LEAF[(k + 1) % 3], 0.44, bx, 1.58, bz, 1, 1.05, 0.85, 1.0)
+            sphere(MAT_LEAF[(k + 1) % 3], 0.44, bx, 1.56, bz, 2, 1.08, 0.72, 1.05)
             for j in range(3):
-                fx, fz = local_pt(px, pz, yaw, k * 0.95 + (j - 1) * 0.24, 0.38 * math.sin(j * 1.7 + k))
-                sphere(MAT_LANTERN if (k + j) % 2 else MAT_GOLD, 0.13, fx, 1.82 + j * 0.09, fz, 1)
+                fx, fz = local_pt(px, pz, yaw, k * 0.95 + (j - 1) * 0.22, 0.32 * math.sin(j * 1.7 + k))
+                sphere(MAT_LANTERN if (k + j) % 2 else MAT_GOLD, 0.092, fx, 1.84 + (j % 2) * 0.05, fz, 2)
 
     # five benches with wooden slats
     for bx, bz, ry in ((-22.0, 7.0, math.pi / 2.0), (22.0, 7.0, math.pi / 2.0), (0.0, -24.0, 0.0), (-22.0, -7.0, -math.pi / 2.0), (22.0, -7.0, -math.pi / 2.0)):

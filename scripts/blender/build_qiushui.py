@@ -469,8 +469,9 @@ def build_static() -> None:
         ux, uz = math.cos(a) * 37.8, math.sin(a) * 37.8
         box(MAT_STONE_DARK, 2.2, 0.5, 2.2, ux, 0.4, uz)
         cyl(MAT_COPING, 0.85, 0.6, 1.0, 12, ux, 0.9, uz)
-        sphere(MAT_LEAF, 0.75, ux, 2.0, uz, 1)
-        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.3, ux + 0.2, 2.55, uz + 0.15, 1)
+        sphere(MAT_LEAF, 0.72, ux, 1.98, uz, 2, 1.08, 0.78, 1.08)
+        for ox, oz, col in ((-0.22, 0.12, MAT_RED if k % 2 else MAT_GOLD), (0.20, -0.10, MAT_GOLD if k % 2 else MAT_RED), (0.02, 0.24, MAT_RED)):
+            sphere(col, 0.10, ux + ox, 2.50, uz + oz, 2)
 
     # ---------- west pavilions ----------
     for sz in (-1, 1):
