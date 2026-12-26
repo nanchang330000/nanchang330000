@@ -172,6 +172,8 @@ export class Engine {
   roadIndex: RoadIndex | null = null;
   curbIndex: ColliderIndex | null = null;
   landuseTreeIndex: ColliderIndex | null = null;
+  /** Spots behind landuseTreeIndex, kept for camera crown occlusion (the index only holds thin trunks). */
+  landuseTreeSpots: TreeSpot[] = [];
   shopfrontMat!: THREE.MeshLambertMaterial;
   waterLook: WaterLook | null = null;
   groundDetailTex: THREE.CanvasTexture | null = null;

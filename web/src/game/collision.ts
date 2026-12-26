@@ -129,6 +129,15 @@ export function treeCollider(spot: { x: number; z: number; s: number }): CircleC
   return { shape: 'circle', x: spot.x, z: spot.z, r: 0.28 * spot.s, h: 3.2 * spot.s };
 }
 
+/**
+ * Camera-only crown occluder for trees: a wider vertical band around the foliage
+ * (roughly y 2.3s–7s for the broadleaf variants) so the third-person boom pulls in
+ * instead of parking inside a tree crown. Not used for walking collision.
+ */
+export function treeCameraCollider(spot: { x: number; z: number; s: number }): CircleCollider {
+  return { shape: 'circle', x: spot.x, z: spot.z, r: 1.9 * spot.s, h: 7.0 * spot.s, base: 2.3 * spot.s };
+}
+
 /** Oriented box for the player's parked vehicle; w runs along the vehicle's long (local x) axis. */
 export function vehicleCollider(kind: string, x: number, z: number, yaw: number): BoxCollider {
   const dims = VEHICLE_BOX[kind] ?? VEHICLE_BOX.ebike;

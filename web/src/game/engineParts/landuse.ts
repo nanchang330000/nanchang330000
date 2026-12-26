@@ -110,6 +110,7 @@ export async function loadLanduse(eng: Engine): Promise<void> {
       // Populate real OSM mapped trees plus deterministic park/woodland groves in 3 instanced draw calls.
       if (eng.treeGeos.length > 0) {
         eng.landuseTreeIndex = buildColliderIndex(spots.map(treeCollider), 32);
+        eng.landuseTreeSpots = spots;
         if (spots.length > 0 && !eng.disposed) {
           const variantCount = eng.treeGeos.length;
           const groups: TreeSpot[][] = Array.from({ length: variantCount }, () => []);

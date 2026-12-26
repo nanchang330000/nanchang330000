@@ -1,7 +1,7 @@
 import type { Engine } from '../engine';
 import * as THREE from 'three';
 import { canStand, circleOverlaps, clampCameraBoom, dist, pushCircleOut, type Collider } from '../worldMath';
-import { buildingCollider, surfaceElevation, treeCollider, vehicleCollider } from '../collision';
+import { buildingCollider, surfaceElevation, treeCameraCollider, treeCollider, vehicleCollider } from '../collision';
 import { CAR_SEAT_LATERAL, rideHeightForVehicle, seatOffsetForVehicle, type AvatarMount } from '../avatar';
 import { track } from '../../analytics/track';
 import { streetPropCollider } from '../streetscape';
@@ -81,6 +81,73 @@ export function nearbyColliders(eng: Engine, x: number, z: number, includeVehicl
     if (includeVehicle && eng.vehicleReady && !eng.riding) {
       out.push(vehicleCollider(eng.vehicleKind, eng.vehiclePos.x, eng.vehiclePos.z, eng.vehiclePos.yaw - Math.PI / 2));
     }
+    return out;
+  }
+
+
+/**
+ * Collider sweep for the third-person camera boom. `nearbyColliders` only covers walking
+ * reach (~2.5 m around the player), so a wall, landmark or tree crown 3–10 m behind the
+ * avatar never entered the camera test and the boom passed straight through it.
+ * Here we query `range` metres around the follow target and add crown-band occluders for
+ * trees in every tile, park cluster and landuse grove.
+ */
+export function cameraOccluders(eng: Engine, x: number, z: number, range: number): Collider[] {
+    const out: Collider[] = eng.staticColliderIndex
+      ? eng.staticColliderIndex.query(x, z, range)
+      : eng.staticColliders.filter((c) => {
+        const reach = (c.shape === 'circle' ? c.r : Math.hypot(c.w, c.d) / 2) + range;
+        return Math.abs(c.x - x) < reach && Math.abs(c.z - z) < reach;
+      });
+    const size = eng.manifest.tile_size_m;
+    const pc = Math.floor(x / size);
+    const pr = Math.floor(z / size);
+    for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        const key = eng.tileKey(pc + dc, pr + dr);
+        const t = eng.tiles.get(key);
+        if (!t) continue;
+        if (t.colliderIndex) {
+          out.push(...t.colliderIndex.query(x, z, range));
+        } else {
+          for (const b of t.buildings) {
+            const reach = Math.hypot(b.w, b.d) / 2 + range;
+            if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(buildingCollider(b));
+          }
+        }
+        const trees = eng.treeMap.get(key);
+        if (trees) {
+          for (const tr of trees) {
+            if (Math.abs(tr.x - x) < range + 3 && Math.abs(tr.z - z) < range + 3) out.push(treeCameraCollider(tr));
+          }
+        }
+        const props = t.props?.spots;
+        if (props) {
+          for (const sp of props) {
+            if (Math.abs(sp.x - x) < sp.w / 2 + range && Math.abs(sp.z - z) < sp.d / 2 + range) out.push(streetPropCollider(sp));
+          }
+        }
+      }
+    }
+    if (eng.infillGrid.size > 0) {
+      const cell = 120;
+      const cx = Math.floor(x / cell);
+      const cz = Math.floor(z / cell);
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const list = eng.infillGrid.get(`${cx + dx},${cz + dz}`);
+          if (!list) continue;
+          for (const b of list) {
+            const reach = Math.hypot(b.w, b.d) / 2 + range;
+            if (Math.abs(b.x - x) < reach && Math.abs(b.z - z) < reach) out.push(buildingCollider(b));
+          }
+        }
+      }
+    }
+    for (const tr of eng.landuseTreeSpots) {
+      if (Math.abs(tr.x - x) < range + 3 && Math.abs(tr.z - z) < range + 3) out.push(treeCameraCollider(tr));
+    }
+    if (eng.landuseTreeIndex) out.push(...eng.landuseTreeIndex.query(x, z, range));
     return out;
   }
 
@@ -410,7 +477,7 @@ export function handleMovement(eng: Engine, dt: number): void {
     const target = eng.camTarget.set(eng.pos.x, targetY, eng.pos.z);
     const cp = Math.cos(eng.camPitch);
     const sp = Math.sin(eng.camPitch);
-    const occluders = eng.nearbyColliders(eng.pos.x, eng.pos.z, false)
+    const occluders = cameraOccluders(eng, eng.pos.x, eng.pos.z, eng.camDist + 2.5)
       .filter((c) => c.h - eng.groundY >= 3.2 && (c.shape !== 'circle' || c.r >= 0.45));
     // If the desired camera angle is blocked, swing around the player to the nearest clear angle
     // instead of pulling the camera inside the avatar or hiding it.

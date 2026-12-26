@@ -212,10 +212,10 @@ export function isRestorableLocation(x: number, z: number, manifest: Manifest): 
   return Number.isFinite(x) && Number.isFinite(z) && canStand(x, z, manifest);
 }
 
-export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number }
-export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number }
+export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number; base?: number }
+export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number; base?: number }
 /** Exact concave footprint (world-space ring) used for OSM buildings so alleys and notches stay walkable. */
-export interface PolyCollider { shape: 'poly'; x: number; z: number; w: number; d: number; h: number; yaw?: number; pts: number[][] }
+export interface PolyCollider { shape: 'poly'; x: number; z: number; w: number; d: number; h: number; yaw?: number; pts: number[][]; base?: number }
 export type Collider = BoxCollider | CircleCollider | PolyCollider;
 
 export function isCircleCollider(c: Collider): c is CircleCollider {
@@ -400,7 +400,8 @@ export function buildColliderIndex(colliders: Collider[], cellSize = 32): Collid
 /**
  * Shorten a third-person camera boom when it would pass through a solid.
  * Samples from the follow target toward the desired camera position; colliders
- * whose roof is below the boom at that height are ignored.
+ * whose roof is below the boom at that height — or whose `base` (e.g. a tree
+ * crown) is above it — are ignored.
  */
 export function clampCameraBoom(
   tx: number, ty: number, tz: number,
@@ -415,6 +416,7 @@ export function clampCameraBoom(
     const z = tz + dz * t;
     for (const c of colliders) {
       if (c.h + 0.45 < y) continue;
+      if (c.base !== undefined && y < c.base - 0.45) continue;
       if (circleHitsCollider(x, z, clearance, c)) return Math.max(0.8, t - step);
     }
   }

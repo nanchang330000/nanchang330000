@@ -201,5 +201,11 @@ describe('worldMath', () => {
     // a thin pole to the side of the boom must not pull the camera
     const pole = [{ shape: 'circle' as const, x: -3, z: 4, r: 0.2, h: 5 }];
     expect(clampCameraBoom(0, 1.7, 0, dx, dy, dz, 9, pole)).toBe(9);
+    // a tree crown (vertical band) blocks the boom only when the ray is inside its band
+    const crown = [{ shape: 'circle' as const, x: -5, z: 0, r: 2.0, h: 7, base: 2.3 }];
+    expect(clampCameraBoom(0, 1.7, 0, -1, 0.02, 0, 9, crown)).toBe(9);
+    const throughCrown = clampCameraBoom(0, 1.7, 0, -1, 0.3, 0, 9, crown);
+    expect(throughCrown).toBeLessThan(4.2);
+    expect(throughCrown).toBeGreaterThan(2.2);
   });
 });

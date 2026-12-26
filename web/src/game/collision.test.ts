@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, vehicleCollider, waypointTarget,
+  LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, treeCameraCollider, vehicleCollider, waypointTarget,
 } from './collision';
 import { buildColliderIndex, canStand, circleOverlaps, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Landmark, Manifest } from './contentTypes';
@@ -543,5 +543,35 @@ describe('shipped city map collision audit', () => {
     }
     expect(foundSidewalk).toBe(true);
     expect(sampler.heightAt(-999, -999)).toBe(0);
+  });
+
+  it('treeCameraCollider wraps the crown as a vertical band above the trunk', () => {
+    const crown = treeCameraCollider({ x: 10, z: 20, s: 1 });
+    expect(crown.r).toBeGreaterThan(1);
+    expect(crown.base).toBeGreaterThan(2);
+    expect(crown.h).toBeGreaterThan((crown.base ?? 0) + 3);
+  });
+
+  it('cameraOccluders reaches walls and tree crowns outside walking reach', async () => {
+    const { cameraOccluders } = await import('./engineParts/movement');
+    const wall = { shape: 'box' as const, x: 8, z: 0, w: 2, d: 20, h: 12 };
+    const tree = { x: -6, z: 0, s: 1, r: 0 };
+    const tile = { buildings: [], colliderIndex: buildColliderIndex([wall], 32) };
+    const eng = {
+      staticColliderIndex: buildColliderIndex([wall], 32),
+      staticColliders: [wall],
+      manifest: { tile_size_m: 800 },
+      tileKey: (c: number, r: number) => `t_${c}_${r}`,
+      tiles: new Map([['t_0_0', tile]]),
+      treeMap: new Map([['t_0_0', [tree]]]),
+      infillGrid: new Map(),
+      landuseTreeSpots: [],
+      landuseTreeIndex: null,
+    } as unknown as Parameters<typeof cameraOccluders>[0];
+    const cols = cameraOccluders(eng, 0, 0, 11.5);
+    // The wall 8 m away is the boom's business; the old 2.5 m walking sweep never returned it.
+    expect(cols.some((c) => c.shape === 'box' && c.x === 8)).toBe(true);
+    // Tree crown occluder for the street tree 6 m away, with a vertical band.
+    expect(cols.some((c) => c.shape === 'circle' && c.x === -6 && c.r > 1 && (c.base ?? 0) > 2)).toBe(true);
   });
 });
