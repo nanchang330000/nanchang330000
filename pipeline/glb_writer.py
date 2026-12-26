@@ -21,7 +21,8 @@ import zlib
 
 import world_model as wm
 
-CELL_PX = 256
+CELL_PX = 256           # logical drawing grid per atlas cell
+ATLAS_SCALE = 2         # supersample: physical texels per logical pixel (cells render at 512 px)
 ATLAS_COLS = 4
 BAYS_PER_CELL = 4
 FLOORS_PER_CELL = 2
@@ -153,14 +154,18 @@ def _hash2(x: float, z: float) -> float:
 # ---------- facade atlas ----------
 
 class _Img:
-    def __init__(self, w: int, h: int, bg=(0, 0, 0)) -> None:
-        self.w, self.h = w, h
-        row = bytes(bg) * w
-        self.rows = [bytearray(row) for _ in range(h)]
+    """RGB raster drawn in logical coordinates and supersampled by ATLAS_SCALE."""
+
+    def __init__(self, w: int, h: int, bg=(0, 0, 0), scale: int = ATLAS_SCALE) -> None:
+        self.ss = scale
+        self.w, self.h = w * scale, h * scale
+        row = bytes(bg) * self.w
+        self.rows = [bytearray(row) for _ in range(self.h)]
 
     def rect(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int]) -> None:
-        x0, y0 = max(0, int(x0)), max(0, int(y0))
-        x1, y1 = min(self.w, int(x1)), min(self.h, int(y1))
+        ss = self.ss
+        x0, y0 = max(0, int(round(x0 * ss))), max(0, int(round(y0 * ss)))
+        x1, y1 = min(self.w, int(round(x1 * ss))), min(self.h, int(round(y1 * ss)))
         if x1 <= x0 or y1 <= y0:
             return
         seg = bytes(rgb) * (x1 - x0)
@@ -172,14 +177,17 @@ class _Img:
         offset: float, width: float, rgb: tuple[int, int, int],
     ) -> None:
         """Draw a clipped diagonal reflection sheen band inside [x0, y0, x1, y1]."""
-        x0, y0 = max(0, int(x0)), max(0, int(y0))
-        x1, y1 = min(self.w, int(x1)), min(self.h, int(y1))
+        ss = self.ss
+        x0, y0 = max(0, int(round(x0 * ss))), max(0, int(round(y0 * ss)))
+        x1, y1 = min(self.w, int(round(x1 * ss))), min(self.h, int(round(y1 * ss)))
         if x1 <= x0 or y1 <= y0:
             return
+        off_px = offset * ss
+        wid_px = max(1.0, width * ss)
         for y in range(y0, y1):
             dy = y - y0
-            sx = int(x0 + offset - dy * 0.52)
-            ex = int(sx + width)
+            sx = int(x0 + off_px - dy * 0.52)
+            ex = int(sx + wid_px)
             cx0 = max(x0, sx)
             cx1 = min(x1, ex)
             if cx1 > cx0:
@@ -187,6 +195,8 @@ class _Img:
 
     def disc(self, cx: int, cy: int, r: int, rgb: tuple[int, int, int]) -> None:
         """Draw a clipped filled circle."""
+        ss = self.ss
+        cx, cy, r = int(round(cx * ss)), int(round(cy * ss)), max(1, int(round(r * ss)))
         r2 = r * r
         for dy in range(-r, r + 1):
             yy = cy + dy
@@ -200,26 +210,43 @@ class _Img:
 
     def ring(self, cx: int, cy: int, r: int, thick: int, rgb: tuple[int, int, int]) -> None:
         """Draw a clipped circle outline."""
+        ss = self.ss
+        cx, cy = int(round(cx * ss)), int(round(cy * ss))
+        r = max(1, int(round(r * ss)))
+        thick = max(1, int(round(thick * ss)))
         outer2 = r * r
         inner = max(0, r - thick)
         inner2 = inner * inner
+        seg_cache: dict[int, bytes] = {}
         for dy in range(-r, r + 1):
             yy = cy + dy
             if yy < 0 or yy >= self.h:
                 continue
             dy2 = dy * dy
             oh = int(math.sqrt(max(0, outer2 - dy2)))
+            spans = []
             if dy2 < inner2:
                 ih = int(math.sqrt(max(0, inner2 - dy2)))
-                self.rect(cx - oh, yy, cx - ih, yy + 1, rgb)
-                self.rect(cx + ih + 1, yy, cx + oh + 1, yy + 1, rgb)
+                spans.append((cx - oh, cx - ih))
+                spans.append((cx + ih + 1, cx + oh + 1))
             else:
-                self.rect(cx - oh, yy, cx + oh + 1, yy + 1, rgb)
+                spans.append((cx - oh, cx + oh + 1))
+            for xa, xb in spans:
+                xa, xb = max(0, xa), min(self.w, xb)
+                if xb <= xa:
+                    continue
+                n = xb - xa
+                seg = seg_cache.get(n)
+                if seg is None:
+                    seg = bytes(rgb) * n
+                    seg_cache[n] = seg
+                self.rows[yy][xa * 3:xb * 3] = seg
 
     def blend_rect(self, x0: int, y0: int, x1: int, y1: int, rgb: tuple[int, int, int], alpha: float) -> None:
         """Alpha-blend a solid rectangle over existing pixels."""
-        x0, y0 = max(0, int(x0)), max(0, int(y0))
-        x1, y1 = min(self.w, int(x1)), min(self.h, int(y1))
+        ss = self.ss
+        x0, y0 = max(0, int(round(x0 * ss))), max(0, int(round(y0 * ss)))
+        x1, y1 = min(self.w, int(round(x1 * ss))), min(self.h, int(round(y1 * ss)))
         if x1 <= x0 or y1 <= y0:
             return
         ia = 1.0 - alpha
@@ -975,8 +1002,8 @@ def _cell_uv(atlas_cols: int, atlas_rows: int, cell: int, u0: float, v0: float, 
     """Map local cell UV (u right, v up from 0 bottom) to atlas UV with texel inset."""
     cu = cell % atlas_cols
     cv = cell // atlas_cols
-    pad_u = 1.5 / (atlas_cols * CELL_PX)
-    pad_v = 1.5 / (atlas_rows * CELL_PX)
+    pad_u = 1.5 / (atlas_cols * CELL_PX * ATLAS_SCALE)
+    pad_v = 1.5 / (atlas_rows * CELL_PX * ATLAS_SCALE)
     au0 = cu / atlas_cols + pad_u
     au1 = (cu + 1) / atlas_cols - pad_u
     av_top = cv / atlas_rows + pad_v
@@ -1051,8 +1078,8 @@ def _emit_walls(mesh: _Mesh, ring, y0: float, y1: float, style: str, ground_shop
             v_frac = min(1.0, row_h / cell_h)
             cu = cell % atlas_cols
             cv = cell // atlas_cols
-            pad_u = 1.5 / (atlas_cols * CELL_PX)
-            pad_v = 1.5 / (atlas_rows * CELL_PX)
+            pad_u = 1.5 / (atlas_cols * CELL_PX * ATLAS_SCALE)
+            pad_v = 1.5 / (atlas_rows * CELL_PX * ATLAS_SCALE)
             u_left = cu / atlas_cols + pad_u
             u_right = (cu + 1) / atlas_cols - pad_u
             v_top = cv / atlas_rows + pad_v
