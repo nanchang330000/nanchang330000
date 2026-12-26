@@ -148,6 +148,48 @@ export function paintLanduseTexture(manifest: Manifest, doc: LanduseDoc, size = 
     ctx.fill();
 
     // Subtle interior texture: parking bay stripes, sports pitch markings, organic park mottling.
+    if (kind === 'residential' || kind === 'commercial' || kind === 'mall' || kind === 'campus'
+      || kind === 'school' || kind === 'hospital' || kind === 'station' || kind === 'industrial') {
+      // Paving joints + soft wear patches so sparse/unmapped urban lots read as city ground, not blank slabs.
+      let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+      for (let k = 0; k < flat.length; k += 2) {
+        if (flat[k] < minX) minX = flat[k];
+        if (flat[k] > maxX) maxX = flat[k];
+        if (flat[k + 1] < minZ) minZ = flat[k + 1];
+        if (flat[k + 1] > maxZ) maxZ = flat[k + 1];
+      }
+      if ((maxX - minX) * (maxZ - minZ) > 1400) {
+        ctx.save();
+        ctx.clip();
+        const step = 8;
+        ctx.strokeStyle = 'rgba(92,88,80,0.11)';
+        ctx.lineWidth = Math.max(0.5, 0.32 * mToPx);
+        ctx.beginPath();
+        for (let x = Math.ceil(minX / step) * step; x <= maxX; x += step) {
+          ctx.moveTo(toU(x), toV(minZ));
+          ctx.lineTo(toU(x), toV(maxZ));
+        }
+        for (let z = Math.ceil(minZ / step) * step; z <= maxZ; z += step) {
+          ctx.moveTo(toU(minX), toV(z));
+          ctx.lineTo(toU(maxX), toV(z));
+        }
+        ctx.stroke();
+        for (let k = 0; k < 5; k++) {
+          const px = minX + h01(i * 31 + k * 7 + 1) * (maxX - minX);
+          const pz = minZ + h01(i * 37 + k * 11 + 3) * (maxZ - minZ);
+          const pr = (10 + h01(i * 41 + k * 13) * 26) * mToPx;
+          const g = ctx.createRadialGradient(toU(px), toV(pz), 0, toU(px), toV(pz), pr);
+          const light = h01(i * 43 + k * 17) > 0.5;
+          g.addColorStop(0, light ? 'rgba(255,252,244,0.10)' : 'rgba(70,66,58,0.08)');
+          g.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(toU(px), toV(pz), pr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
     if (kind === 'parking') {
       ctx.save();
       ctx.clip();
@@ -284,7 +326,7 @@ export function scatterLanduseTrees(
   manifest: Manifest,
   doc: LanduseDoc,
   existing: Iterable<TreeSpot> = [],
-  maxTrees = 5200,
+  maxTrees = 6200,
   extraBlockers: { x: number; z: number; w: number; d: number; yaw?: number }[] = [],
 ): TreeSpot[] {
   const out: TreeSpot[] = [];
@@ -438,6 +480,35 @@ export function scatterLanduseTrees(
     }
     let added = 0;
     const attempts = target * 4;
+    for (let a = 0; a < attempts && added < target && out.length < maxTrees; a++) {
+      seq++;
+      const x = minX + h01(seq * 7 + 1) * (maxX - minX);
+      const z = minZ + h01(seq * 11 + 3) * (maxZ - minZ);
+      if (!pointInFlatPoly(x, z, flat)) continue;
+      if (tryAdd(x, z, seq)) added++;
+    }
+  }
+
+  // 3. Sparse courtyard / street trees inside residential, commercial and civic compounds so
+  //    large unmapped lots around landmarks read as lived-in blocks instead of bare pavement.
+  const urbanTreeKinds = new Set(['residential', 'commercial', 'mall', 'hospital', 'industrial']);
+  for (const [kindCode, flat] of doc.areas) {
+    if (out.length >= maxTrees) break;
+    const kind = doc.kinds[kindCode];
+    if (!urbanTreeKinds.has(kind)) continue;
+    const area = flatArea(flat);
+    if (area < 2600) continue;
+    const target = Math.min(kind === 'residential' ? 8 : 6, Math.floor(area / 3200));
+    if (target <= 0) continue;
+    let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+    for (let i = 0; i < flat.length; i += 2) {
+      if (flat[i] < minX) minX = flat[i];
+      if (flat[i] > maxX) maxX = flat[i];
+      if (flat[i + 1] < minZ) minZ = flat[i + 1];
+      if (flat[i + 1] > maxZ) maxZ = flat[i + 1];
+    }
+    let added = 0;
+    const attempts = target * 6;
     for (let a = 0; a < attempts && added < target && out.length < maxTrees; a++) {
       seq++;
       const x = minX + h01(seq * 7 + 1) * (maxX - minX);

@@ -20,7 +20,7 @@ export function fetchLanduse(eng: Engine): Promise<LanduseDoc | null> {
 
 export function computeLanduseSync(eng: Engine, doc: LanduseDoc, existingTrees: TreeSpot[]): { infill: InfillBuilding[]; spots: TreeSpot[] } {
     const infill = generateInfillBuildings(eng.manifest, doc, eng.content);
-    const spots = scatterLanduseTrees(eng.manifest, doc, existingTrees, 5200, infill);
+    const spots = scatterLanduseTrees(eng.manifest, doc, existingTrees, 6200, infill);
     return { infill, spots };
   }
 
@@ -53,7 +53,7 @@ export async function computeLanduse(eng: Engine, doc: LanduseDoc, existingTrees
           content: eng.content,
           doc,
           existingTrees,
-          maxTrees: 5200,
+          maxTrees: 6200,
         });
       });
     } catch {

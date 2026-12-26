@@ -48,6 +48,12 @@ describe('procedural low-rise block infill', () => {
     }
     expect(issues).toEqual([]);
 
+    // Every landmark gets a surrounding collar of town fabric instead of sitting as an island.
+    for (const lm of content.landmarks) {
+      const near = a.filter((ib) => Math.hypot(ib.x - lm.pos.x, ib.z - lm.pos.z) <= 300).length;
+      expect(near, `landmark collar ${lm.id}`).toBeGreaterThanOrEqual(4);
+    }
+
     // Verify collision orientation matches Three.js rotateY(yaw) on a rotated building corner.
     const rotated = a.find((x) => Math.abs(x.yaw ?? 0) > 0.2)!;
     expect(rotated).toBeTruthy();

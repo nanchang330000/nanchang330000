@@ -169,7 +169,7 @@ export function generateInfillBuildings(
   manifest: Manifest,
   doc: LanduseDoc,
   content?: InfillContent,
-  maxBuildings = 2200,
+  maxBuildings = 3600,
 ): InfillBuilding[] {
   const sx = spanX(manifest);
   const sz = spanZ(manifest);
@@ -429,7 +429,148 @@ export function generateInfillBuildings(
       }
     }
   }
+
+  // Landmark urban context: OSM landuse around several landmarks is tagged `none`/`park`
+  // (or is simply unmapped), so the block infill above leaves the landmarks sitting as
+  // isolated islands. Fill a 240 m collar around every landmark with street-aligned
+  // town fabric, while still deferring to real pads, roads, water, parks, paths, lawns,
+  // walker loops, POIs and landmark colliders.
+  if (content && content.landmarks?.length) {
+    // Coarse grid of surface road segments: used to orient context rows to the nearest street.
+    const rCell = 64;
+    const rGrid = new Map<string, { x1: number; z1: number; x2: number; z2: number; ang: number }[]>();
+    for (const road of manifest.roads) {
+      if (road.crossing_id || road.class === 'tunnel') continue;
+      const pts = road.points;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [x1, z1] = pts[i];
+        const [x2, z2] = pts[i + 1];
+        if (Math.hypot(x2 - x1, z2 - z1) < 4) continue;
+        // Road tangent as a Three.js rotateY yaw so building edges run parallel to the street.
+        const ang = Math.atan2(-(z2 - z1), x2 - x1);
+        const seg = { x1, z1, x2, z2, ang };
+        for (let cx = Math.floor((Math.min(x1, x2) - 60) / rCell); cx <= Math.floor((Math.max(x1, x2) + 60) / rCell); cx++) {
+          for (let cz = Math.floor((Math.min(z1, z2) - 60) / rCell); cz <= Math.floor((Math.max(z1, z2) + 60) / rCell); cz++) {
+            const k = `${cx},${cz}`;
+            let list = rGrid.get(k);
+            if (!list) { list = []; rGrid.set(k, list); }
+            list.push(seg);
+          }
+        }
+      }
+    }
+    const nearestRoadYaw = (x: number, z: number, fallback: number): number => {
+      const list = rGrid.get(`${Math.floor(x / rCell)},${Math.floor(z / rCell)}`);
+      if (!list) return fallback;
+      let best = 52 * 52;
+      let yaw = fallback;
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const d2 = distToSegmentSq(x, z, s.x1, s.z1, s.x2, s.z2);
+        if (d2 < best) { best = d2; yaw = s.ang; }
+      }
+      return yaw;
+    };
+
+    const landmarks = content.landmarks;
+    for (let li = 0; li < landmarks.length; li++) {
+      if (out.length >= maxBuildings) break;
+      const lm = landmarks[li];
+      const baseR = Math.max(18, (lm.radius_m || 24) * 0.95);
+      // Individual landmark colliders are already registered in avoidCircles/bGrid above, so
+      // the ring starts just outside the landmark clearance circle and weaves around them.
+      const inner = baseR;
+      const outer = baseR + 240;
+      let ringSeq = li * 1009 + 17;
+      for (let rr = inner + 11; rr <= outer; rr += 26) {
+        const count = Math.max(8, Math.floor((2 * Math.PI * rr) / 22));
+        const phase = h01(li * 53 + Math.round(rr)) * (Math.PI * 2) / count;
+        for (let k = 0; k < count; k++) {
+          if (out.length >= maxBuildings) break;
+          const ang = phase + (k / count) * Math.PI * 2;
+          ringSeq++;
+          // Radial & tangential jitter keeps the collar reading as organic street blocks.
+          const jr = rr + (h01(ringSeq * 7 + 3) - 0.5) * 9;
+          const ja = ang + ((h01(ringSeq * 11 + 5) - 0.5) * 4.2) / Math.max(20, jr);
+          const px = lm.pos.x + Math.sin(ja) * jr;
+          const pz = lm.pos.z + Math.cos(ja) * jr;
+          // Commercial frontage close to the landmark, residential town houses behind it.
+          const nearCore = jr < inner + 95;
+          const kind: InfillBuilding['kind'] = nearCore
+            ? (h01(ringSeq * 13 + 1) < 0.72 ? 'commercial' : 'residential')
+            : (h01(ringSeq * 13 + 1) < 0.78 ? 'residential' : 'commercial');
+          const cfg = STYLE_CONFIG[kind];
+          const w = Math.round((cfg.wMin + h01(ringSeq * 17 + 2) * (cfg.wMax - cfg.wMin)) * 10) / 10;
+          const d = Math.round((cfg.dMin + h01(ringSeq * 19 + 4) * (cfg.dMax - cfg.dMin)) * 10) / 10;
+          const h = Math.round((cfg.hMin + h01(ringSeq * 23 + 6) * (cfg.hMax - cfg.hMin)) * 10) / 10;
+          const yaw = nearestRoadYaw(px, pz, ja + Math.PI / 2);
+          const cos = Math.cos(yaw);
+          const sin = Math.sin(yaw);
+          const hw = w / 2;
+          const hd = d / 2;
+          const rad = Math.hypot(hw, hd);
+          if (px < 20 || pz < 20 || px > sx - 20 || pz > sz - 20) continue;
+          if (nearAvoidCircle(px, pz, rad)) continue;
+          // Keep the full footprint outside the landmark collar core and inside the outer limit.
+          let distOk = true;
+          for (const su of [-1, 0, 1]) {
+            for (const sv of [-1, 0, 1]) {
+              const qx = px + su * hw * cos - sv * hd * sin;
+              const qz = pz + su * hw * sin + sv * hd * cos;
+              const dl = Math.hypot(qx - lm.pos.x, qz - lm.pos.z);
+              if (dl < inner + 1.5 || dl > outer + 26) { distOk = false; break; }
+            }
+            if (!distOk) break;
+          }
+          if (!distOk) continue;
+          const rx = Math.round(px * 10) / 10;
+          const rz = Math.round(pz * 10) / 10;
+          const ry = Math.round(-yaw * 1000) / 1000;
+          if (infillFootprintNearRoad(manifest, rx, rz, w, d, ry, 0.6)) continue;
+          let ok = true;
+          for (const su of [-1, 0, 1]) {
+            for (const sv of [-1, 0, 1]) {
+              const qx = px + su * hw * cos - sv * hd * sin;
+              const qz = pz + su * hw * sin + sv * hd * cos;
+              if (inWater(qx, qz, manifest) || inExcludedArea(qx, qz) || hitsPath(qx, qz, 0.2)) {
+                ok = false;
+                break;
+              }
+            }
+            if (!ok) break;
+          }
+          if (!ok) continue;
+          const ob: OrientedBox = { x: px, z: pz, hw, hd, cos, sin, r: rad };
+          if (hitsAnyBox(ob, 3.6)) continue;
+          addBox(ob);
+          out.push({
+            shape: 'box',
+            kind,
+            x: rx,
+            z: rz,
+            w,
+            d,
+            h,
+            yaw: ry,
+            wallColor: cfg.walls[Math.floor(h01(ringSeq * 29 + 1) * cfg.walls.length) % cfg.walls.length],
+            roofColor: cfg.roofs[Math.floor(h01(ringSeq * 31 + 2) * cfg.roofs.length) % cfg.roofs.length],
+          });
+        }
+      }
+    }
+  }
   return out;
+}
+
+function distToSegmentSq(x: number, z: number, x1: number, z1: number, x2: number, z2: number): number {
+  const dx = x2 - x1;
+  const dz = z2 - z1;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((x - x1) * dx + (z - z1) * dz) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  const qx = x1 + t * dx;
+  const qz = z1 + t * dz;
+  return (x - qx) * (x - qx) + (z - qz) * (z - qz);
 }
 
 /** Build 2 instanced draw calls (windowed walls + stepped parapet roof caps) for all infill buildings. */
