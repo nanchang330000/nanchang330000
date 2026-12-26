@@ -38,7 +38,8 @@ describe('instanced NPC city traffic', () => {
     cabins.geometry.computeBoundingBox();
     const bodyW = bodies.geometry.boundingBox.max.x - bodies.geometry.boundingBox.min.x;
     const cabinW = cabins.geometry.boundingBox.max.x - cabins.geometry.boundingBox.min.x;
-    expect(cabinW).toBeGreaterThan(bodyW);
+    expect(cabinW).toBeLessThan(bodyW);
+    expect(cabinW).toBeGreaterThan(1.4);
     const heads = traffic!.group.children[3] as any;
     const tails = traffic!.group.children[4] as any;
     expect(heads.visible).toBe(false);

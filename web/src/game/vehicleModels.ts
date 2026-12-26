@@ -847,8 +847,11 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
     // Upper rounded lip rails
     for (const pz of [-0.16, 0.16]) strut([bx - 0.125, by + 0.095, pz], [bx + 0.125, by + 0.095, pz], 0.016, rimColor, 8);
     for (const px of [bx - 0.125, bx + 0.125]) strut([px, by + 0.095, -0.16], [px, by + 0.095, 0.16], 0.016, rimColor, 8);
-    // Mounting struts attaching basket solidly to head tube
-    for (const pz of [-0.08, 0.08]) strut([0.52, 0.85, pz], [bx - 0.12, by - 0.02, pz], 0.014, DARK_METAL, 6);
+    // Mounting struts + lower diagonal brace attaching basket solidly to head tube
+    for (const pz of [-0.08, 0.08]) {
+      strut([0.52, 0.85, pz], [bx - 0.12, by - 0.02, pz], 0.014, DARK_METAL, 6);
+      strut([0.56, 0.66, pz * 1.15], [bx + 0.04, by - 0.085, pz], 0.012, DARK_METAL, 6);
+    }
   }
 
   // ----- E-Bike Variant Signatures -----
@@ -898,6 +901,10 @@ export function buildVehicleModel(kind = 'ebike', vehicleId?: string): THREE.Gro
       [0.44, 0.56, 0.22],
     ], 0.021, CHROME, 26, 8);
   }
+
+  // Angled side kickstand resting on ground so parked e-bike reads grounded
+  strut([-0.14, 0.24, 0.14], [-0.28, 0.015, 0.25], 0.014, DARK_METAL, 6);
+  rbox(0.055, 0.016, 0.038, 0.006, DARK_METAL, -0.285, 0.01, 0.255, 0.004);
 
   return group;
 }

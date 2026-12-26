@@ -219,8 +219,10 @@ function materialSet(p: Palette): Record<string, THREE.Material> {
     white: mark(0xe2dfd5),
     beacon: basic(0xe8543e),
     lampGlow: basic(0xffdf9e),
-    portalDark: lam(0x181b1f),
-    portalSign: lam(0x2f62c9),
+    portalDark: lam(0x0d1015),
+    portalWall: lam(0x282d34),
+    portalGlow: basic(0xffd28a),
+    portalSign: lam(0x1f4f9e),
     portalWhite: basic(0xf6f3ea),
   };
 }
@@ -567,6 +569,18 @@ function buildBeamPiers(
     }
     piers++;
   }
+  // Nanchang Bridge twin riverfront gateway obelisks giving recognizable bridgehead silhouette.
+  for (const side of [-1, 1] as const) {
+    const z = side * (totalW / 2 + 1.2);
+    for (const ex of [-span * 0.43, span * 0.43]) {
+      batch.box(3.4, 15.5, 2.8, mats.pylon, ex, 7.2, z);
+      batch.box(4.0, 1.0, 3.4, mats.structure, ex, 0.4, z);
+      batch.box(3.8, 0.55, 3.2, mats.accent, ex, 13.8, z);
+      batch.box(2.4, 2.0, 2.0, mats.parapet, ex, 15.8, z);
+      batch.sphere(0.32, mats.beacon, ex, 17.2, z, 10);
+      batch.cyl(1.3, 1.55, 5.0, 10, mats.structure, ex, -3.1, z);
+    }
+  }
   return piers;
 }
 
@@ -613,14 +627,31 @@ function buildTunnelPortals(
       batch.box(0.9, 0.42, 0.9, mats.parapet, px, 8.35, side * (mouthHalf + 2.6));
       batch.sphere(0.2, mats.beacon, px, 8.75, side * (mouthHalf + 2.6), 10);
     }
-    // dark tunnel mouth recess + overhead sign with gantry posts
-    batch.box(0.4, 5.2, mouthHalf * 2, mats.portalDark, px + out * 2.1, 2.7, 0);
-    batch.box(0.3, 1.25, 11, mats.portalSign, px + out * 2.34, 6.7, 0);
-    batch.box(0.32, 0.18, 8, mats.portalWhite, px + out * 2.36, 6.75, 0);
+    // Recessed multi-stage tunnel cavity (no flat black wall, no poles blocking driving lanes)
+    const cavityDepth = 18.0;
+    const cxIn = px - out * (cavityDepth / 2 - 1.9);
+    // Dark depth backdrop seated far inside the bore
+    batch.box(0.4, 5.6, mouthHalf * 2, mats.portalDark, px - out * (cavityDepth - 1.8), 2.8, 0);
+    // Inner concrete vault ceiling & side lining walls receding into darkness
+    batch.box(cavityDepth, 0.45, mouthHalf * 2 + 0.6, mats.portalWall, cxIn, 5.52, 0);
+    batch.box(cavityDepth, 0.08, mouthHalf * 2, mats.asphalt, cxIn, 0.04, 0);
     for (const side of [-1, 1]) {
-      batch.cyl(0.09, 0.11, 6.0, 6, mats.lampPole, px + out * 2.25, 3.3, side * 5.9);
+      batch.box(cavityDepth, 5.6, 0.45, mats.portalWall, cxIn, 2.8, side * (mouthHalf - 0.22));
+      // Reflective ceramic dado stripe along lower inner tunnel wall
+      batch.box(cavityDepth - 1.0, 0.32, 0.06, mats.portalWhite, cxIn, 1.15, side * (mouthHalf - 0.48));
     }
-    // portal lamps
+    // Receding warm sodium ceiling light strips guiding eyes into the bore
+    for (let li = 0; li < 4; li++) {
+      const lx = px - out * (1.2 + li * 4.0);
+      for (const lz of [-mouthHalf * 0.48, 0, mouthHalf * 0.48]) {
+        batch.box(1.9, 0.14, 0.42, mats.portalGlow, lx, 5.05, lz);
+      }
+    }
+    // Overhead height-limit clearance bar spanning strictly outside the lanes
+    batch.box(0.16, 0.28, mouthHalf * 2 + 0.8, mats.accent, px + out * 2.15, 5.42, 0);
+    // Overhead sign backing mounted flush on the portal lintel (real text plane added in buildBridge)
+    batch.box(0.28, 1.32, 11.4, mats.portalSign, px + out * 2.24, 6.72, 0);
+    // portal lamps (kept strictly on the sidewalk jambs outside the lanes)
     for (const side of [-1, 1]) {
       batch.cyl(0.08, 0.1, 4.6, 7, mats.lampPole, px + out * 4.6, 2.3, side * (mouthHalf + 2.6));
       batch.sphere(0.24, mats.lampGlow, px + out * 4.6, 4.7, side * (mouthHalf + 2.6), 10);
@@ -740,8 +771,7 @@ export function bridgeColliders(
           // portal jamb and sloped wing wall
           pushBox(px, side * (mouthHalf + 1.6), 4.2, 3.2, 6.9);
           pushBox(px + end * 4.7, side * (mouthHalf + 2.25), 5.4, 0.5, 2.9, side * end * 0.32);
-          // overhead sign gantry post and portal lamp pole
-          pushCircle(px + end * 2.25, side * 5.9, 0.2, 6.2);
+          // portal lamp pole outside the carriageway
           pushCircle(px + end * 4.6, side * (mouthHalf + 2.6), 0.18, 4.8);
         }
       }
@@ -834,6 +864,36 @@ export function buildBridge(
     }
   }
   batch.finish(group);
+  if (bridge.kind === 'tunnel' && typeof document !== 'undefined') {
+    const halfSpan = span / 2;
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 96;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#1f4f9e';
+    ctx.fillRect(0, 0, 512, 96);
+    ctx.strokeStyle = '#e8eef6';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(4, 4, 504, 88);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 46px "PingFang SC","Hiragino Sans GB","STHeiti",sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('红 谷 隧 道', 256, 42);
+    ctx.fillStyle = '#d7e6ff';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText('HONGGU TUNNEL · 限高 4.5m', 256, 76);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+    const sGeo = new THREE.PlaneGeometry(11.0, 1.24);
+    for (const end of [-1, 1]) {
+      const m = new THREE.Mesh(sGeo, sMat);
+      m.position.set(end * (halfSpan + 2.40), 6.72, 0);
+      m.rotation.y = end > 0 ? Math.PI / 2 : -Math.PI / 2;
+      group.add(m);
+    }
+  }
   const strip = buildNightStrip(bridge, meta, len, span, totalW, sideSpans);
   if (strip) {
     group.add(strip);

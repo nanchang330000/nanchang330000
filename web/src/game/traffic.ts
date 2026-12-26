@@ -459,9 +459,16 @@ export function buildCityTraffic(
   cabinShape.lineTo(0.65, 1.46);
   cabinShape.lineTo(1.18, 0.94);
   cabinShape.closePath();
-  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, { depth: 1.92, bevelEnabled: false });
-  cabinGeo.translate(0, 0, -0.96);
+  const cabinGeo = new THREE.ExtrudeGeometry(cabinShape, { depth: 1.54, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.02, bevelSegments: 1 });
+  cabinGeo.translate(0, 0, -0.77);
   cabinGeo.rotateY(-Math.PI / 2);
+
+  // Thin painted roof cap sitting on top of the glazed greenhouse so pillars & windows read clearly.
+  const roofGeo = new THREE.BoxGeometry(1.42, 0.06, 1.32);
+  roofGeo.translate(0, 1.46, -0.06);
+  const bodyGeoFinal = mergeSimpleGeometries([bodyGeo, roofGeo]);
+  bodyGeo.dispose();
+  roofGeo.dispose();
 
   const taxiSignGeo = new THREE.BoxGeometry(0.46, 0.16, 0.22);
   taxiSignGeo.translate(0, 1.56, -0.06);
@@ -493,7 +500,7 @@ export function buildCityTraffic(
   for (let i = 0; i < n; i++) {
     if (cars[i].color === 0xd8b24a || cars[i].color === 0x2b6e5e) taxiIndices.push(i);
   }
-  const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, n);
+  const bodies = new THREE.InstancedMesh(bodyGeoFinal, bodyMat, n);
   const cabins = new THREE.InstancedMesh(cabinGeo, cabinMat, n);
   const wheels = new THREE.InstancedMesh(wheelGeo, wheelMat, n);
   const heads = new THREE.InstancedMesh(headGeo, headMat, n);
@@ -605,7 +612,7 @@ export function buildCityTraffic(
     setNight,
     collidersNear,
     dispose: () => {
-      bodyGeo.dispose();
+      bodyGeoFinal.dispose();
       cabinGeo.dispose();
       wheelGeo.dispose();
       taxiSignGeo.dispose();

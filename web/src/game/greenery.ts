@@ -29,17 +29,17 @@ export const PARK_ZONES: ParkZone[] = [
 
 export const LAWNS: LawnSpec[] = [
   { id: 'lawn_tengwangge', x: 3951.8, z: 2352.6, rx: 6, rz: 5 },
-  { id: 'lawn_qiushui', x: 2154, z: 2195, rx: 13, rz: 8 },
+  { id: 'lawn_qiushui', x: 2138, z: 2195, rx: 11, rz: 7 },
   { id: 'lawn_bayi_square', x: 6290, z: 3162, rx: 16, rz: 6 },
   { id: 'lawn_bayi_memorial', x: 4895, z: 3155, rx: 14, rz: 9 },
   { id: 'lawn_nc_star', x: 1050, z: 5121, rx: 12, rz: 7 },
-  { id: 'lawn_wanshougong', x: 4582, z: 3222, rx: 16, rz: 9 },
+  { id: 'lawn_wanshougong', x: 4620, z: 3222, rx: 14, rz: 8 },
   { id: 'lawn_shengjinta', x: 5848, z: 4590, rx: 15, rz: 7 },
   { id: 'lawn_greenland_303', x: 1473, z: 1754, rx: 16, rz: 9 },
   { id: 'lawn_jx_museum', x: 3925, z: 2880, rx: 16, rz: 9 },
   { id: 'lawn_jx_art_museum', x: 6140, z: 3230, rx: 16, rz: 9 },
   { id: 'lawn_youmin_temple', x: 5606, z: 2267, rx: 16, rz: 9 },
-  { id: 'lawn_zhongshan_arcade', x: 5185, z: 3061, rx: 16, rz: 9 },
+  { id: 'lawn_zhongshan_arcade', x: 5158, z: 3061, rx: 11, rz: 6 },
 ];
 
 export interface GreenTreeSpot {

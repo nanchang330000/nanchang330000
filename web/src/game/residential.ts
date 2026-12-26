@@ -197,7 +197,8 @@ function buildTower(): { group: THREE.Group; textures: THREE.Texture[]; material
     return mesh;
   };
 
-  // footprint 22 x 16, height 42 m
+  // footprint 22 x 16, height 42 m + subtle perimeter stone apron so the tower never floats raw in grass
+  add(new THREE.BoxGeometry(25.6, 0.14, 19.6), roofMat, 0, 0.07, 0);
   add(new THREE.BoxGeometry(22.5, 0.7, 16.5), concrete, 0, 0.35, 0);
   add(tiledBox(22, 6, 16, 12.8, 3), podiumMat, 0, 3, 0);
   add(tiledBox(19.2, 33, 12.8, 12.8, 3), towerMat, 0, 22.5, 0);
@@ -234,10 +235,14 @@ function buildTower(): { group: THREE.Group; textures: THREE.Texture[]; material
   group.add(instancedBoxes(slabItems, concrete));
   group.add(instancedBoxes(railItems, glassMat));
 
-  // north entrance at local x = 4, facing the spawn point
+  // north entrance at local x = 4, facing the spawn point (glazed double doors + warm lobby glow)
   add(new THREE.BoxGeometry(4.8, 3.3, 0.35), darkStone, 4, 1.65, -8.02);
-  add(new THREE.BoxGeometry(4.1, 2.72, 0.1), doorMat, 4, 1.46, -8.21);
-  for (const dx of [-0.55, 0.55]) add(new THREE.BoxGeometry(0.08, 0.9, 0.08), gold, 4 + dx, 1.5, -8.28);
+  add(new THREE.BoxGeometry(4.1, 2.72, 0.06), warm, 4, 1.46, -8.17);
+  add(new THREE.BoxGeometry(4.1, 2.72, 0.06), glassMat, 4, 1.46, -8.22);
+  add(new THREE.BoxGeometry(4.24, 0.12, 0.16), darkStone, 4, 2.82, -8.23);
+  add(new THREE.BoxGeometry(4.24, 0.10, 0.14), darkStone, 4, 2.18, -8.23);
+  for (const mx of [-2.05, -1.02, 0, 1.02, 2.05]) add(new THREE.BoxGeometry(0.10, 2.76, 0.14), darkStone, 4 + mx, 1.46, -8.23);
+  for (const dx of [-0.28, 0.28]) add(new THREE.BoxGeometry(0.06, 0.78, 0.08), gold, 4 + dx, 1.38, -8.30);
   add(new THREE.BoxGeometry(6.6, 0.32, 3.2), concrete, 4, 3.55, -9.5);
   add(new THREE.BoxGeometry(5.4, 0.05, 2.2), warm, 4, 3.36, -9.5);
   add(new THREE.BoxGeometry(7.2, 0.22, 1.9), concrete, 4, 0.11, -8.95);
@@ -249,6 +254,8 @@ function buildTower(): { group: THREE.Group; textures: THREE.Texture[]; material
   const sign = add(new THREE.PlaneGeometry(4.4, 1.35), signMat, 4, 4.55, -8.14);
   sign.rotation.y = Math.PI;
 
+  // keep doorMat tracked cleanly so dispose() stays balanced
+  void doorMat;
   // warm lobby spill under the canopy
   const lobbyLight = new THREE.PointLight(0xffc985, 9, 15, 2);
   lobbyLight.position.set(4, 2.7, -9.4);

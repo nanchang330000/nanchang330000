@@ -1068,8 +1068,16 @@ def _emit_walls(mesh: _Mesh, ring, y0: float, y1: float, style: str, ground_shop
                     t0, t1 = c_i / nchunks, (c_i + 1) / nchunks
                     pxa, pza = ax + dx * t0, az + dz * t0
                     pxb, pzb = ax + dx * t1, az + dz * t1
+                    # Break up ultra-wide monotonous walls (e.g. 100m-500m warehouses/blocks)
+                    # with subtle architectural wing/bay tonal rhythm.
+                    if length >= 55.0:
+                        bay_mul = 0.90 if (c_i % 6 == 0) else (1.05 if ((c_i // 3) % 2 == 1) else 0.97)
+                        cb = _shade_lin(tint_bot, bay_mul)
+                        ct = _shade_lin(tint_top, bay_mul)
+                    else:
+                        cb, ct = tint_bot, tint_top
                     mesh.facade_quad(pxa, pza, pxb, pzb, ya, yb, nx, nz,
-                                     u_left, u_right, v_bottom, v_top_cropped, tint_bot, tint_top)
+                                     u_left, u_right, v_bottom, v_top_cropped, cb, ct)
 
 
 def _emit_cap(mesh: _Mesh, ring, y: float, color, up: bool = True) -> None:

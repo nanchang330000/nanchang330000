@@ -84,7 +84,11 @@ export async function loadLanduse(eng: Engine): Promise<void> {
         }
       }
       const existingTrees = [...eng.treeMap.values()].flat();
-      const { infill, spots } = await eng.computeLanduse(doc, existingTrees);
+      const { infill, spots: rawSpots } = await eng.computeLanduse(doc, existingTrees);
+      const qiushui = eng.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
+      const spots = qiushui
+        ? rawSpots.filter((t) => Math.hypot(t.x - qiushui.pos.x, t.z - qiushui.pos.z) >= 58)
+        : rawSpots;
       if (eng.disposed) return;
       // Fill sparse residential/commercial/campus/industrial blocks with low-rise courtyard context buildings.
       if (infill.length > 0 && eng.facadeGeo && eng.facadeMat) {

@@ -254,26 +254,45 @@ export function buildShopfronts(buildings: TileBuilding[], index: RoadIndex): TH
     ];
     const signY = Math.min(4.4, Math.max(2.8, bld.h * 0.34));
     const signH = 0.82 + r3 * 0.14;
-    // main board + inset panel + lettering blocks
-    const [sx, sz] = at(0.16, 0);
+    // main board + inset panel + lettering blocks (seated flush against facade wall)
+    const [sx, sz] = at(0.09, 0);
     b.box(sx, signY, sz, width, signH, 0.16, boxYaw, style[0]);
-    const [ix, iz] = at(0.25, 0);
+    const [ix, iz] = at(0.18, 0);
     b.box(ix, signY, iz, width * 0.88, signH * 0.62, 0.04, boxYaw, style[1]);
     const glyphCount = Math.max(2, Math.min(5, Math.round(width / 1.15)));
     for (let g = 0; g < glyphCount; g++) {
       const off = (-width * 0.3) + (g * width * 0.6) / Math.max(1, glyphCount - 1);
-      const [gx, gz] = at(0.29, off);
+      const [gx, gz] = at(0.22, off);
       b.box(gx, signY, gz, width * 0.085, signH * 0.34, 0.03, boxYaw, style[0]);
     }
-    // awning (clamped so it stays clear of traffic) or lanterns
+    // supported fabric awning with wall ledger rail, striped ribs & side bracket struts
     if (r2 < 0.6) {
       const aw = AWNING_STYLES[Math.floor(r3 * AWNING_STYLES.length) % AWNING_STYLES.length];
-      const awnY = signY - signH / 2 - 0.38;
-      const awnDepth = Math.min(1.2, Math.max(0.45, edgeClearance - 0.3));
-      const [ax1, az1] = at(0.14 + awnDepth / 2, 0);
-      b.box(ax1, awnY, az1, width * 0.94, 0.08, awnDepth, boxYaw, aw[0]);
-      const [vx1, vz1] = at(0.1 + awnDepth, 0);
-      b.box(vx1, awnY - 0.16, vz1, width * 0.94, 0.24, 0.06, boxYaw, aw[1]);
+      const awnY = signY - signH / 2 - 0.34;
+      const awnDepth = Math.min(1.15, Math.max(0.45, edgeClearance - 0.3));
+      const awnW = width * 0.94;
+      // flush wall ledger rail anchoring canopy to facade
+      const [lx0, lz0] = at(0.05, 0);
+      b.box(lx0, awnY + 0.06, lz0, awnW, 0.12, 0.08, boxYaw, 0x3b4046);
+      // alternating canopy stripes so awnings never look like flat solid plastic slabs
+      const stripes = Math.max(4, Math.min(8, Math.round(awnW / 0.55)));
+      const sw = awnW / stripes;
+      for (let st = 0; st < stripes; st++) {
+        const off = -awnW / 2 + sw * (st + 0.5);
+        const [ax1, az1] = at(0.06 + awnDepth / 2, off);
+        b.box(ax1, awnY, az1, sw * 0.98, 0.09, awnDepth, boxYaw, st % 2 === 0 ? aw[0] : aw[1]);
+      }
+      // front valance trim
+      const [vx1, vz1] = at(0.05 + awnDepth, 0);
+      b.box(vx1, awnY - 0.14, vz1, awnW, 0.22, 0.06, boxYaw, aw[0]);
+      // paired dark-steel bracket struts anchoring canopy underside to wall
+      for (const side of [-1, 1]) {
+        const off = side * (awnW * 0.43);
+        const [wx0, wz0] = at(0.06, off);
+        b.box(wx0, awnY - 0.26, wz0, 0.07, 0.52, 0.08, boxYaw, 0x363b42);
+        const [bx0, bz0] = at(0.06 + awnDepth * 0.44, off);
+        b.box(bx0, awnY - 0.18, bz0, 0.06, 0.07, awnDepth * 0.88, boxYaw, 0x363b42);
+      }
     } else if (r2 > 0.78 && width >= 3.2) {
       const lanternY = signY - signH / 2 - 0.34;
       for (const side of [-1, 1]) {

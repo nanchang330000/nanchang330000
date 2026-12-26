@@ -255,6 +255,34 @@ def drop_coarse_parent_buildings(candidates: list[dict]) -> tuple[list[dict], in
                     sim_children += 1
         if sim_children >= 2 and taller_children == 0:
             drop.add(i)
+
+    # Also eliminate 1-to-1 nested same-height duplicate footprints causing roof/wall Z-fighting
+    # (preserves legitimate tower-on-podium pairs where heights differ significantly).
+    for i, parent in enumerate(candidates):
+        if i in drop:
+            continue
+        pa = areas[i]
+        if pa < 40.0:
+            continue
+        x0, x1, z0, z1 = bboxes[i]
+        nearby: set[int] = set()
+        for gx in range(int(x0 // cell), int(x1 // cell) + 1):
+            for gz in range(int(z0 // cell), int(z1 // cell) + 1):
+                nearby.update(grid.get((gx, gz), ()))
+        for j in nearby:
+            if j == i or j in drop:
+                continue
+            child = candidates[j]
+            ca = areas[j]
+            if ca > pa:
+                continue
+            if ca == pa and j < i:
+                continue
+            if abs(parent["spec"].h - child["spec"].h) > max(3.5, parent["spec"].h * 0.16):
+                continue
+            if wm.point_in_ring(child["cx"], child["cz"], parent["ring"]):
+                drop.add(j)
+
     return [c for i, c in enumerate(candidates) if i not in drop], len(drop)
 
 
