@@ -184,7 +184,7 @@ export function findNearestSeat(eng: Engine): SeatSpot | null {
           const p = spots[i];
           if (p.kind !== 'bench') continue;
           if (Math.abs(p.x - eng.pos.x) > 4 || Math.abs(p.z - eng.pos.z) > 4) continue;
-          candidates.push(seatFromStreetProp(p, key, i));
+          candidates.push(seatFromStreetProp(p, key, i, eng.elevationAt(p.x, p.z, 0).y));
         }
       }
     }

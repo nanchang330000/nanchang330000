@@ -69,6 +69,26 @@ export function variantForAppearance(look: Required<AvatarAppearance>): VrmVaria
   return 'neutral';
 }
 
+/** Sole drop under the baseline seated pose (upperLeg 1.50, lowerLeg -1.46, foot 0), measured in browser. */
+export const SEATED_LEG_DROP_M = 0.556;
+
+/**
+ * Seated leg angles so the shoe sole rests on the ground `seatHeight` metres below the seat top.
+ * Measured calibration: extending lowerLeg by `a` drops the sole ~0.37 * a m; bending it by `b`
+ * with a levelled foot raises the sole ~0.22 * b^2 m.
+ */
+export function seatedLegAngles(
+  seatHeight = SEATED_LEG_DROP_M,
+): { upperLegX: number; lowerLegX: number; footX: number } {
+  const h = Math.max(0.28, Math.min(0.86, seatHeight));
+  if (h >= SEATED_LEG_DROP_M) {
+    const a = Math.min(0.75, (h - SEATED_LEG_DROP_M) / 0.37);
+    return { upperLegX: 1.50 - a, lowerLegX: -1.46 + a, footX: 0 };
+  }
+  const b = Math.min(1.15, Math.sqrt((SEATED_LEG_DROP_M - h) / 0.22));
+  return { upperLegX: 1.50, lowerLegX: -1.46 - b, footX: b };
+}
+
 export function loadVrmBuffer(variant: VrmVariant): Promise<ArrayBuffer | null> {
   const hit = bufferCache.get(variant);
   if (hit) return Promise.resolve(hit);
@@ -305,7 +325,7 @@ export interface VrmRigHandle {
   root: THREE.Group;
   variant: VrmVariant;
   pack: THREE.Group | null;
-  pose(time: number, anim: string, mount: AvatarMount, skipPhysics?: boolean): void;
+  pose(time: number, anim: string, mount: AvatarMount, skipPhysics?: boolean, seatHeight?: number): void;
   updateLook(
     primaryHex: string,
     accentHex: string,
@@ -603,7 +623,7 @@ export async function buildVrmRig(
     }
   };
 
-  const pose = (time: number, anim: string, mount: AvatarMount, skipPhysics = false): void => {
+  const pose = (time: number, anim: string, mount: AvatarMount, skipPhysics = false, seatHeight?: number): void => {
     const dt = lastTime > 0 ? Math.min(0.05, Math.max(0.001, time - lastTime)) : 0.016;
     lastTime = time;
     if (pack) pack.visible = mount !== 'car' && mount !== 'passenger_car' && mount !== 'bench';
@@ -633,10 +653,13 @@ export async function buildVrmRig(
       if (rUpperArm) rUpperArm.rotation.set(0.20, 0, -1.28);
       if (lLowerArm) lLowerArm.rotation.set(-0.08, -0.72, 0.14);
       if (rLowerArm) rLowerArm.rotation.set(-0.08, 0.72, -0.14);
-      if (lUpperLeg) lUpperLeg.rotation.set(1.50, 0, 0.06);
-      if (rUpperLeg) rUpperLeg.rotation.set(1.50, 0, -0.06);
-      if (lLowerLeg) lLowerLeg.rotation.x = -1.46;
-      if (rLowerLeg) rLowerLeg.rotation.x = -1.46;
+      const legs = seatedLegAngles(seatHeight);
+      if (lUpperLeg) lUpperLeg.rotation.set(legs.upperLegX, 0, 0.06);
+      if (rUpperLeg) rUpperLeg.rotation.set(legs.upperLegX, 0, -0.06);
+      if (lLowerLeg) lLowerLeg.rotation.x = legs.lowerLegX;
+      if (rLowerLeg) rLowerLeg.rotation.x = legs.lowerLegX;
+      if (lFoot) lFoot.rotation.x = legs.footX;
+      if (rFoot) rFoot.rotation.x = legs.footX;
     } else if (mount === 'car' || mount === 'passenger_car') {
       const driver = mount === 'car';
       // Anchor hips relative to baseMinY & normScale so boy/girl/neutral sit uniformly inside the cabin.

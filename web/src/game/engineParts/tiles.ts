@@ -305,7 +305,7 @@ export async function loadTile(eng: Engine, col: number, row: number): Promise<v
           if (!list.length) return;
           const mesh = new THREE.InstancedMesh(eng.propGeos[kind], eng.streetMat, list.length);
           list.forEach((p, i) => {
-            pos.set(p.x, 0.118, p.z);
+            pos.set(p.x, eng.elevationAt(p.x, p.z, 0).y, p.z);
             q.setFromEuler(e.set(0, p.yaw, 0));
             scale.set(1, 1, 1);
             m.compose(pos, q, scale);

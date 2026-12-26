@@ -329,7 +329,13 @@ export function handleMovement(eng: Engine, dt: number): void {
       eng.pos.z + rightZ * driverLat,
     );
     eng.player.rotation.set(0, eng.yaw, eng.vehicleLean * 0.65);
-    eng.avatar?.pose(eng.elapsed, eng.anim, activeMount);
+    eng.avatar?.pose(
+      eng.elapsed,
+      eng.anim,
+      activeMount,
+      false,
+      isSitting && eng.seated ? eng.seated.seatY - eng.elevationAt(eng.seated.x, eng.seated.z).y : undefined,
+    );
     if (eng.vehicleMesh) {
       eng.vehicleMesh.visible = eng.vehicleReady;
       if (eng.vehicleReady) {

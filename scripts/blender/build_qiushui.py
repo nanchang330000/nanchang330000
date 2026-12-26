@@ -454,6 +454,8 @@ def build_static() -> None:
         planter(57.8, zz, 0.0, 2.2, 2.2, 0.35)
 
     # ---------- ring benches, lamps, planters, flower beds ----------
+    # Outer-ring bench angles in degrees; 123.75 and 236.25 clear the west park pavilions at (-32.5, +-32.5).
+    outer_bench_deg = (0.0, 45.0, 90.0, 123.75, 180.0, 236.25, 270.0, 315.0)
     for i in range(8):
         a = (i / 8.0) * math.pi * 2.0 + math.pi / 8.0
         lx, lz = math.cos(a) * 46.0, math.sin(a) * 46.0
@@ -461,7 +463,7 @@ def build_static() -> None:
         sphere(MAT_GLOW_WARM, 0.5, lx, 5.3, lz, 2)
         cyl(MAT_GOLD, 0.2, 0.3, 0.2, 8, lx, 4.9, lz)
         bench(math.cos(a) * 34.0, math.sin(a) * 34.0, -a + math.pi / 2.0, 3.2, 0.95)
-        ba = (i / 8.0) * math.pi * 2.0
+        ba = math.radians(outer_bench_deg[i])
         bench(math.cos(ba) * 46.2, math.sin(ba) * 46.2, -ba + math.pi / 2.0, 3.0, 0.95)
     for i in range(12):
         a = (i / 12.0) * math.pi * 2.0 + math.pi / 12.0

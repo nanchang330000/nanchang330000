@@ -51,15 +51,28 @@ export function seatFromBench(
 }
 
 /** Convert a loaded tile's instanced street bench prop into a sittable spot. */
-export function seatFromStreetProp(p: StreetPropSpot, tileKey: string, index: number): SeatSpot {
-  return seatFromBench(
+export function seatFromStreetProp(
+  p: StreetPropSpot,
+  tileKey: string,
+  index: number,
+  baseY = STREET_BENCH_BASE_Y,
+): SeatSpot {
+  const seat = seatFromBench(
     `street_bench_${tileKey}_${index}`,
     '街边长椅',
     p.x,
     p.z,
     p.yaw,
-    STREET_BENCH_BASE_Y + WOOD_BENCH_SEAT_Y,
+    baseY + WOOD_BENCH_SEAT_Y,
+    0.04,
+    0.85,
   );
+  // Stand up sideways onto the sidewalk instead of forward into the road.
+  const rx = -Math.cos(p.yaw);
+  const rz = Math.sin(p.yaw);
+  seat.exitX = p.x + rx * 1.55;
+  seat.exitZ = p.z + rz * 1.55;
+  return seat;
 }
 
 /** Static plaza seats: the apartment forecourt wooden benches and Tengwangge east-plaza stone benches. */
@@ -104,10 +117,12 @@ export function staticSeatSpots(content: Pick<ContentPack, 'apartments' | 'landm
     for (const zz of [-15.0, -5.0, 5.0, 15.0]) {
       out.push(seatFromBench(`qs_river_${zz}`, '江畔长椅', qs.x + 51.8, qs.z + zz, Math.PI / 2, 1.28, 0.22, 1.2));
     }
+    // Outer-ring bench angles in degrees, matching build_qiushui.py; 123.75 and 236.25 clear the west pavilions.
+    const outerDeg = [0, 45, 90, 123.75, 180, 236.25, 270, 315];
     for (let i = 0; i < 8; i++) {
       const a = (i / 8.0) * Math.PI * 2.0 + Math.PI / 8.0;
       out.push(seatFromBench(`qs_inner_${i}`, '广场长椅', qs.x + Math.cos(a) * 34.0, qs.z + Math.sin(a) * 34.0, -a + Math.PI / 2, 1.05, 0.22, 1.25));
-      const ba = (i / 8.0) * Math.PI * 2.0;
+      const ba = (outerDeg[i] * Math.PI) / 180;
       out.push(seatFromBench(`qs_outer_${i}`, '广场长椅', qs.x + Math.cos(ba) * 46.2, qs.z + Math.sin(ba) * 46.2, -ba + Math.PI / 2, 1.05, 0.22, 1.25));
     }
   }
@@ -135,7 +150,16 @@ export function staticSeatSpots(content: Pick<ContentPack, 'apartments' | 'landm
       [3.7, 19.0, Math.PI / 2],
     ];
     benches.forEach(([bx, bz, yaw], i) => {
-      out.push(seatFromBench(`ws_bench_${i}`, '街巷长椅', ws.x + bx, ws.z + bz, yaw, 0.95, 0.04, 1.05));
+      // Benches face the shop wall 1.3 m away and have their own 0.7 x 2.3 m collider, so a
+      // straight front exit has no clear radius; step out diagonally forward and along the lane.
+      const seat = seatFromBench(`ws_bench_${i}`, '街巷长椅', ws.x + bx, ws.z + bz, yaw, 0.95, 0.04, 0.62);
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const rx = -Math.cos(yaw);
+      const rz = Math.sin(yaw);
+      seat.exitX = ws.x + bx + fx * 0.62 + rx * 1.7;
+      seat.exitZ = ws.z + bz + fz * 0.62 + rz * 1.7;
+      out.push(seat);
     });
   }
   const zs = lmMap.get('lm_zhongshan_arcade');
@@ -152,12 +176,13 @@ export function staticSeatSpots(content: Pick<ContentPack, 'apartments' | 'landm
       out.push(seatFromBench(`ns_bench_${i}`, '广场长椅', ns.x + Math.cos(a) * 20.5, ns.z + Math.sin(a) * 20.5, -a + Math.PI / 2, 0.93, 0.2, 1.2));
     }
   }
+  // Greenland 303 benches sit on the open plaza band west and east of the podium wall.
   const gl = lmMap.get('lm_greenland_303');
   if (gl) {
     // Matches scripts/blender/build_greenland.py (seat top = 0.95 + 0.18 = 1.13, facing +Z).
     for (const sx of [-1, 1]) {
-      for (const pz of [8.0, 19.0]) {
-        out.push(seatFromBench(`gl_bench_${sx}_${pz}`, '广场长椅', gl.x + sx * 31.0, gl.z + pz, 0.0, 1.13, 0.22, 1.25));
+      for (const pz of [6.0, 15.0]) {
+        out.push(seatFromBench(`gl_bench_${sx}_${pz}`, '广场长椅', gl.x + sx * 34.2, gl.z + pz, 0.0, 1.13, 0.22, 1.25));
       }
     }
   }

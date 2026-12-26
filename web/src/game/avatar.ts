@@ -4,7 +4,7 @@ import {
   genderBuild, hairColor as hairColorOf, headScale, heightScale, normalizeAppearance,
   pantsColor as pantsColorOf, skinColor as skinColorOf, type AvatarAppearance,
 } from './appearance';
-import { buildVrmRig, variantForAppearance, type VrmRigHandle } from './vrmAvatar';
+import { buildVrmRig, SEATED_LEG_DROP_M, seatedLegAngles, variantForAppearance, type VrmRigHandle } from './vrmAvatar';
 import type { TimeOfDay } from './timeOfDay';
 
 export const DEFAULT_PRIMARY = '#0f7a6a';
@@ -76,7 +76,7 @@ export function rideHeightForVehicle(kind: string, hs = 1): number {
 
 export interface Avatar {
   group: THREE.Group;
-  pose(time: number, anim: string, seatedOrMount: boolean | AvatarMount, skipPhysics?: boolean): void;
+  pose(time: number, anim: string, seatedOrMount: boolean | AvatarMount, skipPhysics?: boolean, seatHeight?: number): void;
   /** Returns true if updated in-place without reloading the VRM mesh. */
   updateLook?(
     primary?: THREE.ColorRepresentation,
@@ -1488,19 +1488,21 @@ export function createAvatar(
   let lastPoseTime = 0;
   let lastPoseAnim = 'idle';
   let lastPoseMount: AvatarMount = 'none';
+  let lastSeatHeight: number | undefined;
   let lastTod: TimeOfDay = 'day';
 
   const restZ = 0.11;
-  const pose = (time: number, anim: string, seatedOrMount: boolean | AvatarMount, skipPhysics = false): void => {
+  const pose = (time: number, anim: string, seatedOrMount: boolean | AvatarMount, skipPhysics = false, seatHeight?: number): void => {
     const mount: AvatarMount = typeof seatedOrMount === 'boolean'
       ? (seatedOrMount ? 'ebike' : 'none')
       : seatedOrMount;
     lastPoseTime = time;
     lastPoseAnim = anim;
     lastPoseMount = mount;
+    lastSeatHeight = seatHeight;
     if (vrmRig) {
       group.position.y = 0;
-      vrmRig.pose(time, anim, mount, skipPhysics);
+      vrmRig.pose(time, anim, mount, skipPhysics, seatHeight);
       return;
     }
     if (!fallbackGroup.visible) return;
@@ -1572,9 +1574,10 @@ export function createAvatar(
         arm.shoulder.rotation.set(-0.22, 0, -side * 0.12);
         arm.elbow.rotation.set(-0.88, 0, 0);
       }
+      const angs = seatedLegAngles(seatHeight ?? SEATED_LEG_DROP_M);
       for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
-        leg.hip.rotation.set(-1.48, 0, side * 0.06);
-        leg.knee.rotation.set(1.46, 0, 0);
+        leg.hip.rotation.set(-angs.upperLegX, 0, side * 0.06);
+        leg.knee.rotation.set(-angs.lowerLegX, 0, 0);
       }
       return;
     }
@@ -1724,7 +1727,7 @@ export function createAvatar(
           rig?.dispose();
           if (!disposed) {
             fallbackGroup.visible = true;
-            pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+            pose(lastPoseTime, lastPoseAnim, lastPoseMount, false, lastSeatHeight);
             options.onStatus?.('error');
           }
           return;
@@ -1733,14 +1736,14 @@ export function createAvatar(
         fallbackGroup.visible = false;
         group.add(rig.root);
         rig.setTimeOfDay(lastTod);
-        rig.pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+        rig.pose(lastPoseTime, lastPoseAnim, lastPoseMount, false, lastSeatHeight);
         options.onStatus?.('ready');
       })
       .catch((err) => {
         console.warn('[avatar] VRM fallback to procedural:', err);
         if (!disposed) {
           fallbackGroup.visible = true;
-          pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+          pose(lastPoseTime, lastPoseAnim, lastPoseMount, false, lastSeatHeight);
           options.onStatus?.('error');
         }
       });
@@ -1760,7 +1763,7 @@ export function createAvatar(
     const pHex = '#' + new THREE.Color(newPrimary).getHexString();
     const aHex = '#' + new THREE.Color(newAccent).getHexString();
     vrmRig.updateLook(pHex, aHex, nextLook, nextAcc);
-    vrmRig.pose(lastPoseTime, lastPoseAnim, lastPoseMount);
+    vrmRig.pose(lastPoseTime, lastPoseAnim, lastPoseMount, false, lastSeatHeight);
     return true;
   };
 

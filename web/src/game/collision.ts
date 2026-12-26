@@ -1,6 +1,7 @@
 import rawCollisionTable from '../../../content/landmark_colliders.json';
 import type { ContentPack, Landmark, TileBuilding } from './contentTypes';
 import type { BoxCollider, CircleCollider, Collider } from './worldMath';
+import { pointInPolygon } from './worldMath';
 import { spawnSiteProps } from './apartmentSite';
 
 const B = (x: number, z: number, w: number, d: number, h = 3, yaw?: number): BoxCollider =>
@@ -9,11 +10,15 @@ const C = (x: number, z: number, r: number, h = 3): CircleCollider => ({ shape: 
 
 
 export interface LandmarkSurface {
-  type: 'platform' | 'ramp';
+  type: 'platform' | 'ramp' | 'circle' | 'poly';
   /** Local box centre relative to the landmark position. */
   x: number; z: number; w: number; d: number; yaw?: number;
   /** Platform height, or ramp heights at local x = -w/2 (y0) and +w/2 (y1). */
   y?: number; y0?: number; y1?: number;
+  /** Circle surface radius (local metres, centred at x,z). */
+  r?: number;
+  /** Polygon surface ring in landmark-local x/z coordinates. */
+  pts?: [number, number][];
 }
 
 export interface LandmarkCollisionSpec {
@@ -46,21 +51,29 @@ export function landmarkSurfaces(id: string): LandmarkSurface[] {
 export function surfaceElevation(surfaces: LandmarkSurface[], lx: number, lz: number): { y: number; ramp: boolean } | null {
   let best: { y: number; ramp: boolean } | null = null;
   for (const sf of surfaces) {
-    const yaw = sf.yaw ?? 0;
-    const cos = Math.cos(yaw);
-    const sin = Math.sin(yaw);
-    const dx = lx - sf.x;
-    const dz = lz - sf.z;
-    const bx = dx * cos - dz * sin;
-    const bz = dx * sin + dz * cos;
-    if (Math.abs(bx) > sf.w / 2 || Math.abs(bz) > sf.d / 2) continue;
     let y: number;
-    if (sf.type === 'ramp') {
-      const t = (bx + sf.w / 2) / Math.max(1e-6, sf.w);
-      const y0 = sf.y0 ?? 0;
-      y = y0 + ((sf.y1 ?? 0) - y0) * Math.max(0, Math.min(1, t));
-    } else {
+    if (sf.type === 'circle') {
+      if (Math.hypot(lx - sf.x, lz - sf.z) > (sf.r ?? 0)) continue;
       y = sf.y ?? 0;
+    } else if (sf.type === 'poly') {
+      if (!sf.pts || sf.pts.length < 3 || !pointInPolygon(lx, lz, sf.pts)) continue;
+      y = sf.y ?? 0;
+    } else {
+      const yaw = sf.yaw ?? 0;
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      const dx = lx - sf.x;
+      const dz = lz - sf.z;
+      const bx = dx * cos - dz * sin;
+      const bz = dx * sin + dz * cos;
+      if (Math.abs(bx) > sf.w / 2 || Math.abs(bz) > sf.d / 2) continue;
+      if (sf.type === 'ramp') {
+        const t = (bx + sf.w / 2) / Math.max(1e-6, sf.w);
+        const y0 = sf.y0 ?? 0;
+        y = y0 + ((sf.y1 ?? 0) - y0) * Math.max(0, Math.min(1, t));
+      } else {
+        y = sf.y ?? 0;
+      }
     }
     if (!best || y > best.y) best = { y, ramp: sf.type === 'ramp' };
   }

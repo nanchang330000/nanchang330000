@@ -580,12 +580,12 @@ def build() -> None:
         for k in (-1, 0, 1):
             cyl(MAT_INK, 0.12, 0.18, 0.45, 8, sx * 23.0 + k * 2.8, 0.9, 26.0)
             sphere(MAT_WATER, 0.16, sx * 23.0 + k * 2.8, 1.38, 26.0, 1)
-        # benches
-        for pz in (8.0, 19.0):
-            box(MAT_WOOD, 3.0, 0.18, 0.9, sx * 31.0, 0.95, pz)
-            box(MAT_WOOD, 3.0, 0.55, 0.14, sx * 31.0, 1.1, pz - 0.42)
+        # benches on the open plaza band between the podium wall (|x| ~ 32) and the planters (x = +-39)
+        for pz in (6.0, 15.0):
+            box(MAT_WOOD, 3.0, 0.18, 0.9, sx * 34.2, 0.95, pz)
+            box(MAT_WOOD, 3.0, 0.55, 0.14, sx * 34.2, 1.1, pz - 0.42)
             for lx in (-1.2, 1.2):
-                box(MAT_INK, 0.16, 0.55, 0.75, sx * 31.0 + lx, 0.4, pz)
+                box(MAT_INK, 0.16, 0.55, 0.75, sx * 34.2 + lx, 0.4, pz)
     # lamp posts at z=19 with banners
     for lx in (-36.0, -28.0, -20.0, 20.0, 28.0, 36.0):
         cyl(MAT_STONE_D, 0.3, 0.4, 0.2, 8, lx, 0.4, 19.0)
