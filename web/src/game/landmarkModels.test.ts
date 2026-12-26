@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as THREE from 'three';
-import { adaptLandmarkModel, batchStaticLandmarkMeshes, bindLandmarkModelHook, LANDMARK_MODEL_FILES, LANDMARK_PRELOAD_RADIUS_M, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
+import { adaptLandmarkModel, batchStaticLandmarkMeshes, bindLandmarkModelHook, LANDMARK_MODEL_FILES, LANDMARK_PRELOAD_RADIUS_M, landmarkModelUrl, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
 import type { ContentPack } from './contentTypes';
 
 const root = path.resolve(process.cwd(), '..');
@@ -274,6 +274,14 @@ describe('Blender hero landmark models', () => {
   it('returns null for unknown landmark ids without fetching', async () => {
     const loader = {} as Parameters<typeof loadLandmarkModel>[1];
     await expect(loadLandmarkModel('lm_unknown', loader)).resolves.toBeNull();
+  });
+
+  it('prefers the per-file SHA-256 hash over world_version for model URLs', () => {
+    const file = 'models/lm_tengwangge.glb';
+    const url = landmarkModelUrl(file, '/', 'stale_world_version');
+    expect(url).toMatch(/^\/models\/lm_tengwangge\.glb\?v=[0-9a-f]{10}$/);
+    expect(url).not.toContain('stale_world_version');
+    expect(landmarkModelUrl('models/untracked.glb', '/app/', 'v1')).toBe('/app/models/untracked.glb?v=v1');
   });
 
   it('streams only nearby hero GLBs so the first screen stays under the 3 MB budget', () => {

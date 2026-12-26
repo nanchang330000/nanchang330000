@@ -438,6 +438,13 @@ export function batchStaticLandmarkMeshes(group: THREE.Group): THREE.Group {
   return group;
 }
 
+/** Prefer the per-file SHA-256 build hash so rebuilt GLBs bust caches even when world_version is unchanged. */
+export function landmarkModelUrl(file: string, baseUrl: string, fallbackVersion?: string): string {
+  const buildHash = typeof __MODEL_HASHES__ !== 'undefined' ? __MODEL_HASHES__?.[file] : undefined;
+  const version = buildHash || fallbackVersion;
+  return version ? `${baseUrl}${file}?v=${encodeURIComponent(version)}` : `${baseUrl}${file}`;
+}
+
 export async function loadLandmarkModel(
   id: string,
   loader: GLTFLoader,
@@ -446,8 +453,8 @@ export async function loadLandmarkModel(
 ): Promise<THREE.Group | null> {
   const file = LANDMARK_MODEL_FILES[id];
   if (!file) return null;
-  const url = version ? `${baseUrl}${file}?v=${encodeURIComponent(version)}` : `${baseUrl}${file}`;
-  const res = await fetch(url, { cache: 'force-cache' });
+  const url = landmarkModelUrl(file, baseUrl, version);
+  const res = await fetch(url);
   if (!res.ok) return null;
   const buffer = await res.arrayBuffer();
   const gltf = await loader.parseAsync(buffer, '');

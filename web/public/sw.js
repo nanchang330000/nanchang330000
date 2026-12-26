@@ -2,7 +2,7 @@
 // Copied verbatim from public/ to <base>sw.js, so the base path is derived from
 // the registration scope instead of being hardcoded to '/'.
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const CACHE_PREFIX = 'nanchang-';
 const SHELL_CACHE = `${CACHE_PREFIX}shell-${VERSION}`;
 const RUNTIME_CACHE = `${CACHE_PREFIX}runtime-${VERSION}`;
@@ -126,6 +126,7 @@ self.addEventListener('fetch', (event) => {
   // Never serve stale manifest/content JSON from cache; versioned tile URLs (?v=<world_version>) are safe to cache.
   if (relative === 'world/manifest.json' || relative === 'world/content.json') return;
   if (relative.startsWith('world/') && !url.searchParams.has('v')) return;
+  if (relative.startsWith('models/') && !url.searchParams.has('v')) return;
   // Range requests (audio seeking) and partial responses bypass the cache.
   if (request.headers.has('range')) return;
   if (isStaticAsset(request, relative)) {

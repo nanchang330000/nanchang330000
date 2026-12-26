@@ -44,10 +44,15 @@ export type VrmVariant = 'boy' | 'girl' | 'neutral';
 
 const TARGET_HEIGHT_M = 1.78;
 const VRM_FILES: Record<VrmVariant, string> = {
-  boy: 'models/avatars/boy.vrm?v=2',
-  girl: 'models/avatars/girl.vrm?v=2',
-  neutral: 'models/avatars/neutral.vrm?v=2',
+  boy: 'models/avatars/boy.vrm',
+  girl: 'models/avatars/girl.vrm',
+  neutral: 'models/avatars/neutral.vrm',
 };
+
+function vrmVersion(file: string): string {
+  const hash = typeof __MODEL_HASHES__ !== 'undefined' ? __MODEL_HASHES__?.[file] : undefined;
+  return hash || '2';
+}
 
 const bufferCache = new Map<VrmVariant, ArrayBuffer>();
 const inflightCache = new Map<VrmVariant, Promise<ArrayBuffer | null>>();
@@ -69,7 +74,8 @@ export function loadVrmBuffer(variant: VrmVariant): Promise<ArrayBuffer | null> 
   if (hit) return Promise.resolve(hit);
   const pending = inflightCache.get(variant);
   if (pending) return pending;
-  const url = assetUrl(VRM_FILES[variant]);
+  const file = VRM_FILES[variant];
+  const url = assetUrl(`${file}?v=${encodeURIComponent(vrmVersion(file))}`);
   const task = fetch(url)
     .then(async (res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);

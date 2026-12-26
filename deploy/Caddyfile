@@ -13,10 +13,10 @@
 	@sw path /sw.js /manifest.webmanifest
 	header @sw Cache-Control "no-cache"
 
-	@revalidate path /world/manifest.json /world/content.json
+	@revalidate path /world/manifest.json /world/content.json /models/*
 	header @revalidate Cache-Control "no-cache"
 
-	@immutable path /assets/* /admin/assets/* /world/tiles/* /world/landuse.json /models/*
+	@immutable path /assets/* /admin/assets/* /world/tiles/* /world/landuse.json
 	header @immutable Cache-Control "public, max-age=31536000, immutable"
 
 	handle /admin {
