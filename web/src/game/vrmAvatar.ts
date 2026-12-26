@@ -606,8 +606,8 @@ export async function buildVrmRig(
   const pose = (time: number, anim: string, mount: AvatarMount, skipPhysics = false): void => {
     const dt = lastTime > 0 ? Math.min(0.05, Math.max(0.001, time - lastTime)) : 0.016;
     lastTime = time;
-    if (pack) pack.visible = mount !== 'car' && mount !== 'passenger_car';
-    if (tote) tote.visible = mount !== 'car' && mount !== 'passenger_car';
+    if (pack) pack.visible = mount !== 'car' && mount !== 'passenger_car' && mount !== 'bench';
+    if (tote) tote.visible = mount !== 'car' && mount !== 'passenger_car' && mount !== 'bench';
 
     // Automatic soft blinking every ~3.9s
     const bc = (time + blinkPhase) % 3.9;
@@ -617,7 +617,27 @@ export async function buildVrmRig(
     resetPose();
 
     // VRM 0.x normalized bone local space: -Z = forward, +Z = back, -X = left, +X = right, +Y = up.
-    if (mount === 'car' || mount === 'passenger_car') {
+    if (mount === 'bench') {
+      const breath = Math.sin(time * 1.6);
+      // Place thigh underside flush at player local y = 0 (seat top) for all VRMs and height presets.
+      if (hips) {
+        hips.position.y = baseMinY + 0.095 / normScale;
+        hips.rotation.set(0, 0, 0);
+      }
+      if (spine) spine.rotation.set(0.08 + breath * 0.012, 0, 0);
+      if (chest) chest.rotation.x = 0.03 + breath * 0.008;
+      if (head) head.rotation.set(-0.04 + Math.sin(time * 0.7) * 0.015, Math.sin(time * 0.42) * 0.14, 0);
+      if (lShoulder) lShoulder.rotation.z = 0.04;
+      if (rShoulder) rShoulder.rotation.z = -0.04;
+      if (lUpperArm) lUpperArm.rotation.set(0.20, 0, 1.28);
+      if (rUpperArm) rUpperArm.rotation.set(0.20, 0, -1.28);
+      if (lLowerArm) lLowerArm.rotation.set(-0.08, -0.72, 0.14);
+      if (rLowerArm) rLowerArm.rotation.set(-0.08, 0.72, -0.14);
+      if (lUpperLeg) lUpperLeg.rotation.set(1.50, 0, 0.06);
+      if (rUpperLeg) rUpperLeg.rotation.set(1.50, 0, -0.06);
+      if (lLowerLeg) lLowerLeg.rotation.x = -1.46;
+      if (rLowerLeg) rLowerLeg.rotation.x = -1.46;
+    } else if (mount === 'car' || mount === 'passenger_car') {
       const driver = mount === 'car';
       if (spine) spine.rotation.x = 0.06;
       if (head) head.rotation.set(-0.04, Math.sin(time * 0.6) * 0.05, 0);

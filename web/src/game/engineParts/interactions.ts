@@ -3,6 +3,7 @@ import type { DignityZone, Landmark } from '../contentTypes';
 import { canStand, circleOverlaps, dist, zoneAt } from '../worldMath';
 import { playTone } from '../audio';
 import { resolveHomeApartment } from '../apartments';
+import { findNearestSeat as pickNearestSeat, seatExitCandidates, seatFromStreetProp, type SeatSpot } from '../seating';
 import { PLAYER_RADIUS, CAMERA_DIST_MIN, CAMERA_DIST_MAX } from './types';
 
 export function findNearest(eng: Engine): Interactable | null {
@@ -169,8 +170,68 @@ export async function completeDownstairsOnce(eng: Engine): Promise<void> {
   }
 
 
+export function findNearestSeat(eng: Engine): SeatSpot | null {
+    const candidates: SeatSpot[] = [...eng.staticSeats];
+    const size = eng.manifest.tile_size_m;
+    const pc = Math.floor(eng.pos.x / size);
+    const pr = Math.floor(eng.pos.z / size);
+    for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        const key = eng.tileKey(pc + dc, pr + dr);
+        const spots = eng.tiles.get(key)?.props?.spots;
+        if (!spots) continue;
+        for (let i = 0; i < spots.length; i++) {
+          const p = spots[i];
+          if (p.kind !== 'bench') continue;
+          if (Math.abs(p.x - eng.pos.x) > 4 || Math.abs(p.z - eng.pos.z) > 4) continue;
+          candidates.push(seatFromStreetProp(p, key, i));
+        }
+      }
+    }
+    return pickNearestSeat(eng.pos.x, eng.pos.z, candidates);
+  }
+
+
+export function sitDown(eng: Engine, seat: SeatSpot): void {
+    if (eng.ferris.active || eng.riding || eng.tandemRiding) return;
+    eng.seated = seat;
+    eng.pos.x = seat.x;
+    eng.pos.z = seat.z;
+    eng.yaw = seat.yaw;
+    eng.curSpeed = 0;
+    eng.jumpY = 0;
+    eng.velY = 0;
+    eng.moving = false;
+    eng.groundY = eng.elevationAt(seat.exitX, seat.exitZ).y;
+    eng.emitControlMode();
+    eng.store.toast(`已坐上${seat.title}，移动或按 E 起身`, 'info');
+  }
+
+
+export function standUp(eng: Engine): void {
+    const seat = eng.seated;
+    if (!seat) return;
+    eng.seated = null;
+    const r = PLAYER_RADIUS;
+    let chosen = { x: seat.exitX, z: seat.exitZ };
+    for (const c of seatExitCandidates(seat)) {
+      if (!canStand(c.x, c.z, eng.manifest)) continue;
+      if (!circleOverlaps(c.x, c.z, r, eng.nearbyColliders(c.x, c.z, false), 0.13)) {
+        chosen = c;
+        break;
+      }
+    }
+    eng.pos.x = chosen.x;
+    eng.pos.z = chosen.z;
+    eng.curSpeed = 0;
+    eng.groundY = eng.elevationAt(eng.pos.x, eng.pos.z).y;
+    eng.emitControlMode();
+  }
+
+
 export function toggleVehicle(eng: Engine): void {
     if (eng.ferris.active) return;
+    if (eng.seated) eng.standUp();
     if (eng.riding) { eng.dismount(); return; }
     const zone = eng.dignityActiveZone();
     if (zone) { eng.store.toast('庄重区内请步行，不使用载具', 'warn'); return; }

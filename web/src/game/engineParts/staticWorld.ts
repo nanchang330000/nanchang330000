@@ -20,6 +20,7 @@ import { buildCityWalkers } from '../cityLife';
 import { buildCityTraffic } from '../traffic';
 import { buildTrafficSignalSystem } from '../trafficSignals';
 import { buildLandmarkSignage } from '../landmarkSignage';
+import { staticSeatSpots } from '../seating';
 
 export function buildStaticWorld(eng: Engine): void {
     const sx = spanX(eng.manifest);
@@ -543,6 +544,7 @@ export function buildStaticWorld(eng: Engine): void {
     // static colliders for stalls, night markets, docks, station signs and the apartment block
     eng.staticColliders.push(...propColliders(eng.content));
     eng.staticColliderIndex = buildColliderIndex(eng.staticColliders, 32);
+    eng.staticSeats = staticSeatSpots(eng.content);
 
     // field journal: proximity discovery runs in update(); collect the spots once the world is built
     eng.journalSpots = collectJournalSpots(eng.content, eng.manifest);

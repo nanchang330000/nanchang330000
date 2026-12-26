@@ -57,7 +57,7 @@ const FACE_H = Math.round((FACE_W * FACE_DTH) / FACE_DPHI);
 const KNEE_OFFSET = -0.39;
 const SOLE_FROM_KNEE = -0.41;
 
-export type AvatarMount = 'none' | 'ebike' | 'bike' | 'car' | 'passenger_two' | 'passenger_car';
+export type AvatarMount = 'none' | 'ebike' | 'bike' | 'car' | 'passenger_two' | 'passenger_car' | 'bench';
 
 export const CAR_SEAT_LATERAL = 0.30;
 
@@ -1504,7 +1504,7 @@ export function createAvatar(
       return;
     }
     if (!fallbackGroup.visible) return;
-    if (packGroup) packGroup.visible = mount !== 'car' && mount !== 'passenger_car';
+    if (packGroup) packGroup.visible = mount !== 'car' && mount !== 'passenger_car' && mount !== 'bench';
 
     // Gentle natural blink every ~3.8s
     const blinkCycle = time % 3.8;
@@ -1558,6 +1558,23 @@ export function createAvatar(
       for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
         leg.hip.rotation.set(-1.42, 0, side * 0.05);
         leg.knee.rotation.set(1.05, 0, 0);
+      }
+      return;
+    }
+
+    if (mount === 'bench') {
+      const breath = Math.sin(time * 1.6);
+      group.position.y = 0.09 - HIP;
+      upper.position.y = HIP;
+      upper.rotation.set(-0.08 - breath * 0.012, 0, 0);
+      head.rotation.set(0.04 + Math.sin(time * 0.7) * 0.015, Math.sin(time * 0.42) * 0.14, 0);
+      for (const [arm, side] of [[armL, -1], [armR, 1]] as const) {
+        arm.shoulder.rotation.set(-0.22, 0, -side * 0.12);
+        arm.elbow.rotation.set(-0.88, 0, 0);
+      }
+      for (const [leg, side] of [[legL, -1], [legR, 1]] as const) {
+        leg.hip.rotation.set(-1.48, 0, side * 0.06);
+        leg.knee.rotation.set(1.46, 0, 0);
       }
       return;
     }

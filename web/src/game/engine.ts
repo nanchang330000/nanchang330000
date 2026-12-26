@@ -56,7 +56,8 @@ import { fetchLanduse as fetchLandusePart, computeLanduseSync as computeLanduseS
 import { nearbyColliders as nearbyCollidersPart, elevationAt as elevationAtPart, settleCollision as settleCollisionPart, isSpotClear as isSpotClearPart, handleMovement as handleMovementPart, tryMountNearVehicle as tryMountNearVehiclePart } from './engineParts/movement';
 import { setQuality as setQualityPart, applyQualityTier as applyQualityTierPart, syncShadowMode as syncShadowModePart, setTimeOfDay as setTimeOfDayPart, shouldUseBloom as shouldUseBloomPart, ensurePostFx as ensurePostFxPart, activatePostFxForBloom as activatePostFxForBloomPart, warmPostFxShaders as warmPostFxShadersPart, bakeEnvironment as bakeEnvironmentPart, applyLandmarkAtmosphere as applyLandmarkAtmospherePart, applyAtmosphere as applyAtmospherePart, updateShadowAnchor as updateShadowAnchorPart, adaptQuality as adaptQualityPart } from './engineParts/atmosphere';
 import { setPresenceSuspended as setPresenceSuspendedPart, sendChat as sendChatPart, updatePresence as updatePresencePart, updatePeerVisuals as updatePeerVisualsPart, emitPeerLabels as emitPeerLabelsPart, updateEvents as updateEventsPart, previewFireworks as previewFireworksPart, attendFireworks as attendFireworksPart, attendFountain as attendFountainPart } from './engineParts/presenceEvents';
-import { findNearest as findNearestPart, interact as interactPart, claimStamp as claimStampPart, toastQuest as toastQuestPart, queueDiscoveryToast as queueDiscoveryToastPart, tryDiscover as tryDiscoverPart, completeDownstairsOnce as completeDownstairsOncePart, toggleVehicle as toggleVehiclePart, currentVehicleName as currentVehicleNamePart, currentVehicleSpeed as currentVehicleSpeedPart, mount as mountPart, dismount as dismountPart, vehicleRadius as vehicleRadiusPart, playerRadius as playerRadiusPart, placeVehicleNear as placeVehicleNearPart, dignityActiveZone as dignityActiveZonePart, teleportSkillTo as teleportSkillToPart, playTeleportArrival as playTeleportArrivalPart, setView as setViewPart, getView as getViewPart } from './engineParts/interactions';
+import { findNearest as findNearestPart, findNearestSeat as findNearestSeatPart, interact as interactPart, sitDown as sitDownPart, standUp as standUpPart, claimStamp as claimStampPart, toastQuest as toastQuestPart, queueDiscoveryToast as queueDiscoveryToastPart, tryDiscover as tryDiscoverPart, completeDownstairsOnce as completeDownstairsOncePart, toggleVehicle as toggleVehiclePart, currentVehicleName as currentVehicleNamePart, currentVehicleSpeed as currentVehicleSpeedPart, mount as mountPart, dismount as dismountPart, vehicleRadius as vehicleRadiusPart, playerRadius as playerRadiusPart, placeVehicleNear as placeVehicleNearPart, dignityActiveZone as dignityActiveZonePart, teleportSkillTo as teleportSkillToPart, playTeleportArrival as playTeleportArrivalPart, setView as setViewPart, getView as getViewPart } from './engineParts/interactions';
+import type { SeatSpot } from './seating';
 import { dispose as disposePart } from './engineParts/disposal';
 
 export interface Interactable {
@@ -140,6 +141,9 @@ export class Engine {
   loadingTiles = new Set<string>();
   staticColliders: Collider[] = [];
   staticColliderIndex: ColliderIndex | null = null;
+  staticSeats: SeatSpot[] = [];
+  seated: SeatSpot | null = null;
+  nearestSeat: SeatSpot | null = null;
 
   player = new THREE.Group();
   avatar: Avatar | null = null;
@@ -945,6 +949,9 @@ export class Engine {
   noteBootTile(key: string): void { return noteBootTilePart(this, key); }
   finishBoot(): void { return finishBootPart(this); }
   findNearest(): Interactable | null { return findNearestPart(this); }
+  findNearestSeat(): SeatSpot | null { return findNearestSeatPart(this); }
+  sitDown(seat: SeatSpot): void { return sitDownPart(this, seat); }
+  standUp(): void { return standUpPart(this); }
   interact(): void { return interactPart(this); }
   async claimStamp(stampId: string, source: string): Promise<void> { return claimStampPart(this, stampId, source); }
   toastQuest(questId: string): void { return toastQuestPart(this, questId); }
@@ -966,6 +973,7 @@ export class Engine {
   startFerris(): void {
     if (this.ferris.active) return;
     if (this.riding) this.dismount(true);
+    if (this.seated) this.standUp();
     this.ferris = { active: true, startedAt: performance.now(), savedX: this.pos.x, savedZ: this.pos.z };
     this.cb.onFerris(true);
     this.emitControlMode();
@@ -977,6 +985,7 @@ export class Engine {
     if (this.tour.active || this.tour.manualPhase !== -1) this.stopTour();
     if (this.ferris.active) this.skipFerris();
     if (this.riding) this.dismount(true);
+    this.seated = null;
     this.followPeerId = null;
     this.pos.x = x;
     this.pos.z = z;
@@ -1018,6 +1027,7 @@ export class Engine {
   startRidingWith(peerId: string, x?: number, z?: number): void {
     this.followPeerId = peerId;
     if (this.riding) this.dismount(true);
+    this.seated = null;
     if (typeof x === 'number' && typeof z === 'number') this.teleportTo(x, z);
   }
 
@@ -1228,14 +1238,20 @@ export class Engine {
     // nearest interactable prompt (same priority as onInteractKey so UI never lies)
     const near = this.findNearest();
     this.nearest = near;
-    const mountNear = !this.riding && this.tryMountNearVehicle();
-    const prompt: PromptInfo | null = this.riding
-      ? { title: this.currentVehicleName(), action: '下车' }
-      : mountNear
-        ? { title: this.currentVehicleName(), action: '跨上' }
-        : near
-          ? { title: near.title, action: near.action }
-          : null;
+    const nearSeat = !this.riding && !this.seated ? this.findNearestSeat() : null;
+    this.nearestSeat = nearSeat;
+    const mountNear = !this.riding && !this.seated && this.tryMountNearVehicle();
+    const prompt: PromptInfo | null = this.seated
+      ? { title: this.seated.title, action: '起身' }
+      : this.riding
+        ? { title: this.currentVehicleName(), action: '下车' }
+        : mountNear
+          ? { title: this.currentVehicleName(), action: '跨上' }
+          : nearSeat
+            ? { title: nearSeat.title, action: '坐下' }
+            : near
+              ? { title: near.title, action: near.action }
+              : null;
     const promptKey = prompt ? `${prompt.action}:${prompt.title}` : '';
     if (promptKey !== this.lastPromptKey) {
       this.lastPromptKey = promptKey;
@@ -1345,8 +1361,16 @@ export class Engine {
   tryMountNearVehicle(): boolean { return tryMountNearVehiclePart(this); }
   onInteractKey(): void {
     if (this.tpPending) return;
+    if (this.seated) {
+      this.standUp();
+      return;
+    }
     if (this.tryMountNearVehicle()) {
       this.mount();
+      return;
+    }
+    if (this.nearestSeat) {
+      this.sitDown(this.nearestSeat);
       return;
     }
     this.interact();

@@ -130,7 +130,35 @@ export function handleMovement(eng: Engine, dt: number): void {
     let moving = false;
     let braking = false;
     let steerTarget = 0;
-    if (eng.followPeerId) {
+    let isSitting = false;
+    if (eng.seated) {
+      const tpLock = !!eng.tpPending;
+      const wantsMove = !tpLock && (
+        eng.keys.has('KeyW') || eng.keys.has('ArrowUp') ||
+        eng.keys.has('KeyS') || eng.keys.has('ArrowDown') ||
+        eng.keys.has('KeyA') || eng.keys.has('ArrowLeft') ||
+        eng.keys.has('KeyD') || eng.keys.has('ArrowRight') ||
+        eng.touchMove.magnitude > 0.15
+      );
+      const wantsJump = !tpLock && (eng.keys.has('Space') || performance.now() < eng.jumpBufferUntil);
+      if (wantsMove || wantsJump) {
+        eng.standUp();
+        if (wantsJump) {
+          eng.keys.delete('Space');
+          eng.jumpBufferUntil = 0;
+        }
+      } else {
+        isSitting = true;
+        eng.pos.x = eng.seated.x;
+        eng.pos.z = eng.seated.z;
+        eng.yaw = eng.seated.yaw;
+        eng.curSpeed = 0;
+        eng.jumpY = 0;
+        eng.velY = 0;
+        eng.moving = false;
+      }
+    }
+    if (!isSitting && eng.followPeerId) {
       const peer = eng.peers.get(eng.followPeerId);
       if (peer) {
         const peerVeh = eng.content.vehicles.find((v) => v.id === peer.vehicle);
@@ -154,7 +182,7 @@ export function handleMovement(eng: Engine, dt: number): void {
         eng.tandemKind = peerKind;
       }
     }
-    if (!eng.tandemRiding) {
+    if (!isSitting && !eng.tandemRiding) {
       const tpLock = !!eng.tpPending;
       const up = !tpLock && (eng.keys.has('KeyW') || eng.keys.has('ArrowUp'));
       const down = !tpLock && (eng.keys.has('KeyS') || eng.keys.has('ArrowDown'));
@@ -254,21 +282,27 @@ export function handleMovement(eng: Engine, dt: number): void {
 
       eng.moving = len > 0;
     }
-    const elevNow = eng.elevationAt(eng.pos.x, eng.pos.z);
+    const elevNow = isSitting && eng.seated
+      ? { y: eng.elevationAt(eng.seated.exitX, eng.seated.exitZ).y, ramp: false }
+      : eng.elevationAt(eng.pos.x, eng.pos.z);
     eng.groundY = elevNow.y;
     eng.onRamp = elevNow.ramp;
-    const activeMount: AvatarMount = eng.tandemRiding
-      ? (eng.tandemKind === 'car' ? 'passenger_car' : 'passenger_two')
-      : (eng.riding
-        ? (eng.vehicleKind === 'car' ? 'car' : eng.vehicleKind === 'bike' ? 'bike' : 'ebike')
-        : 'none');
+    const activeMount: AvatarMount = isSitting
+      ? 'bench'
+      : eng.tandemRiding
+        ? (eng.tandemKind === 'car' ? 'passenger_car' : 'passenger_two')
+        : (eng.riding
+          ? (eng.vehicleKind === 'car' ? 'car' : eng.vehicleKind === 'bike' ? 'bike' : 'ebike')
+          : 'none');
     const mountKind = eng.tandemRiding ? (eng.tandemKind ?? 'ebike') : eng.vehicleKind;
-    const airborne = !eng.riding && !eng.tandemRiding && eng.jumpY > 0.04;
-    eng.anim = airborne
-      ? 'jump'
-      : !moving
-        ? 'idle'
-        : (eng.riding ? 'run' : (eng.onRamp ? 'climb' : (speed > 4.6 ? 'run' : 'walk')));
+    const airborne = !isSitting && !eng.riding && !eng.tandemRiding && eng.jumpY > 0.04;
+    eng.anim = isSitting
+      ? 'sit'
+      : airborne
+        ? 'jump'
+        : !moving
+          ? 'idle'
+          : (eng.riding ? 'run' : (eng.onRamp ? 'climb' : (speed > 4.6 ? 'run' : 'walk')));
 
     // Smooth steering angle and subtle two-wheeler corner lean.
     const steerK = Math.min(1, dt * 9);
@@ -291,7 +325,7 @@ export function handleMovement(eng: Engine, dt: number): void {
     const driverLat = eng.riding && !eng.tandemRiding && eng.vehicleKind === 'car' ? -CAR_SEAT_LATERAL : 0;
     eng.player.position.set(
       eng.pos.x + rightX * driverLat,
-      eng.groundY + eng.jumpY + rideHeight,
+      isSitting && eng.seated ? eng.seated.seatY : eng.groundY + eng.jumpY + rideHeight,
       eng.pos.z + rightZ * driverLat,
     );
     eng.player.rotation.set(0, eng.yaw, eng.vehicleLean * 0.65);
@@ -346,7 +380,9 @@ export function handleMovement(eng: Engine, dt: number): void {
       const cfwdX = Math.sin(eng.camYaw);
       const cfwdZ = Math.cos(eng.camYaw);
       const eyeLat = eng.riding && eng.vehicleKind === 'car' ? -CAR_SEAT_LATERAL : 0;
-      const eyeY = eng.groundY + (eng.riding ? (eng.vehicleKind === 'car' ? 1.52 : 1.72) : 1.78 + eng.jumpY);
+      const eyeY = isSitting && eng.seated
+        ? eng.seated.seatY + 0.72
+        : eng.groundY + (eng.riding ? (eng.vehicleKind === 'car' ? 1.52 : 1.72) : 1.78 + eng.jumpY);
       const forwardPush = eng.riding ? (eng.vehicleKind === 'car' ? 0.65 : 0.35) : 0.15;
       const pitchOffset = Math.sin(Math.max(-0.35, Math.min(0.45, 0.18 - eng.camPitch))) * 18;
       const ex = eng.pos.x + rightX * eyeLat + cfwdX * forwardPush;
@@ -364,7 +400,8 @@ export function handleMovement(eng: Engine, dt: number): void {
       eng.camera.fov += (wantFov - eng.camera.fov) * Math.min(1, (Math.abs(tpKick) > 0.05 ? 16 : 5) * dt);
       eng.camera.updateProjectionMatrix();
     }
-    const target = eng.camTarget.set(eng.pos.x, eng.groundY + 1.7 + eng.jumpY, eng.pos.z);
+    const targetY = isSitting && eng.seated ? eng.seated.seatY + 0.62 : eng.groundY + 1.7 + eng.jumpY;
+    const target = eng.camTarget.set(eng.pos.x, targetY, eng.pos.z);
     const cp = Math.cos(eng.camPitch);
     const sp = Math.sin(eng.camPitch);
     const occluders = eng.nearbyColliders(eng.pos.x, eng.pos.z, false)
