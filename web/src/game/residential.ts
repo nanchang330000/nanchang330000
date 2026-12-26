@@ -392,6 +392,7 @@ export function buildApartmentSite(spawn: { x: number; z: number; yaw: number })
 
   // paved forecourt between the tower and the street, framed with stone kerbs
   const paveTex = pavingTexture();
+  paveTex.anisotropy = 8;
   paveTex.repeat.set(38 / 6, 30 / 6);
   const paveMat = new THREE.MeshLambertMaterial({ map: paveTex });
   const plaza = new THREE.Mesh(new THREE.PlaneGeometry(38, 30), paveMat);

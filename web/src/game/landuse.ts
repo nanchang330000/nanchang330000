@@ -219,16 +219,16 @@ export function paintLanduseTexture(manifest: Manifest, doc: LanduseDoc, size = 
   // Grounded building courtyard pads & subtle ambient occlusion shadows beneath all OSM buildings.
   const pads = doc.pads;
   if (pads && pads.length >= 5) {
-    ctx.fillStyle = 'rgba(54,58,54,0.22)';
+    ctx.fillStyle = 'rgba(34,38,38,0.34)';
     for (let i = 0; i < pads.length; i += 5) {
       const cx = pads[i], cz = pads[i + 1], w = pads[i + 2], d = pads[i + 3], yaw = pads[i + 4] / 100;
       ctx.save();
-      ctx.translate(toU(cx + 2.5), toV(cz + 2.5));
+      ctx.translate(toU(cx + 2.0), toV(cz + 2.0));
       ctx.rotate(-yaw);
       ctx.fillRect(-(w * mToPx) / 2, -(d * mToPx) / 2, w * mToPx, d * mToPx);
       ctx.restore();
     }
-    ctx.fillStyle = '#c4beb3';
+    ctx.fillStyle = '#a49e93';
     for (let i = 0; i < pads.length; i += 5) {
       const cx = pads[i], cz = pads[i + 1], w = pads[i + 2] + 3.0, d = pads[i + 3] + 3.0, yaw = pads[i + 4] / 100;
       ctx.save();

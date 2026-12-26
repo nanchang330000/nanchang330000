@@ -315,14 +315,15 @@ export function createGroundDetailTexture(): THREE.CanvasTexture {
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#dcdcdc';
+  // Centered around mid-gray so mix(0.76, 1.06, ...) reads as real stone/concrete variation.
+  ctx.fillStyle = '#909090';
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 320; i++) {
+  for (let i = 0; i < 420; i++) {
     const x = h01(i * 5 + 1) * size;
     const y = h01(i * 5 + 2) * size;
-    const r = 6 + h01(i * 5 + 3) * 18;
+    const r = 6 + h01(i * 5 + 3) * 20;
     const bright = h01(i * 5 + 4) > 0.5;
-    ctx.fillStyle = bright ? 'rgba(255,255,255,0.14)' : 'rgba(130,136,128,0.14)';
+    ctx.fillStyle = bright ? 'rgba(235,235,230,0.20)' : 'rgba(58,60,56,0.22)';
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.beginPath();
@@ -331,11 +332,11 @@ export function createGroundDetailTexture(): THREE.CanvasTexture {
       }
     }
   }
-  for (let i = 0; i < 3600; i++) {
+  for (let i = 0; i < 6400; i++) {
     const x = h01(i * 11 + 7) * size;
     const y = h01(i * 11 + 13) * size;
-    const v = h01(i * 11 + 17) > 0.5 ? 248 : 162;
-    ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
+    const v = h01(i * 11 + 17) > 0.5 ? 215 : 88;
+    ctx.fillStyle = `rgba(${v},${v},${v},0.28)`;
     ctx.fillRect(x, y, 2, 2);
   }
   const tex = new THREE.CanvasTexture(c);

@@ -62,7 +62,7 @@ export function buildStaticWorld(eng: Engine): void {
         .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vGroundWorldPos;')
         .replace(
           '#include <map_fragment>',
-          '#include <map_fragment>\nfloat gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.075).r;\nfloat gMacro = texture2D(uDetailMap, vGroundWorldPos.xz * 0.011).r;\ndiffuseColor.rgb *= mix(0.84, 1.07, gDetail * 0.62 + gMacro * 0.38);',
+          '#include <map_fragment>\nfloat gFine = texture2D(uDetailMap, vGroundWorldPos.xz * 0.28).r;\nfloat gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.06).r;\nfloat gMacro = texture2D(uDetailMap, vGroundWorldPos.xz * 0.012).r;\ndiffuseColor.rgb *= mix(0.76, 1.12, gFine * 0.34 + gDetail * 0.38 + gMacro * 0.28);',
         );
     };
     const ground = new THREE.Mesh(
@@ -216,6 +216,18 @@ export function buildStaticWorld(eng: Engine): void {
     const surfaces = buildRoadSurfaces(eng.manifest);
     const swMat = surfaces.sidewalk.material as THREE.MeshStandardMaterial;
     if (swMat.map) swMat.map.anisotropy = eng.maxAnisotropy;
+    swMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uDetailMap = { value: detailTex };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSwWorldPos;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvSwWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vSwWorldPos;')
+        .replace(
+          '#include <map_fragment>',
+          '#include <map_fragment>\nfloat swMacro = texture2D(uDetailMap, vSwWorldPos.xz * 0.045).r;\ndiffuseColor.rgb *= mix(0.88, 1.06, swMacro);',
+        );
+    };
     if (eng.groundMat?.map) eng.groundMat.map.anisotropy = eng.maxAnisotropy;
     surfaces.sidewalk.receiveShadow = true;
     surfaces.curbs.receiveShadow = true;

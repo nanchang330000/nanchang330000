@@ -799,10 +799,24 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   }));
   const kerbGeo = new THREE.BufferGeometry();
   kerbGeo.setAttribute('position', new THREE.Float32BufferAttribute(kerbPos, 3));
+  // Subtle gutter AO + concrete grain variation in vertex colors to blend kerbs with asphalt & pavers.
+  const kerbColors = new Float32Array(kerbPos.length);
+  for (let i = 0; i < kerbPos.length; i += 3) {
+    const x = kerbPos[i];
+    const y = kerbPos[i + 1];
+    const z = kerbPos[i + 2];
+    const grain = 0.94 + 0.08 * Math.sin(x * 1.7 + z * 2.1);
+    const ao = y < SECTION.sidewalkY ? 0.72 : (y < SECTION.kerbTopY - 0.01 ? 0.86 : 1.0);
+    const v = Math.min(1, ao * grain);
+    kerbColors[i] = v * 0.99;
+    kerbColors[i + 1] = v * 0.97;
+    kerbColors[i + 2] = v * 0.93;
+  }
+  kerbGeo.setAttribute('color', new THREE.BufferAttribute(kerbColors, 3));
   kerbGeo.setIndex(kerbIdx);
   kerbGeo.computeVertexNormals();
   const curbs = new THREE.Mesh(kerbGeo, new THREE.MeshStandardMaterial({
-    color: 0xc6bca8, side: THREE.DoubleSide,
+    color: 0xc4baa6, vertexColors: true, side: THREE.DoubleSide,
     roughness: 0.92,
     metalness: 0.02,
     envMapIntensity: 0.22,

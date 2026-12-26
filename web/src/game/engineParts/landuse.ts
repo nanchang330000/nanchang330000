@@ -70,6 +70,7 @@ export async function loadLanduse(eng: Engine): Promise<void> {
       if (eng.groundMat) {
         const oldMap = eng.groundMat.map;
         const tex = paintLanduseTexture(eng.manifest, doc, 2048);
+        tex.anisotropy = eng.maxAnisotropy;
         eng.groundMat.map = tex;
         eng.groundMat.needsUpdate = true;
         oldMap?.dispose();
