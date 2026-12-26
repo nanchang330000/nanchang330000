@@ -314,6 +314,22 @@ export function buildStaticWorld(eng: Engine): void {
       lm_greenland_303: [{ pos: [0, 14, 34], color: 0xffda99, intensity: 32, distance: 120 }],
       lm_bayi_square: [{ pos: [0, 18, 22], color: 0xffd191, intensity: 30, distance: 120 }],
       lm_wanshougong: [{ pos: [0, 12, 24], color: 0xffc276, intensity: 26, distance: 110 }],
+      lm_bayi_memorial: [{ pos: [0, 8, 28], color: 0xffd191, intensity: 28, distance: 110 }],
+      lm_nc_star: [
+        { pos: [0, 12, 24], color: 0xffd592, intensity: 30, distance: 120 },
+        { pos: [18, 9, 20], color: 0x9fc6ff, intensity: 18, distance: 90 },
+      ],
+      lm_jx_museum: [
+        { pos: [-22, 11, 30], color: 0xffc97d, intensity: 24, distance: 110 },
+        { pos: [22, 11, 30], color: 0xffc97d, intensity: 24, distance: 110 },
+      ],
+      lm_jx_art_museum: [{ pos: [0, 10, 26], color: 0xffd592, intensity: 26, distance: 110 }],
+      lm_youmin_temple: [{ pos: [0, 8, 30], color: 0xffc97d, intensity: 22, distance: 100 }],
+      lm_zhongshan_arcade: [
+        { pos: [-20, 8, 16], color: 0xffc276, intensity: 20, distance: 95 },
+        { pos: [20, 8, 16], color: 0xffc276, intensity: 20, distance: 95 },
+      ],
+      lm_qiushui_square: [{ pos: [0, 9, -38], color: 0x9fc6ff, intensity: 26, distance: 140 }],
     };
     for (const lm of eng.content.landmarks) {
       const defs = uplightDefs[lm.id];
