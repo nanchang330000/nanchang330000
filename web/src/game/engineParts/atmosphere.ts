@@ -56,7 +56,7 @@ export function applyQualityTier(eng: Engine): void {
     }
     eng.syncShadowMode();
     if (eng.sunLight && eng.qualityTier !== 'low') {
-      const sExt = eng.qualityTier === 'high' ? 48 : 64;
+      const sExt = eng.qualityTier === 'high' ? 40 : 52;
       const sc = eng.sunLight.shadow.camera;
       if (sc.right !== sExt) {
         sc.left = -sExt;

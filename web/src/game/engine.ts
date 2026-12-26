@@ -379,11 +379,19 @@ export class Engine {
     );
   }
 
+  private lastPanelRenderAt = 0;
+
   loop = (t: number): void => {
     if (this.disposed) return;
     const dt = Math.min(0.05, Math.max(0.001, (t - this.lastT) / 1000));
     this.lastT = t;
     this.update(dt, t);
+    // Throttle background 3D city rendering to ~4 Hz while a full modal panel covers the viewport.
+    if (this.blockedByPanel && t - this.lastPanelRenderAt < 250) {
+      if (!this.disposed) this.raf = requestAnimationFrame(this.loop);
+      return;
+    }
+    if (this.blockedByPanel) this.lastPanelRenderAt = t;
     if (this.shouldUseBloom() && this.postFx) {
       try {
         this.postFx.render();
@@ -1318,6 +1326,7 @@ export class Engine {
 
   setPanelOpen(open: boolean): void {
     this.blockedByPanel = open;
+    if (!open) this.lastPanelRenderAt = 0;
     this.setInputEnabled(!open);
   }
 

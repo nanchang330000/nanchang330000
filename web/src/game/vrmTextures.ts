@@ -2,7 +2,9 @@ import * as THREE from 'three';
 
 type VrmTexVariant = 'boy' | 'girl' | 'neutral';
 
-// Cache HTMLCanvasElements (never THREE.CanvasTexture!) so VRMUtils.deepDispose can safely dispose per-instance GPU textures.
+// Bounded LRU cache of HTMLCanvasElements (never THREE.CanvasTexture!) so VRMUtils.deepDispose
+// safely disposes per-instance GPU textures while bounding RAM across heavy color customization.
+const MAX_CACHE_ENTRIES = 18;
 const canvasCache = new Map<string, HTMLCanvasElement>();
 
 function getSourceImage(srcMap: THREE.Texture | null | undefined): { img: CanvasImageSource; w: number; h: number } | null {
@@ -24,22 +26,31 @@ function wrapCanvasTexture(canvas: HTMLCanvasElement, srcMap: THREE.Texture | nu
     tex.offset.copy(srcMap.offset);
     tex.repeat.copy(srcMap.repeat);
   }
+  tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
 }
 
 function getOrBuildCanvas(key: string, src: { img: CanvasImageSource; w: number; h: number }, paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void): HTMLCanvasElement | null {
   let canvas = canvasCache.get(key);
-  if (!canvas) {
-    canvas = document.createElement('canvas');
-    canvas.width = src.w;
-    canvas.height = src.h;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-    ctx.drawImage(src.img, 0, 0, src.w, src.h);
-    paint(ctx, src.w, src.h);
+  if (canvas) {
+    // Refresh LRU recency
+    canvasCache.delete(key);
     canvasCache.set(key, canvas);
+    return canvas;
   }
+  canvas = document.createElement('canvas');
+  canvas.width = src.w;
+  canvas.height = src.h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(src.img, 0, 0, src.w, src.h);
+  paint(ctx, src.w, src.h);
+  if (canvasCache.size >= MAX_CACHE_ENTRIES) {
+    const oldest = canvasCache.keys().next().value;
+    if (oldest !== undefined) canvasCache.delete(oldest);
+  }
+  canvasCache.set(key, canvas);
   return canvas;
 }
 

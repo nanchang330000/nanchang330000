@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
 import { DEFAULT_ACCENT, DEFAULT_PRIMARY } from '../game/avatar';
 import {
@@ -202,12 +202,23 @@ function setAppearance(key: keyof AvatarAppearance, id: string): void {
   });
 }
 
+let pendingColorRaf = 0;
+let pendingColorPatch: { key: keyof AvatarAppearance; val: string } | null = null;
+
 function onCustomColor(key: keyof AvatarAppearance, ev: Event): void {
   const raw = (ev.target as HTMLInputElement).value;
   const enc = encodeCustomHex(raw);
   if (!enc) return;
-  store.updateSave((s) => {
-    s.appearance = { ...normalizeAppearance(s.appearance), [key]: enc };
+  pendingColorPatch = { key, val: enc };
+  if (pendingColorRaf) return;
+  pendingColorRaf = requestAnimationFrame(() => {
+    pendingColorRaf = 0;
+    const patch = pendingColorPatch;
+    pendingColorPatch = null;
+    if (!patch) return;
+    store.updateSave((s) => {
+      s.appearance = { ...normalizeAppearance(s.appearance), [patch.key]: patch.val };
+    });
   });
 }
 
@@ -345,6 +356,12 @@ async function doLogout(): Promise<void> {
   await store.logout();
   emit('close');
 }
+
+onBeforeUnmount(() => {
+  if (pendingColorRaf) cancelAnimationFrame(pendingColorRaf);
+  pendingColorRaf = 0;
+  pendingColorPatch = null;
+});
 
 onMounted(() => {
   try {

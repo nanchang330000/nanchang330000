@@ -42,7 +42,13 @@ export function createPostFx(
   composer.setPixelRatio(pr);
   composer.setSize(w, h);
   composer.addPass(new RenderPass(scene, camera));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.24, 1.02);
+  // Run bloom blur passes at half resolution: 4x less GPU fill-rate and softer cinematic glow.
+  const bloom = new UnrealBloomPass(
+    new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
+    0.24,
+    0.24,
+    1.02,
+  );
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
   let smaa: SMAAPass | null = null;
@@ -57,7 +63,7 @@ export function createPostFx(
     resize: (width, height, pixelRatio) => {
       composer.setPixelRatio(pixelRatio);
       composer.setSize(width, height);
-      bloom.setSize(width, height);
+      bloom.setSize(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2)));
       smaa?.setSize(
         Math.max(1, Math.floor(width * pixelRatio)),
         Math.max(1, Math.floor(height * pixelRatio)),
@@ -71,6 +77,7 @@ export function createPostFx(
       bloom.dispose();
       smaa?.dispose();
       composer.dispose();
+      rt.dispose();
     },
   };
 }

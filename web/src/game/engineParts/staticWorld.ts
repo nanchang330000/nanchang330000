@@ -84,13 +84,13 @@ export function buildStaticWorld(eng: Engine): void {
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.near = 20;
     sun.shadow.camera.far = 650;
-    const sExt = 64;
+    const sExt = 52;
     sun.shadow.camera.left = -sExt;
     sun.shadow.camera.right = sExt;
     sun.shadow.camera.top = sExt;
     sun.shadow.camera.bottom = -sExt;
-    sun.shadow.bias = -0.00035;
-    sun.shadow.normalBias = 0.025;
+    sun.shadow.bias = -0.00028;
+    sun.shadow.normalBias = 0.020;
     eng.scene.add(sun);
     eng.scene.add(sun.target);
     eng.sunLight = sun;
@@ -101,15 +101,20 @@ export function buildStaticWorld(eng: Engine): void {
 
     // shared materials for buildings and street trees
     eng.facadeGeo = makeFacadeGeometry();
+    const facadeTex = createFacadeTexture();
+    const facadeEmissiveTex = createFacadeEmissiveTexture();
+    facadeTex.anisotropy = eng.maxAnisotropy;
+    facadeEmissiveTex.anisotropy = eng.maxAnisotropy;
     eng.facadeMat = new THREE.MeshLambertMaterial({
-      map: createFacadeTexture(),
+      map: facadeTex,
       emissive: 0xffffff,
-      emissiveMap: createFacadeEmissiveTexture(),
+      emissiveMap: facadeEmissiveTex,
       emissiveIntensity: 0,
     });
     eng.treeGeos = makeTreeGeometries();
     eng.treeLeafGeos = makeTreeLeafGeometries();
     eng.treeAtlas = typeof document !== 'undefined' ? createTreeAtlasTexture() : null;
+    if (eng.treeAtlas) eng.treeAtlas.anisotropy = eng.maxAnisotropy;
     eng.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: eng.treeAtlas ?? undefined });
     eng.treeLeafMat = new THREE.MeshLambertMaterial({
       vertexColors: true,
@@ -165,6 +170,7 @@ export function buildStaticWorld(eng: Engine): void {
 
     // roads: one merged textured ribbon per class, with UVs for the asphalt map
     const asphalt = createAsphaltTexture();
+    asphalt.anisotropy = eng.maxAnisotropy;
     eng.roadMats = {
       arterial: new THREE.MeshStandardMaterial({ color: ATMOSPHERE_PRESETS.day.roadTint, map: asphalt, roughness: 0.86, metalness: 0.05, envMapIntensity: 0.35 }),
       local: new THREE.MeshStandardMaterial({
@@ -208,6 +214,9 @@ export function buildStaticWorld(eng: Engine): void {
 
     // sidewalks, lane markings and street lamps give the streets a human scale
     const surfaces = buildRoadSurfaces(eng.manifest);
+    const swMat = surfaces.sidewalk.material as THREE.MeshStandardMaterial;
+    if (swMat.map) swMat.map.anisotropy = eng.maxAnisotropy;
+    if (eng.groundMat?.map) eng.groundMat.map.anisotropy = eng.maxAnisotropy;
     surfaces.sidewalk.receiveShadow = true;
     surfaces.curbs.receiveShadow = true;
     surfaces.curbs.castShadow = true;
