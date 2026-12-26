@@ -74,6 +74,30 @@ var peerAppearanceKeys = map[string]struct{}{
 	"expression": {}, "pants": {}, "shirtColor": {}, "vestColor": {}, "tieColor": {},
 	"sockColor": {}, "shoeColor": {}, "packColor": {}, "idlePose": {},
 	"headShape": {}, "gender": {}, "height": {},
+	"hatColor": {}, "beretColor": {}, "glassesColor": {}, "headphonesColor": {},
+	"scarfColor": {}, "toteColor": {}, "hairclipColor": {}, "maskColor": {},
+}
+
+var peerColorKeys = map[string]struct{}{
+	"hairColor": {}, "hairHighlight": {}, "browColor": {}, "eyeColor": {}, "eyeColorR": {},
+	"pants": {}, "shirtColor": {}, "vestColor": {}, "tieColor": {},
+	"sockColor": {}, "shoeColor": {}, "packColor": {},
+	"hatColor": {}, "beretColor": {}, "glassesColor": {}, "headphonesColor": {},
+	"scarfColor": {}, "toteColor": {}, "hairclipColor": {}, "maskColor": {},
+}
+
+var peerEnumValues = map[string]map[string]struct{}{
+	"skin":       {"ivory": {}, "fair": {}, "peach": {}, "warm": {}, "wheat": {}, "bronze": {}},
+	"hairStyle":  {"short": {}, "bun": {}, "ponytail": {}, "bob": {}},
+	"hairSheen":  {"matte": {}, "natural": {}, "glossy": {}},
+	"blush":      {"none": {}, "soft": {}, "peach": {}, "sunburn": {}},
+	"lip":        {"natural": {}, "rose": {}, "coral": {}, "milktea": {}, "berry": {}},
+	"faceMark":   {"none": {}, "tearMoleL": {}, "tearMoleR": {}, "freckles": {}},
+	"expression": {"relaxed": {}, "happy": {}, "cool": {}, "angry": {}, "sorrow": {}, "wink": {}, "surprised": {}},
+	"idlePose":   {"casual": {}, "cheerful": {}, "wave": {}, "cool": {}},
+	"headShape":  {"standard": {}, "round": {}, "oval": {}, "square": {}},
+	"gender":     {"neutral": {}, "boy": {}, "girl": {}},
+	"height":     {"petite": {}, "short": {}, "standard": {}, "slender": {}, "tall": {}},
 }
 
 var peerAccessoryIDs = map[string]struct{}{
@@ -81,11 +105,44 @@ var peerAccessoryIDs = map[string]struct{}{
 	"pack": {}, "tote": {}, "mask": {}, "headphones": {}, "scarf": {},
 }
 
-// sanitizePeerAppearance keeps only known appearance slots with short ASCII ids.
+var peerAccessoryMutexGroups = [][]string{
+	{"hat", "beret", "headphones"},
+	{"glasses", "roundGlasses"},
+	{"mask", "scarf"},
+	{"pack", "tote"},
+}
+
+func isValidCustomHexID(v string) bool {
+	if len(v) != 7 || (v[0] != 'c' && v[0] != 'C') {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		r := v[i]
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// sanitizePeerAppearance keeps only known appearance slots with valid enum ids or c<6hex> colors.
 func sanitizePeerAppearance(in map[string]string) map[string]string {
 	out := make(map[string]string, len(peerAppearanceKeys))
 	for k, v := range in {
 		if _, ok := peerAppearanceKeys[k]; !ok || len(v) == 0 || len(v) > 16 {
+			continue
+		}
+		if _, isEnum := peerEnumValues[k]; isEnum {
+			if _, ok := peerEnumValues[k][v]; ok {
+				out[k] = v
+			}
+			continue
+		}
+		if _, isColor := peerColorKeys[k]; isColor && isValidCustomHexID(v) {
+			out[k] = "c" + string([]byte{
+				toLowerASCII(v[1]), toLowerASCII(v[2]), toLowerASCII(v[3]),
+				toLowerASCII(v[4]), toLowerASCII(v[5]), toLowerASCII(v[6]),
+			})
 			continue
 		}
 		valid := true
@@ -102,7 +159,14 @@ func sanitizePeerAppearance(in map[string]string) map[string]string {
 	return out
 }
 
-// sanitizePeerAccessories keeps at most six known accessory ids.
+func toLowerASCII(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+// sanitizePeerAccessories keeps up to ten known accessory ids while enforcing mutex groups.
 func sanitizePeerAccessories(in []string) []string {
 	out := make([]string, 0, len(peerAccessoryIDs))
 	seen := make(map[string]struct{}, len(in))
@@ -111,6 +175,30 @@ func sanitizePeerAccessories(in []string) []string {
 			continue
 		}
 		if _, dup := seen[id]; dup {
+			continue
+		}
+		conflict := false
+		for _, grp := range peerAccessoryMutexGroups {
+			inGrp := false
+			for _, g := range grp {
+				if g == id {
+					inGrp = true
+					break
+				}
+			}
+			if !inGrp {
+				continue
+			}
+			for _, g := range grp {
+				if g != id {
+					if _, exists := seen[g]; exists {
+						conflict = true
+						break
+					}
+				}
+			}
+		}
+		if conflict {
 			continue
 		}
 		seen[id] = struct{}{}

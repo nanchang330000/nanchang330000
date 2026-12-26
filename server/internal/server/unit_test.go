@@ -267,7 +267,7 @@ func TestSaveStateAppearanceAndLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(out.Inventory.Accessories, ",") != "hat,scarf,glasses,pack,mask,headphones" {
+	if strings.Join(out.Inventory.Accessories, ",") != "hat,scarf,glasses,pack" {
 		t.Errorf("accessories sanitize unexpected: %v", out.Inventory.Accessories)
 	}
 	if out.Appearance["skin"] != "bronze" || out.Appearance["hairStyle"] != "ponytail" || len(out.Appearance) != 7 {
@@ -340,7 +340,7 @@ func TestSanitizePeerLook(t *testing.T) {
 		t.Fatal("unknown appearance key should be dropped")
 	}
 	acc := sanitizePeerAccessories([]string{"hat", "hat", "mask", "jetpack", "glasses", "pack", "headphones", "scarf", "extra"})
-	if len(acc) != 6 || strings.Join(acc, ",") != "hat,mask,glasses,pack,headphones,scarf" {
+	if len(acc) != 4 || strings.Join(acc, ",") != "hat,mask,glasses,pack" {
 		t.Fatalf("unexpected sanitized accessories: %v", acc)
 	}
 	if empty := sanitizePeerAccessories([]string{}); empty == nil || len(empty) != 0 {
