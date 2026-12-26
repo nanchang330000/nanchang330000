@@ -515,13 +515,15 @@ def build() -> None:
     box(MAT_INK, 1.5, 0.16, 1.5, -28.0, 2.42, 11.4)
     box(MAT_WHITE, 1.1, 1.0, 0.06, -28.0, 0.9, 12.0)
     box(MAT_GLOW_WARM, 0.8, 0.3, 0.1, -28.0, 1.9, 12.0)
-    # benches
+    # benches (with solid vertical backrest posts connecting slats to seat frame)
     for bx in (-40.0, -2.0, 36.0):
         for dz in (-0.26, 0.0, 0.26):
             box(MAT_WOOD, 3.0, 0.1, 0.2, bx, 0.85, 10.0 + dz)
         box(MAT_WOOD, 3.0, 0.5, 0.14, bx, 1.05, 9.62)
-        for lx in (-1.25, 1.25):
-            box(MAT_INK, 0.16, 0.55, 0.7, bx + lx, 0.32, 10.0)
+        for lx in (-1.25, 0.0, 1.25):
+            box(MAT_INK, 0.16, 0.55, 0.72, bx + lx, 0.32, 10.0)
+            box(MAT_INK, 0.12, 0.78, 0.12, bx + lx, 0.76, 9.62)
+            box(MAT_INK, 0.12, 0.10, 0.44, bx + lx, 0.82, 9.80)
     # planters
     for px in (-50.0, -18.0, 6.0, 30.0, 48.0):
         box(MAT_WALK, 2.6, 0.55, 1.4, px, 0.32, 9.6)

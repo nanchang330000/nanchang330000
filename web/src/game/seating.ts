@@ -87,6 +87,80 @@ export function staticSeatSpots(content: Pick<ContentPack, 'apartments' | 'landm
       }
     }
   }
+  const lmMap = new Map((content.landmarks ?? []).map((l) => [l.id, l.pos]));
+  const bayi = lmMap.get('lm_bayi_square');
+  if (bayi) {
+    // Matches scripts/blender/build_bayi.py (seat top = 0.82 + 0.16 = 0.98).
+    for (const bx of [-11.5, 11.5]) {
+      const yaw = bx < 0 ? -Math.PI / 2 : Math.PI / 2;
+      for (const bz of [-42.0, -22.0, 22.0, 42.0]) {
+        out.push(seatFromBench(`bayi_bench_${bx}_${bz}`, '广场长椅', bayi.x + bx, bayi.z + bz, yaw, 0.98, 0.28, 1.25));
+      }
+    }
+  }
+  const qs = lmMap.get('lm_qiushui_square');
+  if (qs) {
+    // Matches scripts/blender/build_qiushui.py (riverside + inner/outer ring benches).
+    for (const zz of [-15.0, -5.0, 5.0, 15.0]) {
+      out.push(seatFromBench(`qs_river_${zz}`, '江畔长椅', qs.x + 51.8, qs.z + zz, Math.PI / 2, 1.28, 0.22, 1.2));
+    }
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8.0) * Math.PI * 2.0 + Math.PI / 8.0;
+      out.push(seatFromBench(`qs_inner_${i}`, '广场长椅', qs.x + Math.cos(a) * 34.0, qs.z + Math.sin(a) * 34.0, -a + Math.PI / 2, 1.05, 0.22, 1.25));
+      const ba = (i / 8.0) * Math.PI * 2.0;
+      out.push(seatFromBench(`qs_outer_${i}`, '广场长椅', qs.x + Math.cos(ba) * 46.2, qs.z + Math.sin(ba) * 46.2, -ba + Math.PI / 2, 1.05, 0.22, 1.25));
+    }
+  }
+  const sj = lmMap.get('lm_shengjinta');
+  if (sj) {
+    // Matches scripts/blender/build_shengjinta.py (seat top = 0.62 + 0.10 = 0.72).
+    const benches: Array<[number, number, number]> = [
+      [-22.0, 7.0, Math.PI / 2],
+      [22.0, 7.0, Math.PI / 2],
+      [0.0, -24.0, 0.0],
+      [-22.0, -7.0, -Math.PI / 2],
+      [22.0, -7.0, -Math.PI / 2],
+    ];
+    benches.forEach(([bx, bz, yaw], i) => {
+      out.push(seatFromBench(`sj_bench_${i}`, '长椅', sj.x + bx, sj.z + bz, yaw, 0.72, 0.06, 1.1));
+    });
+  }
+  const ws = lmMap.get('lm_wanshougong');
+  if (ws) {
+    // Matches scripts/blender/build_wanshougong.py (seat top = 0.85 + 0.10 = 0.95).
+    const benches: Array<[number, number, number]> = [
+      [-3.7, -2.2, -Math.PI / 2],
+      [3.7, 4.8, Math.PI / 2],
+      [-3.7, 12.0, -Math.PI / 2],
+      [3.7, 19.0, Math.PI / 2],
+    ];
+    benches.forEach(([bx, bz, yaw], i) => {
+      out.push(seatFromBench(`ws_bench_${i}`, '街巷长椅', ws.x + bx, ws.z + bz, yaw, 0.95, 0.04, 1.05));
+    });
+  }
+  const zs = lmMap.get('lm_zhongshan_arcade');
+  if (zs) {
+    // Matches scripts/blender/build_zhongshan.py (seat top = 0.85 + 0.10 = 0.95, facing +Z).
+    for (const bx of [-40.0, -2.0, 36.0]) {
+      out.push(seatFromBench(`zs_bench_${bx}`, '骑楼长椅', zs.x + bx, zs.z + 10.0, 0.0, 0.95, 0.06, 1.1));
+    }
+  }
+  const ns = lmMap.get('lm_nc_star');
+  if (ns) {
+    // Matches scripts/blender/build_ncstar.py (seat top = 0.75 + 0.18 = 0.93).
+    for (const [i, a] of ([0.55, Math.PI - 0.55, Math.PI + 0.55, 2 * Math.PI - 0.55] as const).entries()) {
+      out.push(seatFromBench(`ns_bench_${i}`, '广场长椅', ns.x + Math.cos(a) * 20.5, ns.z + Math.sin(a) * 20.5, -a + Math.PI / 2, 0.93, 0.2, 1.2));
+    }
+  }
+  const gl = lmMap.get('lm_greenland_303');
+  if (gl) {
+    // Matches scripts/blender/build_greenland.py (seat top = 0.95 + 0.18 = 1.13, facing +Z).
+    for (const sx of [-1, 1]) {
+      for (const pz of [8.0, 19.0]) {
+        out.push(seatFromBench(`gl_bench_${sx}_${pz}`, '广场长椅', gl.x + sx * 31.0, gl.z + pz, 0.0, 1.13, 0.22, 1.25));
+      }
+    }
+  }
   return out;
 }
 

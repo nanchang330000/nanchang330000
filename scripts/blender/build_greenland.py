@@ -463,9 +463,12 @@ def build() -> None:
             box(MAT_STONE_D, 4.6, 0.28, 14.6, gx, 0.4, -16.0)
             box(MAT_GARDEN, 4.0, 0.3, 14.0, gx, 0.68, -16.0)
             for k in range(-2, 3):
-                sphere(MAT_LEAF, 0.45, gx, 1.25, -16.0 + k * 2.8, 1)
+                cz = -16.0 + k * 2.8
+                sphere(MAT_LEAF, 0.38, gx, 1.10, cz, 1, 1.22, 0.72, 1.14)
+                sphere(MAT_LEAF, 0.26, gx + 0.32, 1.18, cz + 0.28, 1, 1.05, 0.78, 1.0)
+                sphere(MAT_LEAF, 0.26, gx - 0.30, 1.16, cz - 0.26, 1, 1.05, 0.78, 1.0)
                 if k % 2 == 0:
-                    sphere(MAT_RED if sx > 0 else MAT_GOLD, 0.2, gx + 1.1, 1.55, -16.0 + k * 2.8, 1)
+                    sphere(MAT_RED if sx > 0 else MAT_GOLD, 0.095, gx + 0.22, 1.38, cz + 0.16, 1)
 
     # ---------- podium mall (horizontal stone louver bands + ribbon windows) ----------
     # Rounded sweeping lower shell keeping exact 64 x 18 x 44 collider alignment

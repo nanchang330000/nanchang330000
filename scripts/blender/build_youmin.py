@@ -526,12 +526,20 @@ def build() -> None:
     for cx in (-5.4, -2.1, 2.1, 5.4):
         column(cx, 0.9, gz + 1.3, 5.1, 0.34)
         column(cx, 0.9, gz - 1.1, 5.1, 0.34)
+    # Recessed double-leaf temple gate with frame, center seam, rails, threshold and brass knockers
     box(MAT_WOOD, 4.3, 4.7, 0.24, 0.0, 0.95, gz)
-    box(MAT_WOOD, 0.08, 4.3, 0.3, 0.0, 1.15, gz + 0.02)
+    box(MAT_RED_WALL, 4.65, 0.26, 0.34, 0.0, 5.45, gz + 0.02)
     for sx in (-1, 1):
-        for ry in (1.4, 2.5, 3.6):
-            for rx in (0.7, 1.4):
-                sphere(MAT_GOLD, 0.12, sx * rx, ry + 1.85, gz + 0.18, 1)
+        box(MAT_RED_WALL, 0.24, 4.7, 0.34, sx * 2.22, 0.95, gz + 0.02)
+    box(MAT_WOOD_WARM, 4.4, 0.28, 0.38, 0.0, 0.95, gz + 0.06)
+    box(MAT_RED_WALL, 0.12, 4.55, 0.30, 0.0, 1.05, gz + 0.05)
+    for ry in (1.55, 2.75, 4.10):
+        box(MAT_RED_WALL, 4.18, 0.12, 0.29, 0.0, ry, gz + 0.05)
+    for sx in (-1, 1):
+        cyl(MAT_GOLD, 0.18, 0.18, 0.08, 10, sx * 0.56, 2.38, gz + 0.20)
+        for ry in (1.45, 2.35, 3.25):
+            for rx in (0.85, 1.50):
+                sphere(MAT_GOLD, 0.095, sx * rx, ry + 1.55, gz + 0.17, 1)
     box(MAT_RED_WALL, 14.6, 0.7, 2.8, 0.0, 5.85, gz)
     box(MAT_TEAL, 13.4, 0.18, 2.72, 0.0, 6.05, gz)
     brackets(13.4, 2.6, 6.55, 10, gz)

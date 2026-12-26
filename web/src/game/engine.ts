@@ -13,7 +13,7 @@ import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
 import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
 import { accessorySet, CAR_SEAT_LATERAL, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, rideHeightForVehicle, seatOffsetForVehicle, type Avatar, type AvatarMount } from './avatar';
-import { loadVrmBuffer, normalizeLookForVrm, preloadAllVrmAvatars, variantForAppearance } from './vrmAvatar';
+import { loadVrmBuffer, normalizeLookForVrm, variantForAppearance } from './vrmAvatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
@@ -373,7 +373,7 @@ export class Engine {
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
     void this.loadLanduse();
     if (this.qualityTier !== 'low' && !this.shouldUseBloom()) void this.ensurePostFx();
-    setTimeout(() => { void preloadAllVrmAvatars(); }, 1800);
+    // Lazy-load only the active VRM avatar to avoid downloading all 27.7 MB of models on first visit.
   }
 
   resolveGroundStep(nx: number, nz: number, walkFeetY: number): MoveResult {

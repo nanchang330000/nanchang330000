@@ -453,12 +453,15 @@ def shop(cx: float, cz: float, fw: float, fd: float, floors: int, face: str, bri
     bw = (frontage - 1.2) / bays
     for b in range(bays):
         u = -frontage / 2.0 + 0.6 + bw * (b + 0.5)
-        # recessed timber shopfront + counter + lit window
+        # Recessed timber shopfront with wainscoting, dark glass, lattice muntins and centered mullions
         shop_part(MAT_WOOD_D, face, cx, cz, fw, fd, u, y0 + 0.25, bw - 0.35, 3.0, 0.04, 0.3)
-        shop_part(MAT_TEAL if b % 2 else MAT_WOOD, face, cx, cz, fw, fd, u, y0 + 0.55, bw - 0.9, 2.1, 0.1, 0.22)
-        shop_part(MAT_GLOW, face, cx, cz, fw, fd, u, y0 + 1.0, bw - 1.5, 1.1, 0.14, 0.16)
-        shop_part(MAT_GOLD, face, cx, cz, fw, fd, u - bw * 0.18, y0 + 1.3, 0.9, 0.6, 0.16, 0.26)
-        shop_part(MAT_WOOD_D, face, cx, cz, fw, fd, u, y0 + 0.6, 0.12, 2.0, 0.17, 0.18)
+        shop_part(MAT_TEAL if b % 2 else MAT_WOOD, face, cx, cz, fw, fd, u, y0 + 0.28, bw - 0.65, 0.78, 0.10, 0.24)
+        shop_part(MAT_GLOW, face, cx, cz, fw, fd, u, y0 + 1.10, bw - 0.85, 1.85, 0.08, 0.18)
+        # Vertical + horizontal timber lattice bars across shop window
+        for mo in (-bw * 0.24, 0.0, bw * 0.24):
+            shop_part(MAT_WOOD_D, face, cx, cz, fw, fd, u + mo, y0 + 1.08, 0.10, 1.92, 0.15, 0.18)
+        for my in (1.58, 2.22, 2.86):
+            shop_part(MAT_WOOD_D, face, cx, cz, fw, fd, u, y0 + my, bw - 0.72, 0.09, 0.15, 0.18)
         # sign board with glyph blocks
         sign_mat = MAT_RED if sign_red else MAT_TEAL
         shop_part(sign_mat, face, cx, cz, fw, fd, u, ground_h - 0.85, bw - 0.5, 0.75, 0.16, 0.24)
@@ -633,10 +636,13 @@ def build() -> None:
     for pz in (-6.0, 1.0, 8.0, 15.0, 22.0):
         for sx in (-1, 1):
             cyl(MAT_POT, 0.42, 0.34, 0.62, 10, sx * 4.2, 0.3, pz)
-            sphere(MAT_LEAF, 0.48, sx * 4.2, 1.02, pz, 2, 1.08, 0.78, 1.08)
-            sphere(MAT_GOLD if pz % 2 else MAT_RED, 0.11, sx * 4.2 + 0.16, 1.34, pz + 0.1, 2)
-            sphere(MAT_RED if pz % 2 else MAT_CREAM, 0.095, sx * 4.2 - 0.18, 1.30, pz - 0.14, 2)
-            sphere(MAT_CREAM if pz % 2 else MAT_GOLD, 0.085, sx * 4.2 - 0.02, 1.37, pz + 0.16, 2)
+            cyl(MAT_POT, 0.47, 0.44, 0.10, 10, sx * 4.2, 0.84, pz)
+            # Layered multi-lobe shrub instead of smooth plastic half-sphere
+            sphere(MAT_LEAF, 0.34, sx * 4.2, 0.96, pz, 1, 1.18, 0.72, 1.15)
+            for ox, oz, sc in ((-0.20, 0.14, 0.24), (0.20, -0.14, 0.22), (0.04, 0.18, 0.21), (-0.12, -0.18, 0.22)):
+                sphere(MAT_LEAF, sc, sx * 4.2 + ox, 1.06, pz + oz, 1, 1.02, 0.78, 1.02)
+            sphere(MAT_GOLD if pz % 2 else MAT_RED, 0.08, sx * 4.2 + 0.16, 1.24, pz + 0.10, 1)
+            sphere(MAT_RED if pz % 2 else MAT_CREAM, 0.075, sx * 4.2 - 0.16, 1.20, pz - 0.12, 1)
 
     # ---------- north: 铁柱万寿宫 main hall ----------
     box(MAT_GRANITE, 36.0, 1.4, 23.0, 0.0, 0.3, -26.5)

@@ -83,14 +83,14 @@ describe('Tengwangge terrace stairs and heights', () => {
     return [dx * Math.cos(A) + dz * Math.sin(A), -dx * Math.sin(A) + dz * Math.cos(A)];
   };
 
-  it('ships four walkable surfaces matching the east stair flights and upper terrace', () => {
+  it('ships walkable surfaces matching the east stair flights, terrace and axial plaza stripes', () => {
     expect(lm.pos.x).toBeCloseTo(3961.8, 1);
-    expect(surfaces.length).toBe(4);
+    expect(surfaces.length).toBe(6);
     expect(elevAt(...at(44.26, 0))).toBeGreaterThan(1.9);
     expect(elevAt(...at(44.26, 0))).toBeLessThan(2.2);
     expect(elevAt(...at(35.45, 0))).toBeCloseTo(4.05, 1);
     expect(elevAt(...at(0, 0))).toBeCloseTo(9.55, 1);
-    expect(elevAt(...at(60, 0))).toBe(0);
+    expect(elevAt(...at(60, 0))).toBeCloseTo(0.02, 2);
     expect(elevHit(...at(44.26, 0))?.ramp).toBe(true);
     expect(elevHit(...at(0, 0))?.ramp).toBe(false);
   });

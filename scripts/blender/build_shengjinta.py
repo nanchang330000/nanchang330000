@@ -693,10 +693,15 @@ def build() -> None:
             w = 2.2 if idx == 1 else 1.9
             boxc(MAT_RED_DARK, w + 0.35, 3.25, 0.24, dx, 2.1, gate_z + zf * 1.03)
             boxc(MAT_WOOD, w, 2.95, 0.2, dx, 2.05, gate_z + zf * 1.08)
-            boxc(MAT_GOLD, 0.15, 2.8, 0.24, dx, 2.05, gate_z + zf * 1.12)
+            # Recessed door leaf seam + framed rails + brass ring knockers
+            boxc(MAT_RED_DARK, 0.08, 2.88, 0.23, dx, 2.05, gate_z + zf * 1.11)
+            for rail_y in (0.72, 1.98, 3.38):
+                boxc(MAT_RED_DARK, w + 0.04, 0.10, 0.23, dx, rail_y, gate_z + zf * 1.10)
+            for kn_s in (-1, 1):
+                cyl(MAT_GOLD, 0.10, 0.10, 0.06, 8, dx + kn_s * 0.26, 1.56, gate_z + zf * 1.20)
             for row in range(3):
                 for col in (-1, 1):
-                    sphere(MAT_GOLD, 0.08, dx + col * w * 0.28, 1.25 + row * 0.75, gate_z + zf * 1.2, 1)
+                    sphere(MAT_GOLD, 0.065, dx + col * w * 0.28, 1.25 + row * 0.72, gate_z + zf * 1.19, 1)
         boxc(MAT_GOLD, 4.8, 1.35, 0.24, 0.0, 3.75, gate_z + zf * 1.12)
         boxc(MAT_PLAQUE, 4.1, 0.95, 0.28, 0.0, 3.75, gate_z + zf * 1.15)
     hip_roof(15.8, 4.9, 2.35, 0.0, 4.95, gate_z, lift=1.05, curve=1.2, ribs=True)

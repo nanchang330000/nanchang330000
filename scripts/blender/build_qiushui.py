@@ -357,15 +357,17 @@ def planter(px: float, pz: float, yaw: float, w: float, d: float, base_y: float 
     box(MAT_STONE_TRIM, w + 0.12, 0.12, d + 0.12, px, base_y + 0.4, pz, yaw)
     box(MAT_LEAF_DARK, w - 0.4, 0.42, d - 0.4, px, base_y + 0.52, pz, yaw)
     c, s = math.cos(yaw), math.sin(yaw)
-    count = max(2, int(w / 1.1))
+    count = max(2, int(w / 1.05))
     for k in range(count):
         lx = -w / 2.0 + 0.55 + k * ((w - 1.1) / max(1, count - 1))
         sx = px + lx * c
         sz = pz - lx * s
-        sphere(MAT_LEAF if k % 2 else MAT_LEAF_LIGHT, 0.42, sx, base_y + 1.1, sz, 1)
-        fx = sx + 0.12 * s
-        fz = sz + 0.12 * c
-        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.15, fx, base_y + 1.45, fz, 1)
+        # Grounded multi-lobe foliage clusters instead of single smooth lollipop balls
+        sphere(MAT_LEAF_DARK if k % 2 else MAT_LEAF, 0.36, sx, base_y + 0.98, sz, 1, 1.18, 0.72, 1.06)
+        sphere(MAT_LEAF_LIGHT if k % 2 else MAT_LEAF, 0.27, sx + 0.18 * c - 0.12 * s, base_y + 1.08, sz - 0.18 * s - 0.12 * c, 1, 1.05, 0.78, 1.0)
+        sphere(MAT_LEAF, 0.24, sx - 0.18 * c + 0.14 * s, base_y + 1.02, sz + 0.18 * s + 0.14 * c, 1, 1.0, 0.74, 1.0)
+        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.085, sx + 0.14 * s, base_y + 1.24, sz + 0.14 * c, 1)
+        sphere(MAT_GOLD if k % 2 else MAT_RED, 0.07, sx - 0.12 * c, base_y + 1.18, sz + 0.12 * s, 1)
 
 
 def build_static() -> None:
@@ -444,9 +446,9 @@ def build_static() -> None:
         cyl(MAT_STONE_WARM, 0.34, 0.5, 7.1, 8, 48.2, 0.85, zz)
         box(MAT_STONE_WARM, 1.2, 0.3, 1.2, 48.2, 7.8, zz)
         sphere(MAT_GLOW_WARM, 0.55, 48.2, 8.5, zz, 2)
-    # riverside benches on the terrace
+    # riverside benches on the y=0.69 terrace (legs grounded on terrace, seat top = 1.28 m)
     for zz in (-15.0, -5.0, 5.0, 15.0):
-        bench(51.8, zz, math.pi / 2.0, 3.0, 0.85, slats=True)
+        bench(51.8, zz, math.pi / 2.0, 3.0, 1.18, slats=True)
     # boardwalk planters
     for zz in (-20.0, -10.0, 10.0, 20.0):
         planter(57.8, zz, 0.0, 2.2, 2.2, 0.35)
@@ -469,9 +471,13 @@ def build_static() -> None:
         ux, uz = math.cos(a) * 37.8, math.sin(a) * 37.8
         box(MAT_STONE_DARK, 2.2, 0.5, 2.2, ux, 0.4, uz)
         cyl(MAT_COPING, 0.85, 0.6, 1.0, 12, ux, 0.9, uz)
-        sphere(MAT_LEAF, 0.72, ux, 1.98, uz, 2, 1.08, 0.78, 1.08)
-        for ox, oz, col in ((-0.22, 0.12, MAT_RED if k % 2 else MAT_GOLD), (0.20, -0.10, MAT_GOLD if k % 2 else MAT_RED), (0.02, 0.24, MAT_RED)):
-            sphere(col, 0.10, ux + ox, 2.50, uz + oz, 2)
+        cyl(MAT_COPING, 0.94, 0.86, 0.14, 12, ux, 1.82, uz)
+        # Grounded multi-lobe shrub cluster instead of single oversized mushroom sphere
+        sphere(MAT_LEAF_DARK, 0.56, ux, 2.02, uz, 1, 1.16, 0.68, 1.14)
+        for ox, oz, sc in ((-0.34, 0.24, 0.36), (0.34, -0.22, 0.34), (0.08, 0.32, 0.32), (-0.22, -0.32, 0.32)):
+            sphere(MAT_LEAF if (ox + oz) > 0 else MAT_LEAF_LIGHT, sc, ux + ox, 2.18, uz + oz, 1, 1.06, 0.74, 1.04)
+        for ox, oz, col in ((-0.26, 0.16, MAT_RED if k % 2 else MAT_GOLD), (0.24, -0.14, MAT_GOLD if k % 2 else MAT_RED), (0.04, 0.26, MAT_RED)):
+            sphere(col, 0.095, ux + ox, 2.44, uz + oz, 1)
 
     # ---------- west pavilions ----------
     for sz in (-1, 1):

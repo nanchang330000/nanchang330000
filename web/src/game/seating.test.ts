@@ -33,17 +33,31 @@ describe('bench seating helpers', () => {
     expect(s.exitZ).toBeGreaterThan(s.z);
   });
 
-  it('builds apartment forecourt and Tengwangge plaza seats from content', () => {
+  it('builds apartment forecourt and hero landmark seats from content', () => {
     const content = {
       apartments: [{ spawn: { x: 2029, z: 2212.8, yaw: 1.487 } }],
-      landmarks: [{ id: 'lm_tengwangge', pos: { x: 3961.8, z: 2432.6 } }],
+      landmarks: [
+        { id: 'lm_tengwangge', pos: { x: 3961.8, z: 2432.6 } },
+        { id: 'lm_bayi_square', pos: { x: 6301.7, z: 3194.6 } },
+        { id: 'lm_qiushui_square', pos: { x: 2941.8, z: 2300.0 } },
+        { id: 'lm_shengjinta', pos: { x: 5848.1, z: 4629.0 } },
+        { id: 'lm_wanshougong', pos: { x: 4581.9, z: 3173.5 } },
+        { id: 'lm_zhongshan_arcade', pos: { x: 5196.4, z: 3033.4 } },
+        { id: 'lm_nc_star', pos: { x: 1056.5, z: 5170.6 } },
+        { id: 'lm_greenland_303', pos: { x: 1473.0, z: 1790.5 } },
+      ],
     } as unknown as ContentPack;
     const seats = staticSeatSpots(content);
-    expect(seats).toHaveLength(8);
-    expect(seats.filter((s) => s.title === '长椅')).toHaveLength(2);
+    // 2 apartment + 6 Tengwangge + 8 Bayi + 20 Qiushui + 5 Shengjinta + 4 Wanshougong + 3 Zhongshan + 4 NC Star + 4 Greenland
+    expect(seats).toHaveLength(56);
+    expect(seats.filter((s) => s.title === '长椅')).toHaveLength(7);
     expect(seats.filter((s) => s.title === '石凳')).toHaveLength(6);
+    expect(seats.filter((s) => s.title === '江畔长椅')).toHaveLength(4);
+    expect(seats.filter((s) => s.title === '街巷长椅')).toHaveLength(4);
+    expect(seats.filter((s) => s.title === '骑楼长椅')).toHaveLength(3);
     expect(seats.find((s) => s.id === 'site_bench_e1')?.seatY).toBeCloseTo(WOOD_BENCH_SEAT_Y, 4);
     expect(seats.find((s) => s.id === 'tw_bench_90_n')?.seatY).toBeCloseTo(STONE_BENCH_SEAT_Y, 4);
+    expect(seats.find((s) => s.id === 'zs_bench_-2')?.seatY).toBeCloseTo(0.95, 4);
   });
 
   it('selects only the closest seat inside interaction radius and orders exits front-first', () => {

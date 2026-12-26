@@ -399,18 +399,34 @@ def build() -> None:
             sphere(MAT_GOLD, 0.08, sx * px, 4.0, 11.65, 1)
         for ry in (0.34, 0.85):
             box(MAT_WHITE, 7.0, 0.13, 0.2, sx * 13.8, 3.0 + ry, 11.65)
-    # relief frieze band around upper podium front/back and sides
+    # Dignified framed bronze relief frieze band around upper podium front/back and sides
     for zf in (1, -1):
-        box(MAT_RELIEF_D, 23.2, 1.74, 0.22, 0.0, 3.32, zf * 7.06)
+        box(MAT_RELIEF_D, 23.4, 1.82, 0.24, 0.0, 3.28, zf * 7.06)
+        box(MAT_GOLD, 23.5, 0.10, 0.28, 0.0, 5.02, zf * 7.09)
+        box(MAT_GOLD, 23.5, 0.10, 0.28, 0.0, 3.26, zf * 7.09)
         for i in range(-4, 5):
-            box(MAT_RELIEF if i % 2 else MAT_RELIEF_L, 1.85, 1.15, 0.12, i * 2.5, 3.58, zf * 7.18)
-            sphere(MAT_RELIEF_D if i % 2 else MAT_RELIEF, 0.28, i * 2.5 - 0.4, 4.0, zf * 7.2, 1, 1.1, 0.8, 0.5)
-            box(MAT_RELIEF_D, 0.55, 0.48, 0.14, i * 2.5 + 0.35, 3.65, zf * 7.2)
+            px = i * 2.5
+            box(MAT_RELIEF if i % 2 else MAT_RELIEF_L, 1.92, 1.24, 0.12, px, 3.57, zf * 7.16)
+            box(MAT_GOLD, 2.02, 0.07, 0.16, px, 4.78, zf * 7.18)
+            box(MAT_GOLD, 2.02, 0.07, 0.16, px, 3.54, zf * 7.18)
+            # Low-relief horizontal base band + rhythmic figure silhouettes (no polka-dot spheres)
+            box(MAT_RELIEF_D, 1.72, 0.14, 0.15, px, 3.68, zf * 7.20)
+            for fx, fh in ((-0.52, 0.62), (-0.18, 0.78), (0.16, 0.72), (0.48, 0.58)):
+                box(MAT_RELIEF_D if i % 2 else MAT_RELIEF, 0.20, fh, 0.15, px + fx, 3.82, zf * 7.21)
+                sphere(MAT_RELIEF_D if i % 2 else MAT_RELIEF, 0.095, px + fx, 3.82 + fh + 0.09, zf * 7.21, 1, 0.9, 1.0, 0.45)
+            # Divider pilaster
+            if i < 4:
+                box(MAT_GRANITE_M, 0.28, 1.56, 0.20, px + 1.25, 3.42, zf * 7.16)
     for sx in (-1, 1):
-        box(MAT_RELIEF_D, 0.22, 1.74, 10.0, sx * 13.06, 3.32, 0.0)
+        box(MAT_RELIEF_D, 0.24, 1.82, 10.2, sx * 13.06, 3.28, 0.0)
+        box(MAT_GOLD, 0.28, 0.10, 10.3, sx * 13.09, 5.02, 0.0)
+        box(MAT_GOLD, 0.28, 0.10, 10.3, sx * 13.09, 3.26, 0.0)
         for i in range(-3, 4):
-            box(MAT_RELIEF if i % 2 else MAT_RELIEF_L, 0.12, 1.15, 1.1, sx * 13.16, 3.58, i * 1.3)
-            sphere(MAT_RELIEF_D, 0.22, sx * 13.2, 3.95, i * 1.3, 1, 0.4, 0.9, 1.0)
+            pz = i * 1.32
+            box(MAT_RELIEF if i % 2 else MAT_RELIEF_L, 0.12, 1.24, 1.08, sx * 13.16, 3.57, pz)
+            box(MAT_RELIEF_D, 0.15, 0.14, 0.92, sx * 13.20, 3.68, pz)
+            for fz, fh in ((-0.26, 0.66), (0.04, 0.76), (0.30, 0.60)):
+                box(MAT_RELIEF_D, 0.15, fh, 0.16, sx * 13.21, 3.82, pz + fz)
 
     # ---------- pedestal blocks & bronze relief panels ----------
     box(MAT_GRANITE_L, 9.0, 3.2, 7.0, 0.0, 5.2, 0.0)

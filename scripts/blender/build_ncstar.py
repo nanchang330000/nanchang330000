@@ -365,9 +365,14 @@ def build_base() -> None:
         for ox in (-0.72, 0.0, 0.72):
             sphere(MAT_LEAF, 0.42, sx * 5.6 + ox, 1.38, 29.5, 2)
             sphere(MAT_GOLD if ox == 0 else MAT_RED, 0.10, sx * 5.6 + ox, 1.80, 29.5, 2)
+        # Framed park guide signboard with cream map/text panel and gold header
         box(MAT_SIGN, 2.8, 1.5, 0.2, sx * 4.4, 1.7, 31.5)
-        for k in (-0.75, 0.75):
-            box(MAT_GOLD, 0.72, 0.6, 0.24, sx * 4.4 + k, 2.15, 31.52)
+        box(MAT_GOLD, 2.9, 0.08, 0.24, sx * 4.4, 3.16, 31.5)
+        box(MAT_GOLD, 2.9, 0.08, 0.24, sx * 4.4, 1.66, 31.5)
+        box(MAT_STONE_LIGHT, 2.38, 1.04, 0.06, sx * 4.4, 1.94, 31.60)
+        box(MAT_GOLD, 2.1, 0.14, 0.08, sx * 4.4, 2.74, 31.62)
+        for ry in (2.52, 2.34, 2.16):
+            box(MAT_STONE_DARK, 1.85, 0.06, 0.08, sx * 4.4, ry, 31.62)
         for k in (-1.1, 1.1):
             box(MAT_STEEL_DARK, 0.16, 1.7, 0.16, sx * 4.4 + k, 0.35, 31.5)
     # standing 南昌之星 sign
@@ -387,8 +392,13 @@ def build_base() -> None:
         yaw = -a + math.pi / 2.0
         box(MAT_STONE_DARK, 2.0, 0.45, 2.0, ux, 0.42, uz, yaw)
         cyl(MAT_STONE_LIGHT, 0.72, 0.52, 0.9, 10, ux, 0.87, uz)
-        sphere(MAT_LEAF, 0.66, ux, 1.9, uz, 1)
-        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.26, ux + 0.18, 2.4, uz, 1)
+        cyl(MAT_STONE_LIGHT, 0.80, 0.74, 0.12, 10, ux, 1.70, uz)
+        # Layered multi-lobe shrub instead of single lollipop sphere + egg
+        sphere(MAT_LEAF, 0.48, ux, 1.92, uz, 1)
+        for ox, oz, sc in ((-0.30, 0.22, 0.30), (0.30, -0.20, 0.28), (0.06, 0.28, 0.26), (-0.18, -0.26, 0.27)):
+            sphere(MAT_LEAF, sc, ux + ox, 2.04, uz + oz, 1)
+        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.10, ux + 0.20, 2.26, uz + 0.14, 1)
+        sphere(MAT_GOLD if k % 2 else MAT_RED, 0.085, ux - 0.18, 2.22, uz - 0.14, 1)
     for a in (0.55, math.pi - 0.55, math.pi + 0.55, 2.0 * math.pi - 0.55):
         bx, bz = math.cos(a) * 20.5, math.sin(a) * 20.5
         ry = -a + math.pi / 2.0

@@ -639,6 +639,8 @@ export async function buildVrmRig(
       if (rLowerLeg) rLowerLeg.rotation.x = -1.46;
     } else if (mount === 'car' || mount === 'passenger_car') {
       const driver = mount === 'car';
+      // Anchor hips relative to baseMinY & normScale so boy/girl/neutral sit uniformly inside the cabin.
+      if (hips) hips.position.y = baseMinY + 0.85 / normScale;
       if (spine) spine.rotation.x = 0.06;
       if (head) head.rotation.set(-0.04, Math.sin(time * 0.6) * 0.05, 0);
       if (lUpperArm) lUpperArm.rotation.set(driver ? 0.92 : 0.45, 0, 1.24);
@@ -651,42 +653,42 @@ export async function buildVrmRig(
       if (rLowerLeg) rLowerLeg.rotation.x = -1.05;
     } else if (mount === 'passenger_two') {
       const moving = anim === 'run' || anim === 'walk';
-      if (hips) hips.position.y = restHipsY + (moving ? Math.sin(time * 10) * 0.008 : 0);
+      if (hips) hips.position.y = baseMinY + 0.85 / normScale + (moving ? Math.sin(time * 10) * 0.008 : 0);
       if (head) head.rotation.set(-0.03, Math.sin(time * 0.7) * 0.06, 0);
       if (lUpperArm) lUpperArm.rotation.set(0.32, 0, 1.22);
       if (rUpperArm) rUpperArm.rotation.set(0.32, 0, -1.22);
       if (lLowerArm) lLowerArm.rotation.y = -0.45;
       if (rLowerArm) rLowerArm.rotation.y = 0.45;
-      if (lUpperLeg) lUpperLeg.rotation.set(1.12, 0, 0.10);
-      if (rUpperLeg) rUpperLeg.rotation.set(1.12, 0, -0.10);
-      if (lLowerLeg) lLowerLeg.rotation.x = -1.18;
-      if (rLowerLeg) rLowerLeg.rotation.x = -1.18;
+      if (lUpperLeg) lUpperLeg.rotation.set(1.24, 0, 0.14);
+      if (rUpperLeg) rUpperLeg.rotation.set(1.24, 0, -0.14);
+      if (lLowerLeg) lLowerLeg.rotation.x = -1.28;
+      if (rLowerLeg) rLowerLeg.rotation.x = -1.28;
     } else if (mount === 'ebike' || mount === 'bike') {
       const isBike = mount === 'bike';
       const riding = anim === 'run' || anim === 'walk';
-      const lean = isBike ? 0.40 : 0.34;
+      const lean = isBike ? 0.38 : 0.30;
       const sway = riding ? Math.sin(time * 6.0) * (isBike ? 0.022 : 0.012) : Math.sin(time * 1.5) * 0.005;
-      // Keep hips at restHipsY so shoes rest cleanly on top of the floorboard (never sunk through the deck).
-      if (hips) hips.position.y = restHipsY;
+      // Anchor hips relative to baseMinY & normScale so boy/girl/neutral all sit flush on the saddle (y = 1.09 / 1.06).
+      if (hips) hips.position.y = baseMinY + (isBike ? 0.80 : 0.85) / normScale;
       if (spine) spine.rotation.set(-lean * 0.65, 0, sway);
       if (chest) chest.rotation.x = -lean * 0.35;
       if (head) head.rotation.set(lean * 0.78, Math.sin(time * 0.8) * 0.05, -sway);
-      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.86 : 0.78, 0, isBike ? 1.18 : 1.16);
-      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.86 : 0.78, 0, isBike ? -1.18 : -1.16);
+      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.82 : 0.72, 0, isBike ? 1.18 : 1.16);
+      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.82 : 0.72, 0, isBike ? -1.18 : -1.16);
       if (lLowerArm) lLowerArm.rotation.y = isBike ? -0.22 : -0.24;
       if (rLowerArm) rLowerArm.rotation.y = isBike ? 0.22 : 0.24;
       if (isBike && riding) {
         const pedal = Math.sin(time * 9.0) * 0.24;
-        if (lUpperLeg) lUpperLeg.rotation.set(1.0 - pedal, 0, 0.05);
-        if (lLowerLeg) lLowerLeg.rotation.x = -1.12 + pedal * 0.8;
-        if (rUpperLeg) rUpperLeg.rotation.set(1.0 + pedal, 0, -0.05);
-        if (rLowerLeg) rLowerLeg.rotation.x = -1.12 - pedal * 0.8;
+        if (lUpperLeg) lUpperLeg.rotation.set(1.06 - pedal, 0, 0.08);
+        if (lLowerLeg) lLowerLeg.rotation.x = -1.16 + pedal * 0.8;
+        if (rUpperLeg) rUpperLeg.rotation.set(1.06 + pedal, 0, -0.08);
+        if (rLowerLeg) rLowerLeg.rotation.x = -1.16 - pedal * 0.8;
       } else {
-        // Knees slightly lifted above the deck so soles sit cleanly on top of the ribbed mat (y = 0.51).
-        if (lUpperLeg) lUpperLeg.rotation.set(1.18, 0, 0.08);
-        if (rUpperLeg) rUpperLeg.rotation.set(1.18, 0, -0.08);
-        if (lLowerLeg) lLowerLeg.rotation.x = -1.18;
-        if (rLowerLeg) rLowerLeg.rotation.x = -1.18;
+        // Knees spread slightly wider around the front shield so longer thighs (boy.vrm) clear the apron cleanly.
+        if (lUpperLeg) lUpperLeg.rotation.set(1.26, 0, 0.14);
+        if (rUpperLeg) rUpperLeg.rotation.set(1.26, 0, -0.14);
+        if (lLowerLeg) lLowerLeg.rotation.x = -1.32;
+        if (rLowerLeg) rLowerLeg.rotation.x = -1.32;
       }
     } else if (anim === 'jump') {
       if (spine) spine.rotation.x = -0.14;

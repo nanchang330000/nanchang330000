@@ -920,8 +920,14 @@ input::placeholder, textarea::placeholder { color: var(--faint); }
   display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 45; pointer-events: none;
   max-width: calc(100vw - 24px);
 }
+.toasts.has-topcenter:not(.is-touch) {
+  top: 64px;
+}
 .toasts.has-nav:not(.is-touch) {
   top: 84px;
+}
+.toasts.has-topcenter.has-nav:not(.is-touch) {
+  top: 132px;
 }
 .toast {
   position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 16px 8px 13px;
