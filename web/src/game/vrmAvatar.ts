@@ -28,6 +28,7 @@ import {
   type AvatarAppearance,
 } from './appearance';
 import type { AvatarMount } from './avatar';
+import type { TimeOfDay } from './timeOfDay';
 import {
   buildBodyWithSocksTexture,
   buildBottomsTexture,
@@ -113,12 +114,12 @@ function skinMultiplyHex(skin: string): string | null {
 }
 
 function resolveSheen(sheen: string): { mix: number; rimColor: [number, number, number]; power: number } {
-  if (sheen === 'matte') return { mix: 0.14, rimColor: [0.18, 0.20, 0.26], power: 4.5 };
-  if (sheen === 'glossy') return { mix: 0.56, rimColor: [0.46, 0.52, 0.68], power: 2.6 };
-  return { mix: 0.34, rimColor: [0.30, 0.36, 0.50], power: 3.4 };
+  if (sheen === 'matte') return { mix: 0.10, rimColor: [0.16, 0.18, 0.24], power: 5.2 };
+  if (sheen === 'glossy') return { mix: 0.36, rimColor: [0.34, 0.40, 0.52], power: 3.4 };
+  return { mix: 0.20, rimColor: [0.24, 0.28, 0.38], power: 4.5 };
 }
 
-function applyTex(mat: MToonMaterial, tex: THREE.CanvasTexture | null, shadeHex = '#dfd6db'): void {
+function applyTex(mat: MToonMaterial, tex: THREE.CanvasTexture | null, shadeHex = '#bfc2cd'): void {
   if (!tex) return;
   mat.map = tex;
   mat.shadeMultiplyTexture = tex;
@@ -136,12 +137,13 @@ function tuneMToonMaterial(
 ): void {
   const low = name.toLowerCase();
 
-  // Balanced stylized rim highlight so characters stay readable in daylight & grounded at dusk/night.
-  mat.rimLightingMixFactor = 0.24;
-  mat.parametricRimColorFactor.set(0.22, 0.24, 0.30);
-  mat.parametricRimFresnelPowerFactor = 3.6;
-  mat.parametricRimLiftFactor = 0.03;
-  mat.shadingToonyFactor = Math.min(mat.shadingToonyFactor ?? 0.9, 0.78);
+  // Grounded stylized shading matching the PBR city environment (no chalky blown-out flats).
+  mat.rimLightingMixFactor = 0.18;
+  mat.parametricRimColorFactor.set(0.20, 0.22, 0.28);
+  mat.parametricRimFresnelPowerFactor = 4.2;
+  mat.parametricRimLiftFactor = 0.008;
+  mat.shadingToonyFactor = Math.min(mat.shadingToonyFactor ?? 0.9, 0.66);
+  if ('shadingShiftFactor' in mat) mat.shadingShiftFactor = -0.10;
 
   if (low.includes('tops_01_cloth')) {
     const vestHex = vestColorOf(look.vestColor) || primaryHex;
@@ -149,54 +151,58 @@ function tuneMToonMaterial(
     const shirtHex = shirtColorOf(look.shirtColor);
     const customTex = buildUniformTopTexture(mat.map, vestHex, accent, shirtHex, variant);
     if (customTex) {
-      applyTex(mat, customTex, '#dfd6db');
+      applyTex(mat, customTex, '#bfc2cd');
     } else {
-      mat.color.set(vestHex).lerp(new THREE.Color(0xffffff), 0.14);
-      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.72);
+      mat.color.set(vestHex).lerp(new THREE.Color(0xffffff), 0.10);
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.66);
     }
   } else if (low.includes('accessoryneck')) {
     const a = new THREE.Color(tieColorOf(look.tieColor) || accentHex);
     const hsl = { h: 0, s: 0, l: 0 };
     a.getHSL(hsl);
-    const cleanA = new THREE.Color().setHSL(hsl.h, Math.min(0.78, hsl.s), Math.max(0.26, Math.min(0.70, hsl.l)));
+    const cleanA = new THREE.Color().setHSL(hsl.h, Math.min(0.62, hsl.s), Math.max(0.24, Math.min(0.56, hsl.l)));
     mat.color.copy(cleanA);
-    if (mat.shadeColorFactor) mat.shadeColorFactor.copy(cleanA).multiplyScalar(0.68);
+    if (mat.shadeColorFactor) mat.shadeColorFactor.copy(cleanA).multiplyScalar(0.62);
   } else if (low.includes('bottoms_01_cloth')) {
     const botTex = buildBottomsTexture(mat.map, pantsColorOf(look.pants), variant);
-    if (botTex) applyTex(mat, botTex, '#e4dce2');
+    if (botTex) applyTex(mat, botTex, '#b0aebf');
   } else if (low.includes('shoes_01_cloth')) {
     const shHex = shoeColorOf(look.shoeColor);
     if (shHex) {
       const shTex = buildShoesTexture(mat.map, shHex, variant);
-      if (shTex) applyTex(mat, shTex, '#dfd5d0');
+      if (shTex) applyTex(mat, shTex, '#b8aea8');
     }
   } else if (low.includes('hair')) {
     const hiHex = hairHighlightColorOf(look.hairHighlight);
     const isHighlightLayer = hiHex && (low.includes('hair_00_hair_02') || low.includes('hairback'));
     const useHex = isHighlightLayer ? hiHex : (look.hairColor === 'ink' ? '' : hairColorOf(look.hairColor));
     if (useHex) {
-      mat.color.copy(tintColorPreservingShade(new THREE.Color(0xffffff), useHex, 0.88, 1.16));
-      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(new THREE.Color(useHex)).multiplyScalar(0.55);
+      mat.color.copy(tintColorPreservingShade(new THREE.Color(0xffffff), useHex, 0.88, 1.08));
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(new THREE.Color(useHex)).multiplyScalar(0.52);
     } else if (look.hairColor === 'ink' && variant === 'boy') {
-      mat.color.set('#332b2d');
-      if (mat.shadeColorFactor) mat.shadeColorFactor.set('#1a161c');
+      mat.color.set(low.includes('hair_00_hair_02') ? '#262024' : '#332b2d');
+      if (mat.shadeColorFactor) mat.shadeColorFactor.set('#18151a');
     }
     const sheen = resolveSheen(look.hairSheen);
     mat.rimLightingMixFactor = sheen.mix;
     mat.parametricRimColorFactor.set(sheen.rimColor[0], sheen.rimColor[1], sheen.rimColor[2]);
     mat.parametricRimFresnelPowerFactor = sheen.power;
+    mat.parametricRimLiftFactor = 0.0;
+    if ('matcapFactor' in mat && mat.matcapFactor) {
+      mat.matcapFactor.multiplyScalar(0.55);
+    }
   } else if (low.includes('facebrow')) {
     const bHex = browColorOf(look.browColor) || (look.hairColor !== 'ink' ? hairColorOf(look.hairColor) : '');
     if (bHex) {
       mat.color.set(bHex);
-      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.7);
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.68);
     }
   } else if (low.includes('eyeiris')) {
     const leftHex = eyeColorOf(look.eyeColor);
     const rightHex = eyeColorROf(look.eyeColorR) || leftHex;
     if (leftHex || rightHex) {
       const irisTex = buildIrisTexture(mat.map, leftHex, rightHex, variant);
-      if (irisTex) applyTex(mat, irisTex, '#ece8ee');
+      if (irisTex) applyTex(mat, irisTex, '#d8d4de');
     }
     mat.rimLightingMixFactor = 0.0;
     mat.parametricRimLiftFactor = 0.0;
@@ -205,23 +211,33 @@ function tuneMToonMaterial(
     mat.parametricRimLiftFactor = 0.0;
   } else if (low.includes('face_00_skin')) {
     const makeupTex = buildFaceMakeupTexture(mat.map, blushColorOf(look.blush), look.blush, lipColorOf(look.lip), look.faceMark, variant);
-    if (makeupTex) applyTex(mat, makeupTex, '#f2dfe0');
+    if (makeupTex) applyTex(mat, makeupTex, '#cfa9ad');
+    else if (mat.shadeColorFactor) mat.shadeColorFactor.set('#cfa9ad');
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
-    mat.rimLightingMixFactor = 0.16;
-    mat.parametricRimColorFactor.set(0.42, 0.34, 0.32);
+    // Slight warm attenuation keeps skin from chalking white under direct midday sunlight.
+    mat.color.multiplyScalar(0.92);
+    mat.rimLightingMixFactor = 0.10;
+    mat.parametricRimLiftFactor = 0.004;
+    mat.parametricRimColorFactor.set(0.36, 0.28, 0.26);
   } else if (low.includes('body_00_skin')) {
     const skTex = buildBodyWithSocksTexture(mat.map, sockColorOf(look.sockColor), variant);
-    if (skTex) applyTex(mat, skTex, '#f0dfe0');
+    if (skTex) applyTex(mat, skTex, '#cba6ab');
+    else if (mat.shadeColorFactor) mat.shadeColorFactor.set('#cba6ab');
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
-    mat.rimLightingMixFactor = 0.16;
-    mat.parametricRimColorFactor.set(0.42, 0.34, 0.32);
+    mat.color.multiplyScalar(0.92);
+    mat.rimLightingMixFactor = 0.10;
+    mat.parametricRimLiftFactor = 0.004;
+    mat.parametricRimColorFactor.set(0.36, 0.28, 0.26);
   } else if (low.includes('skin')) {
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
-    mat.rimLightingMixFactor = 0.16;
-    mat.parametricRimColorFactor.set(0.42, 0.34, 0.32);
+    mat.color.multiplyScalar(0.92);
+    if (mat.shadeColorFactor) mat.shadeColorFactor.set('#cba6ab');
+    mat.rimLightingMixFactor = 0.10;
+    mat.parametricRimLiftFactor = 0.004;
+    mat.parametricRimColorFactor.set(0.36, 0.28, 0.26);
   }
   mat.needsUpdate = true;
 }
@@ -263,6 +279,7 @@ export interface VrmRigHandle {
     look: Required<AvatarAppearance>,
     accessories: ReadonlySet<string>,
   ): void;
+  setTimeOfDay(tod: TimeOfDay): void;
   dispose(): void;
 }
 
@@ -294,8 +311,40 @@ export async function buildVrmRig(
     shadeMap: THREE.Texture | null;
     color: THREE.Color;
     shadeColor: THREE.Color | null;
+    tunedColor: THREE.Color;
+    tunedShade: THREE.Color | null;
+    tunedRimMix: number;
+    tunedRimLift: number;
   }
   const mtoonSnapshots: MatSnapshot[] = [];
+  let currentTod: TimeOfDay = 'day';
+  const applyTodToSnapshot = (snap: MatSnapshot, tod: TimeOfDay): void => {
+    const isEye = snap.name.toLowerCase().includes('eye');
+    if (tod === 'night') {
+      const mul = isEye ? 0.86 : 0.72;
+      snap.mat.color.copy(snap.tunedColor).multiplyScalar(mul);
+      if (snap.mat.shadeColorFactor && snap.tunedShade) {
+        snap.mat.shadeColorFactor.copy(snap.tunedShade).multiplyScalar(0.68);
+      }
+      snap.mat.rimLightingMixFactor = snap.tunedRimMix * 0.25;
+      snap.mat.parametricRimLiftFactor = 0;
+    } else if (tod === 'dusk') {
+      const warmTint = new THREE.Color(isEye ? 0xf8f2ee : 0xf4dfd0);
+      snap.mat.color.copy(snap.tunedColor).multiply(warmTint).multiplyScalar(0.92);
+      if (snap.mat.shadeColorFactor && snap.tunedShade) {
+        snap.mat.shadeColorFactor.copy(snap.tunedShade).multiplyScalar(0.88);
+      }
+      snap.mat.rimLightingMixFactor = snap.tunedRimMix * 0.65;
+      snap.mat.parametricRimLiftFactor = Math.min(snap.tunedRimLift, 0.005);
+    } else {
+      snap.mat.color.copy(snap.tunedColor);
+      if (snap.mat.shadeColorFactor && snap.tunedShade) {
+        snap.mat.shadeColorFactor.copy(snap.tunedShade);
+      }
+      snap.mat.rimLightingMixFactor = snap.tunedRimMix;
+      snap.mat.parametricRimLiftFactor = snap.tunedRimLift;
+    }
+  };
   const generatedTex: THREE.Texture[] = [];
   const owned: (THREE.BufferGeometry | THREE.Material)[] = [];
   vrm.scene.traverse((obj) => {
@@ -317,16 +366,25 @@ export async function buildVrmRig(
             t.needsUpdate = true;
           }
         }
-        mtoonSnapshots.push({
+        const snap: MatSnapshot = {
           mat: c,
           name: c.name || mesh.name,
           map: c.map,
           shadeMap: c.shadeMultiplyTexture ?? null,
           color: c.color.clone(),
           shadeColor: c.shadeColorFactor ? c.shadeColorFactor.clone() : null,
-        });
+          tunedColor: c.color.clone(),
+          tunedShade: c.shadeColorFactor ? c.shadeColorFactor.clone() : null,
+          tunedRimMix: 0,
+          tunedRimLift: 0,
+        };
         tuneMToonMaterial(c, c.name || mesh.name, primaryHex, accentHex, look, variant);
-        if (c.map && c.map !== mtoonSnapshots[mtoonSnapshots.length - 1].map) {
+        snap.tunedColor.copy(c.color);
+        snap.tunedShade = c.shadeColorFactor ? c.shadeColorFactor.clone() : null;
+        snap.tunedRimMix = c.rimLightingMixFactor;
+        snap.tunedRimLift = c.parametricRimLiftFactor;
+        mtoonSnapshots.push(snap);
+        if (c.map && c.map !== snap.map) {
           generatedTex.push(c.map);
         }
       } else if (c instanceof THREE.MeshStandardMaterial) {
@@ -396,6 +454,29 @@ export async function buildVrmRig(
   const rLowerLeg = bone(VRMHumanBoneName.RightLowerLeg);
   const lFoot = bone(VRMHumanBoneName.LeftFoot);
   const rFoot = bone(VRMHumanBoneName.RightFoot);
+
+  // Relax all 30 finger bones with a gentle inward curl (no rigid T-pose paddle hands).
+  const relaxFingers = (): void => {
+    const leftFingers: Array<[VRMHumanBoneName, number]> = [
+      [VRMHumanBoneName.LeftIndexProximal, 0.28], [VRMHumanBoneName.LeftIndexIntermediate, 0.34], [VRMHumanBoneName.LeftIndexDistal, 0.20],
+      [VRMHumanBoneName.LeftMiddleProximal, 0.32], [VRMHumanBoneName.LeftMiddleIntermediate, 0.38], [VRMHumanBoneName.LeftMiddleDistal, 0.22],
+      [VRMHumanBoneName.LeftRingProximal, 0.36], [VRMHumanBoneName.LeftRingIntermediate, 0.42], [VRMHumanBoneName.LeftRingDistal, 0.24],
+      [VRMHumanBoneName.LeftLittleProximal, 0.40], [VRMHumanBoneName.LeftLittleIntermediate, 0.46], [VRMHumanBoneName.LeftLittleDistal, 0.26],
+    ];
+    const rightFingers: Array<[VRMHumanBoneName, number]> = [
+      [VRMHumanBoneName.RightIndexProximal, -0.28], [VRMHumanBoneName.RightIndexIntermediate, -0.34], [VRMHumanBoneName.RightIndexDistal, -0.20],
+      [VRMHumanBoneName.RightMiddleProximal, -0.32], [VRMHumanBoneName.RightMiddleIntermediate, -0.38], [VRMHumanBoneName.RightMiddleDistal, -0.22],
+      [VRMHumanBoneName.RightRingProximal, -0.36], [VRMHumanBoneName.RightRingIntermediate, -0.42], [VRMHumanBoneName.RightRingDistal, -0.24],
+      [VRMHumanBoneName.RightLittleProximal, -0.40], [VRMHumanBoneName.RightLittleIntermediate, -0.46], [VRMHumanBoneName.RightLittleDistal, -0.26],
+    ];
+    for (const [bn, z] of leftFingers) bone(bn)?.rotation.set(0, 0, z);
+    for (const [bn, z] of rightFingers) bone(bn)?.rotation.set(0, 0, z);
+    bone(VRMHumanBoneName.LeftThumbProximal)?.rotation.set(0, 0.24, 0.14);
+    bone(VRMHumanBoneName.LeftThumbDistal)?.rotation.set(0, 0.16, 0.12);
+    bone(VRMHumanBoneName.RightThumbProximal)?.rotation.set(0, -0.24, -0.14);
+    bone(VRMHumanBoneName.RightThumbDistal)?.rotation.set(0, -0.16, -0.12);
+  };
+  relaxFingers();
 
   // Apply head shape proportion scaling to raw head bone so rendered mesh visibly updates.
   const [hx, hy, hz] = headScale(look.headShape);
@@ -598,43 +679,54 @@ export async function buildVrmRig(
       if (rShoulder) rShoulder.rotation.z = -0.05;
 
       if (currentLook.idlePose === 'cheerful') {
-        if (hips) hips.rotation.y = -0.12;
-        if (spine) spine.rotation.z = 0.04;
-        if (head) head.rotation.set(0.02, Math.sin(time * 0.8) * 0.05, -0.07);
-        if (lUpperArm) lUpperArm.rotation.set(-0.08, 0, 1.08);
-        if (rUpperArm) rUpperArm.rotation.set(-0.08, 0, -1.08);
-        if (lLowerArm) lLowerArm.rotation.set(0, -0.55, 0.08);
-        if (rLowerArm) rLowerArm.rotation.set(0, 0.55, -0.08);
-        if (lUpperLeg) lUpperLeg.rotation.set(0, -0.04, 0.055);
-        if (rUpperLeg) rUpperLeg.rotation.set(0.06, 0.05, -0.04);
+        if (hips) hips.rotation.y = -0.10;
+        if (spine) spine.rotation.z = 0.035;
+        if (head) head.rotation.set(0.02, Math.sin(time * 0.8) * 0.05, -0.06);
+        if (lUpperArm) lUpperArm.rotation.set(-0.08, 0, 1.12);
+        if (rUpperArm) rUpperArm.rotation.set(-0.08, 0, -1.12);
+        if (lLowerArm) lLowerArm.rotation.set(0, -0.52, 0.08);
+        if (rLowerArm) rLowerArm.rotation.set(0, 0.52, -0.08);
+        // VRM 0.x normalized legs hang along -Y: -Z swings left leg outward (-X), +Z swings right leg outward (+X).
+        if (lUpperLeg) lUpperLeg.rotation.set(0, 0.04, -0.045);
+        if (rUpperLeg) rUpperLeg.rotation.set(0.04, -0.04, 0.045);
+        if (lFoot) lFoot.rotation.set(0, 0.06, 0.045);
+        if (rFoot) rFoot.rotation.set(-0.04, -0.06, -0.045);
       } else if (currentLook.idlePose === 'wave') {
         const w = Math.sin(time * 5.2) * 0.16;
-        if (spine) spine.rotation.z = 0.04;
-        if (head) head.rotation.z = -0.06;
-        if (lUpperArm) lUpperArm.rotation.set(0.04, 0, 1.32);
-        if (lLowerArm) lLowerArm.rotation.y = -0.18;
+        if (spine) spine.rotation.z = 0.035;
+        if (head) head.rotation.z = -0.05;
+        if (lUpperArm) lUpperArm.rotation.set(0.04, 0, 1.30);
+        if (lLowerArm) lLowerArm.rotation.set(0.06, -0.22, 0);
         if (rUpperArm) rUpperArm.rotation.set(0.16, 0, 0.34 + w * 0.4);
         if (rLowerArm) rLowerArm.rotation.set(0, 0.58 + w, -0.50);
-        if (lUpperLeg) lUpperLeg.rotation.set(0, -0.03, 0.02);
-        if (rUpperLeg) rUpperLeg.rotation.set(0, 0.03, -0.02);
+        if (lUpperLeg) lUpperLeg.rotation.set(0, 0.03, -0.038);
+        if (rUpperLeg) rUpperLeg.rotation.set(0, -0.03, 0.038);
+        if (lFoot) lFoot.rotation.set(0, 0.05, 0.038);
+        if (rFoot) rFoot.rotation.set(0, -0.05, -0.038);
       } else if (currentLook.idlePose === 'cool') {
-        if (hips) hips.rotation.y = 0.18;
-        if (spine) spine.rotation.set(0.02, -0.10, -0.03);
-        if (head) head.rotation.set(-0.04, -0.10, 0.03);
-        if (lUpperArm) lUpperArm.rotation.set(0.06, 0, 1.28);
-        if (lLowerArm) lLowerArm.rotation.set(0, -0.22, 0);
-        if (rUpperArm) rUpperArm.rotation.set(-0.08, 0, -1.04);
-        if (rLowerArm) rLowerArm.rotation.set(0, 0.62, -0.08);
-        if (lUpperLeg) lUpperLeg.rotation.set(-0.04, -0.06, 0.06);
-        if (rUpperLeg) rUpperLeg.rotation.set(0.06, 0.06, -0.04);
+        if (hips) hips.rotation.y = 0.14;
+        if (spine) spine.rotation.set(0.02, -0.08, -0.025);
+        if (head) head.rotation.set(-0.03, -0.08, 0.025);
+        if (lUpperArm) lUpperArm.rotation.set(0.06, 0, 1.29);
+        if (lLowerArm) lLowerArm.rotation.set(0.06, -0.24, 0);
+        if (rUpperArm) rUpperArm.rotation.set(-0.08, 0, -1.06);
+        if (rLowerArm) rLowerArm.rotation.set(0, 0.58, -0.08);
+        if (lUpperLeg) lUpperLeg.rotation.set(-0.03, 0.05, -0.052);
+        if (rUpperLeg) rUpperLeg.rotation.set(0.04, -0.05, 0.046);
+        if (lFoot) lFoot.rotation.set(0.03, 0.07, 0.052);
+        if (rFoot) rFoot.rotation.set(-0.04, -0.07, -0.046);
       } else {
-        const sway = Math.sin(time * 1.35) * 0.026;
-        if (lUpperArm) lUpperArm.rotation.set(sway, 0, 1.34);
-        if (rUpperArm) rUpperArm.rotation.set(-sway, 0, -1.34);
-        if (lLowerArm) lLowerArm.rotation.y = -0.14;
-        if (rLowerArm) rLowerArm.rotation.y = 0.14;
-        if (lUpperLeg) lUpperLeg.rotation.set(0, -0.03, 0.022);
-        if (rUpperLeg) rUpperLeg.rotation.set(0, 0.03, -0.022);
+        const sway = Math.sin(time * 1.35) * 0.018;
+        if (hips) hips.rotation.y = -0.035;
+        if (chest) chest.rotation.y = 0.025;
+        if (lUpperArm) lUpperArm.rotation.set(sway, 0, 1.31);
+        if (rUpperArm) rUpperArm.rotation.set(-sway, 0, -1.31);
+        if (lLowerArm) lLowerArm.rotation.set(0.08, -0.22, 0);
+        if (rLowerArm) rLowerArm.rotation.set(0.08, 0.22, 0);
+        if (lUpperLeg) lUpperLeg.rotation.set(0, 0.03, -0.038);
+        if (rUpperLeg) rUpperLeg.rotation.set(0, -0.03, 0.038);
+        if (lFoot) lFoot.rotation.set(0, 0.05, 0.038);
+        if (rFoot) rFoot.rotation.set(0, -0.05, -0.038);
       }
     }
 
@@ -696,6 +788,11 @@ export async function buildVrmRig(
         snap.mat.shadeColorFactor.copy(snap.shadeColor);
       }
       tuneMToonMaterial(snap.mat, snap.name, currentPrimary, newAccent, currentLook, variant);
+      snap.tunedColor.copy(snap.mat.color);
+      snap.tunedShade = snap.mat.shadeColorFactor ? snap.mat.shadeColorFactor.clone() : null;
+      snap.tunedRimMix = snap.mat.rimLightingMixFactor;
+      snap.tunedRimLift = snap.mat.parametricRimLiftFactor;
+      applyTodToSnapshot(snap, currentTod);
       if (snap.mat.map && snap.mat.map !== snap.map) {
         generatedTex.push(snap.mat.map);
       }
@@ -703,6 +800,11 @@ export async function buildVrmRig(
 
     rebuildAccessories(currentPrimary, newAccent, currentLook, newAccessories);
     applyExpression(0);
+  };
+
+  const setTimeOfDay = (tod: TimeOfDay): void => {
+    currentTod = tod;
+    for (const snap of mtoonSnapshots) applyTodToSnapshot(snap, tod);
   };
 
   const dispose = (): void => {
@@ -717,7 +819,7 @@ export async function buildVrmRig(
     VRMUtils.deepDispose(vrm.scene);
   };
 
-  return { vrm, root, variant, pack, pose, updateLook, dispose };
+  return { vrm, root, variant, pack, pose, updateLook, setTimeOfDay, dispose };
 }
 
 export function normalizeLookForVrm(appearance?: AvatarAppearance): Required<AvatarAppearance> {

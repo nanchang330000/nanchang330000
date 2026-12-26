@@ -8,14 +8,14 @@ const playerFillLightMap = new WeakMap<Engine, THREE.PointLight>();
 function syncPlayerNightFill(eng: Engine): void {
   let light = playerFillLightMap.get(eng);
   if (!light) {
-    light = new THREE.PointLight(0xffe8cb, 0, 6.2, 1.55);
+    light = new THREE.PointLight(0xddd6cc, 0, 5.2, 1.8);
     light.name = 'player_night_fill';
-    light.position.set(0, 2.35, 0.15);
+    light.position.set(0.35, 2.55, 0.35);
     light.castShadow = false;
     eng.player.add(light);
     playerFillLightMap.set(eng, light);
   }
-  const intensity = eng.timeOfDay === 'night' ? 1.35 : eng.timeOfDay === 'dusk' ? 0.55 : 0;
+  const intensity = eng.timeOfDay === 'night' ? 0.34 : eng.timeOfDay === 'dusk' ? 0.20 : 0;
   light.intensity = intensity;
   light.visible = intensity > 0.01;
 }
@@ -249,6 +249,7 @@ export function applyAtmosphere(eng: Engine): void {
       eng.fillLight.intensity = p.fillIntensity;
     }
     syncPlayerNightFill(eng);
+    eng.avatar?.setTimeOfDay?.(eng.timeOfDay);
     eng.syncShadowMode();
     eng.shadowAnchor = [Number.NaN, Number.NaN];
     eng.updateShadowAnchor(eng.pos.x, eng.pos.z);

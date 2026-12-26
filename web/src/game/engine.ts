@@ -230,7 +230,7 @@ export class Engine {
   pos = { x: 0, z: 0 };
   yaw = 0;
   camYaw = 0;
-  camPitch = 0.32;
+  camPitch = 0.22;
   camDist = 9;
   camBoom = 9;
   camAvoidYaw = 0;
@@ -618,6 +618,7 @@ export class Engine {
       this.avatar.dispose();
     }
     this.avatar = createAvatar(primary, accent, uniform?.pattern, { accessories, appearance });
+    this.avatar.setTimeOfDay?.(this.timeOfDay);
     this.avatar.group.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.isMesh) m.castShadow = true;
@@ -1161,8 +1162,13 @@ export class Engine {
     }
     if (this.blob) {
       this.blob.position.set(this.pos.x, this.groundY + 0.018, this.pos.z);
-      const s = Math.max(0.55, 1 - this.jumpY * 0.22);
+      this.blob.rotation.z = -this.yaw;
+      const s = Math.max(0.55, 1 - this.jumpY * 0.24);
       this.blob.scale.set(s, s, 1);
+      const bMat = this.blob.material as THREE.MeshBasicMaterial;
+      const sunShadowOn = this.qualityTier !== 'low' && ATMOSPHERE_PRESETS[this.timeOfDay].shadowsEnabled;
+      const baseOp = sunShadowOn ? (this.timeOfDay === 'dusk' ? 0.42 : 0.34) : 0.65;
+      bMat.opacity = baseOp * Math.max(0.15, 1 - this.jumpY * 0.48);
     }
     if (this.ferris.active) {
       this.emitControlMode();

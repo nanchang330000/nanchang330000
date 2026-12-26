@@ -102,14 +102,14 @@ export function buildUniformTopTexture(
           const luma = 0.299 * r + 0.587 * g + 0.114 * b;
           if (luma > 95 && b - r > 18) {
             const mix = Math.min(0.75, (b - r) / 110);
-            const base = Math.min(250, luma * 1.12);
+            const base = Math.min(224, luma * 0.96);
             d[i] = Math.round(r * (1 - mix) + base * sr * mix);
             d[i + 1] = Math.round(g * (1 - mix) + base * sg * mix);
             d[i + 2] = Math.round(b * (1 - mix) + base * sb * mix);
           } else if (luma > 130) {
-            d[i] = Math.min(255, Math.round(r * sr));
-            d[i + 1] = Math.min(255, Math.round(g * sg));
-            d[i + 2] = Math.min(255, Math.round(b * sb));
+            d[i] = Math.min(226, Math.round(r * sr * 0.94));
+            d[i + 1] = Math.min(226, Math.round(g * sg * 0.94));
+            d[i + 2] = Math.min(226, Math.round(b * sb * 0.94));
           }
         } else {
           const luma = 0.299 * r + 0.587 * g + 0.114 * b;
@@ -151,12 +151,17 @@ export function buildBottomsTexture(
     const beltSkipY = variant === 'boy' ? Math.round(h * 0.088) : 0;
 
     for (let y = beltSkipY; y < h; y++) {
+      // Soft vertical AO on pleated skirts (slightly darker under vest hem & at lower inner folds)
+      const vNorm = y / Math.max(1, h);
+      const skirtAo = variant === 'boy'
+        ? 1.0
+        : (vNorm < 0.26 ? 0.85 + (vNorm / 0.26) * 0.15 : 1.0 - Math.max(0, vNorm - 0.72) * 0.36);
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
         if (d[i + 3] < 16) continue;
         const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         if (luma < 8) continue;
-        const shade = Math.max(0.24, Math.min(1.48, luma / refLuma));
+        const shade = Math.max(0.24, Math.min(1.42, luma / refLuma)) * skirtAo;
         d[i] = Math.min(255, Math.round(cr * shade));
         d[i + 1] = Math.min(255, Math.round(cg * shade));
         d[i + 2] = Math.min(255, Math.round(cb * shade));

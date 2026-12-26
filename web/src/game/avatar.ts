@@ -5,6 +5,7 @@ import {
   pantsColor as pantsColorOf, skinColor as skinColorOf, type AvatarAppearance,
 } from './appearance';
 import { buildVrmRig, variantForAppearance, type VrmRigHandle } from './vrmAvatar';
+import type { TimeOfDay } from './timeOfDay';
 
 export const DEFAULT_PRIMARY = '#0f7a6a';
 export const DEFAULT_ACCENT = '#f2c14e';
@@ -82,6 +83,7 @@ export interface Avatar {
     accent?: THREE.ColorRepresentation,
     options?: { accessories?: readonly string[]; appearance?: AvatarAppearance },
   ): boolean;
+  setTimeOfDay?(tod: TimeOfDay): void;
   dispose(): void;
 }
 
@@ -1481,6 +1483,7 @@ export function createAvatar(
   let lastPoseTime = 0;
   let lastPoseAnim = 'idle';
   let lastPoseMount: AvatarMount = 'none';
+  let lastTod: TimeOfDay = 'day';
 
   const restZ = 0.11;
   const pose = (time: number, anim: string, seatedOrMount: boolean | AvatarMount): void => {
@@ -1705,6 +1708,7 @@ export function createAvatar(
         vrmRig = rig;
         fallbackGroup.visible = false;
         group.add(rig.root);
+        rig.setTimeOfDay(lastTod);
         rig.pose(lastPoseTime, lastPoseAnim, lastPoseMount);
       })
       .catch((err) => {
@@ -1733,27 +1737,48 @@ export function createAvatar(
     return true;
   };
 
-  return { group, pose, updateLook, dispose };
+  const setTimeOfDay = (tod: TimeOfDay): void => {
+    lastTod = tod;
+    vrmRig?.setTimeOfDay(tod);
+  };
+
+  return { group, pose, updateLook, setTimeOfDay, dispose };
 }
 
-let blobShadowMat: THREE.MeshBasicMaterial | null = null;
+let blobShadowTex: THREE.CanvasTexture | null = null;
 export function createBlobShadow(): THREE.Mesh {
-  if (!blobShadowMat) {
+  if (!blobShadowTex) {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
-    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    grad.addColorStop(0, 'rgba(18,15,12,0.48)');
-    grad.addColorStop(0.5, 'rgba(18,15,12,0.24)');
-    grad.addColorStop(1, 'rgba(18,15,12,0)');
-    ctx.fillStyle = grad;
+    // Soft broad ambient grounding halo
+    const halo = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
+    halo.addColorStop(0, 'rgba(18,16,14,0.34)');
+    halo.addColorStop(0.55, 'rgba(18,16,14,0.14)');
+    halo.addColorStop(1, 'rgba(18,16,14,0)');
+    ctx.fillStyle = halo;
     ctx.fillRect(0, 0, 128, 128);
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    blobShadowMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false });
+    // Crisp tight dual-foot contact ellipses so soles never look disconnected
+    for (const fx of [48, 80]) {
+      ctx.save();
+      ctx.translate(fx, 64);
+      ctx.scale(1.0, 1.55);
+      const footGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, 14);
+      footGrad.addColorStop(0, 'rgba(12,10,10,0.68)');
+      footGrad.addColorStop(0.65, 'rgba(12,10,10,0.28)');
+      footGrad.addColorStop(1, 'rgba(12,10,10,0)');
+      ctx.fillStyle = footGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    blobShadowTex = new THREE.CanvasTexture(canvas);
+    blobShadowTex.colorSpace = THREE.SRGBColorSpace;
   }
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.64, 28), blobShadowMat);
+  const mat = new THREE.MeshBasicMaterial({ map: blobShadowTex, transparent: true, opacity: 0.42, depthWrite: false });
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(0.46, 28), mat);
   mesh.rotation.x = -Math.PI / 2;
   return mesh;
 }
