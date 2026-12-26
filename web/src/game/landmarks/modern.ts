@@ -335,12 +335,22 @@ export function jxMuseum(): THREE.Group {
     [-41, -14], [41, -14], [-41, 10], [41, 10], [-30, -29], [-10, -29], [10, -29], [30, -29]] as [number, number][]) {
     tree(g, tx, tz, 0.9, 0.35);
   }
-  // low hedges along the back and side edges of the plaza with flower dots
+  // low hedges along the back and side edges of the plaza with subtle blossom tufts
   g.add(box(62, 0.75, 1.1, mat(0x557a4d), 0, 0.35, -30.2));
-  for (let k = -6; k <= 6; k++) g.add(sphere(0.22, mat(k % 2 ? RED : GOLD), k * 4.8, 1.25, -30.2, 5, 4));
+  for (let k = -6; k <= 6; k++) {
+    const tuft = sphere(0.32, mat(0x4b7d4e), k * 4.8, 1.06, -30.2, 7, 5);
+    tuft.scale.set(1.25, 0.55, 1.05);
+    g.add(tuft);
+    g.add(sphere(0.11, mat(k % 2 ? RED : GOLD), k * 4.8, 1.22, -30.2, 6, 4));
+  }
   for (const sx of [-1, 1]) {
     g.add(box(1.1, 0.75, 46, mat(0x557a4d), sx * 42.8, 0.35, -2));
-    for (let k = -3; k <= 3; k++) g.add(sphere(0.22, mat(k % 2 ? GOLD : RED), sx * 42.8, 1.25, -2 + k * 6.2, 5, 4));
+    for (let k = -3; k <= 3; k++) {
+      const tuft = sphere(0.32, mat(0x4b7d4e), sx * 42.8, 1.06, -2 + k * 6.2, 7, 5);
+      tuft.scale.set(1.05, 0.55, 1.25);
+      g.add(tuft);
+      g.add(sphere(0.11, mat(k % 2 ? GOLD : RED), sx * 42.8, 1.22, -2 + k * 6.2, 6, 4));
+    }
   }
   for (const sx of [-34, 34]) {
     g.add(cyl(0.16, 0.24, 5.2, 8, mat(INK), sx, 0.35, 26));

@@ -1261,7 +1261,12 @@ export class Engine {
       this.journalAt = now;
       for (const s of this.journalSpots) {
         if (s.radius <= 0 || this.store.discoveries.includes(s.id)) continue;
-        if (dist(this.pos.x, this.pos.z, s.x, s.z) <= s.radius) this.tryDiscover(s.id);
+        if (dist(this.pos.x, this.pos.z, s.x, s.z) <= s.radius) {
+          this.tryDiscover(s.id);
+          if (s.id === 'lm_qiushui_square' && !this.store.stamps.includes('stamp_qiushui')) {
+            void this.claimStamp('stamp_qiushui', 'arrive');
+          }
+        }
       }
     }
 

@@ -459,7 +459,8 @@ def build_static() -> None:
         sphere(MAT_GLOW_WARM, 0.5, lx, 5.3, lz, 2)
         cyl(MAT_GOLD, 0.2, 0.3, 0.2, 8, lx, 4.9, lz)
         bench(math.cos(a) * 34.0, math.sin(a) * 34.0, -a + math.pi / 2.0, 3.2, 0.95)
-        bench(math.cos(a) * 46.2, math.sin(a) * 46.2, -a + math.pi / 2.0, 3.0, 0.95)
+        ba = (i / 8.0) * math.pi * 2.0
+        bench(math.cos(ba) * 46.2, math.sin(ba) * 46.2, -ba + math.pi / 2.0, 3.0, 0.95)
     for i in range(12):
         a = (i / 12.0) * math.pi * 2.0 + math.pi / 12.0
         planter(math.cos(a) * 36.5, math.sin(a) * 36.5, -a + math.pi / 2.0, 5.0, 2.4, 0.4)

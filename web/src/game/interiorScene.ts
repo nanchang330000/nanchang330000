@@ -34,12 +34,13 @@ export interface InteriorModel {
   setTv?(on: boolean): void;
 }
 
-/** First-person sleeves and hands parented to the camera. */
+/** First-person sleeves and refined hands parented to the camera. */
 export function buildFirstPersonArms(cam: THREE.PerspectiveCamera): { group: THREE.Group; dispose(): void } {
   const group = new THREE.Group();
-  const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x1f5f56 });
-  const skinMat = new THREE.MeshLambertMaterial({ color: 0xd39b72 });
-  const mats = [sleeveMat, skinMat];
+  const sleeveMat = new THREE.MeshLambertMaterial({ color: 0x185c49 });
+  const cuffMat = new THREE.MeshLambertMaterial({ color: 0xebe8e0 });
+  const skinMat = new THREE.MeshLambertMaterial({ color: 0xead1bf });
+  const mats = [sleeveMat, cuffMat, skinMat];
   const geos: THREE.BufferGeometry[] = [];
   const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
     geos.push(geo);
@@ -50,15 +51,28 @@ export function buildFirstPersonArms(cam: THREE.PerspectiveCamera): { group: THR
   };
   for (const side of [-1, 1]) {
     const arm = new THREE.Group();
-    const sleeve = add(arm, new THREE.CapsuleGeometry(0.072, 0.44, 5, 12), sleeveMat, side * 0.03, 0.02, -0.27);
-    sleeve.rotation.x = -(Math.PI / 2 - 0.42);
-    const hand = add(arm, new THREE.SphereGeometry(0.064, 14, 12), skinMat, side * 0.03, 0.15, -0.55);
-    hand.scale.set(0.92, 0.66, 1.1);
-    const thumb = add(arm, new THREE.CapsuleGeometry(0.02, 0.045, 3, 8), skinMat, side * -0.042, 0.15, -0.56);
-    thumb.rotation.z = side * 0.7;
-    arm.position.set(side * 0.46, -0.52, -0.32);
-    arm.rotation.z = side * 0.24;
-    arm.rotation.y = side * -0.14;
+    // Slimmer forearm & white shirt cuff matching the VRM campus uniform
+    const sleeve = add(arm, new THREE.CapsuleGeometry(0.044, 0.34, 5, 12), sleeveMat, side * 0.02, 0.03, -0.24);
+    sleeve.rotation.x = -(Math.PI / 2 - 0.36);
+    const cuff = add(arm, new THREE.CylinderGeometry(0.046, 0.044, 0.055, 12), cuffMat, side * 0.02, 0.095, -0.42);
+    cuff.rotation.x = -(Math.PI / 2 - 0.36);
+    // Graceful slender palm + wrist
+    const wrist = add(arm, new THREE.CapsuleGeometry(0.026, 0.055, 4, 10), skinMat, side * 0.02, 0.115, -0.475);
+    wrist.rotation.x = -(Math.PI / 2 - 0.36);
+    const palm = add(arm, new THREE.SphereGeometry(0.038, 12, 10), skinMat, side * 0.02, 0.125, -0.525);
+    palm.scale.set(0.95, 0.42, 1.15);
+    // Subtle tapered fingers & thumb
+    for (let f = 0; f < 4; f++) {
+      const fx = side * 0.02 + (f - 1.5) * 0.017;
+      const len = f === 1 || f === 2 ? 0.046 : f === 0 ? 0.040 : 0.034;
+      const finger = add(arm, new THREE.CapsuleGeometry(0.0082, len, 3, 6), skinMat, fx, 0.122, -0.568 - len * 0.25);
+      finger.rotation.x = Math.PI / 2 - 0.22;
+    }
+    const thumb = add(arm, new THREE.CapsuleGeometry(0.010, 0.036, 3, 6), skinMat, side * -0.024, 0.124, -0.532);
+    thumb.rotation.set(Math.PI / 2 - 0.28, 0, side * 0.62);
+    arm.position.set(side * 0.42, -0.48, -0.32);
+    arm.rotation.z = side * 0.18;
+    arm.rotation.y = side * -0.10;
     group.add(arm);
   }
   cam.add(group);

@@ -251,9 +251,13 @@ def planter(px: float, pz: float, yaw: float, mat_flower, base_y: float = 0.4) -
     box(MAT_HEDGE, 2.4, 0.4, 1.0, px, base_y + 0.6, pz, yaw)
     c, s = math.cos(yaw), math.sin(yaw)
     for k in (-1, 0, 1):
-        fx = px + k * 0.7 * c
-        fz = pz - k * 0.7 * s
-        sphere(mat_flower if k % 2 == 0 else MAT_GOLD, 0.34, fx, base_y + 1.15, fz, 1)
+        fx = px + k * 0.72 * c
+        fz = pz - k * 0.72 * s
+        sphere(MAT_HEDGE, 0.36, fx, base_y + 1.04, fz, 2, 1.18, 0.56, 1.12)
+        for ox, oz in ((-0.16, 0.08), (0.16, -0.06), (0.0, 0.16)):
+            bx = fx + ox * c - oz * s
+            bz = fz - ox * s - oz * c
+            sphere(mat_flower if k % 2 == 0 else MAT_GOLD, 0.10, bx, base_y + 1.24, bz, 2)
 
 
 def bench(bx: float, bz: float, side: float) -> None:
@@ -363,10 +367,17 @@ def build() -> None:
             for hx, hz, hw, hd in ((0.0, 12.4, 42.0, 1.2), (0.0, -12.4, 42.0, 1.2), (20.4, 0.0, 1.2, 26.0), (-20.4, 0.0, 1.2, 26.0)):
                 box(MAT_HEDGE, hw, 0.72, hd, px + hx, 0.98, pz + hz)
             for i in range(-2, 3):
-                sphere(MAT_FLAG if i % 2 else MAT_GOLD, 0.68, px + i * 7.0, 1.28, pz, 1)
+                cx = px + i * 7.0
+                sphere(MAT_HEDGE, 0.96, cx, 1.02, pz, 2, 1.28, 0.52, 1.12)
+                for ox, oz in ((-0.48, 0.24), (0.48, -0.2), (0.0, -0.44), (0.08, 0.38)):
+                    sphere(MAT_FLAG if i % 2 else MAT_GOLD, 0.16, cx + ox, 1.42, pz + oz, 2)
             for k in range(-3, 4):
                 for zf in (-1, 1):
-                    sphere(MAT_FLAG if k % 2 else MAT_GOLD, 0.42, px + k * 5.6, 1.1, pz + zf * 5.4, 1)
+                    cx = px + k * 5.6
+                    cz = pz + zf * 5.4
+                    sphere(MAT_HEDGE, 0.58, cx, 0.98, cz, 2, 1.22, 0.50, 1.08)
+                    for ox, oz in ((-0.22, 0.10), (0.22, -0.08)):
+                        sphere(MAT_FLAG if k % 2 else MAT_GOLD, 0.12, cx + ox, 1.24, cz + oz, 2)
             tree(px + sx * 17.0, pz, 0.85, 0.9)
             tree(px - sx * 17.0, pz + sz * 10.0, 0.8, 0.9)
             tree(px + sx * 10.0, pz - sz * 10.0, 0.8, 0.9)

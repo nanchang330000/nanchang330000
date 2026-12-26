@@ -120,7 +120,12 @@ export function qiushuiSquare(): THREE.Group {
   for (const pz of [-20, -10, 10, 20]) {
     g.add(box(2.2, 0.55, 2.2, mat(0xbdb4a0), 57.8, 0.35, pz));
     g.add(box(1.8, 0.45, 1.8, mat(0x557a4d), 57.8, 0.9, pz));
-    g.add(sphere(0.32, mat(pz > 0 ? GOLD : RED), 57.8, 1.55, pz, 5, 4));
+    for (const [ox, oz] of [[-0.42, -0.32], [0.42, -0.28], [0, 0.36]]) {
+      const m = sphere(0.32, mat(0x4d7d4e), 57.8 + ox, 1.38, pz + oz, 8, 6);
+      m.scale.set(1.2, 0.58, 1.15);
+      g.add(m);
+      g.add(sphere(0.11, mat(pz > 0 ? GOLD : RED), 57.8 + ox, 1.58, pz + oz, 8, 6));
+    }
   }
 
   // lamp posts, benches, flower beds
@@ -150,7 +155,12 @@ export function qiushuiSquare(): THREE.Group {
     bed.add(box(5.0, 0.5, 2.4, mat(0xbdb4a0), 0, 0.4, 0));
     bed.add(box(4.6, 0.5, 2.0, mat(0x557a4d), 0, 0.9, 0));
     for (let k = -1; k <= 1; k++) {
-      bed.add(sphere(0.38, mat(i % 2 ? RED : GOLD), k * 1.3, 1.55, 0.2, 6, 5));
+      const tuft = sphere(0.46, mat(0x4b7c4d), k * 1.35, 1.36, 0, 8, 6);
+      tuft.scale.set(1.22, 0.52, 1.15);
+      bed.add(tuft);
+      for (const [ox, oz] of [[-0.22, 0.14], [0.22, -0.10], [0.02, 0.24]]) {
+        bed.add(sphere(0.11, mat((i + k) % 2 ? RED : GOLD), k * 1.35 + ox, 1.56, oz, 7, 5));
+      }
     }
     bed.position.set(fx, 0, fz);
     bed.rotation.y = -a + Math.PI / 2;
@@ -167,7 +177,8 @@ export function qiushuiSquare(): THREE.Group {
     g.add(sphere(0.3, mat(k % 2 ? GOLD : RED), ux + 0.2, 2.55, uz + 0.15, 5, 4));
   }
   for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    // Offset by PI/8 from lamp posts so benches never get impaled by lamps at radius 46.
+    const a = (i / 8) * Math.PI * 2;
     const bench = new THREE.Group();
     bench.add(box(3.0, 0.18, 0.85, mat(WOOD), 0, 0.55, 0));
     bench.add(box(3.0, 0.68, 0.15, mat(WOOD), 0, 0.73, -0.4));
@@ -305,10 +316,21 @@ export function bayiSquare(): THREE.Group {
     for (const [hx, hz, hw, hd] of [[0, 12.4, 42, 1.2], [0, -12.4, 42, 1.2], [20.4, 0, 1.2, 26], [-20.4, 0, 1.2, 26]] as [number, number, number, number][]) {
       g.add(box(hw, 0.75, hd, mat(0x4f7449), px + hx, 0.68, pz + hz));
     }
-    for (let i = -2; i <= 2; i++) g.add(sphere(0.7, mat(i % 2 ? RED : GOLD), px + i * 7, 1.25, pz, 6, 5));
+    for (let i = -2; i <= 2; i++) {
+      const m = sphere(0.92, mat(0x4b7d4e), px + i * 7, 1.05, pz, 8, 6);
+      m.scale.set(1.3, 0.55, 1.15);
+      g.add(m);
+      for (const [ox, oz] of [[-0.45, 0.25], [0.45, -0.2], [0, -0.42]]) {
+        g.add(sphere(0.18, mat(i % 2 ? RED : GOLD), px + i * 7 + ox, 1.46, pz + oz, 7, 5));
+      }
+    }
     for (let k = -3; k <= 3; k++) {
-      g.add(sphere(0.42, mat(k % 2 ? 0xb83a2a : GOLD), px + k * 5.6, 1.08, pz + 5.4, 6, 4));
-      g.add(sphere(0.42, mat(k % 2 ? GOLD : 0xb83a2a), px + k * 5.6, 1.08, pz - 5.4, 6, 4));
+      for (const dz of [5.4, -5.4]) {
+        const m = sphere(0.56, mat(0x558453), px + k * 5.6, 0.96, pz + dz, 8, 6);
+        m.scale.set(1.25, 0.52, 1.1);
+        g.add(m);
+        g.add(sphere(0.14, mat((k + (dz > 0 ? 0 : 1)) % 2 ? 0xb83a2a : GOLD), px + k * 5.6, 1.24, pz + dz, 7, 5));
+      }
     }
     tree(g, px + sx * 17, pz, 0.85, 0.9);
     tree(g, px - sx * 17, pz + sz * 10, 0.8, 0.9);

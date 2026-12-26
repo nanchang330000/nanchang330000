@@ -242,8 +242,9 @@ export function playerRadius(eng: Engine): number {
 
 export function placeVehicleNear(eng: Engine): boolean {
     const vr = eng.vehicleRadius();
-    const offsets = [0, Math.PI / 2, -Math.PI / 2, Math.PI, Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4];
-    for (const d of [2.4, 3.2, 4.2, 5.4, 6.8]) {
+    // Prefer side-front spots first so spawned e-bikes never overlap the player/camera center line.
+    const offsets = [Math.PI / 2, -Math.PI / 2, Math.PI / 3, -Math.PI / 3, 2 * Math.PI / 3, -2 * Math.PI / 3, 0, Math.PI];
+    for (const d of [2.5, 3.3, 4.2, 5.4, 6.8]) {
       for (const off of offsets) {
         const a = eng.yaw + off;
         const px = eng.pos.x + Math.sin(a) * d;
