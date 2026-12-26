@@ -35,12 +35,24 @@ interface CollisionTable { schema_version: number; landmarks: Record<string, Lan
 const RAW_TABLE = rawCollisionTable as unknown as CollisionTable;
 export const LANDMARK_COLLISIONS: Record<string, LandmarkCollisionSpec> = RAW_TABLE.landmarks;
 
+function mapLandmarkShape(s: Collider, ox: number, oz: number): Collider {
+  return s.shape === 'circle'
+    ? { shape: 'circle', x: s.x + ox, z: s.z + oz, r: s.r, h: s.h, base: s.base, camera_only: s.camera_only }
+    : { shape: 'box', x: s.x + ox, z: s.z + oz, w: s.w, d: s.d, h: s.h, yaw: s.yaw, base: s.base, camera_only: s.camera_only };
+}
+
+/** Walking / vehicle solids for a landmark (excludes camera-only occluders). */
 export function landmarkColliders(id: string, ox: number, oz: number): Collider[] {
   const spec = LANDMARK_COLLISIONS[id];
   if (!spec) return [];
-  return spec.shapes.map((s) => (s.shape === 'circle'
-    ? { shape: 'circle', x: s.x + ox, z: s.z + oz, r: s.r, h: s.h }
-    : { shape: 'box', x: s.x + ox, z: s.z + oz, w: s.w, d: s.d, h: s.h, yaw: s.yaw }));
+  return spec.shapes.filter((s) => !s.camera_only).map((s) => mapLandmarkShape(s, ox, oz));
+}
+
+/** Camera-only occluders (hanging lanterns, archway beams, high trim) that pull the boom in. */
+export function landmarkCameraColliders(id: string, ox: number, oz: number): Collider[] {
+  const spec = LANDMARK_COLLISIONS[id];
+  if (!spec) return [];
+  return spec.shapes.filter((s) => s.camera_only).map((s) => mapLandmarkShape(s, ox, oz));
 }
 
 export function landmarkSurfaces(id: string): LandmarkSurface[] {

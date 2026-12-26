@@ -300,6 +300,8 @@ def load_landmark_shapes(content: dict, margin: float = 1.0) -> list[tuple[str, 
         ox, oz = lm["pos"]["x"], lm["pos"]["z"]
         shapes = []
         for sh in spec.get("shapes", []):
+            if sh.get("camera_only"):
+                continue
             if sh.get("shape") == "circle":
                 shapes.append({"kind": "circle", "x": ox + sh["x"], "z": oz + sh["z"], "r": sh["r"] + margin})
             else:

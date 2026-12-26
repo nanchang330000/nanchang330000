@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-  LANDMARK_COLLISIONS, landmarkApproach, landmarkColliders, landmarkInteractRadius, propColliders, treeCameraCollider, vehicleCollider, waypointTarget,
+  LANDMARK_COLLISIONS, landmarkApproach, landmarkCameraColliders, landmarkColliders, landmarkInteractRadius, propColliders, treeCameraCollider, vehicleCollider, waypointTarget,
 } from './collision';
-import { buildColliderIndex, canStand, circleOverlaps, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
+import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, isNearRoad, resolveGroundMove, type BoxCollider, type Collider } from './worldMath';
 import type { ContentPack, Landmark, Manifest } from './contentTypes';
 
 const PLAYER_RADIUS = 0.65;
@@ -217,6 +217,18 @@ describe('landmark railing, hedge and forecourt colliders', () => {
       expect(circleOverlaps(4500 + x, 4500 + z, 0.2, cols, 0.9), `${id} (${x},${z}) jumpable`).toBe(true);
     }
     function lm(id: string): unknown { return LANDMARK_COLLISIONS[id]; }
+  });
+
+  it('hanging lanterns and archway beams occlude the camera without blocking walking', () => {
+    const walk = landmarkColliders('lm_wanshougong', 4500, 4500);
+    const cam = landmarkCameraColliders('lm_wanshougong', 4500, 4500);
+    expect(cam.length).toBeGreaterThan(0);
+    expect(walk.some((c) => c.camera_only)).toBe(false);
+    // Main lane under the lantern strings stays walkable at ground level.
+    expect(circleOverlaps(4500, 4500 + 3, PLAYER_RADIUS, walk, 0.13)).toBe(false);
+    // A boom rising through the lantern string at z=+3 is pulled in before it parks inside a lantern.
+    const boom = clampCameraBoom(4500, 3.0, 4500, 0, 0.447, 0.894, 12, cam, 0.42);
+    expect(boom).toBeLessThan(4.5);
   });
 
   it('walking through an entrance lantern post or censer is stopped', () => {

@@ -222,6 +222,7 @@ export function generateInfillBuildings(
       const ap = landmarkApproach(lm.id, lm.pos.x, lm.pos.z);
       if (ap) avoidCircles.push({ x: ap.x, z: ap.z, r: 10 });
       for (const sh of landmarkColliders(lm.id, lm.pos.x, lm.pos.z)) {
+        if (sh.camera_only) continue;
         if (sh.shape === 'circle') {
           avoidCircles.push({ x: sh.x, z: sh.z, r: sh.r + 4 });
         } else {

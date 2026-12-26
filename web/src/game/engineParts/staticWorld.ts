@@ -4,7 +4,7 @@ import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, bui
 import { buildBridge, bridgeColliders } from '../bridges';
 import { buildGreenery } from '../greenery';
 import { buildColliderIndex, spanX, spanZ } from '../worldMath';
-import { landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders } from '../collision';
+import { landmarkCameraColliders, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders } from '../collision';
 import { collectJournalSpots } from '../journal';
 import { createTeleportFx } from '../teleportFx';
 import { buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createTreeAtlasTexture, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, makeTreeLeafGeometries, scatterTrees } from '../scenery';
@@ -330,7 +330,7 @@ export function buildStaticWorld(eng: Engine): void {
       if (group) {
         group.position.set(lm.pos.x, 0, lm.pos.z);
         eng.scene.add(group);
-        eng.staticColliders.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z));
+        eng.staticColliders.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z), ...landmarkCameraColliders(lm.id, lm.pos.x, lm.pos.z));
         eng.landmarkGroups.set(lm.id, group);
         if (lm.id === 'lm_qiushui_square') {
           const jets = group.userData.fountainJets as THREE.Group | undefined;

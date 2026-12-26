@@ -11,9 +11,9 @@ import { CAMERA_AVOID_OFFSETS } from './types';
 
 export function nearbyColliders(eng: Engine, x: number, z: number, includeVehicle = true): Collider[] {
     const queryRange = Math.max(2.5, eng.playerRadius() + 1.0);
-    const out: Collider[] = eng.staticColliderIndex
+    const out: Collider[] = (eng.staticColliderIndex
       ? eng.staticColliderIndex.query(x, z, queryRange)
-      : [...eng.staticColliders];
+      : [...eng.staticColliders]).filter((c) => !c.camera_only);
     const size = eng.manifest.tile_size_m;
     const pc = Math.floor(x / size);
     const pr = Math.floor(z / size);

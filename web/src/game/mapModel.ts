@@ -264,7 +264,7 @@ export function resolveTeleportTarget(poi: MapPoi, opts: TeleportTargetOptions):
 
   const staticNear: Collider[] = [...props, ...(extraColliders ?? [])];
   for (const lm of content.landmarks) {
-    staticNear.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z));
+    staticNear.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z).filter((c) => !c.camera_only));
   }
 
   const anchors: { x: number; z: number }[] = [];

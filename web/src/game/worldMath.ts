@@ -212,10 +212,10 @@ export function isRestorableLocation(x: number, z: number, manifest: Manifest): 
   return Number.isFinite(x) && Number.isFinite(z) && canStand(x, z, manifest);
 }
 
-export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number; base?: number }
-export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number; base?: number }
+export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number; base?: number; camera_only?: boolean }
+export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number; base?: number; camera_only?: boolean }
 /** Exact concave footprint (world-space ring) used for OSM buildings so alleys and notches stay walkable. */
-export interface PolyCollider { shape: 'poly'; x: number; z: number; w: number; d: number; h: number; yaw?: number; pts: number[][]; base?: number }
+export interface PolyCollider { shape: 'poly'; x: number; z: number; w: number; d: number; h: number; yaw?: number; pts: number[][]; base?: number; camera_only?: boolean }
 export type Collider = BoxCollider | CircleCollider | PolyCollider;
 
 export function isCircleCollider(c: Collider): c is CircleCollider {
