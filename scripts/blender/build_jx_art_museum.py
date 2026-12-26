@@ -358,7 +358,10 @@ def planter(px: float, pz: float, pw: float, base_y: float = 0.35) -> None:
     box(MAT_STONE_C, pw, 0.55, 1.8, px, base_y, pz)
     box(MAT_LEAF[0], pw - 0.4, 0.5, 1.4, px, base_y + 0.55, pz)
     for k in (-1, 0, 1):
-        sphere(MAT_LANTERN if k % 2 else MAT_GOLD, 0.28, px + k * (pw * 0.24), base_y + 1.1, pz, 1)
+        fx = px + k * (pw * 0.24)
+        sphere(MAT_LEAF[0], 0.38, fx, base_y + 1.02, pz, 2, 1.18, 0.52, 1.1)
+        for ox, oz in ((-0.16, 0.08), (0.16, -0.06), (0.0, 0.14)):
+            sphere(MAT_LANTERN if k % 2 else MAT_GOLD, 0.095, fx + ox, base_y + 1.22, pz + oz, 2)
 
 
 def build() -> None:

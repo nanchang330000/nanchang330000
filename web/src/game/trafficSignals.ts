@@ -281,13 +281,28 @@ export function buildTrafficSignalSystem(manifest: Manifest): TrafficSignalSyste
   const poleGeo = mergeParts([baseGeo, postGeo, mastGeo, braceGeo]);
 
   // Horizontal signal head hanging near the mast tip, facing local +z toward approaching drivers.
-  const houseGeo = new THREE.BoxGeometry(1.36, 0.5, 0.36);
+  const houseGeo = new THREE.BoxGeometry(1.36, 0.5, 0.34);
   houseGeo.translate(-2.9, 5.38, 0.08);
-  const visorParts: THREE.BufferGeometry[] = [houseGeo];
+  const bezelGeo = new THREE.BoxGeometry(1.48, 0.62, 0.04);
+  bezelGeo.translate(-2.9, 5.38, -0.09);
+  const backRibGeo = new THREE.BoxGeometry(1.22, 0.06, 0.06);
+  backRibGeo.translate(-2.9, 5.38, -0.12);
+  const mountTopGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.16, 8);
+  mountTopGeo.translate(-2.9, 5.66, 0.0);
+  const mountArmGeo = new THREE.BoxGeometry(0.18, 0.10, 0.22);
+  mountArmGeo.translate(-2.9, 5.44, -0.08);
+  const visorParts: THREE.BufferGeometry[] = [houseGeo, bezelGeo, backRibGeo, mountTopGeo, mountArmGeo];
   for (const lx of [-3.34, -2.9, -2.46]) {
-    const v = new THREE.BoxGeometry(0.32, 0.04, 0.22);
-    v.translate(lx, 5.56, 0.32);
-    visorParts.push(v);
+    const vTop = new THREE.BoxGeometry(0.32, 0.036, 0.22);
+    vTop.translate(lx, 5.56, 0.32);
+    const vSideL = new THREE.BoxGeometry(0.032, 0.22, 0.16);
+    vSideL.translate(lx - 0.15, 5.45, 0.29);
+    const vSideR = new THREE.BoxGeometry(0.032, 0.22, 0.16);
+    vSideR.translate(lx + 0.15, 5.45, 0.29);
+    const rearPod = new THREE.CylinderGeometry(0.13, 0.145, 0.04, 10);
+    rearPod.rotateX(Math.PI / 2);
+    rearPod.translate(lx, 5.38, -0.12);
+    visorParts.push(vTop, vSideL, vSideR, rearPod);
   }
   const housingGeo = mergeParts(visorParts);
 
@@ -301,7 +316,7 @@ export function buildTrafficSignalSystem(manifest: Manifest): TrafficSignalSyste
   const greenGeo = mkLens(-2.46);
 
   const poleMat = new THREE.MeshLambertMaterial({ color: 0x3b434d });
-  const housingMat = new THREE.MeshLambertMaterial({ color: 0x22262b });
+  const housingMat = new THREE.MeshLambertMaterial({ color: 0x2f3742 });
   const redMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   const yellowMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
   const greenMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });

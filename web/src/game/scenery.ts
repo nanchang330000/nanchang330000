@@ -202,48 +202,82 @@ export function createZoneGroundTexture(manifest: Manifest): THREE.CanvasTexture
  * every building sample the roof swatch while walls sample the window grid.
  */
 export function createFacadeTexture(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f7f1e6';
+  ctx.fillStyle = '#f5efe4';
   ctx.fillRect(0, 0, size, size);
+  // subtle concrete/plaster surface grain across walls
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillStyle = h01(i * 11 + 3) > 0.5 ? 'rgba(255,253,248,0.14)' : 'rgba(96,86,74,0.08)';
+    ctx.fillRect(h01(i * 13 + 7) * size, h01(i * 17 + 11) * size, 2, 2);
+  }
   // roof swatch (u,v < 0.08)
-  ctx.fillStyle = '#b9b0a1';
-  ctx.fillRect(0, 0, 22, 22);
-  ctx.fillStyle = '#a79d8c';
-  ctx.fillRect(0, 0, 22, 4);
-  const u0 = 23;
+  ctx.fillStyle = '#b4ab9c';
+  ctx.fillRect(0, 0, 44, 44);
+  ctx.fillStyle = '#9e9484';
+  ctx.fillRect(0, 0, 44, 8);
+  const u0 = 46;
   const u1 = size;
-  const v0 = 23;
+  const v0 = 46;
   const v1 = size;
   const cols = 9;
   const rows = 12;
   const cw = (u1 - u0) / cols;
   const rh = (v1 - v0) / rows;
+  // subtle vertical pilaster seams breaking horizontal monotony
+  for (let col = 0; col <= cols; col++) {
+    const px = u0 + col * cw;
+    ctx.fillStyle = 'rgba(110,100,88,0.07)';
+    ctx.fillRect(px - 1, v0, 2, v1 - v0);
+  }
   for (let r = 0; r < rows; r++) {
     const y = v0 + r * rh;
-    // floor slab shadow line
-    ctx.fillStyle = 'rgba(90,80,66,0.16)';
-    ctx.fillRect(u0, y + rh - 3, u1 - u0, 2.5);
-    ctx.fillStyle = 'rgba(255,253,246,0.55)';
-    ctx.fillRect(u0, y + 1, u1 - u0, 2);
+    // subtle floor-by-floor tonal banding
+    if (r % 2 === 1) {
+      ctx.fillStyle = 'rgba(120,108,92,0.045)';
+      ctx.fillRect(u0, y, u1 - u0, rh);
+    }
+    // floor slab shadow line + drip edge highlight
+    ctx.fillStyle = 'rgba(84,74,60,0.20)';
+    ctx.fillRect(u0, y + rh - 5, u1 - u0, 4.5);
+    ctx.fillStyle = 'rgba(255,252,244,0.52)';
+    ctx.fillRect(u0, y + 2, u1 - u0, 3);
     for (let col = 0; col < cols; col++) {
       const x = u0 + col * cw + cw * 0.2;
       const ww = cw * 0.6;
       const wh = rh * 0.5;
       const wy = y + rh * 0.18;
-      const lit = h01(r * 31 + col * 17 + 5) > 0.82;
-      ctx.fillStyle = lit ? '#f0cf8f' : (h01(r * 13 + col * 7) > 0.55 ? '#7d93a8' : '#93a9bd');
+      const rn = h01(r * 31 + col * 17 + 5);
+      const rn2 = h01(r * 13 + col * 7);
+      const lit = rn > 0.82;
+      ctx.fillStyle = lit
+        ? '#e8c98a'
+        : rn2 > 0.66
+          ? '#6f859a'
+          : rn2 > 0.33
+            ? '#849bae'
+            : '#7a8a93';
       ctx.beginPath();
-      ctx.roundRect(x, wy, ww, wh, 2.4);
+      ctx.roundRect(x, wy, ww, wh, 4.2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(60,62,66,0.32)';
-      ctx.lineWidth = 1.6;
+      // soft curtain hint inside half of the unlit windows
+      if (!lit && rn2 < 0.48) {
+        ctx.fillStyle = 'rgba(232,226,214,0.24)';
+        ctx.fillRect(x + 2, wy + 2, ww * 0.32, wh - 4);
+      }
+      // slim center mullion + sill shadow
+      ctx.fillStyle = 'rgba(56,60,66,0.34)';
+      ctx.fillRect(x + ww * 0.5 - 1, wy, 2, wh);
+      ctx.strokeStyle = 'rgba(58,60,64,0.36)';
+      ctx.lineWidth = 2.6;
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.22)';
-      ctx.fillRect(x + 1.5, wy + 1.5, ww * 0.42, wh * 0.28);
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      ctx.fillRect(x + 2.5, wy + 2.5, ww * 0.42, wh * 0.26);
+      ctx.fillStyle = 'rgba(72,64,54,0.22)';
+      ctx.fillRect(x - 2, wy + wh + 1, ww + 4, 3);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -255,16 +289,16 @@ export function createFacadeTexture(): THREE.CanvasTexture {
 
 /** Paired night-emissive window mask matching createFacadeTexture() pixel-for-pixel. */
 export function createFacadeEmissiveTexture(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, size, size);
-  const u0 = 23;
+  const u0 = 46;
   const u1 = size;
-  const v0 = 23;
+  const v0 = 46;
   const v1 = size;
   const cols = 9;
   const rows = 12;
@@ -281,7 +315,7 @@ export function createFacadeEmissiveTexture(): THREE.CanvasTexture {
       const wy = y + rh * 0.18;
       ctx.fillStyle = r1 > 0.88 ? '#d6e9ff' : '#ffd285';
       ctx.beginPath();
-      ctx.roundRect(x + 1, wy + 1, ww - 2, wh - 2, 2);
+      ctx.roundRect(x + 2, wy + 2, ww - 4, wh - 4, 3.5);
       ctx.fill();
     }
   }

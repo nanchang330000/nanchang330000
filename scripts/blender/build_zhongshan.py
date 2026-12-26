@@ -496,8 +496,9 @@ def build() -> None:
         cyl(MAT_WALK, 0.28, 0.34, 0.2, 8, lx, 0.32, 10.6)
         cyl(MAT_INK, 0.13, 0.2, 6.2, 8, lx, 0.32, 10.6)
         sphere(MAT_GLOW_GOLD, 0.48, lx, 6.75, 10.6, 2)
-        sphere(MAT_LEAF, 0.3, lx + 0.35, 6.05, 10.6, 1)
-        sphere(MAT_RED, 0.18, lx + 0.5, 6.3, 10.6, 1)
+        sphere(MAT_LEAF, 0.3, lx + 0.35, 6.05, 10.6, 2, 1.15, 0.65, 1.1)
+        sphere(MAT_RED, 0.10, lx + 0.44, 6.26, 10.62, 2)
+        sphere(MAT_GOLD, 0.085, lx + 0.25, 6.24, 10.52, 2)
         beam(MAT_INK, (lx, 5.6, 10.6), (lx + 1.1, 5.6, 10.6), 0.05, 5)
         lantern(lx + 1.05, 5.05, 10.6, 0.3)
     for tx in (-36.0, -12.0, 12.0, 36.0):
@@ -531,9 +532,9 @@ def build() -> None:
     for px in (-50.0, -18.0, 6.0, 30.0, 48.0):
         box(MAT_WALK, 2.6, 0.55, 1.4, px, 0.32, 9.6)
         box(MAT_LEAF, 2.2, 0.5, 1.0, px, 0.87, 9.6)
-        sphere(MAT_RED, 0.42, px, 1.55, 9.6, 1)
-        sphere(MAT_GOLD, 0.36, px + 0.75, 1.5, 9.6, 1)
-        sphere(MAT_GOLD, 0.32, px - 0.72, 1.48, 9.6, 1)
+        for ox, oz, col, br in ((-0.7, 0.04, MAT_GOLD, 0.095), (-0.28, -0.14, MAT_RED, 0.09), (0.04, 0.08, MAT_RED, 0.105), (0.36, -0.12, MAT_GOLD, 0.09), (0.72, 0.05, MAT_GOLD, 0.095)):
+            sphere(MAT_LEAF, 0.36, px + ox, 1.38, 9.6 + oz, 2, 1.15, 0.58, 1.05)
+            sphere(col, br, px + ox, 1.58, 9.6 + oz, 2)
     # vendor carts at (-8,8.8) and (15,8.8)
     for kx, kz, col in ((-8.0, 8.8, MAT_RED), (15.0, 8.8, MAT_JADE)):
         box(MAT_WOOD, 2.0, 0.9, 1.1, kx, 0.35, kz)

@@ -633,9 +633,10 @@ def build() -> None:
     for pz in (-6.0, 1.0, 8.0, 15.0, 22.0):
         for sx in (-1, 1):
             cyl(MAT_POT, 0.42, 0.34, 0.62, 10, sx * 4.2, 0.3, pz)
-            sphere(MAT_LEAF, 0.5, sx * 4.2, 1.02, pz, 2)
-            sphere(MAT_GOLD if pz % 2 else MAT_RED, 0.22, sx * 4.2 + 0.15, 1.34, pz + 0.1, 1)
-            sphere(MAT_RED if pz % 2 else MAT_CREAM, 0.14, sx * 4.2 - 0.2, 1.28, pz - 0.16, 1)
+            sphere(MAT_LEAF, 0.48, sx * 4.2, 1.02, pz, 2, 1.08, 0.78, 1.08)
+            sphere(MAT_GOLD if pz % 2 else MAT_RED, 0.11, sx * 4.2 + 0.16, 1.34, pz + 0.1, 2)
+            sphere(MAT_RED if pz % 2 else MAT_CREAM, 0.095, sx * 4.2 - 0.18, 1.30, pz - 0.14, 2)
+            sphere(MAT_CREAM if pz % 2 else MAT_GOLD, 0.085, sx * 4.2 - 0.02, 1.37, pz + 0.16, 2)
 
     # ---------- north: 铁柱万寿宫 main hall ----------
     box(MAT_GRANITE, 36.0, 1.4, 23.0, 0.0, 0.3, -26.5)
@@ -729,9 +730,10 @@ def build() -> None:
         ux, uz = sx * 10.5, -12.5
         box(MAT_GRANITE, 2.2, 0.6, 2.2, ux, 0.3, uz)
         cyl(MAT_POT, 0.7, 0.5, 0.9, 12, ux, 0.9, uz)
-        sphere(MAT_LEAF, 0.62, ux, 1.9, uz, 2)
-        sphere(MAT_RED if sx > 0 else MAT_GOLD, 0.24, ux + 0.2, 2.35, uz - 0.1, 1)
-        sphere(MAT_GOLD if sx > 0 else MAT_RED, 0.18, ux - 0.2, 2.25, uz + 0.18, 1)
+        sphere(MAT_LEAF, 0.62, ux, 1.88, uz, 2, 1.08, 0.76, 1.08)
+        sphere(MAT_RED if sx > 0 else MAT_GOLD, 0.11, ux + 0.2, 2.30, uz - 0.1, 2)
+        sphere(MAT_GOLD if sx > 0 else MAT_RED, 0.10, ux - 0.2, 2.24, uz + 0.18, 2)
+        sphere(MAT_CREAM, 0.09, ux + 0.04, 2.34, uz + 0.12, 2)
 
     # ---------- south paifang archway ----------
     arch_z = 33.5

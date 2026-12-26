@@ -446,14 +446,16 @@ def build() -> None:
                    (-41.0, -14.0), (41.0, -14.0), (-41.0, 10.0), (41.0, 10.0),
                    (-30.0, -29.0), (-10.0, -29.0), (10.0, -29.0), (30.0, -29.0)):
         tree(tx, tz, 0.9, 0.35)
-    # hedges with flower dots
+    # hedges with layered blossom tufts
     box(MAT_LEAF, 62.0, 0.75, 1.1, 0.0, 0.35, -30.2)
     for k in range(-6, 7):
-        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.22, k * 4.8, 1.25, -30.2, 1)
+        sphere(MAT_LEAF, 0.34, k * 4.8, 1.08, -30.2, 2, 1.25, 0.52, 1.05)
+        sphere(MAT_RED if k % 2 else MAT_GOLD, 0.11, k * 4.8, 1.26, -30.2, 2)
     for sx in (-1, 1):
         box(MAT_LEAF, 1.1, 0.75, 46.0, sx * 42.8, 0.35, -2.0)
         for k in range(-3, 4):
-            sphere(MAT_GOLD if k % 2 else MAT_RED, 0.22, sx * 42.8, 1.25, -2.0 + k * 6.2, 1)
+            sphere(MAT_LEAF, 0.34, sx * 42.8, 1.08, -2.0 + k * 6.2, 2, 1.05, 0.52, 1.25)
+            sphere(MAT_GOLD if k % 2 else MAT_RED, 0.11, sx * 42.8, 1.26, -2.0 + k * 6.2, 2)
     for sx in (-34.0, 34.0):
         cyl(MAT_DARK, 0.16, 0.24, 5.2, 8, sx, 0.35, 26.0)
         sphere(MAT_GLOW, 0.5, sx, 5.9, 26.0, 2)
