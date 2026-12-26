@@ -448,15 +448,7 @@ def build() -> None:
         for sx in (-1, 1):
             for sz in (-1, 1):
                 box(MAT_GRANITE_M, 0.34, h, 0.34, sx * (w / 2.0 - 0.17), sy, sz * (w / 2.0 - 0.17))
-    # vertical gold inscription glyphs
-    glyph_rows = ((5.4, 12.0, 3), (5.0, 21.6, 3), (4.6, 30.6, 1))
-    for w, sy, count in glyph_rows:
-        for i in range(count):
-            gy = sy + 1.6 + i * 2.45
-            for zf in (1, -1):
-                box(MAT_GLYPH, 1.05, 1.1, 0.16, 0.0, gy, zf * (w / 2.0 + 0.22))
-                box(MAT_GRANITE_L, 0.24, 0.78, 0.18, 0.0, gy + 0.16, zf * (w / 2.0 + 0.26))
-                box(MAT_GRANITE_L, 0.78, 0.22, 0.18, 0.0, gy + 0.45, zf * (w / 2.0 + 0.26))
+    # vertical marble inscription panel (real calligraphy texture applied in landmarkSignage.ts)
     # red-star badges on front and back
     for zf in (1, -1):
         box(MAT_GRANITE_M, 3.3, 3.0, 0.3, 0.0, 36.0, zf * 2.46)
@@ -509,8 +501,6 @@ def build() -> None:
         fx = i * 9.0
         cyl(MAT_STEEL, 0.1, 0.15, 14.0, 8, fx, 1.2, -86.0)
         sphere(MAT_GOLD, 0.18, fx, 15.35, -86.0, 1)
-        flag_wave(MAT_FLAG, fx + 0.05, 11.6, -85.94, 4.0, 2.5, 1.0)
-        box(MAT_FLAG_L, 0.16, 2.5, 0.18, fx + 0.1, 11.6, -85.9)
 
     # ---------- underground mall entrances ----------
     for sx in (-1, 1):
@@ -539,16 +529,12 @@ def build() -> None:
     box(MAT_INK, 14.0, 2.6, 1.4, 0.0, 0.4, 88.0)
     box(MAT_GRANITE_M, 14.3, 0.2, 1.7, 0.0, 0.3, 88.0)
     box(MAT_SIGN, 11.5, 1.6, 0.26, 0.0, 1.1, 88.76)
-    for i in range(-2, 3):
-        box(MAT_GOLD, 1.25, 1.0, 0.3, i * 2.0, 1.4, 88.9)
     for sx in (-1, 1):
         cyl(MAT_STEEL, 0.12, 0.18, 12.5, 8, sx * 24.0, 0.4, 80.0)
         sphere(MAT_GOLD, 0.22, sx * 24.0, 12.95, 80.0, 1)
-        flag_wave(MAT_FLAG, sx * 24.0 + sx * 0.08, 9.7, 80.0, 4.2, 2.6, sx)
     for fx in (-17.0, -9.0, 9.0, 17.0):
         cyl(MAT_STEEL, 0.09, 0.14, 10.5, 8, fx, 0.4, 83.0)
         sphere(MAT_GOLD, 0.18, fx, 10.9, 83.0, 1)
-        flag_wave(MAT_FLAG, fx + 0.05, 8.2, 83.0, 3.2, 2.0, 1.0)
 
     # ---------- inner/outer lamp posts ----------
     for i in range(8):

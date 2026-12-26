@@ -283,8 +283,8 @@ describe('Blender hero landmark models', () => {
     expect(LANDMARK_PRELOAD_RADIUS_M).toBe(1400);
     const bytes = ids.reduce((sum, id) => sum + fs.readFileSync(path.join(process.cwd(), 'public', LANDMARK_MODEL_FILES[id])).length, 0);
     expect(bytes).toBeGreaterThan(0);
-    // qiushui_square (218160 B) + greenland_303 (140736 B) = 358896 B (~11.4% of the 3 MB first-screen budget).
-    expect(bytes).toBeLessThan(370_000);
+    // qiushui_square (220436 B) + greenland_303 (165572 B) = 386008 B (~12.3% of the 3 MB first-screen budget).
+    expect(bytes).toBeLessThan(400_000);
 
     // Teleporting to another landmark requests its own hero asset instead of everything.
     const tengwangge = content.landmarks.find((l) => l.id === 'lm_tengwangge')!;

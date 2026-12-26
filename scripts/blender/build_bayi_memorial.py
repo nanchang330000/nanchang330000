@@ -419,8 +419,6 @@ def build() -> None:
     # entrance stone plaque
     box(MAT_GREY_L, 8.6, 1.0, 0.26, 0.0, Y0 + 5.75, FRONT_Z + 0.3)
     box(MAT_SIGN, 7.4, 0.66, 0.3, 0.0, Y0 + 5.92, FRONT_Z + 0.34)
-    for k in range(-2, 3):
-        box(MAT_GOLD, 0.72, 0.42, 0.34, k * 1.25, Y0 + 6.04, FRONT_Z + 0.38)
 
     # ---------- continuous stone balconies (3 upper floors) ----------
     for f in range(3):
@@ -461,7 +459,6 @@ def build() -> None:
     # flagpole and flag
     cyl(MAT_STEEL, 0.09, 0.15, 8.6, 8, 0.0, TOP_Y + 5.0, BZ - 1.0)
     sphere(MAT_GOLD, 0.18, 0.0, TOP_Y + 13.65, BZ - 1.0, 1)
-    flag_wave(MAT_FLAG, 0.1, TOP_Y + 11.2, BZ - 0.96, 4.0, 2.4)
 
     # ---------- modern exhibition wing (x=32, z=-8) ----------
     wing_x, wing_z = 32.0, -8.0
@@ -512,13 +509,10 @@ def build() -> None:
     box(MAT_GREY_L, 8.6, 0.16, 5.0, 0.0, 1.5, 21.0)
     box(MAT_GREY_L, 7.4, 0.4, 3.8, 0.0, 1.66, 21.0)
     box(MAT_SIGN, 5.0, 0.85, 0.2, 0.0, 0.6, 23.46)
-    for k in (-1, 0, 1):
-        box(MAT_GOLD, 0.75, 0.46, 0.24, k * 1.25, 0.8, 23.5)
     box(MAT_BRONZE_D, 5.8, 0.16, 2.4, 0.0, 2.02, 21.0)
     # flagpole and flag behind figures
     cyl(MAT_STEEL, 0.09, 0.14, 9.5, 8, -2.7, 2.1, 20.2)
     sphere(MAT_GOLD, 0.16, -2.7, 11.68, 20.2, 1)
-    flag_wave(MAT_FLAG, -2.62, 7.5, 20.26, 3.4, 2.0)
     figures = ((-2.3, 1.85, 0), (-1.15, 2.0, 1), (0.0, 2.25, 2), (1.15, 1.95, 0), (2.3, 1.8, 1))
     for fx, fh, pose in figures:
         yb = 2.15

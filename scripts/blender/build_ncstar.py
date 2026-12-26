@@ -250,10 +250,10 @@ def tree(x: float, z: float, scale: float, base_y: float = 0.4) -> None:
 
 
 def lantern_post(x: float, z: float, base_y: float = 0.4) -> None:
-    cyl(MAT_INK, 0.16, 0.24, 4.6, 8, x, base_y, z)
-    sphere(MAT_GOLD, 0.48, x, base_y + 4.8, z, 2)
-    cyl(MAT_GOLD, 0.2, 0.32, 0.2, 8, x, base_y + 4.45, z)
-    sphere(MAT_GOLD, 0.32, x, base_y + 5.45, z, 1)
+    cyl(MAT_INK, 0.14, 0.22, 4.6, 8, x, base_y, z)
+    cyl(MAT_INK, 0.28, 0.20, 0.22, 8, x, base_y + 4.48, z)
+    sphere(MAT_PLAZA_GLOW, 0.34, x, base_y + 4.92, z, 2)
+    cyl(MAT_GOLD, 0.08, 0.38, 0.18, 10, x, base_y + 5.20, z)
 
 
 def local_pt(ox: float, oz: float, yaw: float, lx: float, lz: float) -> tuple[float, float]:
@@ -294,8 +294,6 @@ def build_base() -> None:
     for gx in (-3.4, -1.7, 0.0, 1.7, 3.4):
         box(MAT_STEEL, 0.12, 3.4, 0.16, gx, 1.9, 19.2)
     box(MAT_SIGN, 8.4, 1.5, 0.3, 0.0, 6.2, 19.35)
-    for i in (-2, -1, 0, 1, 2):
-        box(MAT_GOLD, 0.7, 0.85, 0.36, i * 1.4, 6.5, 19.32)
     # red-gold ticket arch
     for sx in (-1, 1):
         box(MAT_RED, 0.5, 5.0, 0.6, sx * 7.2, 0.4, 19.1)
@@ -349,25 +347,24 @@ def build_base() -> None:
         box(MAT_STONE_LIGHT, 2.8, 1.2, 2.8, px, 0.35, 33.0)
         box(MAT_STONE_LIGHT, 2.8, 0.55, 2.8, px, 8.2, 33.0)
         sphere(MAT_GOLD, 0.4, px, 9.15, 33.0, 2)
-        box(MAT_RED, 3.6, 2.2, 0.08, px + sx * 1.85, 11.2, 33.0)
         cyl(MAT_STEEL, 0.08, 0.12, 10.0, 6, px, 1.55, 33.0)
         box(MAT_RED, 1.5, 3.6, 0.12, px, 2.9, 34.28)
         for k in range(3):
             box(MAT_GOLD, 0.85, 0.62, 0.16, px, 3.55 + k * 0.92, 34.3)
     box(MAT_WALL, 20.6, 1.5, 2.6, 0.0, 8.3, 33.0)
     box(MAT_SIGN, 11.5, 1.7, 0.3, 0.0, 8.2, 34.35)
-    for i in (-2, -1, 0, 1, 2):
-        box(MAT_GOLD, 1.15, 1.05, 0.36, i * 2.05, 8.5, 34.4)
     # gateway flower beds and info boards
     for sx in (-1, 1):
         box(MAT_STONE_DARK, 3.4, 0.55, 2.0, sx * 14.5, 0.35, 30.5)
         box(MAT_LEAF, 3.0, 0.45, 1.6, sx * 14.5, 0.9, 30.5)
-        sphere(MAT_RED, 0.34, sx * 14.5 - 0.5, 1.5, 30.5, 1)
-        sphere(MAT_GOLD, 0.34, sx * 14.5 + 0.5, 1.5, 30.5, 1)
+        for ox in (-0.75, 0.0, 0.75):
+            sphere(MAT_LEAF, 0.42, sx * 14.5 + ox, 1.38, 30.5, 2)
+            sphere(MAT_RED if ox == 0 else MAT_GOLD, 0.10, sx * 14.5 + ox, 1.80, 30.5, 2)
         box(MAT_STONE_DARK, 3.2, 0.55, 2.2, sx * 5.6, 0.35, 29.5)
         box(MAT_LEAF, 2.8, 0.45, 1.8, sx * 5.6, 0.9, 29.5)
-        sphere(MAT_RED, 0.36, sx * 5.6 - 0.6, 1.5, 29.5, 1)
-        sphere(MAT_GOLD, 0.36, sx * 5.6 + 0.6, 1.5, 29.5, 1)
+        for ox in (-0.72, 0.0, 0.72):
+            sphere(MAT_LEAF, 0.42, sx * 5.6 + ox, 1.38, 29.5, 2)
+            sphere(MAT_GOLD if ox == 0 else MAT_RED, 0.10, sx * 5.6 + ox, 1.80, 29.5, 2)
         box(MAT_SIGN, 2.8, 1.5, 0.2, sx * 4.4, 1.7, 31.5)
         for k in (-0.75, 0.75):
             box(MAT_GOLD, 0.72, 0.6, 0.24, sx * 4.4 + k, 2.15, 31.52)
@@ -379,10 +376,9 @@ def build_base() -> None:
         box(MAT_GOLD, 1.4, 1.05, 0.45, 13.0 + i * 2.0, 0.8, 20.53)
     cyl(MAT_INK, 0.16, 0.24, 4.6, 8, 10.2, 0.4, 20.5)
     cyl(MAT_INK, 0.16, 0.24, 4.6, 8, 15.8, 0.4, 20.5)
-    # terminal roof flags
+    # terminal roof flag poles (waving PRC flag planes added in landmarkSignage.ts)
     for sx in (-1, 1):
         cyl(MAT_STEEL, 0.08, 0.14, 6.5, 6, sx * 15.5, 7.5, 26.5)
-        box(MAT_RED, 3.0, 1.9, 0.08, sx * 15.5 + 1.55, 12.4, 26.5)
 
     # ---------- four flower urns and four benches ----------
     for k in range(4):
@@ -496,24 +492,25 @@ def build_wheel() -> None:
     # rotating hub light rings
     for zz in (7.65, -7.65):
         torus(MAT_BULB_WARM, 2.4, 0.22, z=zz, seg_major=32, seg_minor=6)
-    # 60 colourful cabins around the rim
+    # 60 sleek octagonal glazed sightseeing pods cleanly OUTSIDE the rim on hanger struts (zero clipping!)
     cabin_mats = [MAT_RED, MAT_GOLD, MAT_CREAM, MAT_JADE]
+    cabin_r = RADIUS + 2.95
     for i in range(60):
         a = (i / 60.0) * math.pi * 2.0
-        cx, cy = math.cos(a) * RADIUS, math.sin(a) * RADIUS
+        ca, sa = math.cos(a), math.sin(a)
+        cx, cy = ca * cabin_r, sa * cabin_r
+        # Twin steel suspension hanger arms connecting rim outer face to pod collar
+        for sz in (-1.2, 1.2):
+            beam(MAT_CABIN_TRIM, (ca * (RADIUS + 0.65), sa * (RADIUS + 0.65), sz), (ca * (cabin_r - 1.35), sa * (cabin_r - 1.35), sz), 0.14, 6)
         body = cabin_mats[i % 4]
-        boxc(body, 4.8, 4.4, 4.2, cx, cy, 0.0)
-        boxc(MAT_GLASS_PALE, 4.9, 1.6, 4.3, cx, cy - 0.4, 0.0)
-        for sx in (-1, 1):
-            boxc(MAT_GLASS_PALE, 0.14, 1.3, 2.8, cx + sx * 2.47, cy - 0.35, 0.0)
-        for sx in (-2.35, 2.35):
-            for sz in (-2.0, 2.0):
-                boxc(MAT_CABIN_TRIM, 0.2, 3.1, 0.2, cx + sx, cy - 0.15, sz)
-        boxc(MAT_CABIN_TRIM, 5.0, 0.35, 4.4, cx, cy + 2.375, 0.0)
-        boxc(MAT_CABIN_TRIM, 0.4, 0.9, 0.4, cx, cy + 3.0, 0.0)
-        sphere(MAT_BULB_WARM, 0.34, cx, cy + 2.35, 2.25, 1)
-        sphere(MAT_BULB_WARM, 0.34, cx, cy + 2.35, -2.25, 1)
-        sphere(MAT_BULB_WARM, 0.22, cx, cy - 2.42, 0.0, 1)
+        # Rounded cylindrical/octagonal lower hull + panoramic glass band + domed roof cap
+        beam(body, (cx, cy - 1.55, 0.0), (cx, cy - 0.50, 0.0), 1.50, 10)
+        beam(MAT_GLASS_PALE, (cx, cy - 0.50, 0.0), (cx, cy + 0.70, 0.0), 1.44, 10)
+        beam(MAT_CABIN_TRIM, (cx, cy - 0.56, 0.0), (cx, cy - 0.44, 0.0), 1.56, 10)
+        beam(MAT_CABIN_TRIM, (cx, cy + 0.64, 0.0), (cx, cy + 0.76, 0.0), 1.54, 10)
+        beam(body, (cx, cy + 0.76, 0.0), (cx, cy + 1.42, 0.0), 1.36, 10)
+        sphere(MAT_CABIN_TRIM, 1.02, cx, cy + 1.40, 0.0, 1)
+        sphere(MAT_BULB_WARM, 0.22, cx, cy - 1.68, 0.0, 1)
 
 
 def build() -> None:

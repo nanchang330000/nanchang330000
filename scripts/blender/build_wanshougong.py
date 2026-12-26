@@ -684,8 +684,6 @@ def build() -> None:
         sphere(MAT_GOLD, 0.2, sx * 7.9 - sx * 0.15, 13.68, -23.2, 1)
     box(MAT_GOLD, 7.0, 1.9, 0.3, 0.0, 7.0, -15.3)
     box(MAT_NAVY, 6.2, 1.3, 0.36, 0.0, 7.3, -15.27)
-    for i in (-2, -1, 0, 1, 2):
-        box(MAT_GOLD, 0.5, 0.85, 0.4, i * 1.05, 7.55, -15.25)
     for sx in (-12.0, -6.0, 6.0, 12.0):
         lantern(sx, 7.35, -14.2, 0.42)
     # side halls
@@ -749,8 +747,6 @@ def build() -> None:
         hip_roof(aw, 2.4, 1.55, ax, ry, arch_z, lift=0.92, curve=1.2, tile=MAT_TILE, fascia=MAT_TILE_DARK, ridge_mat=MAT_GOLD, ridge=True, ribs=True)
     box(MAT_GOLD, 4.6, 1.6, 0.25, 0.0, 7.9, arch_z + 0.62)
     box(MAT_NAVY, 4.0, 1.1, 0.32, 0.0, 8.15, arch_z + 0.64)
-    for i in (-1, 0, 1):
-        box(MAT_GOLD, 0.5, 0.7, 0.36, i * 1.0, 8.35, arch_z + 0.66)
     for sx in (-5.4, 5.4):
         box(MAT_GRANITE_D, 1.1, 1.0, 1.1, sx, 0.3, arch_z + 3.0)
         box(MAT_GRANITE, 0.8, 1.3, 0.8, sx, 1.3, arch_z + 3.0)

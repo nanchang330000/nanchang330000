@@ -544,8 +544,6 @@ def build() -> None:
             box(MAT_LATTICE, 0.08, 1.3, 0.28, sx * 3.4 + k, 8.65, gz + 1.98)
     box(MAT_GOLD, 5.0, 1.45, 0.26, 0.0, 8.55, gz + 2.02)
     box(MAT_SIGN, 4.4, 0.98, 0.32, 0.0, 8.78, gz + 2.05)
-    for i in (-1, 0, 1):
-        box(MAT_GOLD, 0.62, 0.68, 0.36, i * 1.15, 8.93, gz + 2.08)
     brackets(11.2, 4.3, 10.55, 8, gz)
     hip_roof(13.8, 6.4, 2.45, 0.0, 11.25, gz, lift=1.55, curve=1.16, tile=MAT_OCHRE, tile_rib=MAT_OCHRE, fascia=MAT_OCHRE_DARK, ridge=True, ornaments=True, finials=True)
     for sx in (-3.6, 3.6):

@@ -431,30 +431,24 @@ def build() -> None:
         box(sign_color, w * 0.3, 0.85, 0.24, cx, top_y + 0.95, face_z + 0.22)
         for k in (-1, 0, 1):
             box(MAT_WHITE, 0.55, 0.6, 0.28, cx + k * 1.15, top_y + 1.05, face_z + 0.25)
-        # rooftop billboard on flat units
+        # compact horizontal framed rooftop signboards on flat units (no giant blank white slabs)
         if ui in (0, 2, 4):
-            bww = w * 0.62
-            bh = 3.0 + (0.7 if ui == 2 else 0.0)
-            bz = face_z - 4.6
-            by = top_y + 0.2
-            for ox in (-bww / 2.0 + 0.6, bww / 2.0 - 0.6):
-                box(MAT_INK, 0.22, bh + 1.3, 0.22, cx + ox, by, bz)
-            box(sign_glow, bww, bh, 0.32, cx, by + 1.1, bz + 0.2)
-            cols = max(3, int(round(bww / 2.0)))
-            for k in range(cols):
-                box(MAT_WHITE, bww / cols - 0.6, bh - 1.1, 0.36, cx - bww / 2.0 + (k + 0.5) * (bww / cols), by + 1.55, bz + 0.23)
-            box(MAT_INK, bww + 1.2, 0.18, 0.7, cx, by, bz + 0.3)
-            box(MAT_GLOW_WARM, bww + 1.0, 0.12, 0.16, cx, by + 0.95, bz + 0.42)
-        # tall vertical neon rooftop sign on tile units
+            bww = min(w * 0.44, 8.2)
+            bh = 1.65
+            bz = face_z - 3.6
+            by = top_y + 0.25
+            for ox in (-bww / 2.0 + 0.4, bww / 2.0 - 0.4):
+                box(MAT_INK, 0.16, bh + 0.9, 0.16, cx + ox, by, bz)
+            box(MAT_SIGN_NAVY, bww, bh, 0.22, cx, by + 0.65, bz + 0.12)
+            box(MAT_GOLD, bww + 0.22, 0.10, 0.28, cx, by + 0.65, bz + 0.14)
+            box(MAT_GOLD, bww + 0.22, 0.10, 0.28, cx, by + 0.65 + bh - 0.1, bz + 0.14)
+        # classic stepped pediment crown / flagpole finial on 4-storey units (replaces giant blank mint neon towers)
         if ui in (1, 3):
-            sx = cx + (-w * 0.32 if ui == 1 else w * 0.3)
-            sh = 7.0 if ui == 1 else 8.5
-            for ox in (-1.2, 1.2):
-                box(MAT_INK, 0.22, sh, 0.22, sx + ox, top_y + 0.4, face_z + 0.3)
-            box(sign_glow, 2.6, sh - 0.8, 0.32, sx, top_y + 0.8, face_z + 0.42)
-            rows = int((sh - 1.4) / 1.1)
-            for k in range(rows):
-                box(MAT_WHITE, 1.5, 0.72, 0.36, sx, top_y + 1.15 + k * 1.08, face_z + 0.45)
+            box(wall_mat, 6.2, 2.2, 0.7, cx, top_y + 0.4, face_z - 0.15)
+            box(trim, 6.6, 0.35, 0.85, cx, top_y + 2.6, face_z - 0.15)
+            box(MAT_GOLD, 3.8, 0.9, 0.22, cx, top_y + 1.05, face_z + 0.22)
+            cyl(MAT_INK, 0.08, 0.12, 4.8 if ui == 1 else 5.2, 6, cx, top_y + 2.95, face_z - 0.15)
+            sphere(MAT_GOLD, 0.24, cx, top_y + (7.85 if ui == 1 else 8.25), face_z - 0.15, 2)
         # roof
         if roof_type == "tile":
             gable_roof_x(w - 1.2, 10.6, 2.4, cx, top_y + 0.4, face_z - 5.2)

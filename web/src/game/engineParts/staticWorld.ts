@@ -19,6 +19,7 @@ import { buildRiverfrontDetails } from '../riverfront';
 import { buildCityWalkers } from '../cityLife';
 import { buildCityTraffic } from '../traffic';
 import { buildTrafficSignalSystem } from '../trafficSignals';
+import { buildLandmarkSignage } from '../landmarkSignage';
 
 export function buildStaticWorld(eng: Engine): void {
     const sx = spanX(eng.manifest);
@@ -133,7 +134,7 @@ export function buildStaticWorld(eng: Engine): void {
     eng.treePitGeo = makeTreePitGeometry();
     eng.propMap = scatterStreetProps(eng.manifest, eng.content, { trees: eng.treeMap, lamps: eng.lampMap });
     const plaza = eng.content.landmarks.find((l) => l.id === 'lm_qiushui_square');
-    if (plaza) eng.addTreeCluster(plaza.pos.x, plaza.pos.z, 54, 16, 0.95);
+    if (plaza) eng.addTreeCluster(plaza.pos.x, plaza.pos.z, 68, 16, 0.95);
     const spawn = eng.content.apartments[0].spawn;
     eng.addTreeCluster(spawn.x + 14, spawn.z - 12, 12, 5, 0.8, true);
     eng.addTreeCluster(spawn.x - 13, spawn.z - 17, 5.5, 3, 0.85, true);
@@ -338,6 +339,11 @@ export function buildStaticWorld(eng: Engine): void {
           const wheel = group.userData.wheel as THREE.Group | undefined;
           if (wheel) eng.ferrisWheel = wheel;
         }
+      }
+      const signage = buildLandmarkSignage(lm.id);
+      if (signage) {
+        signage.position.set(lm.pos.x, 0, lm.pos.z);
+        eng.scene.add(signage);
       }
       eng.addMarker(lm.pos.x, lm.pos.z, 0xf2c14e, lm.radius_m * 0.35);
       eng.interactables.push({

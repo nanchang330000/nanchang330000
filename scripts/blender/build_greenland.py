@@ -527,8 +527,6 @@ def build() -> None:
     for k in range(-4, 5):
         box(MAT_GOLD, 0.16, 4.2, 0.46, k * 2.2, 2.7, 20.1)
     box(MAT_NAVY, 11.0, 2.2, 0.4, 0.0, 12.4, 20.3)
-    for i in range(-2, 3):
-        box(MAT_GOLD, 0.9, 1.1, 0.45, i * 1.9, 12.9, 20.34)
     box(MAT_NAVY, 18.0, 1.5, 0.3, 0.0, 6.1, 19.75)
     for i in range(-3, 4):
         box(MAT_CROWN_GLOW, 1.2, 0.85, 0.36, i * 2.1, 6.42, 19.72)
@@ -552,7 +550,6 @@ def build() -> None:
         for px in (14.2, 15.8):
             cyl(MAT_STEEL, 0.1, 0.16, 9.0, 8, sx * px, 0.4, 27.2)
             sphere(MAT_GOLD, 0.18, sx * px, 9.55, 27.2, 1)
-            flag_wave(MAT_RED, sx * px + sx * 0.08, 6.2, 27.2, 3.2, 1.7, sx)
 
     # ---------- twin 303 m mirror-twisting towers ----------
     for sx in (-1, 1):

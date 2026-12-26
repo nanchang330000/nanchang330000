@@ -699,8 +699,6 @@ def build() -> None:
                     sphere(MAT_GOLD, 0.08, dx + col * w * 0.28, 1.25 + row * 0.75, gate_z + zf * 1.2, 1)
         boxc(MAT_GOLD, 4.8, 1.35, 0.24, 0.0, 3.75, gate_z + zf * 1.12)
         boxc(MAT_PLAQUE, 4.1, 0.95, 0.28, 0.0, 3.75, gate_z + zf * 1.15)
-        for gx in (-1.25, -0.42, 0.42, 1.25):
-            boxc(MAT_GOLD, 0.55, 0.62, 0.1, gx, 3.75, gate_z + zf * 1.3)
     hip_roof(15.8, 4.9, 2.35, 0.0, 4.95, gate_z, lift=1.05, curve=1.2, ribs=True)
     box(MAT_STONE, 6.2, 0.26, 3.0, 0.0, 0.35, gate_z + 2.6)
     box(MAT_STONE_TRIM, 6.6, 0.18, 3.4, 0.0, 0.35, gate_z + 2.65)
