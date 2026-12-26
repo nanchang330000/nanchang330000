@@ -86,7 +86,7 @@ export function nearbyColliders(eng: Engine, x: number, z: number, includeVehicl
 
 
 export function elevationAt(eng: Engine, x: number, z: number, curY = eng.groundY): { y: number; ramp: boolean } {
-    let bestY = 0;
+    let bestY = eng.surfaceSampler?.heightAt(x, z) ?? 0;
     let ramp = false;
     for (const site of eng.elevationSites) {
       const hit = surfaceElevation(site.surfaces, x - site.x, z - site.z);

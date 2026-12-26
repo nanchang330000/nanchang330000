@@ -821,3 +821,101 @@ export function buildRoadSurfaces(manifest: Manifest): { sidewalk: THREE.Mesh; c
   markings.matrixAutoUpdate = false;
   return { sidewalk, curbs, markings, curbColliders };
 }
+
+export interface SurfaceHeightSampler {
+  heightAt(x: number, z: number): number;
+}
+
+/**
+ * Spatial-grid height sampler built directly from horizontal upward-facing triangles
+ * of sidewalks, kerbs, and ground roads so feet and vehicles sit flush on raised slabs.
+ */
+export function buildSurfaceHeightSampler(
+  geometries: readonly (THREE.BufferGeometry | null | undefined)[],
+  cellSize = 20,
+): SurfaceHeightSampler {
+  // Store [ax, az, bx, bz, cx, cz, y] per indexed horizontal triangle.
+  const tris: number[] = [];
+  const cells = new Map<number, number[]>();
+  const keyOf = (cx: number, cz: number): number => (cx + 1024) * 4096 + (cz + 1024);
+
+  const pushTri = (
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+  ): void => {
+    // Only index horizontal deck/sidewalk/kerb faces above ground (ignore vertical skirts).
+    if (ay <= 0.005 || Math.abs(by - ay) > 0.015 || Math.abs(cy - ay) > 0.015) return;
+    const area2 = Math.abs((bx - ax) * (cz - az) - (cx - ax) * (bz - az));
+    if (area2 < 1e-4) return;
+    const y = (ay + by + cy) / 3;
+    const ti = tris.length / 7;
+    tris.push(ax, az, bx, bz, cx, cz, y);
+
+    const minCx = Math.floor(Math.min(ax, bx, cx) / cellSize);
+    const maxCx = Math.floor(Math.max(ax, bx, cx) / cellSize);
+    const minCz = Math.floor(Math.min(az, bz, cz) / cellSize);
+    const maxCz = Math.floor(Math.max(az, bz, cz) / cellSize);
+    for (let gx = minCx; gx <= maxCx; gx++) {
+      for (let gz = minCz; gz <= maxCz; gz++) {
+        const k = keyOf(gx, gz);
+        let bucket = cells.get(k);
+        if (!bucket) {
+          bucket = [];
+          cells.set(k, bucket);
+        }
+        bucket.push(ti);
+      }
+    }
+  };
+
+  for (const geo of geometries) {
+    if (!geo) continue;
+    const pos = geo.getAttribute('position');
+    if (!pos) continue;
+    const idx = geo.getIndex();
+    if (idx) {
+      for (let i = 0; i + 2 < idx.count; i += 3) {
+        const i0 = idx.getX(i);
+        const i1 = idx.getX(i + 1);
+        const i2 = idx.getX(i + 2);
+        pushTri(
+          pos.getX(i0), pos.getY(i0), pos.getZ(i0),
+          pos.getX(i1), pos.getY(i1), pos.getZ(i1),
+          pos.getX(i2), pos.getY(i2), pos.getZ(i2),
+        );
+      }
+    } else {
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        pushTri(
+          pos.getX(i), pos.getY(i), pos.getZ(i),
+          pos.getX(i + 1), pos.getY(i + 1), pos.getZ(i + 1),
+          pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2),
+        );
+      }
+    }
+  }
+
+  return {
+    heightAt(x: number, z: number): number {
+      const bucket = cells.get(keyOf(Math.floor(x / cellSize), Math.floor(z / cellSize)));
+      if (!bucket) return 0;
+      let best = 0;
+      for (let k = 0; k < bucket.length; k++) {
+        const o = bucket[k] * 7;
+        const y = tris[o + 6];
+        if (y <= best) continue;
+        const ax = tris[o], az = tris[o + 1];
+        const bx = tris[o + 2], bz = tris[o + 3];
+        const cx = tris[o + 4], cz = tris[o + 5];
+        const d1 = (x - bx) * (az - bz) - (ax - bx) * (z - bz);
+        const d2 = (x - cx) * (bz - cz) - (bx - cx) * (z - cz);
+        const d3 = (x - ax) * (cz - az) - (cx - ax) * (z - az);
+        const hasNeg = d1 < -1e-6 || d2 < -1e-6 || d3 < -1e-6;
+        const hasPos = d1 > 1e-6 || d2 > 1e-6 || d3 > 1e-6;
+        if (!(hasNeg && hasPos)) best = y;
+      }
+      return best;
+    },
+  };
+}

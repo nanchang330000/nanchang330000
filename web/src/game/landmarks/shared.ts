@@ -405,12 +405,12 @@ export function tree(g: THREE.Group, x: number, z: number, scale = 1, baseY = 0)
   }
   const tones = [0x3f744f, 0x4f8257, 0x5d9264, 0x6aa172, 0x386a48, 0x437850];
   const blobs: [number, number, number, number, number][] = [
-    [2.05, 1, 0, 4.65, 0],
-    [1.6, 1, -1.45, 4.25, 0.5],
-    [1.55, 1, 1.35, 4.4, -0.45],
-    [1.35, 0, 0.25, 5.85, -0.2],
-    [1.25, 0, 0.35, 4.1, 1.4],
-    [1.2, 0, -0.45, 4.35, -1.35],
+    [2.05, 2, 0, 4.65, 0],
+    [1.6, 2, -1.45, 4.25, 0.5],
+    [1.55, 2, 1.35, 4.4, -0.45],
+    [1.35, 2, 0.25, 5.85, -0.2],
+    [1.25, 2, 0.35, 4.1, 1.4],
+    [1.2, 2, -0.45, 4.35, -1.35],
   ];
   blobs.forEach(([r, detail, bx, by, bz], i) => {
     const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r * scale, detail), mat(tones[i % tones.length]));

@@ -9,7 +9,7 @@ import { collectJournalSpots } from '../journal';
 import { createTeleportFx } from '../teleportFx';
 import { buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createTreeAtlasTexture, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, makeTreeLeafGeometries, scatterTrees } from '../scenery';
 import { ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor } from '../atmosphere';
-import { buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps } from '../streetscape';
+import { buildRoadRibbons, buildRoadSurfaces, buildSurfaceHeightSampler, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps } from '../streetscape';
 import { buildRoadIndex } from '../shopfronts';
 import { buildViaducts } from '../viaducts';
 import { buildApartmentSite } from '../residential';
@@ -213,6 +213,13 @@ export function buildStaticWorld(eng: Engine): void {
     surfaces.curbs.castShadow = true;
     eng.scene.add(surfaces.sidewalk, surfaces.curbs, surfaces.markings);
     eng.curbIndex = buildColliderIndex(surfaces.curbColliders);
+    eng.surfaceSampler = buildSurfaceHeightSampler([
+      surfaces.sidewalk.geometry,
+      surfaces.curbs.geometry,
+      roadGeos.arterial,
+      roadGeos.local,
+      roadGeos.bridge,
+    ]);
     eng.lampGeo = makeLampPoleGeometry();
     eng.lampMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     eng.lampPoolTex = createLampGlowTexture();

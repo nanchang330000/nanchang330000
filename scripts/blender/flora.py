@@ -58,8 +58,8 @@ def _foliage_lobe(
     yaw: float,
     seed: float,
     *,
-    u_seg: int = 7,
-    v_seg: int = 5,
+    u_seg: int = 11,
+    v_seg: int = 8,
 ) -> None:
     """Smooth-shaded organic billowing leaf lobe with sinusoidal wobble and clean UVs."""
     uv_layer = bm.loops.layers.uv.verify()
@@ -193,8 +193,8 @@ def add_broadleaf_tree(
     dark_mat = leaf_mats[0]
     light_mat = leaf_mats[-1] if n_mats > 1 else leaf_mats[0]
     mid_mat = leaf_mats[min(1, n_mats - 1)]
-    u_main, v_main = (5, 4) if compact else (6, 4)
-    u_sub, v_sub = (5, 3) if compact else (5, 4)
+    u_main, v_main = 12, 8
+    u_sub, v_sub = 10, 7
 
     core_y = crown_top[1] + 1.05 * scale
     # Deep inner foliage heart hiding bare branch gaps

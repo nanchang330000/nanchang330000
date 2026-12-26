@@ -4,7 +4,8 @@ import {
 } from './avatar';
 import {
   DEFAULT_APPEARANCE, GENDER_OPTIONS, HAIR_COLOR_OPTIONS, HAIR_STYLE_OPTIONS, HEAD_SHAPE_OPTIONS,
-  HEIGHT_OPTIONS, PANTS_OPTIONS, SKIN_OPTIONS, genderBuild, headScale, heightScale, normalizeAppearance,
+  HEIGHT_OPTIONS, PANTS_OPTIONS, SKIN_OPTIONS, decodeCustomHex, decodeLookCode, encodeCustomHex,
+  encodeLookCode, genderBuild, headScale, heightScale, normalizeAppearance,
 } from './appearance';
 
 describe('avatar accessories', () => {
@@ -51,10 +52,42 @@ describe('avatar appearance', () => {
       skin: 'wheat', hairStyle: 'bun', hairColor: 'wine', pants: 'khaki',
       headShape: 'oval', gender: 'girl', height: 'tall',
     })).toEqual({
+      ...DEFAULT_APPEARANCE,
       skin: 'wheat', hairStyle: 'bun', hairColor: 'wine', pants: 'khaki',
       headShape: 'oval', gender: 'girl', height: 'tall',
     });
     expect(normalizeAppearance({ skin: 'unknown', hairStyle: 'mohawk', hairColor: 'neon', pants: 'plaid', headShape: 'x', gender: 'y', height: 'z' })).toEqual(DEFAULT_APPEARANCE);
+  });
+
+  it('round-trips custom hex color ids and compact look codes safely', () => {
+    expect(encodeCustomHex('#FF88AA')).toBe('cff88aa');
+    expect(decodeCustomHex('cff88aa')).toBe('#ff88aa');
+    expect(encodeCustomHex('bad')).toBe('');
+    expect(decodeCustomHex('#ff88aa')).toBe('');
+
+    const normalized = normalizeAppearance({
+      hairColor: 'cff66aa',
+      eyeColor: 'c33aaff',
+      vestColor: 'c224466',
+      expression: 'wink',
+      idlePose: 'wave',
+      gender: 'girl',
+    });
+    expect(normalized.hairColor).toBe('cff66aa');
+    expect(normalized.eyeColor).toBe('c33aaff');
+    expect(normalized.vestColor).toBe('c224466');
+
+    const code = encodeLookCode(normalized, ['beret', 'roundGlasses', 'tote'], 'ncu');
+    expect(code.startsWith('NC1-')).toBe(true);
+    const decoded = decodeLookCode(code);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.uniformId).toBe('ncu');
+    expect(decoded?.accessories).toEqual(['beret', 'roundGlasses', 'tote']);
+    expect(decoded?.appearance.hairColor).toBe('cff66aa');
+    expect(decoded?.appearance.eyeColor).toBe('c33aaff');
+    expect(decoded?.appearance.expression).toBe('wink');
+    expect(decodeLookCode('garbage')).toBeNull();
+    expect(decodeLookCode('NC1-!!!invalid!!!')).toBeNull();
   });
 });
 

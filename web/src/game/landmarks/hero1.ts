@@ -213,9 +213,19 @@ export function qiushuiSquare(): THREE.Group {
     arc.rotation.x = -Math.PI / 2;
     arc.position.y = 0.44;
     g.add(arc);
-    for (let k = -2; k <= 2; k++) {
-      const fa = a + k * 0.095;
-      g.add(sphere(0.34, mat(k % 2 ? GOLD : RED), Math.cos(fa) * 51.6, 0.78, Math.sin(fa) * 51.6, 6, 5));
+    for (const k of [-2, -1, 1, 2]) {
+      const fa = a + k * 0.072;
+      const fr = 51.2 + (k % 2 ? 0.35 : -0.35);
+      const leafMound = sphere(0.44, mat(k % 2 ? 0x4d7d4e : 0x5b8d54), Math.cos(fa) * fr, 0.54, Math.sin(fa) * fr, 10, 8);
+      leafMound.scale.set(1.25, 0.52, 1.15);
+      g.add(leafMound);
+      for (let b = 0; b < 3; b++) {
+        const ba = fa + (b - 1) * 0.0045;
+        const br = fr + (b === 1 ? 0.12 : -0.10);
+        const blossom = sphere(0.11, mat((k + b) % 2 ? GOLD : RED), Math.cos(ba) * br, 0.72, Math.sin(ba) * br, 8, 6);
+        blossom.scale.y = 0.72;
+        g.add(blossom);
+      }
     }
   }
   // decorative outer ring inlay and low bollard lights

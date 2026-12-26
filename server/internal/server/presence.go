@@ -69,12 +69,16 @@ type peerState struct {
 }
 
 var peerAppearanceKeys = map[string]struct{}{
-	"skin": {}, "hairStyle": {}, "hairColor": {}, "pants": {},
+	"skin": {}, "hairStyle": {}, "hairColor": {}, "hairHighlight": {}, "hairSheen": {},
+	"browColor": {}, "eyeColor": {}, "eyeColorR": {}, "blush": {}, "lip": {}, "faceMark": {},
+	"expression": {}, "pants": {}, "shirtColor": {}, "vestColor": {}, "tieColor": {},
+	"sockColor": {}, "shoeColor": {}, "packColor": {}, "idlePose": {},
 	"headShape": {}, "gender": {}, "height": {},
 }
 
 var peerAccessoryIDs = map[string]struct{}{
-	"hat": {}, "glasses": {}, "pack": {}, "mask": {}, "headphones": {}, "scarf": {},
+	"hat": {}, "glasses": {}, "roundGlasses": {}, "beret": {}, "hairclip": {},
+	"pack": {}, "tote": {}, "mask": {}, "headphones": {}, "scarf": {},
 }
 
 // sanitizePeerAppearance keeps only known appearance slots with short ASCII ids.

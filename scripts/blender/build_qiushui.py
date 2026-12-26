@@ -503,9 +503,14 @@ def build_static() -> None:
         a = (i / 8.0) * math.pi * 2.0 + math.pi / 12.0
         lawn_arc(MAT_LEAF_LIGHT, 48.8, 53.6, a - 0.26, 0.52, 0.44)
         tree(math.cos(a) * 51.0, math.sin(a) * 51.0, 0.78, 0.42)
-        for k in range(-2, 3):
-            fa = a + k * 0.095
-            sphere(MAT_RED if k % 2 else MAT_GOLD, 0.34, math.cos(fa) * 51.6, 0.78, math.sin(fa) * 51.6, 1)
+        for k in (-2, -1, 1, 2):
+            fa = a + k * 0.072
+            fr = 51.2 + (0.35 if k % 2 else -0.35)
+            sphere(MAT_LEAF if k % 2 else MAT_LEAF_LIGHT, 0.44, math.cos(fa) * fr, 0.54, math.sin(fa) * fr, 2, 1.25, 0.52, 1.15)
+            for b in range(3):
+                ba = fa + (b - 1) * 0.0045
+                br = fr + (0.12 if b == 1 else -0.10)
+                sphere(MAT_RED if (k + b) % 2 else MAT_GOLD, 0.11, math.cos(ba) * br, 0.72, math.sin(ba) * br, 2, 1.0, 0.72, 1.0)
 
     # ---------- west entrance portal at z=-53 ----------
     portal_z = -53.0

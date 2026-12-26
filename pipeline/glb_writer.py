@@ -685,38 +685,58 @@ def _draw_shopfront_cell(img: _Img, ox: int, oy: int, em_img: _Img | None = None
         img.rect(sx0, sy0, sx1, sy1, sign)
         img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy0 + 4, _shade(sign, 1.24))
         img.rect(sx0 + 2, sy1 - 4, sx1 - 2, sy1 - 2, _shade(sign, 0.74))
-        # Left circular/square brand emblem
-        em_col = (246, 238, 220) if sum(sign) < 420 else (56, 40, 28)
-        if r2 > 0.5:
-            img.disc(sx0 + 11, (sy0 + sy1) // 2, 6, em_col)
-            img.disc(sx0 + 11, (sy0 + sy1) // 2, 3, sign)
-        else:
+        # Minimalist geometric brand emblem + clean horizontal wordmark bars (no faux-glyph clutter)
+        em_col = (246, 238, 220) if sum(sign) < 420 else (52, 42, 34)
+        bar_sub = _shade(em_col, 0.84)
+        icon_kind = (b + int(r2 * 4)) % 4
+        icx, icy = sx0 + 11, (sy0 + sy1) // 2
+        if icon_kind == 0:
+            img.disc(icx, icy, 6, em_col)
+            img.disc(icx, icy, 3, sign)
+        elif icon_kind == 1:
             img.rect(sx0 + 6, sy0 + 14, sx0 + 16, sy0 + 30, em_col)
-            img.rect(sx0 + 9, sy0 + 17, sx0 + 13, sy0 + 27, sign)
-        # Varied multi-stroke faux Chinese characters (distinct per bay)
-        for k in range(3):
-            gx = sx0 + 22 + k * 10
-            gy = sy0 + 15
-            img.rect(gx, gy, gx + 7, gy + 2, em_col)
-            img.rect(gx + 3, gy, gx + 5, gy + 12, em_col)
-            if (b + k) % 2 == 0:
-                img.rect(gx + 1, gy + 5, gx + 6, gy + 7, em_col)
-                img.rect(gx, gy + 10, gx + 7, gy + 12, em_col)
-            else:
-                img.rect(gx, gy + 4, gx + 2, gy + 11, em_col)
-                img.rect(gx + 5, gy + 4, gx + 7, gy + 11, em_col)
-        # Tiny bottom subtitle strip
-        img.rect(sx0 + 22, sy0 + 31, sx1 - 7, sy0 + 33, _shade(em_col, 0.85))
+            img.rect(sx0 + 8, sy0 + 17, sx0 + 14, sy0 + 27, sign)
+            img.rect(sx0 + 9, sy0 + 20, sx0 + 13, sy0 + 24, em_col)
+        elif icon_kind == 2:
+            img.disc(icx, icy, 6, em_col)
+            img.rect(icx - 2, icy - 1, icx + 3, icy + 1, sign)
+        else:
+            img.rect(icx - 5, icy - 6, icx + 5, icy + 6, em_col)
+            img.diag_band(icx - 5, icy - 6, icx + 5, icy + 6, offset=0, width=2, rgb=sign)
+        # Clean typographic accent bars + tiny dot markers
+        w_main = sx1 - 7 - (sx0 + 22)
+        bar_w = max(14, int(w_main * (0.68 + (b % 3) * 0.14)))
+        img.rect(sx0 + 22, sy0 + 15, sx0 + 22 + bar_w, sy0 + 19, em_col)
+        img.rect(sx0 + 22, sy0 + 23, sx0 + 22 + max(10, bar_w - 8), sy0 + 26, bar_sub)
+        img.rect(sx0 + 22, sy0 + 31, sx0 + 22 + 12, sy0 + 33, _shade(em_col, 0.72))
+        img.disc(sx0 + 38, sy0 + 32, 1, _shade(em_col, 0.72))
 
-        # Storefront aluminum frame & wide display glazing
+        # Storefront aluminum frame & wide display glazing with varied interiors per bay
         img.rect(x0 + 3, oy + 76, x0 + cw - 3, oy + CELL_PX - 12, (46, 52, 58))
         gx0, gy0, gx1, gy1 = x0 + 6, oy + 80, x0 + cw - 24, oy + CELL_PX - 16
         img.rect(gx0, gy0, gx1, gy1, (64, 88, 104))
-        # Warm interior shelf glow behind display glass
-        img.rect(gx0 + 2, gy0 + 62, gx1 - 2, gy1 - 2, (164, 138, 96))
-        img.rect(gx0 + 4, gy0 + 46, gx1 - 4, gy0 + 62, (118, 96, 68))
-        img.rect(gx0, gy0, gx1, gy0 + 32, (118, 152, 174))
-        img.diag_band(gx0, gy0, gx1, gy1, offset=10, width=14, rgb=(154, 186, 206))
+        interior = (b + int(r * 3)) % 3
+        if interior == 0:
+            # Warm bakery/cafe counter + upper display shelf
+            img.rect(gx0 + 2, gy0 + 66, gx1 - 2, gy1 - 2, (162, 128, 88))
+            img.rect(gx0 + 4, gy0 + 50, gx1 - 4, gy0 + 66, (112, 86, 58))
+            img.rect(gx0 + 5, gy0 + 38, gx1 - 5, gy0 + 41, (192, 168, 134))
+        elif interior == 1:
+            # Bookstore/boutique vertical shelves
+            img.rect(gx0 + 2, gy0 + 38, gx1 - 2, gy1 - 2, (98, 92, 84))
+            for sy in (gy0 + 52, gy0 + 70, gy0 + 88):
+                if sy < gy1 - 6:
+                    img.rect(gx0 + 4, sy, gx1 - 4, sy + 3, (176, 152, 118))
+            img.rect(gx0 + 5, gy0 + 42, gx0 + 11, gy0 + 52, (152, 74, 58))
+            img.rect(gx0 + 14, gy0 + 44, gx0 + 21, gy0 + 52, (62, 108, 124))
+        else:
+            # Modern retail vitrine with potted greenery hint
+            img.rect(gx0 + 2, gy0 + 64, gx1 - 2, gy1 - 2, (186, 178, 164))
+            img.rect(gx0 + 4, gy0 + 54, gx1 - 4, gy0 + 64, (132, 124, 112))
+            img.disc(gx0 + 10, gy0 + 48, 5, (72, 122, 78))
+            img.rect(gx0 + 8, gy0 + 53, gx0 + 12, gy0 + 58, (148, 98, 66))
+        img.rect(gx0, gy0, gx1, gy0 + 30, (114, 148, 170))
+        img.diag_band(gx0, gy0, gx1, gy1, offset=10, width=12, rgb=(152, 184, 204))
         # Interior hanging pendant dot
         img.rect((gx0 + gx1) // 2, gy0 + 2, (gx0 + gx1) // 2 + 1, gy0 + 18, (64, 58, 52))
         img.disc((gx0 + gx1) // 2, gy0 + 20, 4, (248, 224, 162))
@@ -729,9 +749,10 @@ def _draw_shopfront_cell(img: _Img, ox: int, oy: int, em_img: _Img | None = None
         img.rect(dx0 + 1, dy0 + 46, dx0 + 3, dy0 + 64, (216, 220, 222))
 
         if em_img is not None:
-            em_img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy1 - 2, _shade(sign, 0.92))
-            em_img.rect(sx0 + 22, sy0 + 15, sx1 - 7, sy0 + 28, (255, 248, 226))
-            em_img.rect(gx0 + 3, gy0 + 22, gx1 - 3, gy1 - 4, (255, 202, 122))
+            em_img.rect(sx0 + 2, sy0 + 2, sx1 - 2, sy1 - 2, _shade(sign, 0.88))
+            em_img.rect(sx0 + 22, sy0 + 15, sx0 + 22 + bar_w, sy0 + 20, (255, 246, 220))
+            em_img.rect(sx0 + 22, sy0 + 23, sx0 + 22 + max(10, bar_w - 8), sy0 + 27, (238, 226, 198))
+            em_img.rect(gx0 + 3, gy0 + 22, gx1 - 3, gy1 - 4, (255, 204, 126))
             em_img.disc((gx0 + gx1) // 2, gy0 + 20, 5, (255, 232, 174))
             em_img.rect(dx0 + 3, dy0 + 10, dx1 - 3, dy0 + 78, (214, 168, 96))
 

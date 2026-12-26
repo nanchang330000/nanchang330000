@@ -399,30 +399,35 @@ export function createWaterLook(): WaterLook {
       varying float vFogDepth;
 
       float wave(vec2 p) {
-        float w = sin(p.x * 0.14 + uTime * 0.55) * cos(p.y * 0.11 - uTime * 0.42);
-        w += 0.5 * sin(p.x * 0.31 - p.y * 0.24 + uTime * 0.85);
-        w += 0.25 * cos(p.x * 0.67 + p.y * 0.53 - uTime * 1.15);
-        w += 0.10 * sin(p.x * 1.85 + p.y * 1.15 + uTime * 2.2);
-        w += 0.07 * sin(p.x * 0.9 - p.y * 2.4 - uTime * 1.8);
+        // Non-collinear rotated wave directions + gentle domain warp to avoid periodic moire stripes.
+        vec2 q = p + vec2(sin(p.y * 0.023 + uTime * 0.09), cos(p.x * 0.019 - uTime * 0.07)) * 6.5;
+        float w = 0.45 * sin(dot(q, vec2(0.085, 0.052)) + uTime * 0.48);
+        w += 0.34 * sin(dot(q, vec2(-0.068, 0.118)) - uTime * 0.39);
+        w += 0.24 * cos(dot(q, vec2(0.19, -0.14)) + uTime * 0.72);
+        w += 0.16 * sin(dot(p, vec2(0.37, 0.41)) - uTime * 1.05);
+        w += 0.10 * cos(dot(p, vec2(-0.62, 0.29)) + uTime * 1.38);
+        w += 0.06 * sin(dot(p, vec2(1.13, -0.87)) - uTime * 1.9);
         return w;
       }
 
       void main() {
         vec2 p = vWorldPos.xz;
-        float eps = 0.85;
+        float distFade = 1.0 - smoothstep(140.0, 920.0, vFogDepth);
+        float eps = 0.9;
         float h = wave(p);
         float hx = wave(p + vec2(eps, 0.0));
         float hz = wave(p + vec2(0.0, eps));
-        vec3 N = normalize(vec3((h - hx) * 0.18, 1.0, (h - hz) * 0.18));
+        float nStrength = 0.15 * mix(0.22, 1.0, distFade);
+        vec3 N = normalize(vec3((h - hx) * nStrength, 1.0, (h - hz) * nStrength));
 
         vec3 V = normalize(cameraPosition - vWorldPos);
         float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-        float band = 0.92 + 0.08 * sin(p.x * 0.015 + p.y * 0.008 + uTime * 0.15);
-        vec3 baseCol = uWaterColor * (band + h * 0.045);
+        float swell = 0.96 + 0.04 * sin(dot(p, vec2(0.007, -0.011)) + uTime * 0.12) * distFade;
+        vec3 baseCol = uWaterColor * (swell + h * 0.032 * distFade);
         vec3 col = mix(baseCol, uSkyColor, mix(0.08, 0.52, fresnel));
 
         vec3 H = normalize(uSunDir + V);
-        float glint = pow(max(dot(N, H), 0.0), 64.0) * 0.58;
+        float glint = pow(max(dot(N, H), 0.0), 64.0) * 0.52 * mix(0.35, 1.0, distFade);
         col += uSpecular * glint;
 
         float fogFactor = smoothstep(uFogNear, uFogFar, vFogDepth);
@@ -1499,8 +1504,8 @@ function makeMetasequoiaTree(): THREE.BufferGeometry {
     mapUvRect(geo, TREE_UV.bark);
     parts.push({ geo, color: 0xffffff });
   };
-  const trunk = new THREE.CylinderGeometry(0.075, 0.27, 8.0, 6);
-  trunk.translate(0, 4.0, 0);
+  const trunk = new THREE.CylinderGeometry(0.025, 0.27, 7.05, 6);
+  trunk.translate(0, 3.525, 0);
   addBark(trunk);
   const flare = new THREE.CylinderGeometry(0.23, 0.38, 0.42, 6);
   flare.translate(0, 0.21, 0);

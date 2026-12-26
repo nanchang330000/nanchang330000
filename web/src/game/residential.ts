@@ -278,15 +278,15 @@ function buildPlanter(p: SiteProp, mats: Record<string, THREE.Material>): THREE.
     const scale = 0.86 + (i % 3) * 0.14;
     // clustered low bushes
     add(new THREE.IcosahedronGeometry(0.42, 1), leafTones[i % leafTones.length], fx, 0.78 + (i % 2) * 0.05, (i % 2 ? 0.1 : -0.06), 1.08 * scale, 0.82 * scale, 1.0 * scale, i * 0.7);
-    add(new THREE.IcosahedronGeometry(0.24, 0), leafTones[(i + 1) % leafTones.length], fx + 0.2, 0.96 + (i % 2) * 0.05, -0.12, 1.1, 0.8, 1.0, i);
+    add(new THREE.IcosahedronGeometry(0.24, 1), leafTones[(i + 1) % leafTones.length], fx + 0.2, 0.94 + (i % 2) * 0.05, -0.12, 1.1, 0.78, 1.0, i);
     // perennial blooms rising above the foliage
     const bloom = i % 3 === 0 ? mats.flowerRed : mats.flowerGold;
     for (let b = 0; b < 3; b++) {
       const bx = fx + (b - 1) * 0.17 + ((i % 2) ? 0.06 : -0.04);
-      const by = 1.14 + ((b + i) % 2) * 0.14;
+      const by = 1.12 + ((b + i) % 2) * 0.12;
       const bz = 0.16 + (b - 1) * 0.16;
-      add(new THREE.ConeGeometry(0.045, 0.34, 4), mats.leaf, bx, by - 0.12, bz);
-      add(new THREE.IcosahedronGeometry(0.11, 0), b % 2 ? bloom : mats.flowerGold, bx, by + 0.04, bz, 1.15, 0.9, 1.15);
+      add(new THREE.ConeGeometry(0.045, 0.30, 5), mats.leaf, bx, by - 0.12, bz);
+      add(new THREE.IcosahedronGeometry(0.09, 1), b % 2 ? bloom : mats.flowerGold, bx, by + 0.03, bz, 1.15, 0.78, 1.15);
     }
     // small grass tufts along the front edge
     add(new THREE.ConeGeometry(0.08, 0.36, 4), leafTones[(i + 2) % leafTones.length], fx + 0.08, 0.72, p.d / 2 - 0.32, 1, 1, 1, i);

@@ -17,6 +17,8 @@ export {
   createSidewalkTexture,
 } from './streetscape/textures';
 export {
+  type SurfaceHeightSampler,
   buildRoadRibbons,
   buildRoadSurfaces,
+  buildSurfaceHeightSampler,
 } from './streetscape/surfaces';

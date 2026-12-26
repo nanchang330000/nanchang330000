@@ -1,0 +1,716 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {
+  MToonMaterial,
+  VRM,
+  VRMHumanBoneName,
+  VRMLoaderPlugin,
+  VRMSpringBoneCollider,
+  VRMSpringBoneColliderShapeSphere,
+  VRMUtils,
+} from '@pixiv/three-vrm';
+import {
+  blushColor as blushColorOf,
+  browColor as browColorOf,
+  eyeColor as eyeColorOf,
+  eyeColorR as eyeColorROf,
+  hairColor as hairColorOf,
+  hairHighlightColor as hairHighlightColorOf,
+  headScale,
+  heightScale,
+  lipColor as lipColorOf,
+  normalizeAppearance,
+  packColor as packColorOf,
+  pantsColor as pantsColorOf,
+  shirtColor as shirtColorOf,
+  shoeColor as shoeColorOf,
+  sockColor as sockColorOf,
+  tieColor as tieColorOf,
+  vestColor as vestColorOf,
+  type AvatarAppearance,
+} from './appearance';
+import type { AvatarMount } from './avatar';
+import {
+  buildBodyWithSocksTexture,
+  buildBottomsTexture,
+  buildFaceMakeupTexture,
+  buildIrisTexture,
+  buildShoesTexture,
+  buildUniformTopTexture,
+} from './vrmTextures';
+import { mountVrmAccessories } from './vrmAccessories';
+
+export type VrmVariant = 'boy' | 'girl' | 'neutral';
+
+const TARGET_HEIGHT_M = 1.78;
+const VRM_FILES: Record<VrmVariant, string> = {
+  boy: 'models/avatars/boy.vrm',
+  girl: 'models/avatars/girl.vrm',
+  neutral: 'models/avatars/neutral.vrm',
+};
+
+const bufferCache = new Map<VrmVariant, ArrayBuffer>();
+const inflightCache = new Map<VrmVariant, Promise<ArrayBuffer | null>>();
+
+function assetUrl(relPath: string): string {
+  const base = (typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL) || '/';
+  const cleanBase = base.endsWith('/') ? base : `${base}/`;
+  return `${cleanBase}${relPath.replace(/^\/+/, '')}`;
+}
+
+export function variantForAppearance(look: Required<AvatarAppearance>): VrmVariant {
+  if (look.gender === 'boy') return 'boy';
+  if (look.gender === 'girl') return 'girl';
+  return 'neutral';
+}
+
+export function loadVrmBuffer(variant: VrmVariant): Promise<ArrayBuffer | null> {
+  const hit = bufferCache.get(variant);
+  if (hit) return Promise.resolve(hit);
+  const pending = inflightCache.get(variant);
+  if (pending) return pending;
+  const url = assetUrl(VRM_FILES[variant]);
+  const task = fetch(url)
+    .then(async (res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+      const buf = await res.arrayBuffer();
+      bufferCache.set(variant, buf);
+      return buf;
+    })
+    .catch((err) => {
+      console.warn('[vrmAvatar] failed to load', url, err);
+      inflightCache.delete(variant);
+      return null;
+    });
+  inflightCache.set(variant, task);
+  return task;
+}
+
+export function preloadAllVrmAvatars(): Promise<(ArrayBuffer | null)[]> {
+  return Promise.all([
+    loadVrmBuffer('neutral'),
+    loadVrmBuffer('boy'),
+    loadVrmBuffer('girl'),
+  ]);
+}
+
+function makeLoader(): GLTFLoader {
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  return loader;
+}
+
+function tintColorPreservingShade(base: THREE.Color, targetHex: string, mix: number, lift = 1.0): THREE.Color {
+  const t = new THREE.Color(targetHex).multiplyScalar(lift);
+  return base.clone().lerp(t, mix);
+}
+
+function skinMultiplyHex(skin: string): string | null {
+  if (skin === 'ivory') return '#fff4ee';
+  if (skin === 'peach') return '#ffe3d6';
+  if (skin === 'warm') return '#f2d8bf';
+  if (skin === 'wheat') return '#e3bf9e';
+  if (skin === 'bronze') return '#c59270';
+  return null;
+}
+
+function resolveSheen(sheen: string): { mix: number; rimColor: [number, number, number]; power: number } {
+  if (sheen === 'matte') return { mix: 0.14, rimColor: [0.18, 0.20, 0.26], power: 4.5 };
+  if (sheen === 'glossy') return { mix: 0.56, rimColor: [0.46, 0.52, 0.68], power: 2.6 };
+  return { mix: 0.34, rimColor: [0.30, 0.36, 0.50], power: 3.4 };
+}
+
+function applyTex(mat: MToonMaterial, tex: THREE.CanvasTexture | null, shadeHex = '#dfd6db'): void {
+  if (!tex) return;
+  mat.map = tex;
+  mat.shadeMultiplyTexture = tex;
+  mat.color.set(0xffffff);
+  if (mat.shadeColorFactor) mat.shadeColorFactor.set(shadeHex);
+}
+
+function tuneMToonMaterial(
+  mat: MToonMaterial,
+  name: string,
+  primaryHex: string,
+  accentHex: string,
+  look: Required<AvatarAppearance>,
+  variant: VrmVariant,
+): void {
+  const low = name.toLowerCase();
+
+  // Balanced stylized rim highlight so characters stay readable in daylight & grounded at dusk/night.
+  mat.rimLightingMixFactor = 0.24;
+  mat.parametricRimColorFactor.set(0.22, 0.24, 0.30);
+  mat.parametricRimFresnelPowerFactor = 3.6;
+  mat.parametricRimLiftFactor = 0.03;
+  mat.shadingToonyFactor = Math.min(mat.shadingToonyFactor ?? 0.9, 0.78);
+
+  if (low.includes('tops_01_cloth')) {
+    const vestHex = vestColorOf(look.vestColor) || primaryHex;
+    const accent = tieColorOf(look.tieColor) || accentHex;
+    const shirtHex = shirtColorOf(look.shirtColor);
+    const customTex = buildUniformTopTexture(mat.map, vestHex, accent, shirtHex, variant);
+    if (customTex) {
+      applyTex(mat, customTex, '#dfd6db');
+    } else {
+      mat.color.set(vestHex).lerp(new THREE.Color(0xffffff), 0.14);
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.72);
+    }
+  } else if (low.includes('accessoryneck')) {
+    const a = new THREE.Color(tieColorOf(look.tieColor) || accentHex);
+    const hsl = { h: 0, s: 0, l: 0 };
+    a.getHSL(hsl);
+    const cleanA = new THREE.Color().setHSL(hsl.h, Math.min(0.78, hsl.s), Math.max(0.26, Math.min(0.70, hsl.l)));
+    mat.color.copy(cleanA);
+    if (mat.shadeColorFactor) mat.shadeColorFactor.copy(cleanA).multiplyScalar(0.68);
+  } else if (low.includes('bottoms_01_cloth')) {
+    const botTex = buildBottomsTexture(mat.map, pantsColorOf(look.pants), variant);
+    if (botTex) applyTex(mat, botTex, '#e4dce2');
+  } else if (low.includes('shoes_01_cloth')) {
+    const shHex = shoeColorOf(look.shoeColor);
+    if (shHex) {
+      const shTex = buildShoesTexture(mat.map, shHex, variant);
+      if (shTex) applyTex(mat, shTex, '#dfd5d0');
+    }
+  } else if (low.includes('hair')) {
+    const hiHex = hairHighlightColorOf(look.hairHighlight);
+    const isHighlightLayer = hiHex && (low.includes('hair_00_hair_02') || low.includes('hairback'));
+    const useHex = isHighlightLayer ? hiHex : (look.hairColor === 'ink' ? '' : hairColorOf(look.hairColor));
+    if (useHex) {
+      mat.color.copy(tintColorPreservingShade(new THREE.Color(0xffffff), useHex, 0.88, 1.16));
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(new THREE.Color(useHex)).multiplyScalar(0.55);
+    } else if (look.hairColor === 'ink' && variant === 'boy') {
+      mat.color.set('#332b2d');
+      if (mat.shadeColorFactor) mat.shadeColorFactor.set('#1a161c');
+    }
+    const sheen = resolveSheen(look.hairSheen);
+    mat.rimLightingMixFactor = sheen.mix;
+    mat.parametricRimColorFactor.set(sheen.rimColor[0], sheen.rimColor[1], sheen.rimColor[2]);
+    mat.parametricRimFresnelPowerFactor = sheen.power;
+  } else if (low.includes('facebrow')) {
+    const bHex = browColorOf(look.browColor) || (look.hairColor !== 'ink' ? hairColorOf(look.hairColor) : '');
+    if (bHex) {
+      mat.color.set(bHex);
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.7);
+    }
+  } else if (low.includes('eyeiris')) {
+    const leftHex = eyeColorOf(look.eyeColor);
+    const rightHex = eyeColorROf(look.eyeColorR) || leftHex;
+    if (leftHex || rightHex) {
+      const irisTex = buildIrisTexture(mat.map, leftHex, rightHex, variant);
+      if (irisTex) applyTex(mat, irisTex, '#ece8ee');
+    }
+    mat.rimLightingMixFactor = 0.0;
+    mat.parametricRimLiftFactor = 0.0;
+  } else if (low.includes('eye')) {
+    mat.rimLightingMixFactor = 0.0;
+    mat.parametricRimLiftFactor = 0.0;
+  } else if (low.includes('face_00_skin')) {
+    const makeupTex = buildFaceMakeupTexture(mat.map, blushColorOf(look.blush), look.blush, lipColorOf(look.lip), look.faceMark, variant);
+    if (makeupTex) applyTex(mat, makeupTex, '#f2dfe0');
+    const mul = skinMultiplyHex(look.skin);
+    if (mul) mat.color.multiply(new THREE.Color(mul));
+    mat.rimLightingMixFactor = 0.16;
+    mat.parametricRimColorFactor.set(0.42, 0.34, 0.32);
+  } else if (low.includes('body_00_skin')) {
+    const skTex = buildBodyWithSocksTexture(mat.map, sockColorOf(look.sockColor), variant);
+    if (skTex) applyTex(mat, skTex, '#f0dfe0');
+    const mul = skinMultiplyHex(look.skin);
+    if (mul) mat.color.multiply(new THREE.Color(mul));
+    mat.rimLightingMixFactor = 0.16;
+    mat.parametricRimColorFactor.set(0.42, 0.34, 0.32);
+  } else if (low.includes('skin')) {
+    const mul = skinMultiplyHex(look.skin);
+    if (mul) mat.color.multiply(new THREE.Color(mul));
+    mat.rimLightingMixFactor = 0.16;
+    mat.parametricRimColorFactor.set(0.42, 0.34, 0.32);
+  }
+  mat.needsUpdate = true;
+}
+
+function tuneStandardMaterial(
+  mat: THREE.MeshStandardMaterial,
+  name: string,
+  primaryHex: string,
+  accentHex: string,
+  look: Required<AvatarAppearance>,
+  variant: VrmVariant,
+): void {
+  const low = name.toLowerCase();
+  if (low.includes('tops_01_cloth')) {
+    mat.color.set(vestColorOf(look.vestColor) || primaryHex).lerp(new THREE.Color(0xffffff), 0.16);
+  } else if (low.includes('accessoryneck')) {
+    mat.color.set(tieColorOf(look.tieColor) || accentHex);
+  } else if (low.includes('bottoms_01_cloth') && look.pants !== 'navy') {
+    mat.color.lerp(new THREE.Color(pantsColorOf(look.pants)), 0.62);
+  } else if (low.includes('hair')) {
+    if (look.hairColor === 'ink' && variant === 'boy') mat.color.set('#362c2b');
+    else if (look.hairColor !== 'ink') mat.color.set(hairColorOf(look.hairColor));
+  } else if (low.includes('skin')) {
+    const mul = skinMultiplyHex(look.skin);
+    if (mul) mat.color.multiply(new THREE.Color(mul));
+  }
+  mat.needsUpdate = true;
+}
+
+export interface VrmRigHandle {
+  vrm: VRM;
+  root: THREE.Group;
+  variant: VrmVariant;
+  pack: THREE.Group | null;
+  pose(time: number, anim: string, mount: AvatarMount): void;
+  updateLook(
+    primaryHex: string,
+    accentHex: string,
+    look: Required<AvatarAppearance>,
+    accessories: ReadonlySet<string>,
+  ): void;
+  dispose(): void;
+}
+
+export async function buildVrmRig(
+  primaryHex: string,
+  accentHex: string,
+  look: Required<AvatarAppearance>,
+  accessories: ReadonlySet<string>,
+): Promise<VrmRigHandle | null> {
+  const variant = variantForAppearance(look);
+  const buf = await loadVrmBuffer(variant);
+  if (!buf) return null;
+
+  const loader = makeLoader();
+  const gltf = await new Promise<Awaited<ReturnType<GLTFLoader['parseAsync']>>>((resolve, reject) => {
+    loader.parse(buf.slice(0), assetUrl('models/avatars/'), resolve, reject);
+  });
+  const vrm = gltf.userData.vrm as VRM | undefined;
+  if (!vrm) return null;
+
+  // VRM 0.x faces -Z by spec; rotate 180° around Y so it matches the game's +Z forward.
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  VRMUtils.rotateVRM0(vrm);
+
+  interface MatSnapshot {
+    mat: MToonMaterial;
+    name: string;
+    map: THREE.Texture | null;
+    shadeMap: THREE.Texture | null;
+    color: THREE.Color;
+    shadeColor: THREE.Color | null;
+  }
+  const mtoonSnapshots: MatSnapshot[] = [];
+  const generatedTex: THREE.Texture[] = [];
+  const owned: (THREE.BufferGeometry | THREE.Material)[] = [];
+  vrm.scene.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.frustumCulled = false;
+    const isLash = mesh.name.toLowerCase().includes('face') || mesh.name.toLowerCase().includes('eye');
+    mesh.castShadow = !isLash;
+    mesh.receiveShadow = true;
+
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const cloned = mats.map((m) => {
+      const c = m.clone();
+      owned.push(c);
+      if (c instanceof MToonMaterial) {
+        mtoonSnapshots.push({
+          mat: c,
+          name: c.name || mesh.name,
+          map: c.map,
+          shadeMap: c.shadeMultiplyTexture ?? null,
+          color: c.color.clone(),
+          shadeColor: c.shadeColorFactor ? c.shadeColorFactor.clone() : null,
+        });
+        tuneMToonMaterial(c, c.name || mesh.name, primaryHex, accentHex, look, variant);
+        if (c.map && c.map !== mtoonSnapshots[mtoonSnapshots.length - 1].map) {
+          generatedTex.push(c.map);
+        }
+      } else if (c instanceof THREE.MeshStandardMaterial) {
+        tuneStandardMaterial(c, c.name || mesh.name, primaryHex, accentHex, look, variant);
+      }
+      return c;
+    });
+    mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0];
+  });
+
+  const root = new THREE.Group();
+  root.add(vrm.scene);
+
+  // Measure actual standing height and ground soles flush at y = 0.
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  const rawH = Math.max(0.5, box.max.y - box.min.y);
+  const baseMinY = box.min.y;
+  let currentLook = look;
+  let currentPrimary = primaryHex;
+  let normScale = (TARGET_HEIGHT_M / rawH) * heightScale(look.height);
+  vrm.scene.scale.setScalar(normScale);
+  vrm.scene.position.y = -baseMinY * normScale;
+
+  // Stabilize pleated skirt SpringBone physics so running/riding sways naturally without flipping up.
+  if (vrm.springBoneManager) {
+    for (const joint of vrm.springBoneManager.joints) {
+      const bname = joint.bone.name.toLowerCase();
+      if (bname.includes('skirt')) {
+        joint.settings.stiffness = Math.max(joint.settings.stiffness, 1.55);
+        joint.settings.dragForce = Math.max(joint.settings.dragForce, 0.62);
+      } else if (bname.includes('bust')) {
+        joint.settings.stiffness = Math.max(joint.settings.stiffness, 1.4);
+        joint.settings.dragForce = Math.max(joint.settings.dragForce, 0.45);
+      }
+    }
+  }
+
+  const bone = (name: VRMHumanBoneName) => vrm.humanoid.getNormalizedBoneNode(name);
+  const hips = bone(VRMHumanBoneName.Hips);
+  const spine = bone(VRMHumanBoneName.Spine);
+  const chest = bone(VRMHumanBoneName.Chest);
+  const upperChest = bone(VRMHumanBoneName.UpperChest) ?? chest ?? spine;
+  const neck = bone(VRMHumanBoneName.Neck);
+  const head = bone(VRMHumanBoneName.Head);
+  const lShoulder = bone(VRMHumanBoneName.LeftShoulder);
+  const rShoulder = bone(VRMHumanBoneName.RightShoulder);
+  const lUpperArm = bone(VRMHumanBoneName.LeftUpperArm);
+  const rUpperArm = bone(VRMHumanBoneName.RightUpperArm);
+  const lLowerArm = bone(VRMHumanBoneName.LeftLowerArm);
+  const rLowerArm = bone(VRMHumanBoneName.RightLowerArm);
+  const lUpperLeg = bone(VRMHumanBoneName.LeftUpperLeg);
+  const rUpperLeg = bone(VRMHumanBoneName.RightUpperLeg);
+  const lLowerLeg = bone(VRMHumanBoneName.LeftLowerLeg);
+  const rLowerLeg = bone(VRMHumanBoneName.RightLowerLeg);
+  const lFoot = bone(VRMHumanBoneName.LeftFoot);
+  const rFoot = bone(VRMHumanBoneName.RightFoot);
+
+  // Apply head shape proportion scaling to raw head bone so rendered mesh visibly updates.
+  const [hx, hy, hz] = headScale(look.headShape);
+  const rawHead = vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Head);
+  if (rawHead) rawHead.scale.set(hx, hy, hz);
+
+  // Mount all 10 supported accessories cleanly onto normalized bones.
+  let accDisposables: (THREE.BufferGeometry | THREE.Material)[] = [];
+  let accMounted: THREE.Object3D[] = [];
+  let pack: THREE.Group | null = null;
+  let tote: THREE.Group | null = null;
+
+  const rebuildAccessories = (pHex: string, aHex: string, lk: Required<AvatarAppearance>, accSet: ReadonlySet<string>) => {
+    for (const obj of accMounted) obj.parent?.remove(obj);
+    for (const d of accDisposables) d.dispose();
+    accMounted = [];
+    accDisposables = [];
+
+    const effPrimary = vestColorOf(lk.vestColor) || pHex;
+    const effAccent = tieColorOf(lk.tieColor) || aHex;
+    const m = mountVrmAccessories({
+      head,
+      chest: upperChest,
+      hips,
+      normScale,
+      variant,
+      accessories: accSet,
+      primaryHex: effPrimary,
+      accentHex: effAccent,
+      packHex: packColorOf(lk.packColor),
+    });
+    accMounted = m.mounted;
+    accDisposables = m.disposables;
+    pack = m.pack;
+    tote = m.tote;
+  };
+  rebuildAccessories(primaryHex, accentHex, look, accessories);
+
+  // Soft SpringBone sphere collider pushing long girl hair behind backpack
+  let packColliderGroup: { colliders: VRMSpringBoneCollider[] } | null = null;
+  if (variant === 'girl' && vrm.springBoneManager) {
+    const rawChest =
+      vrm.humanoid.getRawBoneNode(VRMHumanBoneName.UpperChest)
+      ?? vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Chest)
+      ?? vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Spine);
+    if (rawChest) {
+      const shape = new VRMSpringBoneColliderShapeSphere({
+        offset: new THREE.Vector3(0, -0.02 / normScale, 0.095 / normScale),
+        radius: 0.135 / normScale,
+      });
+      const collider = new VRMSpringBoneCollider(shape);
+      rawChest.add(collider);
+      packColliderGroup = { colliders: [collider] };
+      for (const joint of vrm.springBoneManager.joints) {
+        if (joint.bone.name.toLowerCase().includes('hair')) {
+          joint.colliderGroups.push(packColliderGroup);
+        }
+      }
+    }
+  }
+  const syncPackCollider = () => {
+    if (!packColliderGroup) return;
+    const shape = packColliderGroup.colliders[0].shape as VRMSpringBoneColliderShapeSphere;
+    shape.radius = pack ? 0.135 / normScale : 0.001;
+    shape.offset.set(0, -0.02 / normScale, 0.095 / normScale);
+  };
+  syncPackCollider();
+
+  const restHipsY = hips?.position.y ?? 0.9;
+  const blinkPhase = (primaryHex.charCodeAt(1) + variant.charCodeAt(0)) * 0.23;
+  let lastTime = 0;
+
+  // Apply chosen resting expression preset
+  const applyExpression = (blinkVal: number): void => {
+    const em = vrm.expressionManager;
+    if (!em) return;
+    em.setValue('relaxed', currentLook.expression === 'relaxed' ? 0.22 : 0);
+    em.setValue('happy', currentLook.expression === 'happy' ? 0.55 : 0);
+    em.setValue('angry', currentLook.expression === 'angry' ? 0.36 : 0);
+    em.setValue('sad', currentLook.expression === 'sorrow' ? 0.32 : 0);
+    if (currentLook.expression === 'wink') {
+      em.setValue('blink', 0);
+      em.setValue('blinkLeft', 0.95);
+      em.setValue('blinkRight', 0);
+      em.setValue('happy', 0.32);
+    } else {
+      em.setValue('blinkLeft', 0);
+      em.setValue('blinkRight', 0);
+      em.setValue('blink', Math.max(0, Math.min(1, blinkVal)));
+    }
+  };
+  applyExpression(0);
+
+  const resetPose = () => {
+    for (const b of [spine, chest, neck, head, lShoulder, rShoulder, lUpperArm, rUpperArm, lLowerArm, rLowerArm, lUpperLeg, rUpperLeg, lLowerLeg, rLowerLeg, lFoot, rFoot]) {
+      b?.rotation.set(0, 0, 0);
+    }
+    if (hips) {
+      hips.position.y = restHipsY;
+      hips.rotation.set(0, 0, 0);
+    }
+  };
+
+  const pose = (time: number, anim: string, mount: AvatarMount): void => {
+    const dt = lastTime > 0 ? Math.min(0.05, Math.max(0.001, time - lastTime)) : 0.016;
+    lastTime = time;
+    if (pack) pack.visible = mount !== 'car' && mount !== 'passenger_car';
+    if (tote) tote.visible = mount !== 'car' && mount !== 'passenger_car';
+
+    // Automatic soft blinking every ~3.9s
+    const bc = (time + blinkPhase) % 3.9;
+    const blinkVal = bc > 3.74 ? Math.sin(((bc - 3.74) / 0.16) * Math.PI) : 0;
+    applyExpression(blinkVal);
+
+    resetPose();
+
+    // VRM 0.x normalized bone local space: -Z = forward, +Z = back, -X = left, +X = right, +Y = up.
+    if (mount === 'car' || mount === 'passenger_car') {
+      const driver = mount === 'car';
+      if (spine) spine.rotation.x = 0.06;
+      if (head) head.rotation.set(-0.04, Math.sin(time * 0.6) * 0.05, 0);
+      if (lUpperArm) lUpperArm.rotation.set(driver ? 0.92 : 0.45, 0, 1.24);
+      if (rUpperArm) rUpperArm.rotation.set(driver ? 0.92 : 0.45, 0, -1.24);
+      if (lLowerArm) lLowerArm.rotation.set(0, driver ? -0.38 : -0.72, 0);
+      if (rLowerArm) rLowerArm.rotation.set(0, driver ? 0.38 : 0.72, 0);
+      if (lUpperLeg) lUpperLeg.rotation.set(1.42, 0, 0.05);
+      if (rUpperLeg) rUpperLeg.rotation.set(1.42, 0, -0.05);
+      if (lLowerLeg) lLowerLeg.rotation.x = -1.05;
+      if (rLowerLeg) rLowerLeg.rotation.x = -1.05;
+    } else if (mount === 'passenger_two') {
+      const moving = anim === 'run' || anim === 'walk';
+      if (hips) hips.position.y = restHipsY + (moving ? Math.sin(time * 10) * 0.008 : 0);
+      if (head) head.rotation.set(-0.03, Math.sin(time * 0.7) * 0.06, 0);
+      if (lUpperArm) lUpperArm.rotation.set(0.32, 0, 1.22);
+      if (rUpperArm) rUpperArm.rotation.set(0.32, 0, -1.22);
+      if (lLowerArm) lLowerArm.rotation.y = -0.45;
+      if (rLowerArm) rLowerArm.rotation.y = 0.45;
+      if (lUpperLeg) lUpperLeg.rotation.set(1.12, 0, 0.10);
+      if (rUpperLeg) rUpperLeg.rotation.set(1.12, 0, -0.10);
+      if (lLowerLeg) lLowerLeg.rotation.x = -1.18;
+      if (rLowerLeg) rLowerLeg.rotation.x = -1.18;
+    } else if (mount === 'ebike' || mount === 'bike') {
+      const isBike = mount === 'bike';
+      const riding = anim === 'run' || anim === 'walk';
+      const lean = isBike ? 0.38 : 0.30;
+      const sway = riding ? Math.sin(time * 6.0) * (isBike ? 0.022 : 0.012) : Math.sin(time * 1.5) * 0.006;
+      if (spine) spine.rotation.set(-lean * 0.65, 0, sway);
+      if (chest) chest.rotation.x = -lean * 0.35;
+      if (head) head.rotation.set(lean * 0.82, Math.sin(time * 0.8) * 0.05, -sway);
+      if (lUpperArm) lUpperArm.rotation.set(isBike ? 0.72 : 0.56, 0, isBike ? 1.06 : 1.08);
+      if (rUpperArm) rUpperArm.rotation.set(isBike ? 0.72 : 0.56, 0, isBike ? -1.06 : -1.08);
+      if (lLowerArm) lLowerArm.rotation.y = isBike ? -0.34 : -0.44;
+      if (rLowerArm) rLowerArm.rotation.y = isBike ? 0.34 : 0.44;
+      if (!riding) {
+        if (lUpperLeg) lUpperLeg.rotation.set(0.24, 0, 0.14);
+        if (lLowerLeg) lLowerLeg.rotation.x = -0.28;
+        if (rUpperLeg) rUpperLeg.rotation.set(1.04, 0, -0.08);
+        if (rLowerLeg) rLowerLeg.rotation.x = -1.16;
+      } else if (isBike) {
+        const pedal = Math.sin(time * 9.0) * 0.24;
+        if (lUpperLeg) lUpperLeg.rotation.set(1.0 - pedal, 0, 0.05);
+        if (lLowerLeg) lLowerLeg.rotation.x = -1.12 + pedal * 0.8;
+        if (rUpperLeg) rUpperLeg.rotation.set(1.0 + pedal, 0, -0.05);
+        if (rLowerLeg) rLowerLeg.rotation.x = -1.12 - pedal * 0.8;
+      } else {
+        if (lUpperLeg) lUpperLeg.rotation.set(1.06, 0, 0.06);
+        if (rUpperLeg) rUpperLeg.rotation.set(1.06, 0, -0.06);
+        if (lLowerLeg) lLowerLeg.rotation.x = -1.16;
+        if (rLowerLeg) rLowerLeg.rotation.x = -1.16;
+      }
+    } else if (anim === 'jump') {
+      if (spine) spine.rotation.x = -0.14;
+      if (head) head.rotation.x = 0.08;
+      if (lUpperArm) lUpperArm.rotation.set(0.45, 0, 0.94);
+      if (rUpperArm) rUpperArm.rotation.set(0.35, 0, -0.94);
+      if (lLowerArm) lLowerArm.rotation.y = -0.55;
+      if (rLowerArm) rLowerArm.rotation.y = 0.55;
+      if (lUpperLeg) lUpperLeg.rotation.set(0.62, 0, 0.05);
+      if (lLowerLeg) lLowerLeg.rotation.x = -0.86;
+      if (rUpperLeg) rUpperLeg.rotation.set(0.38, 0, -0.05);
+      if (rLowerLeg) rLowerLeg.rotation.x = -0.72;
+    } else if (anim === 'climb') {
+      const p = time * 7.2;
+      const s = Math.sin(p);
+      const c = Math.cos(p);
+      if (hips) hips.position.y = restHipsY + 0.02 * Math.abs(s);
+      if (spine) spine.rotation.set(-0.14, s * 0.05, 0);
+      if (head) head.rotation.set(0.05, -s * 0.04, 0);
+      if (lUpperLeg) lUpperLeg.rotation.x = s * 0.48;
+      if (rUpperLeg) rUpperLeg.rotation.x = -s * 0.48;
+      if (lLowerLeg) lLowerLeg.rotation.x = -(Math.max(0, c) * 0.92 + 0.14);
+      if (rLowerLeg) rLowerLeg.rotation.x = -(Math.max(0, -c) * 0.92 + 0.14);
+      if (lUpperArm) lUpperArm.rotation.set(-s * 0.34, 0, 1.30);
+      if (rUpperArm) rUpperArm.rotation.set(s * 0.34, 0, -1.30);
+      if (lLowerArm) lLowerArm.rotation.y = -0.45;
+      if (rLowerArm) rLowerArm.rotation.y = 0.45;
+    } else if (anim === 'walk' || anim === 'run') {
+      const running = anim === 'run';
+      const p = time * (running ? 11.2 : 8.0);
+      const s = Math.sin(p);
+      const c = Math.cos(p);
+      const amp = running ? 0.62 : 0.38;
+      const kneeAmp = running ? 0.92 : 0.52;
+      const armAmp = running ? 0.62 : 0.34;
+      if (hips) {
+        hips.position.y = restHipsY + (running ? 0.032 : 0.016) * Math.abs(s);
+        hips.rotation.y = -s * (running ? 0.07 : 0.045);
+      }
+      if (spine) spine.rotation.set(running ? -0.14 : -0.04, s * (running ? 0.10 : 0.06), 0);
+      if (chest) chest.rotation.y = s * (running ? 0.07 : 0.035);
+      if (head) head.rotation.set(running ? 0.08 : 0.02, -s * 0.05, 0);
+      if (lUpperLeg) lUpperLeg.rotation.x = s * amp;
+      if (rUpperLeg) rUpperLeg.rotation.x = -s * amp;
+      if (lLowerLeg) lLowerLeg.rotation.x = -(Math.max(0, c) * kneeAmp + (running ? 0.10 : 0.04));
+      if (rLowerLeg) rLowerLeg.rotation.x = -(Math.max(0, -c) * kneeAmp + (running ? 0.10 : 0.04));
+      if (lUpperArm) lUpperArm.rotation.set(-s * armAmp, 0, running ? 1.24 : 1.32);
+      if (rUpperArm) rUpperArm.rotation.set(s * armAmp, 0, running ? -1.24 : -1.32);
+      if (lLowerArm) lLowerArm.rotation.y = -(running ? 0.78 : 0.24 + Math.max(0, s) * 0.12);
+      if (rLowerArm) rLowerArm.rotation.y = running ? 0.78 : 0.24 + Math.max(0, -s) * 0.12;
+    } else {
+      // Idle stance variants
+      const breath = Math.sin(time * 1.9);
+      if (hips) hips.position.y = restHipsY + breath * 0.004;
+      if (spine) spine.rotation.set(-breath * 0.014, Math.sin(time * 0.65) * 0.024, 0);
+      if (chest) chest.rotation.x = -breath * 0.012;
+      if (head) head.rotation.set(Math.sin(time * 0.8) * 0.018, Math.sin(time * 0.55) * 0.06, Math.sin(time * 0.9) * 0.016);
+      if (lShoulder) lShoulder.rotation.z = 0.05;
+      if (rShoulder) rShoulder.rotation.z = -0.05;
+
+      if (currentLook.idlePose === 'cheerful') {
+        if (hips) hips.rotation.y = -0.12;
+        if (spine) spine.rotation.z = 0.04;
+        if (head) head.rotation.set(0.02, Math.sin(time * 0.8) * 0.05, -0.07);
+        if (lUpperArm) lUpperArm.rotation.set(-0.08, 0, 1.08);
+        if (rUpperArm) rUpperArm.rotation.set(-0.08, 0, -1.08);
+        if (lLowerArm) lLowerArm.rotation.set(0, -0.55, 0.08);
+        if (rLowerArm) rLowerArm.rotation.set(0, 0.55, -0.08);
+        if (lUpperLeg) lUpperLeg.rotation.set(0, -0.04, 0.055);
+        if (rUpperLeg) rUpperLeg.rotation.set(0.06, 0.05, -0.04);
+      } else if (currentLook.idlePose === 'wave') {
+        const w = Math.sin(time * 5.2) * 0.16;
+        if (spine) spine.rotation.z = 0.04;
+        if (head) head.rotation.z = -0.06;
+        if (lUpperArm) lUpperArm.rotation.set(0.04, 0, 1.32);
+        if (lLowerArm) lLowerArm.rotation.y = -0.18;
+        if (rUpperArm) rUpperArm.rotation.set(0.16, 0, 0.34 + w * 0.4);
+        if (rLowerArm) rLowerArm.rotation.set(0, 0.58 + w, -0.50);
+        if (lUpperLeg) lUpperLeg.rotation.set(0, -0.03, 0.02);
+        if (rUpperLeg) rUpperLeg.rotation.set(0, 0.03, -0.02);
+      } else if (currentLook.idlePose === 'cool') {
+        if (hips) hips.rotation.y = 0.18;
+        if (spine) spine.rotation.set(0.02, -0.10, -0.03);
+        if (head) head.rotation.set(-0.04, -0.10, 0.03);
+        if (lUpperArm) lUpperArm.rotation.set(0.06, 0, 1.28);
+        if (lLowerArm) lLowerArm.rotation.set(0, -0.22, 0);
+        if (rUpperArm) rUpperArm.rotation.set(-0.08, 0, -1.04);
+        if (rLowerArm) rLowerArm.rotation.set(0, 0.62, -0.08);
+        if (lUpperLeg) lUpperLeg.rotation.set(-0.04, -0.06, 0.06);
+        if (rUpperLeg) rUpperLeg.rotation.set(0.06, 0.06, -0.04);
+      } else {
+        const sway = Math.sin(time * 1.35) * 0.026;
+        if (lUpperArm) lUpperArm.rotation.set(sway, 0, 1.34);
+        if (rUpperArm) rUpperArm.rotation.set(-sway, 0, -1.34);
+        if (lLowerArm) lLowerArm.rotation.y = -0.14;
+        if (rLowerArm) rLowerArm.rotation.y = 0.14;
+        if (lUpperLeg) lUpperLeg.rotation.set(0, -0.03, 0.022);
+        if (rUpperLeg) rUpperLeg.rotation.set(0, 0.03, -0.022);
+      }
+    }
+
+    // Drive live SpringBone physics (hair, ribbons, pleated skirt) & expressions
+    vrm.update(dt);
+  };
+
+  // Run a tiny warmup so SpringBones settle into a natural downward rest pose on frame 1.
+  pose(0, 'idle', 'none');
+  for (let i = 0; i < 6; i++) vrm.update(0.016);
+
+  const updateLook = (
+    newPrimary: string,
+    newAccent: string,
+    newLook: Required<AvatarAppearance>,
+    newAccessories: ReadonlySet<string>,
+  ): void => {
+    currentPrimary = newPrimary;
+    currentLook = newLook;
+    normScale = (TARGET_HEIGHT_M / rawH) * heightScale(newLook.height);
+    vrm.scene.scale.setScalar(normScale);
+    vrm.scene.position.y = -baseMinY * normScale;
+
+    if (rawHead) {
+      const [nhx, nhy, nhz] = headScale(newLook.headShape);
+      rawHead.scale.set(nhx, nhy, nhz);
+    }
+
+    // Restore base textures & colors before applying updated look, disposing stale dynamic CanvasTextures.
+    for (const tex of generatedTex) tex.dispose();
+    generatedTex.length = 0;
+    for (const snap of mtoonSnapshots) {
+      snap.mat.map = snap.map;
+      snap.mat.shadeMultiplyTexture = snap.shadeMap;
+      snap.mat.color.copy(snap.color);
+      if (snap.mat.shadeColorFactor && snap.shadeColor) {
+        snap.mat.shadeColorFactor.copy(snap.shadeColor);
+      }
+      tuneMToonMaterial(snap.mat, snap.name, currentPrimary, newAccent, currentLook, variant);
+      if (snap.mat.map && snap.mat.map !== snap.map) {
+        generatedTex.push(snap.mat.map);
+      }
+    }
+
+    rebuildAccessories(currentPrimary, newAccent, currentLook, newAccessories);
+    syncPackCollider();
+    applyExpression(0);
+  };
+
+  const dispose = (): void => {
+    for (const obj of accMounted) obj.parent?.remove(obj);
+    for (const d of accDisposables) d.dispose();
+    accMounted = [];
+    accDisposables = [];
+    for (const tex of generatedTex) tex.dispose();
+    generatedTex.length = 0;
+    for (const item of owned) item.dispose();
+    owned.length = 0;
+    VRMUtils.deepDispose(vrm.scene);
+  };
+
+  return { vrm, root, variant, pack, pose, updateLook, dispose };
+}
+
+export function normalizeLookForVrm(appearance?: AvatarAppearance): Required<AvatarAppearance> {
+  return normalizeAppearance(appearance);
+}

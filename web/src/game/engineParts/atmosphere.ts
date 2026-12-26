@@ -3,6 +3,23 @@ import * as THREE from 'three';
 import { applySkyColors, ATMOSPHERE_PRESETS, normalizeTimeOfDay, snapShadowAnchor, type TimeOfDay } from '../atmosphere';
 import { AUTO_COOLDOWN_MS, AUTO_DOWNGRADE_FPS, AUTO_FALLBACK_FPS, AUTO_UPGRADE_FPS, AUTO_WARMUP_MS, nextAutoTier, qualityProfile, type QualityMode } from '../quality';
 
+const playerFillLightMap = new WeakMap<Engine, THREE.PointLight>();
+
+function syncPlayerNightFill(eng: Engine): void {
+  let light = playerFillLightMap.get(eng);
+  if (!light) {
+    light = new THREE.PointLight(0xffe8cb, 0, 6.2, 1.55);
+    light.name = 'player_night_fill';
+    light.position.set(0, 2.35, 0.15);
+    light.castShadow = false;
+    eng.player.add(light);
+    playerFillLightMap.set(eng, light);
+  }
+  const intensity = eng.timeOfDay === 'night' ? 1.35 : eng.timeOfDay === 'dusk' ? 0.55 : 0;
+  light.intensity = intensity;
+  light.visible = intensity > 0.01;
+}
+
 export function setQuality(eng: Engine, mode: string): void {
     const m: QualityMode = mode === 'low' || mode === 'medium' || mode === 'high' ? mode : 'auto';
     eng.qualityMode = m;
@@ -231,6 +248,7 @@ export function applyAtmosphere(eng: Engine): void {
       eng.fillLight.color.setHex(p.fillColor);
       eng.fillLight.intensity = p.fillIntensity;
     }
+    syncPlayerNightFill(eng);
     eng.syncShadowMode();
     eng.shadowAnchor = [Number.NaN, Number.NaN];
     eng.updateShadowAnchor(eng.pos.x, eng.pos.z);

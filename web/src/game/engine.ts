@@ -13,6 +13,7 @@ import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
 import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
 import { accessorySet, CAR_SEAT_LATERAL, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, rideHeightForVehicle, seatOffsetForVehicle, type Avatar, type AvatarMount } from './avatar';
+import { loadVrmBuffer, normalizeLookForVrm, preloadAllVrmAvatars, variantForAppearance } from './vrmAvatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
@@ -29,7 +30,7 @@ import { AUTO_COOLDOWN_MS, AUTO_DOWNGRADE_FPS, AUTO_FALLBACK_FPS, AUTO_UPGRADE_F
 import {
   buildRoadRibbons, buildRoadSurfaces, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry,
   makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps, streetPropCollider,
-  type LampSpot, type StreetPropKind, type StreetPropSpot,
+  type LampSpot, type StreetPropKind, type StreetPropSpot, type SurfaceHeightSampler,
 } from './streetscape';
 import { buildFirstPersonCockpit, buildVehicleModel } from './vehicleModels';
 import { buildRoadIndex, buildShopfronts, type RoadIndex } from './shopfronts';
@@ -288,6 +289,7 @@ export class Engine {
   groundY = 0;
   onRamp = false;
   elevationSites: { x: number; z: number; surfaces: LandmarkSurface[] }[] = [];
+  surfaceSampler: SurfaceHeightSampler | null = null;
   eventHintShown = '';
   ferrisWheel: THREE.Group | null = null;
   ferris = { active: false, startedAt: 0, savedX: 0, savedZ: 0 };
@@ -353,6 +355,7 @@ export class Engine {
   start(): void {
     this.getGltfLoader();
     this.dracoLoader?.preload();
+    void loadVrmBuffer(variantForAppearance(normalizeLookForVrm(this.store.appearance)));
     this.buildStaticWorld();
     this.initPlayer();
     this.bindInput();
@@ -366,6 +369,7 @@ export class Engine {
     this.ensureLandmarkModels(this.pos.x, this.pos.z);
     void this.loadLanduse();
     if (this.qualityTier !== 'low' && !this.shouldUseBloom()) void this.ensurePostFx();
+    setTimeout(() => { void preloadAllVrmAvatars(); }, 1800);
   }
 
   resolveGroundStep(nx: number, nz: number, walkFeetY: number): MoveResult {
@@ -543,7 +547,7 @@ export class Engine {
     this.updateShadowAnchor(this.pos.x, this.pos.z);
 
     const blob = createBlobShadow();
-    blob.position.set(this.pos.x, 0.058, this.pos.z);
+    blob.position.set(this.pos.x, this.groundY + 0.018, this.pos.z);
     this.blob = blob;
     this.scene.add(blob);
     this.applyUniformColor();
@@ -593,19 +597,19 @@ export class Engine {
     const c = this.content;
     const active = this.store.activeUniformId;
     const uniform = c.uniforms.find((u) => u.id === active);
+    const primary = uniform?.palette?.[0] ?? DEFAULT_PRIMARY;
+    const accent = uniform?.palette?.[1] ?? DEFAULT_ACCENT;
     const accessories = this.store.accessories;
     const appearance = this.store.appearance;
     this.lookKey = this.avatarKey();
+    if (this.avatar?.updateLook?.(primary, accent, { accessories, appearance })) {
+      return;
+    }
     if (this.avatar) {
       this.player.remove(this.avatar.group);
       this.avatar.dispose();
     }
-    this.avatar = createAvatar(
-      uniform?.palette?.[0] ?? DEFAULT_PRIMARY,
-      uniform?.palette?.[1] ?? DEFAULT_ACCENT,
-      uniform?.pattern,
-      { accessories, appearance },
-    );
+    this.avatar = createAvatar(primary, accent, uniform?.pattern, { accessories, appearance });
     this.avatar.group.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (m.isMesh) m.castShadow = true;
@@ -615,8 +619,8 @@ export class Engine {
   }
 
   avatarKey(): string {
-    const a = this.store.appearance;
-    return `${this.store.activeUniformId ?? ''}|${this.store.accessories.join(',')}|${a.skin},${a.hairStyle},${a.hairColor},${a.pants},${a.headShape},${a.gender},${a.height}`;
+    const a = normalizeLookForVrm(this.store.appearance);
+    return `${this.store.activeUniformId ?? ''}|${this.store.accessories.join(',')}|${Object.values(a).join(',')}`;
   }
 
   setFirstPerson(flag: boolean): void {
@@ -759,6 +763,35 @@ export class Engine {
     spot.target = target;
 
     g.add(nightRig);
+
+    // Soft contact AO shadow hugging vehicle tires so low-angle sun shadows never read as floating
+    const aoCanvas = document.createElement('canvas');
+    aoCanvas.width = 128;
+    aoCanvas.height = 64;
+    const actx = aoCanvas.getContext('2d')!;
+    const ag = actx.createRadialGradient(64, 32, 4, 64, 32, 60);
+    ag.addColorStop(0, 'rgba(18,15,12,0.52)');
+    ag.addColorStop(0.55, 'rgba(18,15,12,0.24)');
+    ag.addColorStop(1, 'rgba(18,15,12,0)');
+    actx.save();
+    actx.translate(64, 32);
+    actx.scale(1, 0.48);
+    actx.translate(-64, -32);
+    actx.fillStyle = ag;
+    actx.fillRect(0, 0, 128, 64);
+    actx.restore();
+    const aoTex = new THREE.CanvasTexture(aoCanvas);
+    aoTex.colorSpace = THREE.SRGBColorSpace;
+    const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
+    const aoW = isCar ? 4.1 : 1.78;
+    const aoD = isCar ? 2.0 : 0.72;
+    const aoMesh = new THREE.Mesh(new THREE.PlaneGeometry(aoW, aoD), aoMat);
+    aoMesh.rotation.x = -Math.PI / 2;
+    aoMesh.position.set(0, 0.042, 0);
+    aoMesh.castShadow = false;
+    aoMesh.receiveShadow = false;
+    g.add(aoMesh);
+
     this.vehicleNightRig = nightRig;
     this.vehicleHeadlight = spot;
     this.vehicleLightsAuto = true;
@@ -1119,7 +1152,7 @@ export class Engine {
       this.beacon.children[2].rotation.y += dt * 1.4;
     }
     if (this.blob) {
-      this.blob.position.set(this.pos.x, this.groundY + 0.058, this.pos.z);
+      this.blob.position.set(this.pos.x, this.groundY + 0.018, this.pos.z);
       const s = Math.max(0.55, 1 - this.jumpY * 0.22);
       this.blob.scale.set(s, s, 1);
     }

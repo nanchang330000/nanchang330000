@@ -520,4 +520,28 @@ describe('shipped city map collision audit', () => {
     expect(bodyOf('teleportTo(x: number, z: number')).toContain('this.settleCollision()');
     expect(bodyOf('skipFerris(): void')).toContain('this.settleCollision()');
   });
+
+  it.skipIf(!hasWorld)('samples raised sidewalk and kerb heights from built road surfaces', async () => {
+    const { buildRoadSurfaces, buildSurfaceHeightSampler } = await import('./streetscape');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Manifest;
+    const surfaces = buildRoadSurfaces(manifest);
+    const sampler = buildSurfaceHeightSampler([surfaces.sidewalk.geometry, surfaces.curbs.geometry]);
+    // Find a horizontal sidewalk triangle centroid and confirm sampler returns its elevation (~0.118m).
+    const pos = surfaces.sidewalk.geometry.getAttribute('position');
+    const idx = surfaces.sidewalk.geometry.getIndex()!;
+    let foundSidewalk = false;
+    for (let i = 0; i + 2 < idx.count; i += 3) {
+      const i0 = idx.getX(i), i1 = idx.getX(i + 1), i2 = idx.getX(i + 2);
+      const y0 = pos.getY(i0), y1 = pos.getY(i1), y2 = pos.getY(i2);
+      if (y0 > 0.1 && Math.abs(y1 - y0) < 0.005 && Math.abs(y2 - y0) < 0.005) {
+        const cx = (pos.getX(i0) + pos.getX(i1) + pos.getX(i2)) / 3;
+        const cz = (pos.getZ(i0) + pos.getZ(i1) + pos.getZ(i2)) / 3;
+        expect(sampler.heightAt(cx, cz)).toBeGreaterThanOrEqual(0.11);
+        foundSidewalk = true;
+        break;
+      }
+    }
+    expect(foundSidewalk).toBe(true);
+    expect(sampler.heightAt(-999, -999)).toBe(0);
+  });
 });
