@@ -515,9 +515,12 @@ def build() -> None:
         box(MAT_STONE_D, 10.4, 0.14, 32.4, sx * 24.5, 19.45, -2.0)
         glazed_box(MAT_GLASS_PALE, 22.0, 0.45, 6.5, sx * 10.8, 20.3, 6.0, 8, 1, MAT_BRONZE_FRAME)
         for bz in (-12.0, -2.0, 8.0):
-            cyl(MAT_INK, 0.24, 0.32, 2.2, 7, sx * 24.5, 20.0, bz)
-            sphere(MAT_LEAF, 1.15, sx * 24.5, 23.1, bz, 2, 1.0, 0.9, 1.0)
-            sphere(MAT_HEDGE, 0.8, sx * 24.5 + 0.6, 22.2, bz + 0.5, 1)
+            # Sleek low rooftop garden planter mounds & subtle warm roof bollards (replacing tiny lollipop trees)
+            box(MAT_STONE_D, 2.8, 0.35, 3.6, sx * 24.5, 19.95, bz)
+            sphere(MAT_HEDGE, 0.85, sx * 24.5, 20.55, bz - 0.65, 2, 1.15, 0.58, 1.05)
+            sphere(MAT_LEAF, 0.72, sx * 24.5 + sx * 0.15, 20.48, bz + 0.75, 2, 1.05, 0.52, 1.0)
+            cyl(MAT_INK, 0.08, 0.1, 0.9, 6, sx * 28.4, 19.95, bz)
+            sphere(MAT_CROWN_GLOW, 0.13, sx * 28.4, 20.92, bz, 1)
     # entrance canopy, signs, steps, carpet and urns
     box(MAT_GOLD, 26.0, 1.0, 7.0, 0.0, 8.2, 22.6)
     box(MAT_CROWN_GLOW, 26.2, 0.16, 0.22, 0.0, 8.06, 26.15)
@@ -598,6 +601,7 @@ def build() -> None:
     uv_tiles = {
         "tower_glass": 15.0,
         "plaza_stone": 12.0,
+        "pier_stone": 7.0,
     }
     pbr_textures.wire_pbr_maps(MAT_TOWER_GLASS, pbr_textures.make_curtain_wall_maps(128, include_norm=True), normal_strength=0.55)
     pbr_textures.wire_pbr_maps(
@@ -606,6 +610,10 @@ def build() -> None:
             128, base_rgb=(220, 212, 195), tag="gl_plaza", rows_n=8, cols_n=8,
             include_norm=False, speckle=False,
         ),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_STONE,
+        pbr_textures.make_panel_facade_maps(128, base_rgb=(220, 212, 196), tag="gl_podium", rows_n=4, cols_n=4, include_norm=False),
     )
     total_tris = 0
     mesh_objects = []

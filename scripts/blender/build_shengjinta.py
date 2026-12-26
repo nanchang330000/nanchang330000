@@ -762,24 +762,57 @@ def build() -> None:
             bx2, bz2 = local_pt(bx, bz, ry, lx, -0.42)
             box(MAT_INK, 0.14, 0.72, 0.1, bx2, 0.55, bz2, ry)
 
-    # flagpoles and red banners at the front corners
+    # flagpoles at the front corners (waving flags overlaid in landmarkSignage.ts)
     for sx in (-1, 1):
         px, pz = sx * 22.5, 22.0
         cyl(MAT_STONE_DARK, 0.22, 0.28, 0.3, 8, px, 0.35, pz)
         cyl(MAT_INK, 0.09, 0.15, 9.2, 8, px, 0.65, pz)
         sphere(MAT_GOLD, 0.22, px, 9.95, pz, 2)
-        banner(px, 9.55, pz, sx)
 
     # six courtyard trees matching the tree colliders
     for tx, tz, sc in ((-17.0, 10.0, 0.9), (17.0, 10.0, 0.9), (-20.0, -12.0, 0.8), (20.0, -12.0, 0.8), (-9.0, -22.0, 0.78), (9.0, -22.0, 0.78)):
         tree(tx, tz, sc, 0.35)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "wall_white": 6.0,
+        "tile_grey": 4.0,
+        "brick_grey": 4.8,
+        "plaza_stone": 6.5,
+        "red_post": 4.5,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_WALL,
+        pbr_textures.make_plaster_maps(128, base_rgb=(234, 226, 210), tag="sjt_white", streak=0.06, grain=0.055),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_TILE,
+        pbr_textures.make_glazed_tile_maps(128, base_rgb=(74, 88, 86), tag="sjt_tile", include_norm=True),
+        normal_strength=1.0,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_BRICK,
+        pbr_textures.make_brick_maps(
+            128, base_rgb=(138, 140, 142), mortar_rgb=(184, 180, 172),
+            tag="sjt_brick", rows_n=12, cols_n=6, include_norm=False,
+        ),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(218, 210, 194), tag="sjt_plaza", rows_n=6, cols_n=6, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_RED,
+        pbr_textures.make_wood_grain_maps(128, base_rgb=(140, 44, 34), tag="sjt_red"),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"sjt_{name}")
         bm.to_mesh(me)
         bm.free()

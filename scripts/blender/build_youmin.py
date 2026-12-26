@@ -62,10 +62,10 @@ MAT_FLOOR = material("courtyard_stone", 0xD6CEBD, roughness=0.92)
 MAT_GRANITE = material("granite", 0xD6CFC0, roughness=0.88)
 MAT_GRANITE_LIGHT = material("granite_light", 0xE4DCCB, roughness=0.86)
 MAT_GRANITE_DARK = material("granite_dark", 0xA69E8D, roughness=0.92)
-MAT_YELLOW = material("yellow_wall", 0xD8B25C, roughness=0.82)
-MAT_YELLOW_DARK = material("yellow_trim", 0xC19540, roughness=0.84)
-MAT_RED_WALL = material("hall_red_wall", 0xB23A2C, roughness=0.7)
-MAT_RED_DARK = material("red_wainscot", 0x9C3326, roughness=0.68)
+MAT_YELLOW = material("yellow_wall", 0xC49C4E, roughness=0.84)
+MAT_YELLOW_DARK = material("yellow_trim", 0xA8823A, roughness=0.86)
+MAT_RED_WALL = material("hall_red_wall", 0x8E2B20, roughness=0.74)
+MAT_RED_DARK = material("red_wainscot", 0x7A2219, roughness=0.74)
 MAT_COLUMN = material("column_red", 0x8C1F14, roughness=0.48)
 MAT_WOOD = material("wood_dark", 0x5A1F16, roughness=0.66)
 MAT_WOOD_WARM = material("wood_warm", 0x8A5A32, roughness=0.68)
@@ -73,8 +73,8 @@ MAT_LATTICE = material("lattice_gold", 0xF2C14E, roughness=0.36, metallic=0.35)
 MAT_GOLD = material("gold", 0xF2C14E, roughness=0.34, metallic=0.42, emission=0x6A5216, emission_strength=0.3)
 MAT_BRONZE = material("bronze", 0x8A6A3A, roughness=0.45, metallic=0.55)
 MAT_BRONZE_DARK = material("bronze_dark", 0x6F5530, roughness=0.5, metallic=0.45)
-MAT_OCHRE = material("roof_ochre", 0xC2983F, roughness=0.5)
-MAT_OCHRE_DARK = material("roof_ochre_dark", 0x8A6A2A, roughness=0.55)
+MAT_OCHRE = material("roof_ochre", 0xA8802E, roughness=0.44)
+MAT_OCHRE_DARK = material("roof_ochre_dark", 0x785820, roughness=0.52)
 MAT_TILE_DARK = material("roof_tile_dark", 0x333B41, roughness=0.55)
 MAT_TILE_GREY = material("roof_tile_grey", 0x455057, roughness=0.55)
 MAT_TILE_GREEN = material("roof_green_dark", 0x235E47, roughness=0.48)
@@ -475,7 +475,11 @@ def build() -> None:
     scene.unit_settings.system = "METRIC"
 
     # ---------- courtyard paving & processional path ----------
+    # Extend granite forecourt terrace slightly forward under the gatehouse lions & approach
+    box(MAT_GRANITE, 54.0, 0.24, 70.5, 0.0, 0.0, 1.25)
     box(MAT_FLOOR, 52.0, 0.3, 68.0, 0.0, 0.0, 0.0)
+    box(MAT_GRANITE_LIGHT, 11.6, 0.27, 4.4, 0.0, 0.0, 34.1)
+    box(MAT_GRANITE_DARK, 12.2, 0.08, 0.35, 0.0, 0.22, 36.32)
     box(MAT_FLOOR, 4.6, 0.04, 28.0, 0.0, 0.3, 17.0)
     for zz in (6.5, 12.0, 17.0, 22.0, 27.0):
         box(MAT_GRANITE_LIGHT, 5.0, 0.05, 0.26, 0.0, 0.31, zz)
@@ -747,12 +751,43 @@ def build() -> None:
         stone_lantern(sx, 10.0, 0.3)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "roof_ochre": 4.2,
+        "roof_green_dark": 4.2,
+        "yellow_wall": 6.5,
+        "hall_red_wall": 5.5,
+        "courtyard_stone": 6.0,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_OCHRE,
+        pbr_textures.make_glazed_tile_maps(128, base_rgb=(176, 130, 44), tag="ym_amber", include_norm=True),
+        normal_strength=1.05,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_TILE_GREEN,
+        pbr_textures.make_glazed_tile_maps(128, base_rgb=(36, 94, 72), tag="ym_green", include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_YELLOW,
+        pbr_textures.make_plaster_maps(128, base_rgb=(196, 156, 78), tag="ym_ochre", streak=0.06, grain=0.06),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_RED_WALL,
+        pbr_textures.make_plaster_maps(128, base_rgb=(142, 43, 32), tag="ym_red", streak=0.055, grain=0.05, base_rough=0.74),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_FLOOR,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(206, 198, 182), tag="ym_stone", rows_n=6, cols_n=6, include_norm=False),
+    )
     total_tris = 0
     total_verts = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"youmin_{name}")
         bm.to_mesh(me)
         bm.free()

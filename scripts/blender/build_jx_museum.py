@@ -535,11 +535,32 @@ def build() -> None:
         box(MAT_SUPPORT, 0.2, 0.18, 6.0, ex - 4.8, BASE_Y + MH + 2.95, MZ - 8.0)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "museum_cream": 6.5,
+        "podium_dark": 5.5,
+        "plaza_paving": 8.0,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_CREAM,
+        pbr_textures.make_panel_facade_maps(128, base_rgb=(220, 210, 188), tag="jxm_cream", rows_n=4, cols_n=4, include_norm=True),
+        normal_strength=0.65,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PODIUM,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(56, 62, 70), tag="jxm_basalt", rows_n=4, cols_n=4, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(210, 204, 192), tag="jxm_plaza", rows_n=6, cols_n=6, include_norm=False),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"jxm_{name}")
         bm.to_mesh(me)
         bm.free()

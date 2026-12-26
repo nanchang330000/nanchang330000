@@ -157,6 +157,15 @@ function makeWavingFlagMesh(spec: FlagSpec, tex: THREE.CanvasTexture): THREE.Mes
 }
 
 const PLAQUES: Record<string, PlaqueSpec[]> = {
+  lm_tengwangge: [
+    {
+      // Han Yu stele on east podium wall (ap(23.46, -16.0))
+      text: '新修滕王阁记',
+      subtitle: '唐 · 韩愈',
+      bg: '#1c2026', fg: '#f4c64c', border: '#c9a148',
+      w: 4.95, h: 1.08, pos: [27.113, 6.375, -8.442], rotY: 1.2741, pxW: 640, pxH: 160,
+    },
+  ],
   lm_bayi_square: [
     {
       text: '八 一 广 场',
@@ -265,6 +274,10 @@ const FLAGS: Record<string, FlagSpec[]> = {
     { x: 15.58, y: 12.1, z: 26.55, w: 2.9, h: 1.9, dir: 1 },
     { x: -9.12, y: 9.65, z: 33.05, w: 3.6, h: 2.3, dir: -1 },
     { x: 9.28, y: 9.65, z: 33.05, w: 3.6, h: 2.3, dir: 1 },
+  ],
+  lm_shengjinta: [
+    { x: -22.42, y: 7.45, z: 22.05, w: 3.1, h: 2.0, dir: -1 },
+    { x: 22.58, y: 7.45, z: 22.05, w: 3.1, h: 2.0, dir: 1 },
   ],
   lm_greenland_303: [
     { x: -15.72, y: 6.2, z: 27.25, w: 3.0, h: 1.95, dir: -1 },

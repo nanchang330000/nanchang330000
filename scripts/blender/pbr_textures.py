@@ -209,11 +209,17 @@ def make_plaque_atlas(size: int = 512) -> str:
     return out_p
 
 
-def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (21, 122, 102), tag: str = "green") -> dict[str, str]:
+def make_glazed_tile_maps(
+    size: int = 256,
+    base_rgb: tuple[int, int, int] = (21, 122, 102),
+    tag: str = "green",
+    *,
+    include_norm: bool = True,
+) -> dict[str, str]:
     """Song/Ming-style curved cylindrical glazed roof tiles with rib shading, drip overlaps & normal map."""
-    base_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_base.png")
-    rough_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_rough.png")
-    norm_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_norm.png")
+    base_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_{size}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_{size}_rough.png")
+    norm_p = os.path.join(TEX_DIR, f"glazed_tile_{tag}_{size}_norm.png")
     ribs = 12
     courses = 6
     rw = size / ribs
@@ -242,8 +248,160 @@ def make_glazed_tile_maps(size: int = 256, base_rgb: tuple[int, int, int] = (21,
         b_rows.append(bytes(row))
     _write_png(base_p, size, size, b_rows)
     _gray_png(rough_p, size, rough)
-    _height_to_normal_png(norm_p, size, hmap, strength=3.0)
-    return {"base": base_p, "rough": rough_p, "norm": norm_p}
+    out = {"base": base_p, "rough": rough_p}
+    if include_norm:
+        _height_to_normal_png(norm_p, size, hmap, strength=3.0)
+        out["norm"] = norm_p
+    return out
+
+
+def make_brick_maps(
+    size: int = 128,
+    base_rgb: tuple[int, int, int] = (140, 143, 146),
+    mortar_rgb: tuple[int, int, int] = (182, 179, 172),
+    tag: str = "grey_brick",
+    rows_n: int = 12,
+    cols_n: int = 6,
+    *,
+    include_norm: bool = False,
+) -> dict[str, str]:
+    """Historic running-bond masonry brickwork with per-brick shade variation and mortar joints."""
+    base_p = os.path.join(TEX_DIR, f"brick_{tag}_{size}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"brick_{tag}_{size}_rough.png")
+    norm_p = os.path.join(TEX_DIR, f"brick_{tag}_{size}_norm.png")
+    bw = size // cols_n
+    bh = size // rows_n
+    jt = 1 if size <= 128 else 2
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[0.88] * size for _ in range(size)]
+    hmap: list[list[float]] = [[0.72] * size for _ in range(size)]
+    for y in range(size):
+        ri = y // bh
+        ly = y % bh
+        off = (ri % 2) * (bw // 2)
+        row = bytearray(size * 3)
+        for x in range(size):
+            sx = (x + off) % size
+            ci = sx // bw
+            lx = sx % bw
+            joint = ly < jt or lx < jt
+            if joint:
+                m_var = 0.94 + (_h2(x, y, 13) - 0.5) * 0.08
+                row[x * 3] = _clamp8(mortar_rgb[0] * m_var)
+                row[x * 3 + 1] = _clamp8(mortar_rgb[1] * m_var)
+                row[x * 3 + 2] = _clamp8(mortar_rgb[2] * m_var)
+                rough[y][x] = 0.96
+                hmap[y][x] = 0.22
+            else:
+                bvar = 0.86 + 0.26 * _h2(ci, ri, 59)
+                warm = (_h2(ci, ri, 101) - 0.5) * 10.0
+                grain = (_h2(x, y, 23) - 0.5) * 0.08
+                damp = 0.93 + 0.07 * (1.0 - ly / max(1, bh))
+                sh = bvar * damp + grain
+                row[x * 3] = _clamp8(base_rgb[0] * sh + warm)
+                row[x * 3 + 1] = _clamp8(base_rgb[1] * sh + warm * 0.35)
+                row[x * 3 + 2] = _clamp8(base_rgb[2] * sh - warm * 0.45)
+                rough[y][x] = 0.82 + _h2(ci, ri, 73) * 0.12
+                hmap[y][x] = 0.72 + grain * 0.6
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    out = {"base": base_p, "rough": rough_p}
+    if include_norm:
+        _height_to_normal_png(norm_p, size, hmap, strength=2.4)
+        out["norm"] = norm_p
+    return out
+
+
+def make_plaster_maps(
+    size: int = 128,
+    base_rgb: tuple[int, int, int] = (232, 224, 206),
+    tag: str = "lime_plaster",
+    *,
+    streak: float = 0.05,
+    grain: float = 0.06,
+    base_rough: float = 0.86,
+) -> dict[str, str]:
+    """Weathered lime plaster / historic stucco with subtle vertical rain-wash streaks and mineral grain."""
+    base_p = os.path.join(TEX_DIR, f"plaster_{tag}_{size}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"plaster_{tag}_{size}_rough.png")
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[base_rough] * size for _ in range(size)]
+    for y in range(size):
+        vy = y / max(1, size - 1)
+        # subtle vertical weathering darker near base & top cornice
+        edge = 1.0 - 0.07 * math.pow(abs(vy * 2.0 - 1.0), 3.0)
+        row = bytearray(size * 3)
+        for x in range(size):
+            # multi-harmonic seamless horizontal wash bands (tileable in x)
+            ang = (x / size) * math.pi * 2.0
+            wash = (
+                math.sin(ang * 3.0 + 0.4) * 0.45
+                + math.sin(ang * 7.0 + 1.9) * 0.35
+                + math.sin(ang * 13.0 + 0.2) * 0.20
+            ) * streak
+            trowel = math.sin(ang * 2.0 + vy * math.pi * 2.0) * 0.015
+            fine = (_h2(x, y, 37) - 0.5) * grain
+            sh = edge + wash * (0.4 + 0.6 * vy) + trowel + fine
+            row[x * 3] = _clamp8(base_rgb[0] * sh)
+            row[x * 3 + 1] = _clamp8(base_rgb[1] * sh)
+            row[x * 3 + 2] = _clamp8(base_rgb[2] * sh)
+            rough[y][x] = max(0.35, min(0.98, base_rough + fine * 0.8 + abs(wash) * 0.6))
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    return {"base": base_p, "rough": rough_p}
+
+
+def make_panel_facade_maps(
+    size: int = 128,
+    base_rgb: tuple[int, int, int] = (218, 208, 188),
+    tag: str = "panel_cream",
+    rows_n: int = 4,
+    cols_n: int = 4,
+    *,
+    include_norm: bool = False,
+) -> dict[str, str]:
+    """Modern civic stone/travertine architectural cladding panels with crisp recessed shadow joints."""
+    base_p = os.path.join(TEX_DIR, f"panel_{tag}_{size}_base.png")
+    rough_p = os.path.join(TEX_DIR, f"panel_{tag}_{size}_rough.png")
+    norm_p = os.path.join(TEX_DIR, f"panel_{tag}_{size}_norm.png")
+    pw = size // cols_n
+    ph = size // rows_n
+    jt = 1 if size <= 128 else 2
+    b_rows: list[bytes] = []
+    rough: list[list[float]] = [[0.76] * size for _ in range(size)]
+    hmap: list[list[float]] = [[0.75] * size for _ in range(size)]
+    for y in range(size):
+        ri = y // ph
+        ly = y % ph
+        row = bytearray(size * 3)
+        for x in range(size):
+            ci = x // pw
+            lx = x % pw
+            joint = ly < jt or lx < jt
+            if joint:
+                sh = 0.64
+                rough[y][x] = 0.94
+                hmap[y][x] = 0.16
+            else:
+                pvar = 0.93 + 0.13 * _h2(ci, ri, 67)
+                vein = math.sin((x * 0.18) + _h2(0, ri, 19) * 6.28) * 0.018
+                speck = (_h2(x, y, 83) - 0.5) * 0.04
+                sh = pvar + vein + speck
+                rough[y][x] = 0.70 + _h2(ci, ri, 41) * 0.14
+                hmap[y][x] = 0.76 + vein
+            row[x * 3] = _clamp8(base_rgb[0] * sh)
+            row[x * 3 + 1] = _clamp8(base_rgb[1] * sh)
+            row[x * 3 + 2] = _clamp8(base_rgb[2] * sh)
+        b_rows.append(bytes(row))
+    _write_png(base_p, size, size, b_rows)
+    _gray_png(rough_p, size, rough)
+    out = {"base": base_p, "rough": rough_p}
+    if include_norm:
+        _height_to_normal_png(norm_p, size, hmap, strength=1.8)
+        out["norm"] = norm_p
+    return out
 
 
 def make_ashlar_stone_maps(

@@ -908,7 +908,7 @@ def planter_tree(x: float, z: float, scale: float = 1.0) -> None:
     box(MAT_STONE_TRIM, 2.8, 0.55, 2.8, x, 0.0, z)
     box(MAT_STONE_LIGHT, 2.3, 0.25, 2.3, x, 0.55, z)
     box(MAT_PAVE_DARK, 2.0, 0.18, 2.0, x, 0.8, z)
-    flora.add_broadleaf_tree(bm_for, to_bl, x, 0.90, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT])
+    flora.add_broadleaf_tree(bm_for, to_bl, x, 0.90, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT], compact=True)
 
 
 def gate_house(z_pos: float) -> None:
@@ -1570,7 +1570,7 @@ def garden_gallery(w: float, d: float, h: float = 4.1) -> None:
 def garden_tree(x: float, z: float, scale: float = 1.0) -> None:
     cyl(MAT_STONE_TRIM, 1.35, 1.5, 0.26, 8, x, 0.0, z)
     cyl(MAT_PAVE_DARK, 1.05, 1.05, 0.08, 8, x, 0.24, z)
-    flora.add_broadleaf_tree(bm_for, to_bl, x, 0.28, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT])
+    flora.add_broadleaf_tree(bm_for, to_bl, x, 0.28, z, scale, MAT_LATTICE, [MAT_TREE, MAT_TREE_LIGHT], compact=True)
 
 
 def weeping_willow(x: float, z: float, scale: float = 1.0) -> None:
@@ -2456,14 +2456,11 @@ def plaza_and_core() -> None:
         for side in (-1, 1):
             x, z = ap(s, side * 32.0)
             flower_bed(x, z, 3.6, 1.5, AXIS)
-    # Han Yu stele cleanly mounted on the upper terrace east wall (replacing the bay at l=-16)
+    # Han Yu stele cleanly mounted on the upper terrace east wall (real calligraphy overlaid in landmarkSignage.ts)
     x, z = ap(23.18, -16.0)
     box(MAT_MARBLE, 0.32, 1.85, 6.2, x, 5.45, z, AXIS)
     x2, z2 = ap(23.36, -16.0)
     box(MAT_INK, 0.12, 1.25, 5.2, x2, 5.75, z2, AXIS)
-    for k in range(7):
-        xx, zz = ap(23.46, -18.1 + k * 0.70)
-        box(MAT_GOLD, 0.06, 0.46, 0.38, xx, 6.14, zz, AXIS)
 
 
 def east_gate() -> None:

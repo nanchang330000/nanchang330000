@@ -786,11 +786,41 @@ def build() -> None:
         sphere(MAT_GOLD, 0.12, sx, 3.52, -9.5, 1)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "wall_white": 6.5,
+        "brick_grey": 4.8,
+        "roof_tile": 4.0,
+        "plaza_stone": 6.5,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_WALL,
+        pbr_textures.make_plaster_maps(128, base_rgb=(232, 226, 214), tag="wsg_white", streak=0.065, grain=0.055),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_BRICK,
+        pbr_textures.make_brick_maps(
+            128, base_rgb=(146, 144, 138), mortar_rgb=(188, 184, 176),
+            tag="wsg_grey", rows_n=12, cols_n=6, include_norm=True,
+        ),
+        normal_strength=0.82,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_TILE,
+        pbr_textures.make_glazed_tile_maps(128, base_rgb=(60, 70, 74), tag="wsg_tile", include_norm=True),
+        normal_strength=0.98,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(194, 188, 174), tag="wsg_plaza", rows_n=6, cols_n=6, include_norm=False),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"wsg_{name}")
         bm.to_mesh(me)
         bm.free()

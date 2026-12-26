@@ -547,11 +547,37 @@ def build() -> None:
         sphere(MAT_GLOW_JADE, 0.14, px, 4.85, 10.12, 1)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "wall_cream": 6.5,
+        "wall_sand": 6.5,
+        "roof_tile": 4.0,
+        "sidewalk": 7.0,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_WALL_A,
+        pbr_textures.make_plaster_maps(128, base_rgb=(226, 216, 196), tag="zs_cream", streak=0.055, grain=0.06),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_WALL_B,
+        pbr_textures.make_plaster_maps(128, base_rgb=(212, 198, 174), tag="zs_sand", streak=0.06, grain=0.06),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_ROOF_TILE,
+        pbr_textures.make_glazed_tile_maps(128, base_rgb=(68, 78, 86), tag="zs_tile", include_norm=True),
+        normal_strength=0.95,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_WALK,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(202, 194, 178), tag="zs_walk", rows_n=6, cols_n=6, include_norm=False),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"zs_{name}")
         bm.to_mesh(me)
         bm.free()

@@ -637,11 +637,32 @@ def build() -> None:
         sphere(MAT_GLOW, 0.16, i * 4.4, BASE_Y + 13.55, FRONT_Z + 1.95, 1)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "stone_warm": 6.0,
+        "stone_light": 6.0,
+        "plaza_paving": 8.0,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_STONE_W,
+        pbr_textures.make_panel_facade_maps(128, base_rgb=(218, 198, 142), tag="art_warm", rows_n=4, cols_n=4, include_norm=True),
+        normal_strength=0.68,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_STONE_L,
+        pbr_textures.make_panel_facade_maps(128, base_rgb=(228, 214, 166), tag="art_light", rows_n=4, cols_n=4, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(214, 206, 188), tag="art_plaza", rows_n=6, cols_n=6, include_norm=False),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"art_{name}")
         bm.to_mesh(me)
         bm.free()

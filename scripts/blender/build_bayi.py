@@ -559,11 +559,38 @@ def build() -> None:
             bench(bx, bz, side)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "square_paving": 9.0,
+        "plaza_light": 8.0,
+        "granite_light": 6.5,
+        "granite_dark": 5.5,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(216, 208, 192), tag="by_plaza", rows_n=6, cols_n=6, include_norm=True),
+        normal_strength=0.62,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA_LIGHT,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(230, 223, 208), tag="by_light", rows_n=6, cols_n=6, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_GRANITE_L,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(202, 196, 182), tag="by_shaft", rows_n=8, cols_n=4, include_norm=True),
+        normal_strength=0.72,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_GRANITE_D,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(142, 138, 128), tag="by_plinth", rows_n=6, cols_n=4, include_norm=False),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"bayi_{name}")
         bm.to_mesh(me)
         bm.free()

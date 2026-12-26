@@ -579,11 +579,25 @@ def build() -> None:
     build_static()
     jets_parent, jet_objects = build_jets()
 
+    import pbr_textures
+    uv_tiles = {
+        "plaza_paving": 9.0,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(
+            128, base_rgb=(226, 220, 206), tag="qs_plaza", rows_n=8, cols_n=8,
+            include_norm=False, speckle=False,
+        ),
+    )
+
     total_tris = 0
     mesh_objects: list[bpy.types.Object] = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"qs_{name}")
         bm.to_mesh(me)
         bm.free()

@@ -557,11 +557,40 @@ def build() -> None:
         sphere(MAT_GOLD, 0.18, sx, 6.84, 14.0, 1)
 
     # ---------- finalize ----------
+    import pbr_textures
+    uv_tiles = {
+        "brick_grey": 4.8,
+        "stone_cream": 6.0,
+        "stone_light_grey": 5.5,
+        "forecourt_paving": 8.0,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_GREY,
+        pbr_textures.make_brick_maps(
+            128, base_rgb=(142, 146, 150), mortar_rgb=(188, 185, 178),
+            tag="bm_grey", rows_n=12, cols_n=6, include_norm=True,
+        ),
+        normal_strength=0.85,
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_STONE_L,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(228, 222, 208), tag="bm_cream", rows_n=4, cols_n=4, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_GREY_L,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(182, 180, 172), tag="bm_trim", rows_n=6, cols_n=4, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(212, 204, 188), tag="bm_plaza", rows_n=6, cols_n=6, include_norm=False),
+    )
     total_tris = 0
     mesh_objects = []
     for name, bm in BMS.items():
         mat = MATERIALS[name]
         bm.normal_update()
+        if name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[name])
         me = bpy.data.meshes.new(f"mem_{name}")
         bm.to_mesh(me)
         bm.free()

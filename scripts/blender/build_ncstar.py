@@ -525,12 +525,28 @@ def build() -> None:
     wheel_empty.location = to_bl(0.0, HUB_Y, 0.0)
     scene.collection.objects.link(wheel_empty)
 
+    import pbr_textures
+    uv_tiles = {
+        "plaza_stone": 9.0,
+        "terminal_wall": 6.5,
+    }
+    pbr_textures.wire_pbr_maps(
+        MAT_PLAZA,
+        pbr_textures.make_ashlar_stone_maps(128, base_rgb=(218, 212, 198), tag="ncs_plaza", rows_n=6, cols_n=6, include_norm=False),
+    )
+    pbr_textures.wire_pbr_maps(
+        MATERIALS["terminal_wall"],
+        pbr_textures.make_panel_facade_maps(128, base_rgb=(226, 222, 212), tag="ncs_wall", rows_n=4, cols_n=4, include_norm=False),
+    )
+
     total_tris = 0
     total_verts = 0
     mesh_objects = []
     for key, bm in BMS.items():
         mat, scope = BM_INFO[key]
         bm.normal_update()
+        if mat.name in uv_tiles:
+            pbr_textures.apply_box_uv(bm, uv_tiles[mat.name])
         me = bpy.data.meshes.new(f"ncstar_{scope}_{mat.name}")
         bm.to_mesh(me)
         bm.free()
