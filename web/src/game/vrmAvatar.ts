@@ -5,8 +5,6 @@ import {
   VRM,
   VRMHumanBoneName,
   VRMLoaderPlugin,
-  VRMSpringBoneCollider,
-  VRMSpringBoneColliderShapeSphere,
   VRMUtils,
 } from '@pixiv/three-vrm';
 import {
@@ -44,9 +42,9 @@ export type VrmVariant = 'boy' | 'girl' | 'neutral';
 
 const TARGET_HEIGHT_M = 1.78;
 const VRM_FILES: Record<VrmVariant, string> = {
-  boy: 'models/avatars/boy.vrm',
-  girl: 'models/avatars/girl.vrm',
-  neutral: 'models/avatars/neutral.vrm',
+  boy: 'models/avatars/boy.vrm?v=2',
+  girl: 'models/avatars/girl.vrm?v=2',
+  neutral: 'models/avatars/neutral.vrm?v=2',
 };
 
 const bufferCache = new Map<VrmVariant, ArrayBuffer>();
@@ -313,6 +311,12 @@ export async function buildVrmRig(
       const c = m.clone();
       owned.push(c);
       if (c instanceof MToonMaterial) {
+        for (const t of [c.map, c.normalMap, c.shadeMultiplyTexture]) {
+          if (t) {
+            t.anisotropy = 8;
+            t.needsUpdate = true;
+          }
+        }
         mtoonSnapshots.push({
           mat: c,
           name: c.name || mesh.name,
@@ -347,18 +351,30 @@ export async function buildVrmRig(
   vrm.scene.scale.setScalar(normScale);
   vrm.scene.position.y = -baseMinY * normScale;
 
-  // Stabilize pleated skirt SpringBone physics so running/riding sways naturally without flipping up.
+  // Run SpringBone physics in character-local space (vrm.scene) so walking/running/riding
+  // velocity never blasts hair horizontally backward like a stiff board.
+  const hairJoints: Array<typeof vrm.springBoneManager extends null | undefined ? never : NonNullable<typeof vrm.springBoneManager>['joints'] extends Set<infer J> ? J : never> = [];
   if (vrm.springBoneManager) {
     for (const joint of vrm.springBoneManager.joints) {
+      joint.center = vrm.scene;
       const bname = joint.bone.name.toLowerCase();
       if (bname.includes('skirt')) {
-        joint.settings.stiffness = Math.max(joint.settings.stiffness, 1.55);
-        joint.settings.dragForce = Math.max(joint.settings.dragForce, 0.62);
+        joint.settings.stiffness = 1.75;
+        joint.settings.dragForce = 0.78;
+        joint.settings.gravityPower = 0.65;
+        joint.settings.gravityDir.set(0, -1, 0);
       } else if (bname.includes('bust')) {
-        joint.settings.stiffness = Math.max(joint.settings.stiffness, 1.4);
-        joint.settings.dragForce = Math.max(joint.settings.dragForce, 0.45);
+        joint.settings.stiffness = 1.65;
+        joint.settings.dragForce = 0.65;
+      } else if (bname.includes('hair')) {
+        joint.settings.stiffness = 0.42;
+        joint.settings.dragForce = 0.74;
+        joint.settings.gravityPower = 0.72;
+        joint.settings.gravityDir.set(0, -1, 0);
+        hairJoints.push(joint);
       }
     }
+    vrm.springBoneManager.setInitState();
   }
 
   const bone = (name: VRMHumanBoneName) => vrm.humanoid.getNormalizedBoneNode(name);
@@ -418,35 +434,7 @@ export async function buildVrmRig(
   };
   rebuildAccessories(primaryHex, accentHex, look, accessories);
 
-  // Soft SpringBone sphere collider pushing long girl hair behind backpack
-  let packColliderGroup: { colliders: VRMSpringBoneCollider[] } | null = null;
-  if (variant === 'girl' && vrm.springBoneManager) {
-    const rawChest =
-      vrm.humanoid.getRawBoneNode(VRMHumanBoneName.UpperChest)
-      ?? vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Chest)
-      ?? vrm.humanoid.getRawBoneNode(VRMHumanBoneName.Spine);
-    if (rawChest) {
-      const shape = new VRMSpringBoneColliderShapeSphere({
-        offset: new THREE.Vector3(0, -0.02 / normScale, 0.095 / normScale),
-        radius: 0.135 / normScale,
-      });
-      const collider = new VRMSpringBoneCollider(shape);
-      rawChest.add(collider);
-      packColliderGroup = { colliders: [collider] };
-      for (const joint of vrm.springBoneManager.joints) {
-        if (joint.bone.name.toLowerCase().includes('hair')) {
-          joint.colliderGroups.push(packColliderGroup);
-        }
-      }
-    }
-  }
-  const syncPackCollider = () => {
-    if (!packColliderGroup) return;
-    const shape = packColliderGroup.colliders[0].shape as VRMSpringBoneColliderShapeSphere;
-    shape.radius = pack ? 0.135 / normScale : 0.001;
-    shape.offset.set(0, -0.02 / normScale, 0.095 / normScale);
-  };
-  syncPackCollider();
+  const _backDir = new THREE.Vector3();
 
   const restHipsY = hips?.position.y ?? 0.9;
   const blinkPhase = (primaryHex.charCodeAt(1) + variant.charCodeAt(0)) * 0.23;
@@ -650,6 +638,28 @@ export async function buildVrmRig(
       }
     }
 
+    // Drive gentle silky breeze trail on hair (always anchored downward by gravity).
+    if (hairJoints.length > 0) {
+      const ridingTwo = mount === 'ebike' || mount === 'bike' || mount === 'passenger_two';
+      const trail = ridingTwo ? 0.16 : anim === 'run' ? 0.10 : anim === 'walk' || anim === 'climb' ? 0.055 : 0.0;
+      const swayFreq = anim === 'run' ? 11.2 : anim === 'walk' ? 8.0 : 1.6;
+      const sideFlutter = (trail > 0 ? 0.032 : 0.016) * Math.sin(time * swayFreq);
+      // After rotateVRM0 (vrm.scene.rotation.y = Math.PI), vrm.scene's local +Z points BACKWARD in world space.
+      vrm.scene.getWorldDirection(_backDir);
+      const rightX = -_backDir.z;
+      const rightZ = _backDir.x;
+      const gx = _backDir.x * trail + rightX * sideFlutter;
+      const gz = _backDir.z * trail + rightZ * sideFlutter;
+      const gy = -1.0;
+      const invLen = 1 / Math.hypot(gx, gy, gz);
+      const nx = gx * invLen;
+      const ny = gy * invLen;
+      const nz = gz * invLen;
+      for (const j of hairJoints) {
+        j.settings.gravityDir.set(nx, ny, nz);
+      }
+    }
+
     // Drive live SpringBone physics (hair, ribbons, pleated skirt) & expressions
     vrm.update(dt);
   };
@@ -692,7 +702,6 @@ export async function buildVrmRig(
     }
 
     rebuildAccessories(currentPrimary, newAccent, currentLook, newAccessories);
-    syncPackCollider();
     applyExpression(0);
   };
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Shrink CC0 VRoid VRM 0.x sample avatars for web delivery while keeping every VRM extension intact.
+"""Shrink CC0 VRoid VRM 0.x sample avatars without degrading rendered visual sharpness.
 
-Resizes embedded textures (default max 1024px for base color, 512px for shade/normal/other maps)
-and re-encodes opaque textures as JPEG (q=88) and alpha textures as optimized PNG, updating
-bufferViews and image mimeTypes without altering meshes, rigs, blend shapes, or SpringBones.
+- Shrinks the unused embedded VRoid Thumbnail icon (2048px PNG -> 256px JPEG ~12 KB).
+- Preserves crisp 2048px resolution on hero body/tops/cloth textures and 1024px on face/hair/eyes/normals.
+- Uses lossless PNG for normal maps, face, eyes, alpha hair, and hero color maps (zero JPEG ringing).
 
 Usage:
   python3 scripts/optimize_vrm.py <src_dir> <dst_dir>
@@ -28,29 +28,35 @@ MAPPING = {
 def has_real_alpha(im: Image.Image) -> bool:
     if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
         rgba = im.convert("RGBA")
-        extrema = rgba.getchannel("A").getextrema()
-        return extrema[0] < 250
+        return rgba.getchannel("A").getextrema()[0] < 250
     return False
 
 
-def optimize_image(blob: bytes, max_dim: int, jpeg_q: int = 86) -> tuple[bytes, str]:
+def encode_thumbnail(blob: bytes) -> tuple[bytes, str]:
+    im = Image.open(io.BytesIO(blob))
+    im.thumbnail((256, 256), Image.LANCZOS)
+    buf = io.BytesIO()
+    im.convert("RGB").save(buf, format="JPEG", quality=78, optimize=True)
+    return buf.getvalue(), "image/jpeg"
+
+
+def encode_webp_or_png(blob: bytes, max_dim: int, lossy_q: int | None = None) -> tuple[bytes, str]:
     im = Image.open(io.BytesIO(blob))
     if max(im.size) > max_dim:
         im.thumbnail((max_dim, max_dim), Image.LANCZOS)
     buf = io.BytesIO()
-    if has_real_alpha(im):
-        rgba = im.convert("RGBA")
-        # Quantize large alpha sprites mildly only if safe; keep full RGBA for crisp lashes/eyes.
-        rgba.save(buf, format="PNG", optimize=True, compress_level=9)
-        return buf.getvalue(), "image/png"
-    rgb = im.convert("RGB")
-    rgb.save(buf, format="JPEG", quality=jpeg_q, optimize=True, progressive=True)
-    return buf.getvalue(), "image/jpeg"
+    alpha = has_real_alpha(im)
+    if lossy_q is not None and not alpha:
+        im.convert("RGB").save(buf, format="JPEG", quality=lossy_q, optimize=True, subsampling=0)
+        return buf.getvalue(), "image/jpeg"
+    out = im.convert("RGBA") if alpha else im.convert("RGB")
+    out.save(buf, format="PNG", optimize=True, compress_level=9)
+    return buf.getvalue(), "image/png"
 
 
 def optimize_vrm(src: Path, dst: Path) -> None:
     raw = src.read_bytes()
-    magic, version, total_len = struct.unpack_from("<III", raw, 0)
+    magic, version, _ = struct.unpack_from("<III", raw, 0)
     assert magic == 0x46546C67 and version == 2, f"not a GLB/VRM2 binary: {src}"
     json_len, json_type = struct.unpack_from("<II", raw, 12)
     assert json_type == 0x4E4F534A
@@ -64,7 +70,6 @@ def optimize_vrm(src: Path, dst: Path) -> None:
     img_bv_set = {im["bufferView"] for im in images if "bufferView" in im}
     bv_to_img = {im["bufferView"]: im for im in images if "bufferView" in im}
 
-    # Build a new packed BIN preserving 4-byte alignment for every bufferView.
     new_bin = bytearray()
     for idx, bv in enumerate(gltf["bufferViews"]):
         off = bv.get("byteOffset", 0)
@@ -73,11 +78,19 @@ def optimize_vrm(src: Path, dst: Path) -> None:
         if idx in img_bv_set:
             im_meta = bv_to_img[idx]
             name = (im_meta.get("name") or "").lower()
-            is_hero_tex = any(k in name for k in ("face", "eye", "hair", "tops", "bottom", "cloth"))
-            max_dim = 1024 if is_hero_tex else 512
-            if "normal" in name or "mask" in name or "shade" in name:
-                max_dim = 512
-            chunk, mime = optimize_image(chunk, max_dim=max_dim, jpeg_q=84 if is_hero_tex else 78)
+            if "thumbnail" in name:
+                chunk, mime = encode_thumbnail(chunk)
+            elif "nml" in name or "normal" in name:
+                # Normal maps MUST stay lossless PNG so shading curves never show blocky artifacts.
+                chunk, mime = encode_webp_or_png(chunk, max_dim=1024, lossy_q=None)
+            elif any(k in name for k in ("face", "eye", "hair")):
+                # Keep face/eyes/hair completely crisp and lossless.
+                chunk, mime = encode_webp_or_png(chunk, max_dim=1024, lossy_q=None)
+            elif any(k in name for k in ("tops", "body", "bottom", "cloth", "shoe")):
+                # Keep crisp 2048px resolution with lossless PNG for zero artifacting on uniforms & limbs.
+                chunk, mime = encode_webp_or_png(chunk, max_dim=2048, lossy_q=None)
+            else:
+                chunk, mime = encode_webp_or_png(chunk, max_dim=512, lossy_q=92)
             im_meta["mimeType"] = mime
         pad = (4 - (len(new_bin) % 4)) % 4
         if pad:
@@ -91,7 +104,6 @@ def optimize_vrm(src: Path, dst: Path) -> None:
         new_bin.extend(b"\x00" * pad)
     gltf["buffers"][0]["byteLength"] = len(new_bin)
 
-    # Confirm VRM metadata & extensions survived intact
     assert "VRM" in gltf.get("extensions", {}), f"VRM extension missing in {src}"
     json_bytes = json.dumps(gltf, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     jpad = (4 - (len(json_bytes) % 4)) % 4
