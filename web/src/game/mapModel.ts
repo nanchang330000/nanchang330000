@@ -250,6 +250,7 @@ export interface TeleportTargetOptions {
 const TELEPORT_RADII = [0, 12, 20, 30, 45, 65, 90, 120, 160, 200, 260, 340];
 const TELEPORT_RING_STEPS = 24;
 const TELEPORT_CLEARANCE_R = 1.2;
+const EARLY_STALL_INTERACT_RADIUS = 7;
 
 export function resolveTeleportTarget(poi: MapPoi, opts: TeleportTargetOptions): { x: number; z: number } {
   const { manifest, content, player, extraColliders, isBlocked } = opts;
@@ -301,6 +302,10 @@ export function resolveTeleportTarget(poi: MapPoi, opts: TeleportTargetOptions):
     return true;
   };
   const round = (p: { x: number; z: number }) => ({ x: Math.round(p.x * 10) / 10, z: Math.round(p.z * 10) / 10 });
+  const preferNear = content.early_stalls?.some((s) => s.id === poi.id) ?? false;
+  const radii = preferNear ? [4, 6, 8, 10, ...TELEPORT_RADII] : TELEPORT_RADII;
+  const inReach = (x: number, z: number): boolean =>
+    !preferNear || Math.hypot(x - poi.x, z - poi.z) <= EARLY_STALL_INTERACT_RADIUS;
 
   for (const a of approachOffsets) {
     if (landOk(a.x, a.z, 1.5)) return round(a);
@@ -308,12 +313,12 @@ export function resolveTeleportTarget(poi: MapPoi, opts: TeleportTargetOptions):
 
   for (const roadMargin of [1.5, 0]) {
     for (const a of anchors) {
-      for (const r of TELEPORT_RADII) {
+      for (const r of radii) {
         for (let i = 0; i < TELEPORT_RING_STEPS; i++) {
           const ang = (i * 2 * Math.PI) / TELEPORT_RING_STEPS;
           const x = a.x + Math.cos(ang) * r;
           const z = a.z + Math.sin(ang) * r;
-          if (landOk(x, z, roadMargin)) return round({ x, z });
+          if (inReach(x, z) && landOk(x, z, roadMargin)) return round({ x, z });
         }
       }
     }

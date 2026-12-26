@@ -37,7 +37,7 @@ const ChatPanel = defineAsyncComponent(() => import('./components/ChatPanel.vue'
 const CreatorPanel = defineAsyncComponent(() => import('./components/CreatorPanel.vue'));
 import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
-import { eventWindow, formatCountdown, nextEventStart } from './game/events';
+import { eventWindow, formatCountdown, formatEventStartLabel, nextEventStart } from './game/events';
 import { collectJournalSpots, journalProgress, journalReward, nearestUndiscovered } from './game/journal';
 import { formatDistance, resolveTeleportTarget, type MapPoi } from './game/mapModel';
 import { circleOverlaps } from './game/worldMath';
@@ -262,10 +262,10 @@ const nextEvent = computed(() => {
   const c = store.content;
   if (!c) return null;
   const now = new Date(nowTick.value + store.serverOffsetMs);
-  let best: { name: string; active: boolean; ms: number; endsInMs: number } | null = null;
+  let best: { name: string; active: boolean; ms: number; endsInMs: number; startLabel: string } | null = null;
   for (const ev of c.events) {
     const win = nextEventStart(ev, now);
-    const cand = { name: ev.name, active: win.active, ms: win.startsInMs, endsInMs: win.endsInMs };
+    const cand = { name: ev.name, active: win.active, ms: win.startsInMs, endsInMs: win.endsInMs, startLabel: formatEventStartLabel(win.startsAt, now) };
     if (!best || (cand.active && !best.active) || (cand.active === best.active && cand.ms < best.ms)) best = cand;
   }
   return best;
@@ -944,7 +944,7 @@ function stopAerialTourFromTouch(): void {
         </div>
         <div class="quest-card card" @click="openPanel(currentQuest ? 'quests' : 'journal')">
           <div class="q-top">
-            <span class="label">今日任务 · {{ questDone }}/{{ questTotal }}</span>
+            <span class="label">新手任务 · {{ questDone }}/{{ questTotal }}</span>
             <span class="q-progress" aria-hidden="true">
               <i v-for="n in questTotal" :key="n" :class="{ on: n <= questDone }"></i>
             </span>
@@ -987,7 +987,9 @@ function stopAerialTourFromTouch(): void {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2.4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
           <span class="cal-text">
             <b>城市日历 · {{ nextEvent.name }}</b>
-            <small>{{ nextEvent.active ? '进行中 · 还剩 ' + formatCountdown(nextEvent.endsInMs) : formatCountdown(nextEvent.ms) + ' 后开始' }}</small>
+            <small v-if="nextEvent.active">进行中 · 还剩 {{ formatCountdown(nextEvent.endsInMs) }}</small>
+            <small v-else-if="nextEvent.startLabel.startsWith('今天 ')">今天可参与 · {{ nextEvent.startLabel.slice(3) }} · {{ formatCountdown(nextEvent.ms) }} 后开始</small>
+            <small v-else>今晚暂无活动 · 下一场 {{ nextEvent.startLabel }} · {{ formatCountdown(nextEvent.ms) }} 后开始</small>
           </span>
         </button>
       </div>

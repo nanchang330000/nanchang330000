@@ -148,6 +148,16 @@ describe('map model', () => {
       }
     });
 
+    it('lands early-stall teleports inside their 7 m interaction radius', () => {
+      const stalls = collectMapPois(content, 'food', manifest).filter((p) => p.kindLabel === '过早摊');
+      expect(stalls.length).toBeGreaterThanOrEqual(3);
+      for (const poi of stalls) {
+        const t = resolveTeleportTarget(poi, { manifest, content });
+        expect(distanceTo(t.x, t.z, { x: poi.x, z: poi.z }), poi.id).toBeLessThanOrEqual(7);
+        expect(canStand(t.x, t.z, manifest), poi.id).toBe(true);
+      }
+    });
+
     it('lands bridge POIs on dry land away from bridge decks, roads and water', () => {
       const bridges = collectMapPois(content, 'bridge', manifest);
       expect(bridges.length).toBeGreaterThanOrEqual(4);

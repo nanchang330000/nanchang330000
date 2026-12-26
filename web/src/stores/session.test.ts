@@ -47,8 +47,8 @@ describe('session store journal discoveries (guest)', () => {
     expect(twentieth.unlockedTitle).toBe('title_city_walker');
     expect(store.titleId).toBe('title_city_walker');
 
-    for (const s of spots.slice(20, 52)) await store.discoverSpot(s.id);
-    const last = await store.discoverSpot(spots[52].id);
+    for (const s of spots.slice(20, spots.length - 1)) await store.discoverSpot(s.id);
+    const last = await store.discoverSpot(spots[spots.length - 1].id);
     expect(last.unlockedTitle).toBe('title_city_atlas');
     expect(store.titleId).toBe('title_city_atlas');
     expect(store.discoveries.length).toBe(spots.length);

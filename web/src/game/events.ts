@@ -142,3 +142,20 @@ export function formatCountdown(ms: number): string {
   const ss = String(s).padStart(2, '0');
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
+
+const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+/** Calendar label for a start time, anchored to the viewer's CST day so "后开始" never hides the date. */
+export function formatEventStartLabel(startsAt: Date, now: Date): string {
+  const s = cstParts(startsAt);
+  const n = cstParts(now);
+  const startDay = Date.UTC(s.y, s.m, s.day);
+  const nowDay = Date.UTC(n.y, n.m, n.day);
+  const diff = Math.round((startDay - nowDay) / 86400000);
+  const hhmm = `${String(s.hh).padStart(2, '0')}:${String(s.mm).padStart(2, '0')}`;
+  if (diff === 0) return `今天 ${hhmm}`;
+  if (diff === 1) return `明天 ${hhmm}`;
+  if (diff > 1 && diff < 7) return `${WEEKDAY_LABELS[s.dow]} ${hhmm}`;
+  if (s.y === n.y) return `${s.m + 1} 月 ${s.day} 日 ${hhmm}`;
+  return `${s.y} 年 ${s.m + 1} 月 ${s.day} 日 ${hhmm}`;
+}

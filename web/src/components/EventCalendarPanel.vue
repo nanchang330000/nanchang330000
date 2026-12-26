@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
-import { formatCountdown, formatEventSchedule, nextEventStart } from '../game/events';
+import { formatCountdown, formatEventSchedule, formatEventStartLabel, nextEventStart } from '../game/events';
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'waypoint', target: { x: number; z: number; name: string }): void }>();
 const store = useSessionStore();
 const nowTick = ref(Date.now());
 let timer: ReturnType<typeof setInterval> | null = null;
+const nowDate = computed(() => new Date(nowTick.value + store.serverOffsetMs));
 
 const KIND_META: Record<string, { label: string; chip: string; text: string }> = {
   fountain: { label: '喷泉', chip: 'blue', text: '秋水广场音乐喷泉，到广场 80 米内停留 30 秒可领洪城币。' },
@@ -15,7 +16,7 @@ const KIND_META: Record<string, { label: string; chip: string; text: string }> =
 };
 
 const events = computed(() => {
-  const now = new Date(nowTick.value + store.serverOffsetMs);
+  const now = nowDate.value;
   const c = store.content;
   if (!c) return [];
   return c.events.map((ev) => {
@@ -31,9 +32,13 @@ const events = computed(() => {
   }).sort((a, b) => (Number(b.win.active) - Number(a.win.active)) || (a.win.startsInMs - b.win.startsInMs));
 });
 
-function statusText(item: { win: { active: boolean; startsInMs: number; endsInMs: number } }): string {
+const tonightEvents = computed(() => events.value.filter(
+  (item) => item.win.active || formatEventStartLabel(item.win.startsAt, nowDate.value).startsWith('今天 '),
+));
+
+function statusText(item: { win: { active: boolean; startsInMs: number; endsInMs: number; startsAt: Date } }): string {
   if (item.win.active) return `进行中 · 还剩 ${formatCountdown(item.win.endsInMs)}`;
-  return `${formatCountdown(item.win.startsInMs)} 后开始`;
+  return `${formatEventStartLabel(item.win.startsAt, nowDate.value)} · ${formatCountdown(item.win.startsInMs)} 后开始`;
 }
 
 function guide(item: { landmark: { name: string; pos: { x: number; z: number } } | null }): void {
@@ -54,6 +59,15 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); });
           <div class="sub">喷泉 · 升旗观礼 · 烟花 · 时间均为北京时间</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
+      </div>
+
+      <div v-if="tonightEvents.length" class="cal-tonight card">
+        <b>今天可参与</b>
+        <span>{{ tonightEvents.map((item) => item.ev.name).join('、') }}</span>
+      </div>
+      <div v-else-if="events.length" class="cal-tonight card">
+        <b>今天暂无活动</b>
+        <span>下一场 {{ events[0].ev.name }} · {{ statusText(events[0]) }}</span>
       </div>
 
       <div class="list">
@@ -86,6 +100,8 @@ onBeforeUnmount(() => { if (timer) clearInterval(timer); });
 .cal-title { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
 .cal-title b { font-size: 14.5px; line-height: 1.35; color: var(--ink); }
 .cal-status { flex: none; margin-top: 1px; }
+.cal-tonight { display: flex; align-items: center; gap: 10px; padding: 9px 12px; margin-bottom: 10px; font-size: 13px; }
+.cal-tonight b { color: var(--ink); }
 .cal-desc { margin: 7px 0 8px; }
 .cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .cal-schedule { flex: 1; min-width: 0; }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { activeEventOfKind, eventWindow, formatCountdown, formatEventSchedule, nextEventStart } from './events';
+import { activeEventOfKind, eventWindow, formatCountdown, formatEventSchedule, formatEventStartLabel, nextEventStart } from './events';
 import type { GameEvent } from './contentTypes';
 
 const fountain = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], start: '19:30', duration_s: 600 };
@@ -75,6 +75,23 @@ describe('nextEventStart & schedule labels', () => {
     expect(formatEventSchedule(newYear)).toBe('12 月 31 日 23:30 · 约 30 分钟');
     expect(formatEventSchedule({ days: [], dates: ['10-01', '10-03'], start: '20:00', duration_s: 300 }))
       .toBe('10 月 1 日、10 月 3 日 20:00 · 约 5 分钟');
+  });
+});
+
+describe('formatEventStartLabel', () => {
+  it('names today instead of leaving a bare countdown', () => {
+    expect(formatEventStartLabel(cst(21, 19, 30), cst(21, 12, 0))).toBe('今天 19:30');
+  });
+
+  it('names tomorrow for the morning flag ceremony after tonight events have ended', () => {
+    const now = cst(26, 21, 34);
+    const nextFlag = nextEventStart(flag, now);
+    expect(formatEventStartLabel(nextFlag.startsAt, now)).toBe('明天 08:00');
+  });
+
+  it('falls back to weekday and month-day labels for later dates', () => {
+    expect(formatEventStartLabel(cst(26, 20, 30), cst(21, 10, 0))).toBe('周六 20:30');
+    expect(formatEventStartLabel(cstAt(2027, 0, 2, 20, 30), cst(26, 21, 34))).toBe('2027 年 1 月 2 日 20:30');
   });
 });
 

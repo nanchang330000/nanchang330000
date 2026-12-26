@@ -1462,8 +1462,8 @@ def main() -> int:
         print(f"building count {total_buildings} outside target 8000..16000", file=sys.stderr)
         return 1
     pois = count_pois(content)
-    if pois != 60:
-        print(f"poi count {pois} != 60", file=sys.stderr)
+    if pois != 61:
+        print(f"poi count {pois} != 61", file=sys.stderr)
         return 1
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

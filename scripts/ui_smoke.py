@@ -379,12 +379,12 @@ def main():
             page.locator(".panel-close").first.click()
             page.wait_for_timeout(300)
 
-        # field journal: opened from More, shows 53 spots across five chapters with discoveries
+        # field journal: opened from More, shows 54 spots across five chapters with discoveries
         open_more_item(page, "手记")
         page.wait_for_timeout(500)
         journal_text = page.locator(".panel").inner_text() if page.locator(".panel").count() else ""
         check("journal panel opens with chapters and discoveries",
-              "洪城手记" in journal_text and "/ 53" in journal_text
+              "洪城手记" in journal_text and "/ 54" in journal_text
               and all(label in journal_text for label in ("全部", "名胜", "街巷", "烟火", "通达", "江畔"))
               and page.locator(".panel .jr-row.found").count() > 0, journal_text[:200])
         shot(page, "ui-journal.png")

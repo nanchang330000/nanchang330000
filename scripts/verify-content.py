@@ -294,8 +294,8 @@ for a in content.get("apartments", []):
 poi_count = (len(content["landmarks"]) + len(content["metro"]["stations"]) + len(content["streets"])
              + len(content["foods"]) + len(content["early_stalls"]) + len(content["crossings"])
              + len(content["apartments"]) + len(content["extra_pois"]) + 1)
-if poi_count != 60:
-    errors.append(f"poi count {poi_count} != 60")
+if poi_count != 61:
+    errors.append(f"poi count {poi_count} != 61")
 
 evil = re.compile(r"[<>/\"'`]")
 for key in ("nickname",):

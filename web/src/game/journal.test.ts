@@ -16,8 +16,8 @@ describe('Nanchang field journal', () => {
   const spots = collectJournalSpots(content);
 
   it('derives every map POI once and groups them into five chapters', () => {
-    expect(spots.length).toBe(53);
-    expect(new Set(spots.map((s) => s.id)).size).toBe(53);
+    expect(spots.length).toBe(54);
+    expect(new Set(spots.map((s) => s.id)).size).toBe(54);
     for (const s of spots) {
       expect(s.name.length).toBeGreaterThan(0);
       expect(s.desc.length).toBeGreaterThan(0);
@@ -26,10 +26,10 @@ describe('Nanchang field journal', () => {
     expect(spots.filter((s) => s.kind === 'bridge').every((s) => s.radius === 0)).toBe(true);
     expect(spots.filter((s) => s.kind !== 'bridge').every((s) => s.radius >= 16)).toBe(true);
     const progress = journalProgress(spots, []);
-    expect(progress.total).toBe(53);
+    expect(progress.total).toBe(54);
     expect(progress.chapters.map((c) => c.id)).toEqual(JOURNAL_CHAPTERS.map((c) => c.id));
     expect(Object.fromEntries(progress.chapters.map((c) => [c.id, c.total]))).toEqual({
-      landmark: 12, street: 8, fire: 15, transit: 14, river: 4,
+      landmark: 12, street: 8, fire: 16, transit: 14, river: 4,
     });
   });
 
@@ -38,7 +38,7 @@ describe('Nanchang field journal', () => {
     const some = ['lm_tengwangge', 'street_wanshougong', 'food_banfen', 'ms_qiushui'];
     const progress = journalProgress(spots, some);
     expect(progress.count).toBe(4);
-    expect(progress.pct).toBe(Math.round((4 / 53) * 100));
+    expect(progress.pct).toBe(Math.round((4 / 54) * 100));
     expect(progress.chapters.find((c) => c.id === 'landmark')?.count).toBe(1);
     expect(progress.chapters.find((c) => c.id === 'street')?.count).toBe(1);
     expect(progress.chapters.find((c) => c.id === 'fire')?.count).toBe(1);
@@ -60,11 +60,11 @@ describe('Nanchang field journal', () => {
 
   it('pays one reward per first visit and unlocks two milestone titles', () => {
     expect(journalReward(content)).toBe(5);
-    expect(journalTitleFor(0, 53, content)).toBeNull();
-    expect(journalTitleFor(19, 53, content)).toBeNull();
-    expect(journalTitleFor(20, 53, content)).toBe('title_city_walker');
-    expect(journalTitleFor(52, 53, content)).toBe('title_city_walker');
-    expect(journalTitleFor(53, 53, content)).toBe('title_city_atlas');
+    expect(journalTitleFor(0, 54, content)).toBeNull();
+    expect(journalTitleFor(19, 54, content)).toBeNull();
+    expect(journalTitleFor(20, 54, content)).toBe('title_city_walker');
+    expect(journalTitleFor(53, 54, content)).toBe('title_city_walker');
+    expect(journalTitleFor(54, 54, content)).toBe('title_city_atlas');
     const titleIds = new Set(content.titles.map((t) => t.id));
     for (const m of content.journal?.milestones ?? []) expect(titleIds.has(m.title_id)).toBe(true);
     expect(titleRank('title_new_resident')).toBe(0);

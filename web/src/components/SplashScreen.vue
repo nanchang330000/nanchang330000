@@ -500,7 +500,7 @@ function reload(): void {
     </main>
 
     <footer class="ls-foot" aria-hidden="true">
-      <span>8.8 × 7.2 km 核心区 · 9,068 栋建筑 · 12 处地标 · 60 个生活坐标</span>
+      <span>8.8 × 7.2 km 核心区 · 9,068 栋建筑 · 12 处地标 · 61 个生活坐标</span>
       <span>把一座 667 万人的城市，做进浏览器</span>
     </footer>
   </div>
