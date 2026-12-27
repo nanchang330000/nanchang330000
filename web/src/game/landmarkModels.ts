@@ -163,6 +163,11 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
     const foliageTex = isFoliage ? getFoliageTextures() : null;
     const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
     if (foliageTex) baseColor.multiplyScalar(1.36);
+    // glTF alphaMode MASK arrives as alphaTest (cutout foliage cards); keep it or
+    // the leaf cards would render as opaque rectangles.
+    const srcAlphaTest = typeof (src as { alphaTest?: number }).alphaTest === 'number'
+      ? (src as { alphaTest: number }).alphaTest
+      : 0;
     const mat = new THREE.MeshStandardMaterial({
       color: baseColor,
       roughness: typeof std.roughness === 'number' ? Math.max(0.25, Math.min(0.95, std.roughness)) : (isFoliage ? 0.88 : 0.72),
@@ -178,6 +183,7 @@ export function adaptLandmarkModel(root: THREE.Object3D): THREE.Group {
       aoMap: std.aoMap ?? null,
       bumpMap: std.bumpMap ?? foliageTex?.bump ?? null,
       bumpScale: foliageTex ? 0.34 : 1,
+      alphaTest: srcAlphaTest,
       side: isFoliage ? THREE.DoubleSide : src.side,
       transparent: src.transparent,
       opacity: src.opacity,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTreeAtlasTexture, makeTreeGeometries, makeTreeLeafGeometries } from '../scenery';
 
 export type Mat = THREE.MeshLambertMaterial;
 
@@ -391,33 +392,50 @@ export function starGeometry(outer: number, inner: number, depth = 0.4, points =
   return geo;
 }
 
-export function tree(g: THREE.Group, x: number, z: number, scale = 1, baseY = 0): void {
-  g.add(cyl(0.22 * scale, 0.34 * scale, 3.0 * scale, 7, mat(0x6b523a), x, baseY, z));
-  g.add(cyl(0.36 * scale, 0.46 * scale, 0.34 * scale, 7, mat(0x5a4332), x, baseY, z));
-  // spreading limbs
-  for (let i = 0; i < 3; i++) {
-    const a = i * 2.1 + 0.4;
-    const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.09 * scale, 0.16 * scale, 1.7 * scale, 5), mat(0x5f4834));
-    limb.position.set(x + Math.cos(a) * 0.48 * scale, baseY + 3.45 * scale, z + Math.sin(a) * 0.48 * scale);
-    limb.rotation.z = Math.cos(a) * 0.62;
-    limb.rotation.x = -Math.sin(a) * 0.62;
-    g.add(limb);
+interface FallbackTreeAssets {
+  cores: THREE.BufferGeometry[];
+  leaves: THREE.BufferGeometry[];
+  coreMat: THREE.MeshLambertMaterial;
+  leafMat: THREE.MeshLambertMaterial;
+}
+
+let fallbackTreeAssets: FallbackTreeAssets | null = null;
+
+/** Reuse the rebuilt street-tree models (smooth trunk + alpha-cutout leaf cards) for fallback landmarks. */
+function getFallbackTreeAssets(): FallbackTreeAssets {
+  if (!fallbackTreeAssets) {
+    const coreMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    coreMat.userData.shared = true;
+    const leafMat = new THREE.MeshLambertMaterial({
+      vertexColors: true,
+      map: createTreeAtlasTexture(),
+      alphaTest: 0.28,
+      side: THREE.DoubleSide,
+    });
+    leafMat.userData.shared = true;
+    fallbackTreeAssets = {
+      cores: makeTreeGeometries(),
+      leaves: makeTreeLeafGeometries(),
+      coreMat,
+      leafMat,
+    };
   }
-  const tones = [0x3f744f, 0x4f8257, 0x5d9264, 0x6aa172, 0x386a48, 0x437850];
-  const blobs: [number, number, number, number, number][] = [
-    [2.05, 2, 0, 4.65, 0],
-    [1.6, 2, -1.45, 4.25, 0.5],
-    [1.55, 2, 1.35, 4.4, -0.45],
-    [1.35, 2, 0.25, 5.85, -0.2],
-    [1.25, 2, 0.35, 4.1, 1.4],
-    [1.2, 2, -0.45, 4.35, -1.35],
-  ];
-  blobs.forEach(([r, detail, bx, by, bz], i) => {
-    const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r * scale, detail), mat(tones[i % tones.length]));
-    mesh.position.set(x + bx * scale, baseY + by * scale, z + bz * scale);
-    mesh.scale.set(1.08, 0.88, 1.02);
+  return fallbackTreeAssets;
+}
+
+export function tree(g: THREE.Group, x: number, z: number, scale = 1, baseY = 0): void {
+  const assets = getFallbackTreeAssets();
+  const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+  const variant = Math.floor(h * 6) % 6;
+  const yaw = (h * 37.7) % (Math.PI * 2);
+  const core = new THREE.Mesh(assets.cores[variant].clone(), assets.coreMat);
+  const leaf = new THREE.Mesh(assets.leaves[variant].clone(), assets.leafMat);
+  for (const mesh of [core, leaf]) {
+    mesh.position.set(x, baseY, z);
+    mesh.scale.setScalar(scale);
+    mesh.rotation.y = yaw;
     g.add(mesh);
-  });
+  }
 }
 
 // ---------- procedural curtain-wall texture ----------

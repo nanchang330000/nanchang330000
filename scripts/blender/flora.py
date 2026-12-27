@@ -1,16 +1,33 @@
-"""Shared procedural Blender tree & willow builder for Nanchang hero landmarks.
+"""Shared procedural Blender tree & weeping willow builder for Nanchang hero landmarks.
 
-Replaces blocky lollipop spheres and flat faceted saucers with organic
-multi-segment trunks, buttress root flares, forked curved boughs, secondary
-twigs, smooth-shaded billowing multi-lobe crowns with clean UVs, and graceful
-two-tier fountain-draped weeping willows. Zero extra material slots required.
+Geometry approach mirrors the city's rebuilt street trees:
+- smooth continuous tapered trunks with an integrated root-flare/buttress profile
+  (one lathe-style tube: no stacked cone seams, no detached root prongs);
+- curved, tapering limb tubes for primary boughs and secondary twigs;
+- silhouette-defining foliage built from alpha-cutout leaf-cluster cards sampled
+  from a shared alpha-clipped atlas (``foliage_atlas.py``) plus compact opaque
+  inner crown cores, instead of big smooth sphere blobs;
+- weeping willows get a leafy umbrella cap and layered hanging leaf-spray
+  ribbons with transparent gaps (not solid flat blades), clamped clear of the
+  ground and planter rim.
+
+Uses only the existing bark + leaf material slots (the atlas is wired onto the
+leaf materials already passed in), so GLB material counts stay unchanged.
 """
 from __future__ import annotations
 
 import math
 
 import bmesh  # type: ignore
-from mathutils import Matrix  # type: ignore
+import bpy  # type: ignore
+from mathutils import Vector  # type: ignore
+
+import foliage_atlas
+
+ATLAS_SIZE = float(foliage_atlas.SIZE)
+CELLS = foliage_atlas.CELLS
+
+_WIRED_MATS: set[str] = set()
 
 
 def _h(seed: float) -> float:
@@ -20,101 +37,346 @@ def _h(seed: float) -> float:
     return (n % 10000) / 10000.0
 
 
-def _segment(
-    bm,
-    to_bl,
-    a: tuple[float, float, float],
-    b: tuple[float, float, float],
-    r0: float,
-    r1: float,
-    seg: int = 6,
-) -> None:
-    pa = to_bl(*a)
-    pb = to_bl(*b)
-    delta = pb - pa
-    length = delta.length
-    if length < 1e-4:
+class _Rng:
+    def __init__(self, seed: float) -> None:
+        self.state = (int(round(seed * 100000.0)) * 2654435761 + 1013904223) & 0xFFFFFFFF
+
+    def f(self) -> float:
+        self.state = (self.state * 1664525 + 1013904223) & 0xFFFFFFFF
+        return ((self.state >> 8) & 0xFFFFFF) / 16777216.0
+
+    def range(self, a: float, b: float) -> float:
+        return a + (b - a) * self.f()
+
+
+def _leaf_list(leaf_mats) -> list:
+    if isinstance(leaf_mats, (list, tuple)):
+        mats = list(leaf_mats)
+    else:
+        mats = [leaf_mats]
+    return [m for m in mats if m is not None] or mats
+
+
+def _wire_leaf_material(mat) -> None:
+    """Attach the shared RGBA foliage atlas (alpha-clipped) to a leaf material once."""
+    key = mat.name
+    if key in _WIRED_MATS:
         return
-    m = Matrix.Translation((pa + pb) * 0.5) @ delta.to_track_quat("Z", "Y").to_matrix().to_4x4()
-    res = bmesh.ops.create_cone(
-        bm, cap_ends=True, cap_tris=False, segments=seg,
-        radius1=r0, radius2=r1, depth=length, matrix=m,
+    _WIRED_MATS.add(key)
+    nt = mat.node_tree
+    if nt is None:
+        mat.use_nodes = True
+        nt = mat.node_tree
+    bsdf = nt.nodes.get("Principled BSDF")
+    if bsdf is None:
+        return
+    # Keep the material's own leaf colour as glTF baseColorFactor: multiply the
+    # texture with the existing Base Color constant instead of replacing it.
+    # Brighten it ~2x so sunlit leaf cards keep the lively green of the old
+    # dapple-textured landmark trees after losing the adaptLandmarkModel 1.36x
+    # fallback multiplier (which only applied to untextured foliage).
+    base_raw = tuple(bsdf.inputs["Base Color"].default_value)
+    base_const = (
+        min(1.0, base_raw[0] * 2.0),
+        min(1.0, base_raw[1] * 2.0),
+        min(1.0, base_raw[2] * 2.0),
+        1.0,
     )
-    for v in res["verts"]:
-        for f in v.link_faces:
-            if len(f.verts) == 4:
-                f.smooth = True
+    img = bpy.data.images.load(foliage_atlas.atlas_path(), check_existing=True)
+    img.colorspace_settings.name = "sRGB"
+    img.pack()
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.extension = "CLIP"
+    tex.interpolation = "Linear"
+    tex.label = "foliage_atlas"
+    mix = nt.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["Factor"].default_value = 1.0
+    mix.inputs["A"].default_value = base_const
+    nt.links.new(tex.outputs["Color"], mix.inputs["B"])
+    nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
+    # alpha = 1 - (a < 0.35) => glTF exporter detects alphaMode MASK, cutoff 0.35
+    less = nt.nodes.new("ShaderNodeMath")
+    less.operation = "LESS_THAN"
+    less.inputs[1].default_value = 0.35
+    sub = nt.nodes.new("ShaderNodeMath")
+    sub.operation = "SUBTRACT"
+    sub.inputs[0].default_value = 1.0
+    nt.links.new(tex.outputs["Alpha"], less.inputs[0])
+    nt.links.new(less.outputs[0], sub.inputs[1])
+    nt.links.new(sub.outputs[0], bsdf.inputs["Alpha"])
+    mat.use_backface_culling = False
 
 
-def _foliage_lobe(
+def _cells():
+    """Return pixel rects keyed by cell name (x, y, w, h with top-left origin)."""
+    return CELLS
+
+
+def _cell_uv(cell: str | tuple[int, int, int, int], inset: float = 3.0):
+    if isinstance(cell, str):
+        x, y, w, h = CELLS[cell]
+    else:
+        x, y, w, h = cell
+    u0 = (x + inset) / ATLAS_SIZE
+    u1 = (x + w - inset) / ATLAS_SIZE
+    vt = 1.0 - (y + inset) / ATLAS_SIZE
+    vb = 1.0 - (y + h - inset) / ATLAS_SIZE
+    return u0, u1, vt, vb
+
+
+def _new_vert(bm, to_bl, p):
+    return bm.verts.new(to_bl(p[0], p[1], p[2]))
+
+
+def _set_face_uv(face, uv_layer, uvs) -> None:
+    for loop, uv in zip(face.loops, uvs):
+        loop[uv_layer].uv = uv
+
+
+# ---------------------------------------------------------------------------
+# Trunk & branch tubes
+# ---------------------------------------------------------------------------
+
+def _trunk(
     bm,
     to_bl,
-    cx: float,
-    cy: float,
-    cz: float,
-    rx: float,
-    ry: float,
-    rz: float,
-    yaw: float,
-    seed: float,
+    x: float,
+    y0: float,
+    z: float,
+    height: float,
+    rb: float,
+    lean_x: float,
+    lean_z: float,
     *,
-    u_seg: int = 11,
-    v_seg: int = 8,
+    lobes: int = 4,
+    sides: int = 10,
+    rings: int = 6,
+    top_ratio: float = 0.42,
+    flare: float = 0.65,
+    seed: float = 0.0,
 ) -> None:
-    """Smooth-shaded organic billowing leaf lobe with sinusoidal wobble and clean UVs."""
+    """One continuous tapered trunk with integrated root flare & buttress ridges."""
     uv_layer = bm.loops.layers.uv.verify()
-    res = bmesh.ops.create_uvsphere(bm, u_segments=u_seg, v_segments=v_seg, radius=1.0)
-    verts = res["verts"]
-    cy_bl = cy
-    cx_bl = cx
-    cz_bl = -cz
-    cos_y = math.cos(yaw)
-    sin_y = math.sin(yaw)
-    local_uv: dict = {}
-
-    for v in verts:
-        vx, vy, vz = v.co.x, v.co.y, v.co.z
-        # Multi-frequency billowing wobble matching the city's smooth camphor/osmanthus trees
-        wob = (
-            1.0
-            + 0.14 * math.sin(vx * 2.6 + seed * 1.7)
-            + 0.11 * math.sin(vz * 3.1 + seed * 0.9)
-            + 0.10 * math.cos(vy * 2.9 + seed * 2.3)
-            + 0.06 * math.sin((vx + vy + vz) * 4.8 + seed * 1.1)
-        )
-        # Gentle underside tuck (rounded cushion, never a flat pancake saucer)
-        v_scale = 0.84 if vz < 0.0 else 1.05
-        sx = vx * rx * wob
-        sy = vy * rz * wob
-        sz = vz * ry * wob * v_scale
-        rx_ = sx * cos_y - sy * sin_y
-        ry_ = sx * sin_y + sy * cos_y
-        v.co.x = cx_bl + rx_
-        v.co.y = cz_bl + ry_
-        v.co.z = cy_bl + sz
-        # Tiled spherical-ish UV for dappled leaf textures
-        u = 0.5 + math.atan2(vy, vx) / (2.0 * math.pi)
-        vv = 0.5 + math.asin(max(-1.0, min(1.0, vz))) / math.pi
-        local_uv[v] = (u * 2.4, vv * 1.8)
-
-    seen_faces = set()
-    for v in verts:
-        for f in v.link_faces:
-            if f in seen_faces:
-                continue
-            seen_faces.add(f)
+    sc = rb / 0.28
+    phase = _h(seed * 7.0 + 1.0) * math.pi * 2.0
+    rows = []
+    ts = [pow(j / rings, 1.35) for j in range(rings + 1)]
+    for t in ts:
+        y = y0 - 0.04 + t * (height + 0.04)
+        hrel = max(0.0, t * height)
+        ox = x + lean_x * pow(t, 1.8)
+        oz = z + lean_z * pow(t, 1.8)
+        base_r = rb * (top_ratio + (1.0 - top_ratio) * pow(1.0 - t, 0.9))
+        fl = rb * flare * math.exp(-hrel / (0.28 * sc + 0.12))
+        lobe_amp = rb * 0.58 * math.exp(-hrel / (0.42 * sc + 0.18))
+        ring = []
+        for i in range(sides):
+            a = (i / sides) * math.pi * 2.0 + phase
+            lobe = 0.5 + 0.5 * math.cos(lobes * a + phase)
+            r = base_r + fl * (0.35 + 0.65 * lobe) + lobe_amp * pow(lobe, 2.4)
+            r *= 1.0 + 0.035 * math.sin(a * 3.0 + y * 0.8 + phase) * min(1.0, t * 2.0)
+            ring.append(_new_vert(bm, to_bl, (ox + math.cos(a) * r, y, oz + math.sin(a) * r)))
+        rows.append((ring, t, y))
+    for j in range(rings):
+        r0, t0, y0j = rows[j]
+        r1, t1, y1j = rows[j + 1]
+        for i in range(sides):
+            ni = (i + 1) % sides
+            f = bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
             f.smooth = True
-            ref_u = None
-            for loop in f.loops:
-                u, vv = local_uv.get(loop.vert, (0.5, 0.5))
-                if ref_u is None:
-                    ref_u = u
-                elif u - ref_u > 1.2:
-                    u -= 2.4
-                elif ref_u - u > 1.2:
-                    u += 2.4
-                loop[uv_layer].uv = (u, vv)
+            _set_face_uv(
+                f, uv_layer,
+                ((i / sides * 2.0, (y0j - y0) / 2.0), ((i + 1) / sides * 2.0, (y0j - y0) / 2.0),
+                 ((i + 1) / sides * 2.0, (y1j - y0) / 2.0), (i / sides * 2.0, (y1j - y0) / 2.0)),
+            )
 
+
+def _tube(bm, to_bl, pts: list[Vector], rads: list[float], sides: int = 5, cap_end: bool = False) -> None:
+    """Smooth swept tube through a polyline of game-space points (no stacked-cone seams)."""
+    uv_layer = bm.loops.layers.uv.verify()
+    rows = []
+    acc = 0.0
+    total_len = 0.0
+    for i in range(len(pts) - 1):
+        total_len += (pts[i + 1] - pts[i]).length
+    for i, p in enumerate(pts):
+        if i == 0:
+            tan = pts[1] - pts[0]
+        elif i == len(pts) - 1:
+            tan = pts[-1] - pts[-2]
+        else:
+            tan = pts[i + 1] - pts[i - 1]
+        if tan.length < 1e-6:
+            tan = Vector((0.0, 1.0, 0.0))
+        tan = tan.normalized()
+        ref = Vector((0.0, 0.0, 1.0)) if abs(tan.z) < 0.9 else Vector((1.0, 0.0, 0.0))
+        uvec = tan.cross(ref)
+        if uvec.length < 1e-5:
+            uvec = tan.cross(Vector((0.0, 1.0, 0.0)))
+        uvec.normalize()
+        vvec = tan.cross(uvec).normalized()
+        if i > 0:
+            acc += (p - pts[i - 1]).length
+        r = rads[i]
+        ring = []
+        for k in range(sides):
+            a = (k / sides) * math.pi * 2.0
+            q = p + uvec * (math.cos(a) * r) + vvec * (math.sin(a) * r)
+            ring.append(_new_vert(bm, to_bl, (q.x, q.y, q.z)))
+        rows.append((ring, acc))
+    for j in range(len(rows) - 1):
+        r0, a0 = rows[j]
+        r1, a1 = rows[j + 1]
+        for i in range(sides):
+            ni = (i + 1) % sides
+            f = bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+            f.smooth = True
+            _set_face_uv(
+                f, uv_layer,
+                ((i / sides * 2.0, a0 / 1.6), ((i + 1) / sides * 2.0, a0 / 1.6),
+                 ((i + 1) / sides * 2.0, a1 / 1.6), (i / sides * 2.0, a1 / 1.6)),
+            )
+    if cap_end:
+        f = bm.faces.new(tuple(rows[-1][0]))
+        f.smooth = False
+        _set_face_uv(f, uv_layer, tuple((0.5, 0.5) for _ in rows[-1][0]))
+
+
+def _bezier(p0: Vector, p1: Vector, p2: Vector, t: float) -> Vector:
+    u = 1.0 - t
+    return p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t)
+
+
+def _branch(
+    bm, to_bl, p0: Vector, p1: Vector, p2: Vector, r0: float, r1: float,
+    sides: int = 5, segs: int = 4, cap_end: bool = False,
+) -> Vector:
+    pts = [_bezier(p0, p1, p2, i / segs) for i in range(segs + 1)]
+    rads = [r0 + (r1 - r0) * pow(i / segs, 0.85) for i in range(segs + 1)]
+    _tube(bm, to_bl, pts, rads, sides, cap_end)
+    return pts[-1]
+
+
+# ---------------------------------------------------------------------------
+# Foliage cards & inner cores
+# ---------------------------------------------------------------------------
+
+def _card(
+    bm, to_bl, uv_layer,
+    centre: Vector, right: Vector, up: Vector, w: float, h: float,
+    cell: str | tuple[int, int, int, int], bend: float = 0.0,
+) -> None:
+    """Alpha-cutout leaf card (flat quad or shallow V-bent two-quad panel)."""
+    u0, u1, vt, vb = _cell_uv(cell)
+    hw, hh = w * 0.5, h * 0.5
+    if bend <= 0.0:
+        tl = _new_vert(bm, to_bl, centre - right * hw + up * hh)
+        tr = _new_vert(bm, to_bl, centre + right * hw + up * hh)
+        br = _new_vert(bm, to_bl, centre + right * hw - up * hh)
+        bl = _new_vert(bm, to_bl, centre - right * hw - up * hh)
+        f = bm.faces.new((tl, tr, br, bl))
+        f.smooth = False
+        _set_face_uv(f, uv_layer, ((u0, vt), (u1, vt), (u1, vb), (u0, vb)))
+        return
+    nrm = right.cross(up)
+    if nrm.length < 1e-6:
+        nrm = Vector((0.0, 0.0, 1.0))
+    nrm.normalize()
+    bulge = nrm * (bend * w)
+    um = (u0 + u1) * 0.5
+    tl = _new_vert(bm, to_bl, centre - right * hw + up * hh)
+    tc = _new_vert(bm, to_bl, centre + bulge + up * hh)
+    tr = _new_vert(bm, to_bl, centre + right * hw + up * hh)
+    bl = _new_vert(bm, to_bl, centre - right * hw - up * hh)
+    bc = _new_vert(bm, to_bl, centre + bulge - up * hh)
+    br = _new_vert(bm, to_bl, centre + right * hw - up * hh)
+    f1 = bm.faces.new((tl, tc, bc, bl))
+    f2 = bm.faces.new((tc, tr, br, bc))
+    f1.smooth = False
+    f2.smooth = False
+    _set_face_uv(f1, uv_layer, ((u0, vt), (um, vt), (um, vb), (u0, vb)))
+    _set_face_uv(f2, uv_layer, ((um, vt), (u1, vt), (u1, vb), (um, vb)))
+
+
+def _basis_from_normal(normal: Vector, roll: float) -> tuple[Vector, Vector, Vector]:
+    """Build a card basis (right, up, normal) facing along `normal` with roll about it."""
+    n = normal.normalized() if normal.length > 1e-6 else Vector((0.0, 0.0, 1.0))
+    ref = Vector((0.0, 1.0, 0.0)) if abs(n.y) < 0.92 else Vector((1.0, 0.0, 0.0))
+    t1 = ref.cross(n)
+    if t1.length < 1e-4:
+        t1 = Vector((1.0, 0.0, 0.0))
+    t1.normalize()
+    t2 = n.cross(t1).normalized()
+    # t2 points roughly up when normal is horizontal; flip if it points down
+    if t2.y < 0.0:
+        t2 = -t2
+        t1 = -t1
+    cr, sr = math.cos(roll), math.sin(roll)
+    right = t1 * cr + t2 * sr
+    up = -t1 * sr + t2 * cr
+    return right, up, n
+
+
+def _core_blob(
+    bm, to_bl, cx: float, cy: float, cz: float, rx: float, ry: float, rz: float,
+    seed: float, u_seg: int = 8, v_seg: int = 5,
+) -> None:
+    """Opaque textured ellipsoid for the inner crown mass (samples the atlas core tile)."""
+    uv_layer = bm.loops.layers.uv.verify()
+    cx0, cy0, cw, ch = CELLS["core"]
+
+    def cell_uv(uu: float, vv: float) -> tuple[float, float]:
+        fu = uu - math.floor(uu)
+        fv = vv - math.floor(vv)
+        return (cx0 + 2.0 + fu * (cw - 4.0)) / ATLAS_SIZE, 1.0 - (cy0 + 2.0 + fv * (ch - 4.0)) / ATLAS_SIZE
+
+    def wobble(x: float, y: float, z: float) -> float:
+        return 1.0 + 0.10 * math.sin(x * 2.9 + seed * 1.7) + 0.08 * math.sin(y * 3.4 + seed * 0.9) + 0.07 * math.cos(z * 3.1 + seed * 2.1)
+
+    top = _new_vert(bm, to_bl, (cx, cy + ry * wobble(0, 1, 0), cz))
+    rings = []
+    for j in range(1, v_seg):
+        phi = math.pi * j / v_seg
+        y = math.cos(phi)
+        rr = math.sin(phi)
+        ring = []
+        for i in range(u_seg):
+            th = (i / u_seg) * math.pi * 2.0
+            x = rr * math.cos(th)
+            z = rr * math.sin(th)
+            w = wobble(x, y, z)
+            ring.append(_new_vert(bm, to_bl, (cx + x * rx * w, cy + y * ry * w, cz + z * rz * w)))
+        rings.append(ring)
+    bot = _new_vert(bm, to_bl, (cx, cy - ry * wobble(0, -1, 0), cz))
+
+    def uvp(i: int, j: int) -> tuple[float, float]:
+        return cell_uv(i / u_seg * 2.0, j / v_seg * 1.25)
+
+    for i in range(u_seg):
+        ni = (i + 1) % u_seg
+        f = bm.faces.new((top, rings[0][i], rings[0][ni]))
+        f.smooth = True
+        _set_face_uv(f, uv_layer, (uvp(i + 0.5, 0.0), uvp(i, 1.0), uvp(i + 1, 1.0)))
+    for j in range(len(rings) - 1):
+        for i in range(u_seg):
+            ni = (i + 1) % u_seg
+            f = bm.faces.new((rings[j][i], rings[j + 1][i], rings[j + 1][ni], rings[j][ni]))
+            f.smooth = True
+            _set_face_uv(f, uv_layer, (uvp(i, j + 1), uvp(i, j + 2), uvp(i + 1, j + 2), uvp(i + 1, j + 1)))
+    last = rings[-1]
+    for i in range(u_seg):
+        ni = (i + 1) % u_seg
+        f = bm.faces.new((bot, last[ni], last[i]))
+        f.smooth = True
+        _set_face_uv(f, uv_layer, (uvp(i + 0.5, v_seg), uvp(i + 1, v_seg - 1), uvp(i, v_seg - 1)))
+
+
+# ---------------------------------------------------------------------------
+# Broadleaf trees (camphor / osmanthus / ginkgo / blossom variants)
+# ---------------------------------------------------------------------------
 
 def add_broadleaf_tree(
     bm_for,
@@ -128,168 +390,171 @@ def add_broadleaf_tree(
     *,
     compact: bool = False,
 ) -> None:
-    """Sculpted camphor / osmanthus broadleaf tree with roots, boughs, twigs & billowing rounded crown."""
-    seed = (x * 13.7 + z * 29.3) * 0.1
-    lean_x = (_h(seed + 1.1) - 0.5) * 0.42 * scale
-    lean_z = (_h(seed + 2.2) - 0.5) * 0.42 * scale
-    trunk_h = (2.75 + _h(seed + 3.3) * 0.65) * scale
-    rb = 0.27 * scale
+    """Branch-skeleton broadleaf tree: smooth trunk, curving boughs, leaf-cloud crown."""
+    mats = _leaf_list(leaf_mats)
+    # Wire the atlas onto ONE leaf material (the lightest slot) so every GLB adds
+    # only a single texture entry; other leaf slots stay untouched for shrubs.
+    foliage_mat = mats[-1]
+    _wire_leaf_material(foliage_mat)
     bark_bm = bm_for(bark_mat)
+    leaf_bm = bm_for(foliage_mat)
+    rng = _Rng((x * 13.7 + z * 29.3) * 0.1 + scale * 3.7)
+    seed = (x * 13.7 + z * 29.3) * 0.1
 
-    # 4-segment tapered gently curved trunk
-    pts = [
-        (x, y0 - 0.05, z),
-        (x + lean_x * 0.28, y0 + trunk_h * 0.34, z + lean_z * 0.28),
-        (x + lean_x * 0.68, y0 + trunk_h * 0.70, z + lean_z * 0.68),
-        (x + lean_x, y0 + trunk_h, z + lean_z),
-    ]
-    rads = [rb * 1.18, rb * 0.86, rb * 0.68, rb * 0.50]
-    seg_n = 6 if compact else 7
-    for i in range(3):
-        _segment(bark_bm, to_bl, pts[i], pts[i + 1], rads[i], rads[i + 1], seg_n)
-
-    # 4 organic buttress root flares seated into the ground
-    for ri in range(4):
-        ra = ri * math.pi * 0.5 + _h(seed + 10.0 + ri) * 0.7
-        _segment(
-            bark_bm, to_bl,
-            (x + math.cos(ra) * rb * 1.78, y0 - 0.04, z + math.sin(ra) * rb * 1.78),
-            (x + math.cos(ra) * rb * 0.30, y0 + 0.50 * scale, z + math.sin(ra) * rb * 0.30),
-            rb * 0.42, rb * 0.20, 5,
-        )
-
-    # Forked sweeping primary boughs + secondary twigs tucked into billowing lobes
-    bough_count = 3 if compact else 5
-    bough_tips: list[tuple[float, float, float, float]] = []
-    fork = pts[2]
-    crown_top = pts[3]
-    for bi in range(bough_count):
-        ang = (bi / bough_count) * math.pi * 2.0 + _h(seed + 20.0 + bi) * 0.55
-        origin = fork if bi % 2 == 0 else crown_top
-        reach = (1.10 + _h(seed + 30.0 + bi) * 0.62) * scale
-        rise = (1.12 + _h(seed + 40.0 + bi) * 0.72) * scale
-        mid = (
-            origin[0] + math.cos(ang) * reach * 0.55,
-            origin[1] + rise * 0.62,
-            origin[2] + math.sin(ang) * reach * 0.55,
-        )
-        tip = (
-            origin[0] + math.cos(ang) * reach,
-            origin[1] + rise,
-            origin[2] + math.sin(ang) * reach,
-        )
-        _segment(bark_bm, to_bl, origin, mid, rb * 0.40, rb * 0.25, 5)
-        _segment(bark_bm, to_bl, mid, tip, rb * 0.25, rb * 0.13, 4)
-        bough_tips.append((tip[0], tip[1], tip[2], ang))
-        if not compact:
-            ta = ang + (0.52 if bi % 2 == 0 else -0.52)
-            tr = (0.55 + _h(seed + 60.0 + bi) * 0.24) * scale
-            ttip = (mid[0] + math.cos(ta) * tr, mid[1] + 0.58 * scale, mid[2] + math.sin(ta) * tr)
-            _segment(bark_bm, to_bl, mid, ttip, rb * 0.17, rb * 0.08, 4)
-            bough_tips.append((ttip[0], ttip[1], ttip[2], ta))
-
-    # Rounded, asymmetric multi-lobe billowing crown (dark recessed heart, sunlit rounded puffs)
-    n_mats = len(leaf_mats)
-    dark_mat = leaf_mats[0]
-    light_mat = leaf_mats[-1] if n_mats > 1 else leaf_mats[0]
-    mid_mat = leaf_mats[min(1, n_mats - 1)]
-    u_main, v_main = 12, 8
-    u_sub, v_sub = 10, 7
-
-    core_y = crown_top[1] + 1.05 * scale
-    # Deep inner foliage heart hiding bare branch gaps
-    _foliage_lobe(
-        bm_for(dark_mat), to_bl,
-        crown_top[0], core_y - 0.10 * scale, crown_top[2],
-        1.28 * scale, 0.96 * scale, 1.22 * scale, seed + 0.4, seed + 99.0,
-        u_seg=u_main, v_seg=v_main,
+    trunk_h = (2.50 + rng.range(0.0, 0.42)) * scale * (0.94 if compact else 1.0)
+    rb = 0.27 * scale * (0.92 if compact else 1.0)
+    lean_x = rng.range(-0.22, 0.22) * scale
+    lean_z = rng.range(-0.22, 0.22) * scale
+    _trunk(
+        bark_bm, to_bl, x, y0, z, trunk_h, rb, lean_x, lean_z,
+        lobes=4, sides=10, rings=6, top_ratio=0.44, flare=0.62, seed=seed,
     )
-    # Sunlit asymmetric dome apex
-    _foliage_lobe(
-        bm_for(light_mat), to_bl,
-        crown_top[0] + (_h(seed + 71.0) - 0.5) * 0.5 * scale,
-        core_y + 1.05 * scale,
-        crown_top[2] + (_h(seed + 72.0) - 0.5) * 0.5 * scale,
-        1.22 * scale, 0.94 * scale, 1.12 * scale, seed, seed + 101.0,
-        u_seg=u_main, v_seg=v_main,
-    )
-    # Mid-shoulder balancing lobe
-    _foliage_lobe(
-        bm_for(mid_mat), to_bl,
-        crown_top[0] + (_h(seed + 73.0) - 0.5) * 0.8 * scale,
-        core_y + 0.52 * scale,
-        crown_top[2] + (_h(seed + 74.0) - 0.5) * 0.8 * scale,
-        1.30 * scale, 0.88 * scale, 1.18 * scale, seed + 1.1, seed + 102.0,
-        u_seg=u_main, v_seg=v_main,
-    )
+    top = Vector((x + lean_x, y0 + trunk_h, z + lean_z))
+    cr = (1.42 if compact else 1.82) * scale
+    ry = (1.08 if compact else 1.36) * scale
+    cc = top + Vector((0.0, ry * 0.66, 0.0))
 
-    for idx, (tx, ty, tz, ang) in enumerate(bough_tips):
-        lower_shade = idx % 3 == 0
-        m = dark_mat if lower_shade else (light_mat if ty > core_y + 0.25 * scale else mid_mat)
-        pr = (0.86 + _h(seed + 120.0 + idx) * 0.34) * scale
-        _foliage_lobe(
-            bm_for(m), to_bl,
-            tx, ty + (0.34 if not lower_shade else 0.14) * scale, tz,
-            pr * 1.06, pr * 0.78, pr * 0.96, ang, seed + 140.0 + idx,
-            u_seg=u_sub if lower_shade else u_main,
-            v_seg=v_sub if lower_shade else v_main,
+    # Primary boughs arching out from the upper trunk to the crown shell.
+    n_limbs = 4 if compact else 5
+    tips: list[tuple[Vector, Vector]] = []  # (tip, outward dir)
+    fork_pts: list[tuple[Vector, Vector]] = []
+    for i in range(n_limbs):
+        ang = (i / n_limbs) * math.pi * 2.0 + rng.range(-0.32, 0.32) + seed
+        out = Vector((math.cos(ang), 0.0, math.sin(ang)))
+        ot = 0.78 if i == 0 else rng.range(0.58, 0.98)
+        p0 = Vector((x + lean_x * pow(ot, 1.8), y0 + trunk_h * ot, z + lean_z * pow(ot, 1.8)))
+        reach = cr * rng.range(0.56, 0.74)
+        height = ry * rng.range(-0.18, 0.42)
+        p2 = cc + out * reach + Vector((0.0, height, 0.0))
+        p1 = p0 * 0.40 + p2 * 0.60 + Vector((0.0, ry * 0.45, 0.0)) + out * (cr * 0.10)
+        _branch(
+            bark_bm, to_bl, p0, p1, p2,
+            rb * rng.range(0.40, 0.48), max(0.022 * scale, rb * 0.10),
+            sides=5, segs=4, cap_end=False,
         )
-        if not compact and idx < 5:
-            # Airy rounded sunlit upper-outer cluster breaking up the crown silhouette
-            _foliage_lobe(
-                bm_for(light_mat), to_bl,
-                tx + math.cos(ang) * 0.42 * scale,
-                ty + 0.72 * scale,
-                tz + math.sin(ang) * 0.42 * scale,
-                pr * 0.74, pr * 0.58, pr * 0.68, ang + 0.9, seed + 180.0 + idx,
-                u_seg=u_sub, v_seg=v_sub,
+        tips.append((p2, out))
+        fork_pts.append((_bezier(p0, p1, p2, 0.58), Vector((-out.z, 0.0, out.x))))
+        # Secondary twig forking off each primary bough
+        n_sec = 1 if (compact or i == 0) else 2
+        for si in range(n_sec):
+            t0 = 0.50 + si * 0.20 + rng.range(-0.05, 0.05)
+            sp = _bezier(p0, p1, p2, t0)
+            sa = ang + (1.0 if si % 2 == 0 else -1.0) * rng.range(0.45, 0.80)
+            sout = Vector((math.cos(sa), 0.0, math.sin(sa)))
+            sreach = cr * rng.range(0.28, 0.42)
+            send = sp + sout * sreach + Vector((0.0, ry * rng.range(0.12, 0.38), 0.0))
+            sctrl = sp * 0.45 + send * 0.55 + Vector((0.0, ry * 0.20, 0.0))
+            _branch(
+                bark_bm, to_bl, sp, sctrl, send,
+                max(0.024 * scale, rb * 0.20), max(0.012 * scale, rb * 0.06),
+                sides=4, segs=3, cap_end=False,
             )
+            tips.append((send, sout))
+
+    # Opaque inner crown masses (read as deep shadowed foliage behind the cards).
+    n_cores = 1 if compact else 2
+    for ci in range(n_cores):
+        off = Vector((rng.range(-0.18, 0.18) * cr, rng.range(-0.16, 0.16) * ry, rng.range(-0.18, 0.18) * cr)) if ci else Vector((0.0, 0.0, 0.0))
+        _core_blob(
+            leaf_bm, to_bl,
+            cc.x + off.x, cc.y + off.y, cc.z + off.z,
+            cr * (0.56 if ci == 0 else 0.42), ry * (0.56 if ci == 0 else 0.44), cr * (0.56 if ci == 0 else 0.42),
+            seed + ci * 5.3,
+            u_seg=7 if compact else 8, v_seg=5,
+        )
+
+    # Alpha-cutout leaf-cloud cards over the crown shell, inner volume and branch tips.
+    def add_crown_card(centre: Vector, normal: Vector, size: float, cell_name: str, bend: float = 0.15) -> None:
+        bm = leaf_bm
+        uv_layer = bm.loops.layers.uv.verify()
+        tilt = Vector((rng.range(-0.35, 0.35), rng.range(-0.25, 0.35), rng.range(-0.35, 0.35)))
+        right, up, nrm = _basis_from_normal(normal + tilt, rng.range(0.0, math.pi * 2.0))
+        aspect = rng.range(0.94, 1.18)
+        _card(bm, to_bl, uv_layer, centre + nrm * (rng.range(-0.06, 0.06) * size), right, up, size * aspect, size, cell_name, bend)
+
+    # Outer shell cards distributed on the crown ellipsoid (upper-biased).
+    n_outer = 30 if compact else 42
+    for k in range(n_outer):
+        yy = -0.48 + ((k + 0.5) / n_outer) * 1.46
+        phi = k * 2.399963 + seed * 3.1
+        rr = math.sqrt(max(0.02, 1.0 - min(1.0, yy * yy)))
+        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
+        radial = Vector((d.x / cr, d.y / ry, d.z / cr))
+        shell = Vector((d.x * cr, d.y * ry, d.z * cr))
+        factor = rng.range(0.72, 0.94)
+        centre = cc + shell * factor
+        cell_name = "clusterA" if (k + int(seed * 7)) % 3 == 0 else "clusterB"
+        size = rng.range(0.82, 1.14) * scale * (0.86 if compact else 1.0)
+        add_crown_card(centre, radial, size, cell_name, bend=0.16)
+
+    # Inner filler cards for depth and darker silhouettes.
+    n_inner = 8 if compact else 14
+    for k in range(n_inner):
+        yy = -0.35 + (k + 0.5) / n_inner * 1.05
+        phi = k * 2.399963 + seed * 5.7 + 1.1
+        rr = math.sqrt(max(0.02, 1.0 - min(1.0, yy * yy)))
+        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
+        centre = cc + Vector((d.x * cr * 0.52, d.y * ry * 0.52, d.z * cr * 0.52))
+        size = rng.range(0.72, 0.94) * scale * (0.9 if compact else 1.0)
+        add_crown_card(centre, d, size, "clusterB", bend=0.10)
+
+    # Cards riding branch tips so foliage visibly connects to the bough skeleton.
+    for ti, (tip, out) in enumerate(tips):
+        lift = rng.range(0.05, 0.24) * scale
+        centre = tip + Vector((0.0, lift, 0.0))
+        normal = out + Vector((0.0, rng.range(0.15, 0.55), 0.0))
+        size = rng.range(0.78, 1.02) * scale * (0.9 if compact else 1.0)
+        add_crown_card(centre, normal, size, "clusterA" if ti % 2 == 0 else "clusterB", bend=0.13)
 
 
-def _willow_drape(
-    bm,
-    to_bl,
-    ax: float,
-    ay: float,
-    az: float,
-    ang: float,
-    flen: float,
-    out_arch: float,
-    sway: float,
-    base_w: float,
-    scale: float,
+# ---------------------------------------------------------------------------
+# Weeping willow
+# ---------------------------------------------------------------------------
+
+def _willow_spray(
+    bm, to_bl, uv_layer,
+    attach: Vector, out: Vector, flen: float, out_arch: float, sway: float,
+    width: float, cell: str,
+    rows_n: int = 5, cols_n: int = 2, bulge: float = 0.10,
 ) -> None:
-    """Single curved tapered fountain-arching weeping willow frond with UVs."""
-    uv_layer = bm.loops.layers.uv.verify()
-    tx, tz = -math.sin(ang), math.cos(ang)
-    ox, oz = math.cos(ang), math.sin(ang)
-    segs = 4
+    """Curved hanging willow spray panel with alpha-cutout leaf strands."""
+    u0, u1, vt, vb = _cell_uv(cell)
+    tangent = Vector((-out.z, 0.0, out.x))
     rows = []
-    for s_i in range(segs + 1):
-        t = s_i / segs
-        # Arch outward smoothly near the top, then drape softly downward
-        rad_off = out_arch * math.sin(t * math.pi * 0.62) * scale
-        lat_off = sway * math.sin(t * math.pi) * scale
-        cx_ = ax + ox * rad_off + tx * lat_off
-        cy_ = ay - flen * (0.68 * t + 0.32 * t * t)
-        cz_ = az + oz * rad_off + tz * lat_off
-        # Slightly fuller in upper-mid curtain, tapering delicately to tip
-        w_prof = 0.85 + 0.35 * math.sin(t * math.pi * 0.75) - 0.92 * (t ** 1.35)
-        hw = max(0.025 * scale, base_w * max(0.18, w_prof) * scale)
-        v0 = bm.verts.new(to_bl(cx_ - tx * hw, cy_, cz_ - tz * hw))
-        v1 = bm.verts.new(to_bl(cx_ + tx * hw, cy_, cz_ + tz * hw))
-        rows.append((v0, v1, t))
-    for s_i in range(segs):
-        v00, v01, t0 = rows[s_i]
-        v10, v11, t1 = rows[s_i + 1]
-        try:
-            f = bm.faces.new((v00, v01, v11, v10))
-            f.smooth = True
-            uvs = ((0.0, t0), (1.0, t0), (1.0, t1), (0.0, t1))
-            for loop, uv in zip(f.loops, uvs):
-                loop[uv_layer].uv = uv
-        except ValueError:
-            pass
+    for j in range(rows_n + 1):
+        t = j / rows_n
+        rad_off = out_arch * math.sin(t * math.pi * 0.62)
+        lat = sway * math.sin(t * math.pi)
+        drop = flen * (0.62 * t + 0.38 * t * t)
+        c = attach + out * rad_off + tangent * lat + Vector((0.0, -drop, 0.0))
+        w = width * (1.0 - 0.16 * t)
+        row = []
+        if cols_n == 2:
+            # left, bulged centre, right
+            for ci, frac in enumerate((-0.5, 0.0, 0.5)):
+                off = tangent * (w * frac) + (out * (bulge * w) if ci == 1 else Vector((0.0, 0.0, 0.0)))
+                row.append(_new_vert(bm, to_bl, c + off))
+        else:
+            for frac in (-0.5, 0.5):
+                row.append(_new_vert(bm, to_bl, c + tangent * (w * frac)))
+        rows.append((row, t))
+    for j in range(rows_n):
+        r0, t0 = rows[j]
+        r1, t1 = rows[j + 1]
+        v0 = vt + (vb - vt) * t0
+        v1 = vt + (vb - vt) * t1
+        if cols_n == 2:
+            um = (u0 + u1) * 0.5
+            f1 = bm.faces.new((r0[0], r0[1], r1[1], r1[0]))
+            f2 = bm.faces.new((r0[1], r0[2], r1[2], r1[1]))
+            f1.smooth = False
+            f2.smooth = False
+            _set_face_uv(f1, uv_layer, ((u0, v0), (um, v0), (um, v1), (u0, v1)))
+            _set_face_uv(f2, uv_layer, ((um, v0), (u1, v0), (u1, v1), (um, v1)))
+        else:
+            f = bm.faces.new((r0[0], r0[1], r1[1], r1[0]))
+            f.smooth = False
+            _set_face_uv(f, uv_layer, ((u0, v0), (u1, v0), (u1, v1), (u0, v1)))
 
 
 def add_weeping_willow(
@@ -302,105 +567,126 @@ def add_weeping_willow(
     bark_mat,
     leaf_mats: list,
 ) -> None:
-    """Graceful riverside weeping willow with leaning trunk, full dome crown & two-tier curved drapes."""
-    seed = (x * 19.3 + z * 11.7) * 0.1
-    lean_x = (0.42 + _h(seed + 1.0) * 0.34) * scale * (1.0 if _h(seed + 2.0) > 0.5 else -1.0)
-    lean_z = (_h(seed + 3.0) - 0.5) * 0.52 * scale
-    trunk_h = (3.45 + _h(seed + 4.0) * 0.45) * scale
-    rb = 0.29 * scale
+    """Riverside weeping willow: leaning trunk, arching boughs, leafy cap & lacy hanging sprays."""
+    mats = _leaf_list(leaf_mats)
+    foliage_mat = mats[-1]
+    _wire_leaf_material(foliage_mat)
     bark_bm = bm_for(bark_mat)
+    foliage_bm = bm_for(foliage_mat)
+    rng = _Rng((x * 19.3 + z * 11.7) * 0.1 + scale * 5.3)
+    seed = (x * 19.3 + z * 11.7) * 0.1
 
-    pts = [
-        (x, y0 - 0.05, z),
-        (x + lean_x * 0.30, y0 + trunk_h * 0.35, z + lean_z * 0.30),
-        (x + lean_x * 0.70, y0 + trunk_h * 0.72, z + lean_z * 0.70),
-        (x + lean_x, y0 + trunk_h, z + lean_z),
-    ]
-    rads = [rb * 1.22, rb * 0.88, rb * 0.68, rb * 0.48]
-    for i in range(3):
-        _segment(bark_bm, to_bl, pts[i], pts[i + 1], rads[i], rads[i + 1], 7)
-    for ri in range(4):
-        ra = ri * math.pi * 0.5 + 0.35
-        _segment(
-            bark_bm, to_bl,
-            (x + math.cos(ra) * rb * 1.80, y0 - 0.04, z + math.sin(ra) * rb * 1.80),
-            (x + math.cos(ra) * rb * 0.32, y0 + 0.55 * scale, z + math.sin(ra) * rb * 0.32),
-            rb * 0.42, rb * 0.20, 5,
-        )
-
-    top = pts[3]
-    dark_mat = leaf_mats[0]
-    light_mat = leaf_mats[-1] if len(leaf_mats) > 1 else leaf_mats[0]
-
-    # Full rounded drooping willow crown built from billowing smooth lobes
-    _foliage_lobe(
-        bm_for(dark_mat), to_bl,
-        top[0], top[1] + 0.85 * scale, top[2],
-        1.48 * scale, 1.05 * scale, 1.38 * scale, seed + 0.5, seed + 88.0,
-        u_seg=7, v_seg=5,
+    lean_x = rng.range(0.36, 0.68) * scale * (1.0 if rng.f() > 0.35 else -1.0)
+    lean_z = rng.range(-0.26, 0.26) * scale
+    trunk_h = (3.05 + rng.range(0.0, 0.42)) * scale
+    rb = 0.30 * scale
+    _trunk(
+        bark_bm, to_bl, x, y0, z, trunk_h, rb, lean_x, lean_z,
+        lobes=4, sides=12, rings=6, top_ratio=0.46, flare=0.78, seed=seed,
     )
-    _foliage_lobe(
-        bm_for(light_mat), to_bl,
-        top[0] + (_h(seed + 89.0) - 0.5) * 0.4 * scale,
-        top[1] + 1.62 * scale,
-        top[2] + (_h(seed + 90.0) - 0.5) * 0.4 * scale,
-        1.62 * scale, 1.02 * scale, 1.48 * scale, seed, seed + 91.0,
-        u_seg=7, v_seg=5,
+    top = Vector((x + lean_x, y0 + trunk_h, z + lean_z))
+    cc = top + Vector((0.0, 1.00 * scale, 0.0))
+    rx = 1.62 * scale
+    ry = 0.92 * scale
+    rz = 1.48 * scale
+
+    # Arching boughs forming the umbrella frame.
+    n_limbs = 5
+    for i in range(n_limbs):
+        ang = (i / n_limbs) * math.pi * 2.0 + rng.range(-0.26, 0.26) + seed
+        out = Vector((math.cos(ang), 0.0, math.sin(ang)))
+        p0 = Vector((top.x + out.x * rb * 0.4, top.y - rng.range(0.05, 0.55) * scale, top.z + out.z * rb * 0.4))
+        p2 = cc + Vector((out.x * rx * 0.80, rng.range(0.08, 0.55) * scale, out.z * rz * 0.80))
+        p1 = p0 * 0.40 + p2 * 0.60 + Vector((out.x * rx * 0.18, ry * 0.85, out.z * rz * 0.18))
+        _branch(
+            bark_bm, to_bl, p0, p1, p2,
+            rb * rng.range(0.40, 0.46), max(0.024 * scale, rb * 0.09),
+            sides=5, segs=4, cap_end=False,
+        )
+        # Drooping secondary branchlets
+        for si in range(2):
+            sp = _bezier(p0, p1, p2, 0.58 + si * 0.18)
+            sa = ang + (1 if si == 0 else -1) * rng.range(0.35, 0.65)
+            sout = Vector((math.cos(sa), 0.0, math.sin(sa)))
+            send = sp + sout * rx * rng.range(0.22, 0.34) + Vector((0.0, rng.range(-0.10, 0.16) * scale, 0.0))
+            sctrl = sp * 0.5 + send * 0.5 + Vector((0.0, ry * 0.28, 0.0))
+            _branch(
+                bark_bm, to_bl, sp, sctrl, send,
+                max(0.022 * scale, rb * 0.18), max(0.010 * scale, rb * 0.05),
+                sides=4, segs=3, cap_end=False,
+            )
+
+    # Opaque inner crown mass (deep shade behind the lacy sprays).
+    _core_blob(
+        foliage_bm, to_bl, cc.x, cc.y + 0.12 * scale, cc.z,
+        rx * 0.58, ry * 0.62, rz * 0.58, seed + 2.9, u_seg=8, v_seg=5,
     )
 
-    for bi in range(5):
-        ang = (bi / 5.0) * math.pi * 2.0 + _h(seed + 10.0 + bi) * 0.45
-        reach = (1.58 + _h(seed + 20.0 + bi) * 0.52) * scale
-        mid = (
-            top[0] + math.cos(ang) * reach * 0.58,
-            top[1] + 1.08 * scale,
-            top[2] + math.sin(ang) * reach * 0.58,
-        )
-        tip = (
-            top[0] + math.cos(ang) * reach,
-            top[1] + 0.58 * scale,
-            top[2] + math.sin(ang) * reach,
-        )
-        _segment(bark_bm, to_bl, top, mid, rb * 0.34, rb * 0.18, 5)
-        _segment(bark_bm, to_bl, mid, tip, rb * 0.18, rb * 0.08, 4)
-        _foliage_lobe(
-            bm_for(light_mat if bi % 2 == 0 else dark_mat), to_bl,
-            mid[0], mid[1] + 0.40 * scale, mid[2],
-            1.16 * scale, 0.78 * scale, 1.06 * scale, ang, seed + 40.0 + bi,
-            u_seg=6, v_seg=4,
-        )
-        _foliage_lobe(
-            bm_for(dark_mat if bi % 2 == 0 else light_mat), to_bl,
-            tip[0], tip[1] + 0.25 * scale, tip[2],
-            0.96 * scale, 0.68 * scale, 0.88 * scale, ang + 0.5, seed + 60.0 + bi,
-            u_seg=6, v_seg=4,
+    # Leafy umbrella cap: cluster cards over the upper crown shell.
+    n_cap = 22
+    for k in range(n_cap):
+        yy = 0.02 + ((k + 0.5) / n_cap) * 0.96
+        phi = k * 2.399963 + seed * 4.3
+        rr = math.sqrt(max(0.02, 1.0 - min(1.0, yy * yy)))
+        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
+        radial = Vector((d.x / rx, d.y / ry, d.z / rz))
+        centre = cc + Vector((d.x * rx, d.y * ry, d.z * rz)) * rng.range(0.58, 0.86)
+        bm = foliage_bm
+        uv_layer = bm.loops.layers.uv.verify()
+        tilt = Vector((rng.range(-0.3, 0.3), rng.range(-0.2, 0.3), rng.range(-0.3, 0.3)))
+        right, up, nrm = _basis_from_normal(radial + tilt, rng.range(0.0, math.pi * 2.0))
+        size = rng.range(0.98, 1.30) * scale
+        _card(
+            bm, to_bl, uv_layer, centre, right, up, size * rng.range(0.95, 1.15), size,
+            "clusterA" if k % 3 == 1 else "clusterB", bend=0.16,
         )
 
-    # Outer cascade: 18 gracefully outward-arching willow drapes around the full crown perimeter
-    for fi in range(18):
-        fa = (fi / 18.0) * math.pi * 2.0 + (_h(seed + 100.0 + fi) - 0.5) * 0.20
-        rr = (1.65 + _h(seed + 120.0 + fi) * 0.55) * scale
-        ay = top[1] + (0.62 + _h(seed + 140.0 + fi) * 0.65) * scale
-        flen = (2.65 + _h(seed + 160.0 + fi) * 1.45) * scale
-        out_arch = 0.46 + _h(seed + 180.0 + fi) * 0.36
-        sway = (_h(seed + 200.0 + fi) - 0.5) * 0.36
-        lm = light_mat if fi % 3 != 0 else dark_mat
-        _willow_drape(
-            bm_for(lm), to_bl,
-            top[0] + math.cos(fa) * rr, ay, top[2] + math.sin(fa) * rr,
-            fa, flen, out_arch, sway, 0.24, scale,
+    # Hanging spray ribbons around the crown perimeter: outer light curtain + inner dark layer.
+    min_bottom = y0 + 0.30 * scale
+    willow_cells = ("willowA", "willowB", "willowD", "willowC")
+
+    def max_len_for(attach_y: float) -> float:
+        return max(1.35 * scale, attach_y - min_bottom)
+
+    n_outer = 26
+    for k in range(n_outer):
+        fa = (k / n_outer) * math.pi * 2.0 + rng.range(-0.10, 0.10) + seed
+        out = Vector((math.cos(fa), 0.0, math.sin(fa)))
+        attach = Vector((
+            cc.x + out.x * rx * rng.range(0.74, 0.88),
+            cc.y + rng.range(-0.12, 0.34) * scale,
+            cc.z + out.z * rz * rng.range(0.74, 0.88),
+        ))
+        flen = min(rng.range(2.35, 3.55) * scale, max_len_for(attach.y))
+        out_arch = rng.range(0.38, 0.64) * scale
+        sway = rng.range(-0.18, 0.18) * scale
+        width = rng.range(0.86, 1.16) * scale
+        use_dark = k % 4 == 3
+        cell = "willowC" if use_dark else willow_cells[k % 3]
+        bm = foliage_bm
+        uv_layer = bm.loops.layers.uv.verify()
+        _willow_spray(
+            bm, to_bl, uv_layer, attach, out, flen, out_arch, sway, width, cell,
+            rows_n=5, cols_n=2, bulge=0.10,
         )
 
-    # Inner deeper curtain: 10 shaded longer drapes giving volumetric depth from every angle
-    for fi in range(10):
-        fa = (fi / 10.0) * math.pi * 2.0 + 0.18 + (_h(seed + 240.0 + fi) - 0.5) * 0.24
-        rr = (0.98 + _h(seed + 260.0 + fi) * 0.38) * scale
-        ay = top[1] + (0.45 + _h(seed + 280.0 + fi) * 0.35) * scale
-        flen = (2.95 + _h(seed + 300.0 + fi) * 1.25) * scale
-        out_arch = 0.24 + _h(seed + 320.0 + fi) * 0.18
-        sway = (_h(seed + 340.0 + fi) - 0.5) * 0.28
-        _willow_drape(
-            bm_for(dark_mat), to_bl,
-            top[0] + math.cos(fa) * rr, ay, top[2] + math.sin(fa) * rr,
-            fa, flen, out_arch, sway, 0.27, scale,
+    n_inner = 13
+    for k in range(n_inner):
+        fa = (k / n_inner) * math.pi * 2.0 + 0.19 + rng.range(-0.12, 0.12) + seed
+        out = Vector((math.cos(fa), 0.0, math.sin(fa)))
+        attach = Vector((
+            cc.x + out.x * rx * rng.range(0.42, 0.58),
+            cc.y + rng.range(-0.22, 0.06) * scale,
+            cc.z + out.z * rz * rng.range(0.42, 0.58),
+        ))
+        flen = min(rng.range(2.45, 3.35) * scale, max_len_for(attach.y))
+        out_arch = rng.range(0.16, 0.30) * scale
+        sway = rng.range(-0.10, 0.10) * scale
+        width = rng.range(0.70, 0.90) * scale
+        bm = foliage_bm
+        uv_layer = bm.loops.layers.uv.verify()
+        _willow_spray(
+            bm, to_bl, uv_layer, attach, out, flen, out_arch, sway, width,
+            "willowC" if k % 2 == 0 else "willowB",
+            rows_n=4, cols_n=1, bulge=0.0,
         )

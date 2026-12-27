@@ -39,6 +39,11 @@ describe('Blender hero landmark models', () => {
       expect(emptyLeaves, `${file} empty leaf nodes`).toEqual([]);
       expect(doc.materials.length, file).toBeGreaterThanOrEqual(15);
       expect(doc.materials.length, file).toBeLessThanOrEqual(30);
+      // Trees use an embedded RGBA foliage atlas with alpha-clipped, double-sided leaf cards.
+      const cutoutFoliage = (doc.materials as Record<string, any>[]).filter(
+        (m) => m.alphaMode === 'MASK' && m.doubleSided === true && m.pbrMetallicRoughness?.baseColorTexture,
+      );
+      expect(cutoutFoliage.length, `${file} foliage cutout material`).toBeGreaterThanOrEqual(1);
       let tris = 0;
       for (const mesh of doc.meshes as { primitives: any[] }[]) {
         for (const prim of mesh.primitives) tris += doc.accessors[prim.indices].count / 3;
@@ -243,6 +248,22 @@ describe('Blender hero landmark models', () => {
     expect(wrapped).toBeInstanceOf(THREE.Group);
     expect(wrapped.children).toContain(single);
     expect(single.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+  });
+
+  it('preserves glTF alphaMode MASK cutout on foliage cards during adaptation', () => {
+    const cutout = new THREE.MeshStandardMaterial({
+      name: 'tree_green_light',
+      color: 0x4f8849,
+      alphaTest: 0.35,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), cutout);
+    const adapted = adaptLandmarkModel(new THREE.Group().add(mesh) as THREE.Group);
+    const mat = (adapted.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    expect(mat).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect(mat.alphaTest).toBeCloseTo(0.35, 6);
+    expect(mat.side).toBe(THREE.DoubleSide);
+    expect(mat.transparent).toBe(false);
   });
 
   it('binds the named wheel node of imported landmark models to runtime hooks', () => {

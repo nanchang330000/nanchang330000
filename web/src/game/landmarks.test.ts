@@ -19,17 +19,17 @@ const LANDMARK_IDS = [
 
 const EXPECTED_TRIANGLES: Record<string, number> = {
   lm_tengwangge: 73368,
-  lm_qiushui_square: 47284,
-  lm_bayi_square: 51772,
-  lm_bayi_memorial: 35992,
-  lm_nc_star: 47924,
-  lm_wanshougong: 40900,
-  lm_shengjinta: 27592,
-  lm_greenland_303: 19168,
-  lm_jx_museum: 25252,
-  lm_jx_art_museum: 11500,
-  lm_youmin_temple: 19420,
-  lm_zhongshan_arcade: 27366,
+  lm_qiushui_square: 46100,
+  lm_bayi_square: 47844,
+  lm_bayi_memorial: 35350,
+  lm_nc_star: 46738,
+  lm_wanshougong: 39786,
+  lm_shengjinta: 26702,
+  lm_greenland_303: 17692,
+  lm_jx_museum: 22926,
+  lm_jx_art_museum: 10848,
+  lm_youmin_temple: 19072,
+  lm_zhongshan_arcade: 26826,
 };
 
 const DYNAMIC_HOOK_NAMES = new Set(['wheel', 'fountainJets', 'mainJet', 'ferrisWheel']);
@@ -68,7 +68,13 @@ describe('procedural landmark batching', () => {
 
   beforeAll(() => {
     const noop = () => {};
-    const ctx = new Proxy({}, { get: () => noop, set: () => true });
+    const gradient = { addColorStop: noop };
+    const ctx = new Proxy({}, {
+      get: (_target, prop) => (prop === 'createLinearGradient' || prop === 'createRadialGradient')
+        ? () => gradient
+        : noop,
+      set: () => true,
+    });
     (globalThis as { document?: unknown }).document = {
       createElement: () => ({ width: 0, height: 0, getContext: () => ctx, style: {} }),
     };
@@ -151,7 +157,7 @@ describe('procedural landmark batching', () => {
       expect(stats.triangles, `${id} triangle count`).toBe(EXPECTED_TRIANGLES[id]);
       totalTriangles += stats.triangles;
     }
-    expect(totalTriangles).toBe(427538);
+    expect(totalTriangles).toBe(413252);
   });
 
   describe('standalone venue builders', () => {
