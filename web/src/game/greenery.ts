@@ -242,22 +242,64 @@ function finalizeBatch(batch: ColorBatch): THREE.BufferGeometry {
 const LEAF_TONES = [0x4d7d4e, 0x5b8d54, 0x699b5e, 0x43714a].map((h) => new THREE.Color(h));
 const LEAF_HIGHLIGHTS = [0x79aa68, 0x86b574, 0x6da05f].map((h) => new THREE.Color(h));
 const BLOOM_TONES = [0xd94c3a, 0xf0c358, 0xf7f2e4, 0xe78a9c, 0xee8b3d].map((h) => new THREE.Color(h));
+const EDGING_STONE = new THREE.Color(0xc9bfab);
+const BED_SOIL = new THREE.Color(0x4c4635);
+
+/**
+ * Low curved ribbon following an ellipse arc between normalised radii rIn..rOut,
+ * with a top face and both side walls (front-face wound so it renders single-sided).
+ */
+function makeArcRibbon(
+  cx: number, cz: number, rx: number, rz: number,
+  rIn: number, rOut: number, a0: number, a1: number,
+  yBase: number, yTop: number, segs: number,
+): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = a0 + (a1 - a0) * (i / segs);
+    const ca = Math.cos(a);
+    const sa = Math.sin(a);
+    const xo = cx + ca * rx * rOut;
+    const zo = cz + sa * rz * rOut;
+    const xi = cx + ca * rx * rIn;
+    const zi = cz + sa * rz * rIn;
+    // 0 outer-base, 1 outer-top, 2 inner-top, 3 inner-base
+    pos.push(xo, yBase, zo, xo, yTop, zo, xi, yTop, zi, xi, yBase, zi);
+  }
+  for (let i = 0; i < segs; i++) {
+    const a = i * 4;
+    const b = (i + 1) * 4;
+    idx.push(a + 1, a + 2, b + 1, a + 2, b + 2, b + 1); // top (+Y)
+    idx.push(a + 0, a + 1, b + 0, a + 1, b + 1, b + 0); // outer wall
+    idx.push(a + 3, b + 3, a + 2, a + 2, b + 3, b + 2); // inner wall
+  }
+  // Closed end caps so the ribbon reads as a solid stone/soil strip.
+  const last = segs * 4;
+  idx.push(0, 2, 1, 0, 3, 2); // start cap faces -tangent
+  idx.push(last, last + 1, last + 2, last, last + 2, last + 3); // end cap faces +tangent
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 /** Shrubs, flower beds and grass tufts ringing each lawn, merged into one vertex-coloured mesh. */
 function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeometry {
   const batch: ColorBatch = { pos: [], nor: [], col: [], idx: [] };
   const shrubGeo = new THREE.IcosahedronGeometry(0.56, 1);
-  const highlightGeo = new THREE.IcosahedronGeometry(0.28, 1);
-  const leafGeo = new THREE.IcosahedronGeometry(0.16, 1);
-  const bloomGeo = new THREE.IcosahedronGeometry(0.085, 1);
-  const tuftGeo = new THREE.ConeGeometry(0.095, 0.48, 5);
-  const stoneGeo = new THREE.BoxGeometry(0.34, 0.085, 0.17);
+  const lobeGeo = new THREE.IcosahedronGeometry(0.38, 1);
+  const highlightGeo = new THREE.IcosahedronGeometry(0.30, 1);
+  const leafGeo = new THREE.IcosahedronGeometry(0.17, 0);
+  const bloomGeo = new THREE.IcosahedronGeometry(0.10, 0);
+  const tuftGeo = new THREE.ConeGeometry(0.11, 0.42, 5);
   const moundGeo = new THREE.IcosahedronGeometry(0.24, 1);
   for (let li = 0; li < lawns.length; li++) {
     const lawn = lawns[li];
     const dy = lawn.y ?? 0;
     const seed = seedBase + li + 1;
-    // rounded shrubs along the inner rim, leaving the specimen tree spot open
+    // Clustered multi-lobe shrubs along the inner rim, leaving the specimen tree spot open.
     const shrubCount = 10;
     for (let k = 0; k < shrubCount; k++) {
       const a = (k / shrubCount) * Math.PI * 2 + 0.22 + h01(seed * 97 + k) * 0.18;
@@ -267,48 +309,79 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
       const x = lawn.x + Math.cos(a) * lawn.rx * rr;
       const z = lawn.z + Math.sin(a) * lawn.rz * rr;
       const s = 0.88 + h01(seed * 71 + k) * 0.48;
+      const toneA = LEAF_TONES[(k + li) % LEAF_TONES.length];
+      const toneB = LEAF_TONES[(k + li + 2) % LEAF_TONES.length];
+      // main dome
       addPart(
-        batch, shrubGeo.clone(), LEAF_TONES[(k + li) % LEAF_TONES.length],
-        x, dy + 0.38 * s, z, 1.2 * s, 0.80 * s, 1.08 * s, a,
+        batch, shrubGeo.clone(), toneA,
+        x, dy + 0.36 * s, z, 1.12 * s, 0.76 * s, 1.0 * s, a,
       );
+      // side lobes break the single-ball silhouette and catch rim light
+      for (let lb = 0; lb < 3; lb++) {
+        const ba = a + (lb / 3) * Math.PI * 2 + h01(seed * 311 + k * 7 + lb) * 0.9;
+        const br = (0.34 + h01(seed * 317 + k * 5 + lb) * 0.12) * s;
+        const bs = (0.66 + h01(seed * 331 + k * 3 + lb) * 0.3) * s;
+        addPart(
+          batch, lobeGeo.clone(), lb % 2 === 0 ? toneB : toneA,
+          x + Math.cos(ba) * br, dy + (0.24 + lb * 0.04) * s, z + Math.sin(ba) * br,
+          1.1 * bs, 0.76 * bs, 1.0 * bs, ba,
+        );
+      }
+      // sunlit crown highlight
       addPart(
         batch, highlightGeo.clone(), LEAF_HIGHLIGHTS[(k + li) % LEAF_HIGHLIGHTS.length],
-        x + 0.2 * s, dy + 0.57 * s, z - 0.15 * s, 1.15 * s, 0.72 * s, 1.02 * s, a,
+        x + 0.16 * s, dy + 0.56 * s, z - 0.14 * s, 1.1 * s, 0.68 * s, 1.0 * s, a,
       );
-    }
-    // flower beds: four stone-edged clusters of low flattened blooms strictly inside kerb
-    for (let c = 0; c < 4; c++) {
-      const baseA = 0.95 + c * 1.5 + h01(seed * 131 + c) * 0.3;
-      const rr = 0.63 + h01(seed * 137 + c) * 0.06;
-      // low stone edging around each bed
-      for (let e = 0; e < 4; e++) {
-        const ea = baseA + (e - 1.5) * 0.085;
-        for (const edge of [-0.095, 0.085]) {
-          const er = Math.min(0.84, rr + edge + (h01(seed * 211 + c * 13 + e) - 0.5) * 0.015);
+      // flowering accent on alternating shrubs
+      if (k % 2 === 0) {
+        const ft = BLOOM_TONES[(k + li * 2) % BLOOM_TONES.length];
+        for (let fb = 0; fb < 4; fb++) {
+          const fa = a + 0.6 + fb * 1.5 + h01(seed * 349 + k * 9 + fb) * 0.5;
           addPart(
-            batch, stoneGeo.clone(), LEAF_HIGHLIGHTS[0].clone().lerp(new THREE.Color(0xc5b9a3), 0.82),
-            lawn.x + Math.cos(ea) * lawn.rx * er, dy + 0.105,
-            lawn.z + Math.sin(ea) * lawn.rz * er, 1, 1, 1, -ea + Math.PI / 2,
+            batch, bloomGeo.clone(), ft,
+            x + Math.cos(fa) * 0.30 * s, dy + (0.58 + (fb % 2) * 0.09) * s, z + Math.sin(fa) * 0.27 * s,
+            1.1, 0.8, 1.08,
           );
         }
       }
-      for (let j = 0; j < 14; j++) {
-        const da = (h01(seed * 149 + c * 17 + j) - 0.5) * 0.24;
-        const dr = Math.min(0.76, rr + (h01(seed * 157 + c * 19 + j) - 0.5) * 0.08);
+    }
+    // Flower beds: four curved beds with continuous stone edging, a mounded soil strip,
+    // low foliage and clustered blooms, all strictly inside the lawn kerb.
+    for (let c = 0; c < 4; c++) {
+      const baseA = 0.95 + c * 1.5 + h01(seed * 131 + c) * 0.3;
+      const rr = 0.61 + h01(seed * 137 + c) * 0.05;
+      const half = 0.27 + h01(seed * 139 + c) * 0.05;
+      const rIn = Math.max(0.46, rr - 0.13);
+      const rOut = Math.min(0.82, rr + 0.12);
+      const edge = 0.05;
+      const segs = 10;
+      const a0 = baseA - half;
+      const a1 = baseA + half;
+      // bed soil fill
+      addPart(batch, makeArcRibbon(lawn.x, lawn.z, lawn.rx, lawn.rz, rIn + 0.01, rOut - 0.01, a0, a1, dy + 0.06, dy + 0.11, segs), BED_SOIL, 0, 0, 0);
+      // stone edging ribbons on both long sides + end caps
+      const edgeY0 = dy + 0.04;
+      const edgeY1 = dy + 0.17;
+      addPart(batch, makeArcRibbon(lawn.x, lawn.z, lawn.rx, lawn.rz, rOut - edge, rOut, a0, a1, edgeY0, edgeY1, segs), EDGING_STONE, 0, 0, 0);
+      addPart(batch, makeArcRibbon(lawn.x, lawn.z, lawn.rx, lawn.rz, rIn, rIn + edge, a0, a1, edgeY0, edgeY1, segs), EDGING_STONE, 0, 0, 0);
+      // foliage tufts riding on the soil strip
+      for (let j = 0; j < 16; j++) {
+        const da = (h01(seed * 149 + c * 17 + j) - 0.5) * 2 * (half - 0.06);
+        const dr = rIn + 0.075 + h01(seed * 157 + c * 19 + j) * (rOut - rIn - 0.15);
         const a = baseA + da;
         const x = lawn.x + Math.cos(a) * lawn.rx * dr;
         const z = lawn.z + Math.sin(a) * lawn.rz * dr;
-        const y = dy + 0.12 + h01(seed * 163 + c * 23 + j) * 0.10;
-        addPart(batch, leafGeo.clone(), LEAF_TONES[(j + c) % LEAF_TONES.length], x, y + 0.03, z, 1.5, 0.58, 1.35, a);
+        const y = dy + 0.14 + h01(seed * 163 + c * 23 + j) * 0.09;
+        addPart(batch, leafGeo.clone(), LEAF_TONES[(j + c) % LEAF_TONES.length], x, y, z, 1.65, 0.62, 1.45, a);
         const tone = BLOOM_TONES[(c + j + li) % BLOOM_TONES.length];
         const bloomCount = 3;
         for (let b = 0; b < bloomCount; b++) {
           addPart(
             batch, bloomGeo.clone(), tone,
-            x + (b - 1) * 0.14 + (h01(seed * 173 + j * 7 + b) - 0.5) * 0.08,
-            dy + 0.26 + (b % 2) * 0.07 + h01(seed * 179 + j * 11 + b) * 0.07,
-            z + (b - 1) * 0.06 + (h01(seed * 181 + j * 13 + b) - 0.5) * 0.11,
-            1.1, 0.72, 1.05,
+            x + (b - 1) * 0.15 + (h01(seed * 173 + j * 7 + b) - 0.5) * 0.09,
+            dy + 0.29 + (b % 2) * 0.08 + h01(seed * 179 + j * 11 + b) * 0.07,
+            z + (b - 1) * 0.07 + (h01(seed * 181 + j * 13 + b) - 0.5) * 0.12,
+            1.1, 0.75, 1.05,
           );
         }
       }
@@ -321,13 +394,18 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
       const x = lawn.x + Math.cos(a) * lawn.rx * rr;
       const z = lawn.z + Math.sin(a) * lawn.rz * rr;
       const s = 0.85 + h01(seed * 229 + m) * 0.32;
-      addPart(batch, moundGeo.clone(), LEAF_TONES[(m + li + 2) % LEAF_TONES.length], x, dy + 0.14 * s, z, 1.45 * s, 0.58 * s, 1.3 * s, a);
+      const moundTone = LEAF_TONES[(m + li + 2) % LEAF_TONES.length];
+      addPart(batch, moundGeo.clone(), moundTone, x, dy + 0.14 * s, z, 1.45 * s, 0.58 * s, 1.3 * s, a);
+      for (let lb = 0; lb < 2; lb++) {
+        const ba = a + 1.4 + lb * 2.5;
+        addPart(batch, lobeGeo.clone(), LEAF_TONES[(m + li + lb) % LEAF_TONES.length], x + Math.cos(ba) * 0.24 * s, dy + 0.13 * s, z + Math.sin(ba) * 0.2 * s, 0.66 * s, 0.46 * s, 0.6 * s, ba);
+      }
       for (let b = 0; b < 5; b++) {
         const ba = a + (b - 2) * 0.55;
         addPart(
           batch, bloomGeo.clone(), BLOOM_TONES[(m + b + li) % BLOOM_TONES.length],
-          x + Math.cos(ba) * 0.22 * s, dy + 0.26 + (b % 2) * 0.05, z + Math.sin(ba) * 0.19 * s,
-          1.12, 0.72, 1.08,
+          x + Math.cos(ba) * 0.22 * s, dy + 0.27 + (b % 2) * 0.05, z + Math.sin(ba) * 0.19 * s,
+          1.15, 0.78, 1.1,
         );
       }
     }
@@ -338,19 +416,19 @@ function buildLawnPlantsFor(lawns: LawnSpec[], seedBase = 0): THREE.BufferGeomet
       if (Math.abs(Math.atan2(Math.sin(a - 0.405), Math.cos(a - 0.405))) < 0.2) continue;
       const x = lawn.x + Math.cos(a) * lawn.rx * rr;
       const z = lawn.z + Math.sin(a) * lawn.rz * rr;
-      const s = 0.86 + h01(seed * 197 + t) * 0.5;
+      const s = 0.82 + h01(seed * 197 + t) * 0.42;
       addPart(
         batch, tuftGeo.clone(), LEAF_HIGHLIGHTS[(t + li) % LEAF_HIGHLIGHTS.length],
-        x, dy + 0.23 * s, z, s, s, s, a,
+        x, dy + 0.19 * s, z, s, s, s, a,
       );
     }
   }
   shrubGeo.dispose();
+  lobeGeo.dispose();
   highlightGeo.dispose();
   leafGeo.dispose();
   bloomGeo.dispose();
   tuftGeo.dispose();
-  stoneGeo.dispose();
   moundGeo.dispose();
   return finalizeBatch(batch);
 }
