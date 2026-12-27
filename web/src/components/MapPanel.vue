@@ -56,6 +56,7 @@ const filtersWithCounts = computed(() => MAP_FILTERS.map((t) => ({
 })));
 const selectedPoi = computed(() => allPois.value.find((p) => p.id === selectedId.value) ?? null);
 const teleportCost = computed(() => store.content?.economy.teleport_cost ?? 10);
+const shortOnCoins = computed(() => store.balance < teleportCost.value);
 const hoverPoi = computed(() => (hoverId.value ? allPois.value.find((p) => p.id === hoverId.value) ?? null : null));
 const hoverDistance = computed(() => (hoverPoi.value ? formatDistance(distanceTo(hoverPoi.value.x, hoverPoi.value.z, props.player)) : ''));
 const discoveredSet = computed(() => new Set(store.discoveries));
@@ -427,7 +428,7 @@ onBeforeUnmount(() => {
                 <span class="map-desc">{{ it.desc }}</span>
               </span>
               <span class="map-row-actions">
-                <button type="button" class="map-nav-btn map-act map-act-primary" :disabled="teleporting" @click.stop="teleportTo(it)">
+                <button type="button" class="map-nav-btn map-act map-act-primary" :class="{ 'is-short': shortOnCoins }" :disabled="teleporting" :title="shortOnCoins ? '洪城币不足：去过早摊、签到或盖章赚取' : ''" @click.stop="teleportTo(it)">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 10-12h-7l0-8Z"/></svg>
                   <span>传送</span><em>{{ teleportCost }}币</em>
                 </button>
@@ -439,6 +440,7 @@ onBeforeUnmount(() => {
             </div>
             <p v-if="!pois.length" class="map-empty">这个分类暂时没有地点。</p>
           </div>
+          <p v-if="shortOnCoins" class="map-short-hint">洪城币不足：完成过早摊/夜市/夜钓/灯谜、每日签到或首次盖章都能赚取洪城币。</p>
           <div class="map-side-foot">
             <span class="foot-chip coin">{{ store.balance }} 洪城币</span>
             <span class="foot-chip">{{ pois.length }} 个地点</span>
@@ -623,6 +625,13 @@ onBeforeUnmount(() => {
 }
 .map-act-primary:hover { box-shadow: 0 4px 10px rgba(22, 24, 28, .18), inset 0 1px 0 rgba(255, 255, 255, .6); }
 .map-act-primary:disabled { opacity: .55; cursor: default; transform: none; }
+.map-act-primary.is-short { color: var(--muted); border-color: var(--line-soft); background: var(--surface); box-shadow: none; }
+.map-act-primary.is-short:hover { box-shadow: none; }
+.map-short-hint {
+  flex: none; margin: 0 0 6px; padding: 6px 9px; border-radius: 10px;
+  background: rgba(242, 193, 78, .17); border: 1px solid rgba(236, 210, 138, .9);
+  color: #7a5a12; font-size: 11px; font-weight: 700; line-height: 1.45;
+}
 .map-act-ghost { color: var(--ink2); background: rgba(255, 253, 248, .85); border-color: var(--line); }
 .map-act-ghost:hover { background: #fff; border-color: rgba(22, 24, 28, .28); }
 .map-empty {
@@ -678,14 +687,11 @@ onBeforeUnmount(() => {
   .map-zoom-pill { padding: 3px 7px; font-size: 9.5px; }
   .map-side { flex: 1; min-height: 0; width: 100%; min-width: 0; height: auto; gap: 6px; }
   .map-filters {
-    flex: none; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
-    gap: 5px; padding: 1px 30px 5px 2px; scrollbar-width: none;
-    -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
-    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
-    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent 100%);
+    flex: none; flex-wrap: wrap; overflow: visible;
+    gap: 4px; padding: 1px 2px 4px;
   }
-  .map-filters::-webkit-scrollbar { display: none; }
-  .map-filter { flex: none; padding: 6px 10px; font-size: 11.5px; gap: 6px; scroll-snap-align: start; }
+  .map-filter { flex: none; padding: 5px 8px; font-size: 11px; gap: 5px; }
+  .map-short-hint { margin-bottom: 4px; padding: 5px 8px; font-size: 10.5px; }
   .map-list {
     flex: 1; min-height: 0; max-height: none; overflow-y: auto;
     gap: 6px; padding: 0 2px 4px; scroll-behavior: auto;

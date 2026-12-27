@@ -1306,7 +1306,7 @@
   {
    "id": "q_downstairs",
    "title": "下楼取车",
-   "description": "离开 1802 室，在楼下呼叫并跨上共享电单车。",
+   "description": "在公寓楼下按 V 呼叫共享电单车，再按 E 跨上。",
    "reward": 30,
    "order": 1,
    "trigger": "client"

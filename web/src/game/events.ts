@@ -145,6 +145,26 @@ export function formatCountdown(ms: number): string {
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
+/**
+ * Human-friendly lead time for upcoming calendar events. Raw HH:MM:SS is fine for
+ * tonight's events but turns into "5218:28:50 后开始" for next year's fireworks, so
+ * multi-day leads switch to days / months.
+ */
+export function formatEventCountdown(ms: number): string {
+  if (ms <= 0) return '00:00';
+  const total = Math.floor(ms / 1000);
+  const days = Math.floor(total / 86400);
+  if (days >= 1) {
+    if (days >= 60) {
+      const months = Math.round(days / 30);
+      return `约 ${months} 个月`;
+    }
+    const hours = Math.floor((total % 86400) / 3600);
+    return hours > 0 ? `${days} 天 ${hours} 小时` : `${days} 天`;
+  }
+  return formatCountdown(ms);
+}
+
 /** Calendar label for a start time, anchored to the viewer's CST day so "后开始" never hides the date. */
 export function formatEventStartLabel(startsAt: Date, now: Date): string {
   const s = cstParts(startsAt);

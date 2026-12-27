@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
-import { formatCountdown, formatEventSchedule, formatEventStartLabel, nextEventStart } from '../game/events';
+import { formatCountdown, formatEventCountdown, formatEventSchedule, formatEventStartLabel, nextEventStart } from '../game/events';
 
 const emit = defineEmits<{ (e: 'close'): void; (e: 'waypoint', target: { x: number; z: number; name: string }): void }>();
 const store = useSessionStore();
@@ -38,7 +38,7 @@ const tonightEvents = computed(() => events.value.filter(
 
 function statusText(item: { win: { active: boolean; startsInMs: number; endsInMs: number; startsAt: Date } }): string {
   if (item.win.active) return `进行中 · 还剩 ${formatCountdown(item.win.endsInMs)}`;
-  return `${formatEventStartLabel(item.win.startsAt, nowDate.value)} · ${formatCountdown(item.win.startsInMs)} 后开始`;
+  return `${formatEventStartLabel(item.win.startsAt, nowDate.value)} · ${formatEventCountdown(item.win.startsInMs)} 后开始`;
 }
 
 function guide(item: { landmark: { name: string; pos: { x: number; z: number } } | null }): void {

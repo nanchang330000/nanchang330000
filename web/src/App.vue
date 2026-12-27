@@ -37,7 +37,7 @@ const ChatPanel = defineAsyncComponent(() => import('./components/ChatPanel.vue'
 const CreatorPanel = defineAsyncComponent(() => import('./components/CreatorPanel.vue'));
 import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
-import { eventWindow, formatCountdown, formatEventStartLabel, nextEventStart } from './game/events';
+import { eventWindow, formatCountdown, formatEventCountdown, formatEventStartLabel, nextEventStart } from './game/events';
 import { collectJournalSpots, journalProgress, journalReward, nearestUndiscovered } from './game/journal';
 import { formatDistance, resolveTeleportTarget, type MapPoi } from './game/mapModel';
 import { circleOverlaps } from './game/worldMath';
@@ -477,9 +477,34 @@ function toggleAerialTour(): void {
 }
 const currentTod = computed(() => normalizeTimeOfDay(store.saveState?.settings.timeOfDay));
 
+const PANEL_HOTKEYS: Record<string, string> = {
+  KeyM: 'map', KeyJ: 'quests', KeyB: 'journal', KeyP: 'passport', KeyC: 'resident',
+  KeyG: 'shop', KeyL: 'leaderboard', KeyN: 'mail', KeyF: 'social', KeyT: 'creator',
+};
+const SWITCHABLE_PANELS = new Set([
+  'map', 'quests', 'journal', 'passport', 'resident', 'shop', 'leaderboard', 'mail', 'social', 'creator', 'calendar', 'itinerary', 'settings', 'auth', 'dignity',
+]);
+
 function onKeyDownGlobal(e: KeyboardEvent): void {
   const target = e.target as HTMLElement | null;
   if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  // Panel hotkeys toggle the open panel closed (press M again to close the map) and
+  // switch directly between standard panels instead of being swallowed by the open one.
+  const hotPanel = PANEL_HOTKEYS[e.code];
+  if (hotPanel) {
+    if (e.repeat) return;
+    if (ui.panel === hotPanel) {
+      e.preventDefault();
+      closePanel();
+      return;
+    }
+    if (!ui.panel || SWITCHABLE_PANELS.has(ui.panel)) {
+      e.preventDefault();
+      openPanel(hotPanel);
+      return;
+    }
+    return;
+  }
   if (e.code === 'KeyO' && !ui.panel && engine.value) {
     cycleTimeOfDay();
     return;
@@ -941,6 +966,14 @@ function stopAerialTourFromTouch(): void {
             <span class="mono">{{ store.balance }}</span>
             <small>HCC</small>
           </button>
+          <button
+            v-if="!store.isLoggedIn"
+            type="button"
+            class="touch-guest-pill"
+            @click="openPanel('auth')"
+          >
+            <span>游客模式 · 注册领居民证</span>
+          </button>
         </div>
         <div class="quest-card card" @click="openPanel(currentQuest ? 'quests' : 'journal')">
           <div class="q-top">
@@ -988,8 +1021,8 @@ function stopAerialTourFromTouch(): void {
           <span class="cal-text">
             <b>城市日历 · {{ nextEvent.name }}</b>
             <small v-if="nextEvent.active">进行中 · 还剩 {{ formatCountdown(nextEvent.endsInMs) }}</small>
-            <small v-else-if="nextEvent.startLabel.startsWith('今天 ')">今天可参与 · {{ nextEvent.startLabel.slice(3) }} · {{ formatCountdown(nextEvent.ms) }} 后开始</small>
-            <small v-else>今晚暂无活动 · 下一场 {{ nextEvent.startLabel }} · {{ formatCountdown(nextEvent.ms) }} 后开始</small>
+            <small v-else-if="nextEvent.startLabel.startsWith('今天 ')">今天可参与 · {{ nextEvent.startLabel.slice(3) }} · {{ formatEventCountdown(nextEvent.ms) }} 后开始</small>
+            <small v-else>今晚暂无活动 · 下一场 {{ nextEvent.startLabel }} · {{ formatEventCountdown(nextEvent.ms) }} 后开始</small>
           </span>
         </button>
       </div>
@@ -1088,8 +1121,8 @@ function stopAerialTourFromTouch(): void {
       </div>
 
       <!-- interaction prompt -->
-      <div v-if="ui.prompt && !ui.panel && !ui.touring" class="hud-prompt">
-        <button v-if="isCoarse" type="button" class="prompt-pill" @click="engine?.onInteractKey()">{{ ui.prompt.title }}<span class="prompt-pill-act">点此交互</span></button>
+      <div v-if="ui.prompt && !ui.panel && !ui.touring && !(ui.firstPerson && ui.controlMode === 'in_vehicle')" class="hud-prompt">
+        <button v-if="isCoarse" type="button" class="prompt-pill" @click="engine?.onInteractKey()"><span class="prompt-pill-title">{{ ui.prompt.action }} · {{ ui.prompt.title }}</span><span class="prompt-pill-act">点此</span></button>
         <button v-else type="button" class="prompt-box" @click="engine?.onInteractKey()">
           <span class="keycap">E</span>
           <span>{{ ui.prompt.action }} · {{ ui.prompt.title }}</span>

@@ -67,6 +67,12 @@ function resize(): void {
   camera.updateProjectionMatrix();
 }
 
+function onInteriorKey(e: KeyboardEvent): void {
+  if (e.code !== 'KeyE' || e.repeat) return;
+  const t = e.target as HTMLElement | null;
+  if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return;
+  emit('close');
+}
 function onDown(e: PointerEvent): void {
   dragging = true;
   startX = e.clientX;
@@ -130,9 +136,11 @@ onMounted(() => {
   };
   raf = requestAnimationFrame(tick);
   cleanupArms = armRig.dispose;
+  window.addEventListener('keydown', onInteriorKey);
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onInteriorKey);
   cancelAnimationFrame(raf);
   ro?.disconnect();
   interior?.dispose();
@@ -165,7 +173,7 @@ onBeforeUnmount(() => {
           <div class="interior-sub">{{ floor }} 层 · {{ sceneNote }}</div>
           <div v-if="apartment.tagline" class="interior-tagline">{{ apartment.tagline }}</div>
         </div>
-        <div class="interior-tip">{{ store.touchUi ? '单指拖动环视 · 点「出门」离开' : '拖动鼠标环视 · Esc 出门' }}</div>
+        <div class="interior-tip">{{ store.touchUi ? '单指拖动环视 · 点「出门」离开' : '拖动鼠标环视 · E / Esc 出门' }}</div>
         <div class="interior-bottom-bar">
           <div class="interior-controls" @pointerdown.stop>
             <button class="ic-btn" @click.stop="cycleLights">灯光 · {{ lightLabel }}</button>

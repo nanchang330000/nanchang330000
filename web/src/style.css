@@ -1566,8 +1566,27 @@ button.list-item { width: 100%; text-align: left; }
   inset: -4px 0;
 }
 .hud.touch-hud .touch-quest-pill:active,
-.hud.touch-hud .touch-coin-pill:active {
+.hud.touch-hud .touch-coin-pill:active,
+.hud.touch-hud .touch-guest-pill:active {
   transform: scale(.96);
+}
+.hud.touch-hud .touch-guest-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(236, 210, 138, .95);
+  background: linear-gradient(180deg, #fff7df, #fbe9b8);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 6px 14px rgba(16, 18, 21, .16), inset 0 1px 0 rgba(255, 255, 255, .7);
+  white-space: nowrap;
+}
+.hud.touch-hud .prompt-pill-title {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .hud.touch-hud .touch-quest-dot {
   flex: none;

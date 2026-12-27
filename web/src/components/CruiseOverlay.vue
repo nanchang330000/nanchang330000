@@ -119,7 +119,7 @@ onBeforeUnmount(clearTimers);
       </div>
 
       <div v-if="phase === 'choose'">
-        <p>{{ props.cruise.intro }}</p>
+        <p>从{{ props.dock.name }}登船，沿赣江主航道看一江两岸。每日首航有洪城币奖励。</p>
         <div class="list" style="margin-top: 10px">
           <button v-for="d in destinations" :key="d.dock.id" class="btn jade" style="justify-content: space-between" @click="go(d)">
             <span>往 {{ d.dock.name }}</span>

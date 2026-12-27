@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { activeEventOfKind, eventWindow, formatCountdown, formatEventSchedule, formatEventStartLabel, nextEventStart } from './events';
+import { activeEventOfKind, eventWindow, formatCountdown, formatEventCountdown, formatEventSchedule, formatEventStartLabel, nextEventStart } from './events';
 import type { GameEvent } from './contentTypes';
 
 const fountain = { days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], start: '19:30', duration_s: 600 };
@@ -39,6 +39,14 @@ describe('eventWindow', () => {
     expect(eventWindow(flag, cst(19, 8, 21)).active).toBe(false);
     expect(eventWindow(flag, cst(21, 8, 5)).active).toBe(false);
     expect(eventWindow(flag, cst(21, 8, 5)).dayMatches).toBe(false);
+  });
+
+  it('formatEventCountdown switches long leads to days and months', () => {
+    expect(formatEventCountdown(5 * 60_000)).toBe('05:00');
+    expect(formatEventCountdown(3_661_000)).toBe('1:01:01');
+    expect(formatEventCountdown(26 * 3600_000)).toBe('1 天 2 小时');
+    expect(formatEventCountdown(4 * 86400_000 + 13 * 3600_000)).toBe('4 天 13 小时');
+    expect(formatEventCountdown(217 * 86400_000)).toBe('约 7 个月');
   });
 
   it('formatCountdown handles hours and zero', () => {
