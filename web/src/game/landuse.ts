@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
 import { pickTreeVariant, type TreeSpot } from './scenery';
 import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
-import { PARK_ZONES } from './greenery';
+import { LAWNS, PARK_ZONES } from './greenery';
+import { landmarkApproach, landmarkColliders, landmarkSurfaces } from './collision';
 
 export interface LanduseDoc {
   schema_version: number;
@@ -349,12 +350,19 @@ interface PadBox { x: number; z: number; hw: number; hd: number; cos: number; si
  * keeping every tree clear of roads, water, buildings, sports pitches,
  * parking lots, and existing roadside trees.
  */
+export interface LanduseLandmarkRef {
+  id: string;
+  pos: { x: number; z: number };
+  radius_m?: number;
+}
+
 export function scatterLanduseTrees(
   manifest: Manifest,
   doc: LanduseDoc,
   existing: Iterable<TreeSpot> = [],
-  maxTrees = 6200,
+  maxTrees = 9800,
   extraBlockers: { x: number; z: number; w: number; d: number; yaw?: number }[] = [],
+  landmarks?: LanduseLandmarkRef[],
 ): TreeSpot[] {
   const out: TreeSpot[] = [];
   const sx = spanX(manifest);
@@ -542,6 +550,70 @@ export function scatterLanduseTrees(
       const z = minZ + h01(seq * 11 + 3) * (maxZ - minZ);
       if (!pointInFlatPoly(x, z, flat)) continue;
       if (tryAdd(x, z, seq)) added++;
+    }
+  }
+
+  // 4. Landmark collar shade trees: frame the open plaza and infill blocks around each
+  //    landmark with street trees, kept off platforms, GLB solids, approaches, lawns and parks.
+  if (landmarks?.length) {
+    const inEllipse = (x: number, z: number, e: { x: number; z: number; rx: number; rz: number }, pad: number): boolean => {
+      const nx = (x - e.x) / (e.rx + pad);
+      const nz = (z - e.z) / (e.rz + pad);
+      return nx * nx + nz * nz < 1;
+    };
+    for (let li = 0; li < landmarks.length && out.length < maxTrees; li++) {
+      const lm = landmarks[li];
+      const cx = lm.pos.x;
+      const cz = lm.pos.z;
+      const baseR = Math.max(18, (lm.radius_m || 24) * 0.95);
+      const inner = baseR + 12;
+      const outer = baseR + 232;
+      const ap = landmarkApproach(lm.id, cx, cz);
+      const solids = landmarkColliders(lm.id, cx, cz);
+      const platforms = landmarkSurfaces(lm.id).filter((sf) => (sf.y ?? 0) >= 0.15 || sf.type === 'ramp');
+      const blocked = (x: number, z: number): boolean => {
+        if (ap && Math.hypot(x - ap.x, z - ap.z) < 16) return true;
+        for (const l of LAWNS) if (inEllipse(x, z, l, 4)) return true;
+        for (const p of PARK_ZONES) if (inEllipse(x, z, p, 4)) return true;
+        for (const c of solids) {
+          if (c.shape === 'circle') {
+            if (Math.hypot(x - c.x, z - c.z) < c.r + 2.5) return true;
+          } else if (c.shape === 'box') {
+            const yaw = c.yaw ?? 0;
+            const cos = Math.cos(yaw), sin = Math.sin(yaw);
+            const dx = x - c.x, dz = z - c.z;
+            const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+            const nx = Math.max(-c.w / 2, Math.min(lx, c.w / 2));
+            const nz = Math.max(-c.d / 2, Math.min(lz, c.d / 2));
+            if ((lx - nx) ** 2 + (lz - nz) ** 2 < 2.5 * 2.5) return true;
+          }
+        }
+        for (const sf of platforms) {
+          if (sf.type === 'ramp' || !sf.w || !sf.d) continue;
+          const yaw = sf.yaw ?? 0;
+          const cos = Math.cos(yaw), sin = Math.sin(yaw);
+          const dx = x - (cx + sf.x), dz = z - (cz + sf.z);
+          const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+          if (Math.abs(lx) < sf.w / 2 + 2.5 && Math.abs(lz) < sf.d / 2 + 2.5) return true;
+        }
+        return false;
+      };
+      let k = 0;
+      for (let rr = inner + 6; rr <= outer && out.length < maxTrees; rr += 22) {
+        const count = Math.max(8, Math.floor((2 * Math.PI * rr) / 26));
+        const phase = h01(li * 71 + Math.round(rr)) * (Math.PI * 2) / count;
+        for (let i = 0; i < count && out.length < maxTrees; i++) {
+          k++;
+          if (h01(k * 7 + li * 131 + 3) > 0.52) continue;
+          const ang = phase + (i / count) * Math.PI * 2;
+          const jr = rr + (h01(k * 11 + li * 17 + 3) - 0.5) * 12;
+          const ja = ang + ((h01(k * 13 + li * 19 + 5) - 0.5) * 5) / Math.max(24, jr);
+          const x = cx + Math.sin(ja) * jr;
+          const z = cz + Math.cos(ja) * jr;
+          if (blocked(x, z)) continue;
+          tryAdd(x, z, k * 3 + li * 1009 + 7);
+        }
+      }
     }
   }
   return out;

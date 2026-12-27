@@ -27,7 +27,7 @@ scope.onmessage = (event) => {
   try {
     const { manifest, content, doc, existingTrees, maxTrees } = event.data;
     const infill = generateInfillBuildings(manifest, doc, content);
-    const spots = scatterLanduseTrees(manifest, doc, existingTrees, maxTrees, infill);
+    const spots = scatterLanduseTrees(manifest, doc, existingTrees, maxTrees, infill, content.landmarks);
     scope.postMessage({ ok: true, infill, spots });
   } catch (err) {
     scope.postMessage({ ok: false, error: err instanceof Error ? err.message : String(err) });
