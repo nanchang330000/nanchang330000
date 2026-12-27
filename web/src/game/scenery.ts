@@ -344,34 +344,70 @@ export function makeFacadeGeometry(): THREE.BoxGeometry {
 
 /** High-frequency neutral grain + organic turf mottling multiplied over the ground map in world space. */
 export function createGroundDetailTexture(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
-  // Centered around mid-gray so mix(0.76, 1.06, ...) reads as real stone/concrete variation.
+  // Centered around mid-gray so mix(0.70, 1.18, ...) reads as weathered stone/concrete variation.
   ctx.fillStyle = '#909090';
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 420; i++) {
+  // Large soft wear/weathering clouds.
+  for (let i = 0; i < 240; i++) {
     const x = h01(i * 5 + 1) * size;
     const y = h01(i * 5 + 2) * size;
-    const r = 6 + h01(i * 5 + 3) * 20;
+    const rx = 22 + h01(i * 5 + 3) * 70;
+    const ry = rx * (0.45 + h01(i * 5 + 9) * 0.55);
     const bright = h01(i * 5 + 4) > 0.5;
-    ctx.fillStyle = bright ? 'rgba(235,235,230,0.20)' : 'rgba(58,60,56,0.22)';
+    ctx.fillStyle = bright ? 'rgba(236,236,230,0.26)' : 'rgba(56,58,54,0.28)';
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.beginPath();
-        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.ellipse(x + ox, y + oy, rx, ry, h01(i * 7 + 3) * Math.PI, 0, Math.PI * 2);
         ctx.fill();
       }
     }
   }
-  for (let i = 0; i < 6400; i++) {
-    const x = h01(i * 11 + 7) * size;
-    const y = h01(i * 11 + 13) * size;
-    const v = h01(i * 11 + 17) > 0.5 ? 215 : 88;
-    ctx.fillStyle = `rgba(${v},${v},${v},0.28)`;
-    ctx.fillRect(x, y, 2, 2);
+  // Mid-scale mottling and soft chipped patches.
+  for (let i = 0; i < 900; i++) {
+    const x = h01(i * 11 + 5) * size;
+    const y = h01(i * 11 + 7) * size;
+    const r = 2 + h01(i * 11 + 3) * 9;
+    const v = h01(i * 11 + 17) > 0.5 ? 232 : 62;
+    ctx.fillStyle = `rgba(${v},${v},${v - 4},${0.22 + h01(i * 11 + 19) * 0.24})`;
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.ellipse(x + ox, y + oy, r, r * (0.5 + h01(i * 13 + 1) * 0.5), h01(i * 13 + 5) * Math.PI, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  // Fine aggregate speckle for close-range grain.
+  for (let i = 0; i < 14000; i++) {
+    const x = h01(i * 17 + 3) * size;
+    const y = h01(i * 17 + 9) * size;
+    const v = h01(i * 17 + 21) > 0.5 ? 236 : 54;
+    ctx.fillStyle = `rgba(${v},${v},${v},${0.20 + h01(i * 17 + 23) * 0.26})`;
+    ctx.fillRect(x, y, 1.6, 1.6);
+  }
+  // Faint hairline micro-cracks / expansion joints scattered across the surface.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 26; i++) {
+    let x = h01(i * 23 + 1) * size;
+    let y = h01(i * 23 + 3) * size;
+    let a = h01(i * 23 + 5) * Math.PI * 2;
+    ctx.strokeStyle = 'rgba(52,54,50,0.26)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let seg = 0; seg < 6; seg++) {
+      a += (h01(i * 29 + seg * 7) - 0.5) * 1.1;
+      x += Math.cos(a) * (8 + h01(i * 31 + seg) * 14);
+      y += Math.sin(a) * (8 + h01(i * 37 + seg) * 14);
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

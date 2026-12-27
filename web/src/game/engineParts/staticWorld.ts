@@ -64,7 +64,29 @@ export function buildStaticWorld(eng: Engine): void {
         .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vGroundWorldPos;')
         .replace(
           '#include <map_fragment>',
-          '#include <map_fragment>\nfloat gFine = texture2D(uDetailMap, vGroundWorldPos.xz * 0.28).r;\nfloat gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.06).r;\nfloat gMacro = texture2D(uDetailMap, vGroundWorldPos.xz * 0.012).r;\ndiffuseColor.rgb *= mix(0.76, 1.12, gFine * 0.34 + gDetail * 0.38 + gMacro * 0.28);',
+          [
+            '#include <map_fragment>',
+            'float gFine = texture2D(uDetailMap, vGroundWorldPos.xz * 0.42).r;',
+            'float gDetail = texture2D(uDetailMap, vGroundWorldPos.xz * 0.09).r;',
+            'float gMacro = texture2D(uDetailMap, vGroundWorldPos.xz * 0.017).r;',
+            'diffuseColor.rgb *= mix(0.74, 1.16, gFine * 0.30 + gDetail * 0.42 + gMacro * 0.28);',
+            // World-space running-bond stone paving (2.2 m x 1.1 m slabs) with anti-aliased joints,
+            // per-slab tone variation and a fade where slabs shrink below a few pixels. Masked off
+            // green fills (parks, riverbank belts) so painted greenery keeps its grass look.
+            'vec2 gTile = vGroundWorldPos.xz / vec2(2.2, 1.1);',
+            'float gRow = floor(gTile.y);',
+            'gTile.x += fract(gRow * 0.5);',
+            'vec2 gEdge = abs(fract(gTile - 0.5) - 0.5);',
+            'vec2 gW = fwidth(gTile);',
+            'vec2 gPix = gEdge / max(gW, vec2(1e-5));',
+            'float gJoint = 1.0 - clamp(min(gPix.x, gPix.y), 0.0, 1.0);',
+            'float gFade = clamp(1.0 - max(gW.x, gW.y) * 1.4, 0.0, 1.0);',
+            'float gGreen = smoothstep(0.012, 0.075, diffuseColor.g - diffuseColor.r);',
+            'float gPaved = (1.0 - gGreen) * gFade;',
+            'float gRnd = fract(sin(dot(floor(gTile), vec2(127.1, 311.7))) * 43758.5453);',
+            'diffuseColor.rgb *= 1.0 + (gRnd - 0.5) * 0.06 * gPaved;',
+            'diffuseColor.rgb *= 1.0 - gJoint * 0.17 * gPaved;',
+          ].join('\n'),
         );
     };
     const ground = new THREE.Mesh(
@@ -227,7 +249,7 @@ export function buildStaticWorld(eng: Engine): void {
         .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vSwWorldPos;')
         .replace(
           '#include <map_fragment>',
-          '#include <map_fragment>\nfloat swMacro = texture2D(uDetailMap, vSwWorldPos.xz * 0.045).r;\ndiffuseColor.rgb *= mix(0.88, 1.06, swMacro);',
+          '#include <map_fragment>\nfloat swMacro = texture2D(uDetailMap, vSwWorldPos.xz * 0.045).r;\nfloat swFine = texture2D(uDetailMap, vSwWorldPos.xz * 0.31).r;\ndiffuseColor.rgb *= mix(0.84, 1.09, swMacro * 0.6 + swFine * 0.4);',
         );
     };
     if (eng.groundMat?.map) eng.groundMat.map.anisotropy = eng.maxAnisotropy;

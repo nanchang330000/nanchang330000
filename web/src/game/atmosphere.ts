@@ -226,33 +226,79 @@ function createCloudTexture(): THREE.CanvasTexture | null {
   const ctx = c.getContext('2d');
   if (!ctx) return null;
   ctx.clearRect(0, 0, w, h);
-  for (let i = 0; i < 42; i++) {
-    const cx = detRand(i * 7 + 1) * w;
-    const cy = 48 + detRand(i * 7 + 2) * 145;
-    const rx = 44 + detRand(i * 7 + 3) * 86;
-    const ry = 10 + detRand(i * 7 + 4) * 20;
-    const alpha = 0.24 + detRand(i * 7 + 5) * 0.28;
-    for (const off of [-w, 0, w]) {
-      const grad = ctx.createRadialGradient(cx + off, cy, 4, cx + off, cy, rx);
-      grad.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(2)})`);
-      grad.addColorStop(0.55, `rgba(255,255,255,${(alpha * 0.45).toFixed(2)})`);
-      grad.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.save();
-      ctx.translate(cx + off, cy);
-      ctx.scale(1, ry / rx);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, rx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+  // Cloud cylinder is ~18x wider than tall (circumference 26.4 km vs 1.45 km height):
+  // 1 px across = 25.8 m, 1 px down = 5.66 m. Puff radii are given in metres and squashed
+  // into that aspect so cumulus heaps keep believable proportions instead of tall columns.
+  const mx = w / (2 * Math.PI * 4200);
+  const my = h / 1450;
+  const puff = (cxM: number, cyM: number, rxM: number, ryM: number, shade: number, alpha: number) => {
+    ctx.save();
+    ctx.translate(cxM * mx, cyM * my);
+    ctx.scale(Math.max(rxM * mx, 0.6), Math.max(ryM * my, 0.6));
+    const g = ctx.createRadialGradient(0, -0.24, 0.04, 0, 0, 1);
+    g.addColorStop(0, `rgba(${shade},${shade},${shade},${alpha})`);
+    g.addColorStop(0.62, `rgba(${shade},${shade},${shade},${alpha * 0.9})`);
+    g.addColorStop(0.84, `rgba(${shade},${shade},${shade},${alpha * 0.45})`);
+    g.addColorStop(1, `rgba(${shade},${shade},${shade},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  // A cumulus heap: flat shaded base, overlapping mid puffs, bright sun-lit crown.
+  const drawCloud = (baseXpx: number, baseYpx: number, spanM: number, heightM: number, seed: number, alpha: number) => {
+    const baseX = baseXpx / mx;
+    const baseY = baseYpx / my;
+    // shaded flat underside
+    puff(baseX, baseY, spanM * 0.46, spanM * 0.03 + 45, 188, alpha * 0.55);
+    const n = 16 + Math.floor(detRand(seed) * 6);
+    for (let i = 0; i < n; i++) {
+      const t = n > 1 ? i / (n - 1) : 0.5;
+      const env = Math.sin(t * Math.PI);
+      const r = (300 + detRand(seed * 13 + i * 7) * 320) * (0.52 + 0.55 * env);
+      const px = baseX + (t - 0.5) * spanM + (detRand(seed * 17 + i * 11) - 0.5) * spanM * 0.14;
+      const lift = env * heightM * (0.3 + 0.6 * detRand(seed * 19 + i * 13));
+      const py = baseY - r * 0.16 - lift;
+      const shade = 232 - Math.round(24 * detRand(seed * 23 + i * 5) * (1 - env * 0.5));
+      puff(px, py, r, r * 0.36, shade, alpha * 0.62);
+    }
+    // bright upper crowns
+    for (let i = 0; i < 7; i++) {
+      const t = 0.18 + (i / 6) * 0.64 + (detRand(seed * 31 + i * 17) - 0.5) * 0.07;
+      const env = Math.sin(t * Math.PI);
+      const px = baseX + (t - 0.5) * spanM * 0.72;
+      const r = (250 + detRand(seed * 37 + i * 19) * 190) * (0.6 + 0.4 * env);
+      const py = baseY - heightM * env * (0.7 + detRand(seed * 41 + i * 23) * 0.45) - r * 0.14;
+      puff(px, py, r, r * 0.34, 254, alpha * 0.6);
+    }
+  };
+  const clusters = 7;
+  for (let i = 0; i < clusters; i++) {
+    const cx = ((i + detRand(i * 31 + 3) * 0.5) / clusters) * w;
+    const cy = 146 + detRand(i * 37 + 5) * 62;
+    const spanM = 3800 + detRand(i * 41 + 7) * 2600;
+    const heightM = 170 + detRand(i * 43 + 9) * 200;
+    const alpha = 0.52 + detRand(i * 47 + 11) * 0.22;
+    for (const off of [-w, 0, w]) drawCloud(cx + off, cy, spanM, heightM, i * 101 + 7, alpha);
+  }
+  // long thin high wisps
+  for (let i = 0; i < 8; i++) {
+    const cx = detRand(i * 57 + 1) * w;
+    const cy = 58 + detRand(i * 59 + 3) * 40;
+    const baseX = cx / mx;
+    const baseY = cy / my;
+    const rx = 1800 + detRand(i * 61 + 5) * 1800;
+    for (const off of [-w / mx, 0, w / mx]) {
+      puff(baseX + off, baseY, rx, 34 + detRand(i * 67 + 7) * 22, 250, 0.22);
     }
   }
   // Fade top and bottom edges so the cloud cylinder never shows a hard seam against the sky dome.
   ctx.globalCompositeOperation = 'destination-in';
   const fade = ctx.createLinearGradient(0, 0, 0, h);
   fade.addColorStop(0, 'rgba(0,0,0,0)');
-  fade.addColorStop(0.22, 'rgba(0,0,0,1)');
-  fade.addColorStop(0.78, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.18, 'rgba(0,0,0,1)');
+  fade.addColorStop(0.86, 'rgba(0,0,0,1)');
   fade.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, w, h);
@@ -365,13 +411,13 @@ export function buildSkyDecor(): SkyDecor {
     if (tod === 'day') {
       clouds.visible = true;
       cloudMat.color.setHex(0xffffff);
-      cloudMat.opacity = 0.56;
+      cloudMat.opacity = 0.78;
       stars.visible = false;
       moon.visible = false;
     } else if (tod === 'dusk') {
       clouds.visible = true;
       cloudMat.color.setHex(0xffc99f);
-      cloudMat.opacity = 0.44;
+      cloudMat.opacity = 0.52;
       stars.visible = true;
       starMat.opacity = 0.28;
       moon.visible = true;

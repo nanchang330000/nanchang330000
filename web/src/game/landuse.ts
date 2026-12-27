@@ -188,9 +188,9 @@ export function paintLanduseTexture(
       if ((maxX - minX) * (maxZ - minZ) > 1400) {
         ctx.save();
         ctx.clip();
-        const step = 8;
-        ctx.strokeStyle = 'rgba(92,88,80,0.11)';
-        ctx.lineWidth = Math.max(0.5, 0.32 * mToPx);
+        const step = 7;
+        ctx.strokeStyle = 'rgba(92,88,80,0.16)';
+        ctx.lineWidth = Math.max(0.5, 0.36 * mToPx);
         ctx.beginPath();
         for (let x = Math.ceil(minX / step) * step; x <= maxX; x += step) {
           ctx.moveTo(toU(x), toV(minZ));
