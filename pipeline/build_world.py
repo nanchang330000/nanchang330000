@@ -896,6 +896,27 @@ def ring_hits_surface_road(ring_w: list[tuple[float, float]], road_grid, pad: fl
     return wm.footprint_hits_road(ring_w, [segs[sid] for sid in sorted(ids)])
 
 
+def ring_near_surface_road(ring_w: list[tuple[float, float]], road_grid,
+                           margin: float = 16.0) -> bool:
+    """True when a footprint is within `margin` metres of a surface road."""
+    segs, grid, cell = road_grid
+    if len(ring_w) < 3:
+        return False
+    min_x = min(x for x, _ in ring_w) - margin
+    max_x = max(x for x, _ in ring_w) + margin
+    min_z = min(z for _, z in ring_w) - margin
+    max_z = max(z for _, z in ring_w) + margin
+    ids: set[int] = set()
+    for cx in range(int(math.floor(min_x / cell)), int(math.floor(max_x / cell)) + 1):
+        for cz in range(int(math.floor(min_z / cell)), int(math.floor(max_z / cell)) + 1):
+            ids.update(grid.get((cx, cz), ()))
+    if not ids:
+        return False
+    widened = [(segs[sid][0], segs[sid][1], segs[sid][2], segs[sid][3],
+                segs[sid][4] + margin) for sid in sorted(ids)]
+    return wm.footprint_hits_road(ring_w, widened)
+
+
 def is_underground_or_bridge_shell(b: dict, cx: float, cz: float, ring_w: list[tuple[float, float]], road_grid) -> bool:
     """Filter OSM non-building shells extruded across streets: footbridges, boardwalks and underground metro boxes."""
     if wm.is_non_building(b):
@@ -1071,6 +1092,7 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             "spec": spec, "ring": ring, "foot": foot, "used_obb": used_obb,
             "cx": cx, "cz": cz, "w": w, "d": d, "yaw": yaw,
             "source": b.get("source"), "func": b.get("func"),
+            "near": ring_near_surface_road(foot, road_grid, 16.0),
         })
 
     candidates, coarse_parents_removed = drop_coarse_parent_buildings(candidates)
@@ -1079,7 +1101,10 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         "footprint_polygons": 0, "obb_fallbacks": 0, "pitched_roofs": 0, "towers": 0,
         "ground_shopfronts": 0, "rectangular": 0,
         "styles": {}, "roofs": {}, "height_sources": {}, "kinds": {},
+        "forms": {}, "roof_details": {}, "districts": {},
+        "near_buildings": 0, "volume_parts": 0, "distinct_silhouettes": 0,
     }
+    silhouette_signatures: set[tuple] = set()
     for cand in candidates:
         spec = cand["spec"]
         ring = cand["ring"]
@@ -1109,6 +1134,17 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
             rec["spire"] = True
         if spec.palette and spec.palette != "default":
             rec["pal"] = spec.palette
+        rec["form"] = spec.form
+        if spec.form != "single":
+            parts = wm.building_volume_parts(spec, cx, cz, w, d, yaw)
+            if parts:
+                rec["parts"] = parts
+        if spec.roof_detail:
+            rec["rd"] = spec.roof_detail
+        if spec.district:
+            rec["district"] = spec.district
+        if cand.get("near"):
+            rec["near"] = True
         tiles[f"t_{col}_{row}"].append(rec)
         kept += 1
         model_counts["obb_fallbacks" if used_obb else "footprint_polygons"] += 1
@@ -1123,6 +1159,19 @@ def build_osm(content: dict) -> tuple[dict[str, list[dict]], list[dict], dict, d
         for bucket, value in (("styles", spec.style), ("roofs", spec.roof),
                               ("height_sources", spec.h_src), ("kinds", spec.kind)):
             model_counts[bucket][value] = model_counts[bucket].get(value, 0) + 1
+        model_counts["forms"][spec.form] = model_counts["forms"].get(spec.form, 0) + 1
+        if spec.roof_detail:
+            model_counts["roof_details"][spec.roof_detail] = (
+                model_counts["roof_details"].get(spec.roof_detail, 0) + 1)
+        district = spec.district or "unassigned"
+        model_counts["districts"][district] = model_counts["districts"].get(district, 0) + 1
+        if cand.get("near"):
+            model_counts["near_buildings"] += 1
+        model_counts["volume_parts"] += max(1, len(rec.get("parts", [])))
+        silhouette_signatures.add((spec.style, spec.roof, spec.form,
+                                   spec.roof_detail, int(round(spec.h / 4.0))))
+
+    model_counts["distinct_silhouettes"] = len(silhouette_signatures)
 
     roads: list[dict] = []
     oneway_count = 0

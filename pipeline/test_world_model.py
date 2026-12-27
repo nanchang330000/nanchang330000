@@ -100,6 +100,73 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(a, c)
 
 
+class RichnessTests(unittest.TestCase):
+    def test_neighborhood_profiles_cover_the_pilot_and_cbd(self):
+        self.assertEqual(wm.neighborhood_profile(4900.0, 3100.0), "wanshougong_zhongshan")
+        self.assertEqual(wm.neighborhood_profile(1500.0, 1700.0), "honggutan_cbd")
+        self.assertEqual(wm.neighborhood_profile(100.0, 100.0), "")
+
+    def test_choose_form_only_returns_named_forms(self):
+        allowed = {"single", "row", "courtyard", "podium_tower"}
+        forms = set()
+        for i in range(300):
+            f = wm.choose_form("residential", 18.0, 900.0, 40.0, 22.0, True, False, {"id": i})
+            self.assertIn(f, allowed)
+            forms.add(f)
+        self.assertIn("single", forms)
+        self.assertTrue(forms & {"row", "courtyard", "podium_tower"})
+        self.assertEqual(wm.choose_form("glass", 80.0, 2000.0, 40.0, 30.0, True, True, {"id": 7}), "single")
+        self.assertEqual(wm.choose_form("heritage", 18.0, 900.0, 40.0, 22.0, True, False, {"id": 7}), "single")
+        self.assertEqual(wm.choose_form("brick", 19.0, 1095.0, 38.3, 28.6, True, False,
+                                        {"id": 1020203781}), "single")
+        self.assertEqual(wm.choose_form("brick", 19.0, 1095.0, 38.3, 28.6, True, False,
+                                        {"id": 1020203781}, "wanshougong_zhongshan"), "courtyard")
+
+    def test_building_volume_parts_stay_inside_the_original_box(self):
+        ring = wm.footprint_ring([(0, 0), (40, 0), (40, 20), (0, 20)])
+        spec = wm.model_building({"id": 1001, "type": "residential"}, ring, 800.0,
+                                 4800.0, 3100.0, 40.0, 20.0, 0.0)
+        self.assertEqual(spec.form, "podium_tower")
+        parts = wm.building_volume_parts(spec, 4800.0, 3100.0, 40.0, 20.0, 0.0)
+        self.assertEqual(len(parts), 2)
+        self.assertAlmostEqual(max(p["h"] for p in parts), spec.h, places=3)
+        for p in parts:
+            self.assertGreater(p["w"], 0.0)
+            self.assertGreater(p["d"], 0.0)
+            self.assertTrue(p["ground"] in (True, False))
+        row = wm.BuildingSpec(**{**spec.__dict__, "form": "row"})
+        self.assertEqual(len(wm.building_volume_parts(row, 4800.0, 3100.0, 40.0, 20.0, 0.0)), 3)
+        one = wm.BuildingSpec(**{**spec.__dict__, "form": "single"})
+        self.assertEqual(wm.building_volume_parts(one, 4800.0, 3100.0, 40.0, 20.0, 0.0), [])
+
+    def test_roof_detail_names_are_derived_from_use(self):
+        details = {wm.choose_roof_detail("commercial", "office_stone", "parapet", 16.0, 500.0,
+                                          "", {"id": i}) for i in range(40)}
+        self.assertIn("billboard", details)
+        self.assertNotIn("solar", details)
+        self.assertEqual(wm.choose_roof_detail("commercial", "office_stone", "gable", 16.0, 500.0,
+                                               "", {"id": 1}), "")
+
+    def test_glb_renders_multi_volume_parts_and_named_roof_details(self):
+        ring = wm.obb_ring(100.0, 100.0, 30.0, 20.0, 0.0)
+        b = {"id": 11, "x": 100.0, "z": 100.0, "w": 30.0, "d": 20.0, "h": 18.0, "yaw": 0.0,
+             "floors": 6, "style": "residential", "roof": "gable", "ground": True,
+             "foot": [[round(x, 1), round(z, 1)] for x, z in ring], "near": True,
+             "rd": "solar"}
+        single, s1 = glb_writer.build_tile_glb("t_rich_single", [b])
+        multi = dict(b, form="row", parts=[
+            {"x": 92.5, "z": 100.0, "w": 15.0, "d": 20.0, "h": 15.5, "yaw": 0.0,
+             "roof": "gable", "ground": True},
+            {"x": 107.5, "z": 100.0, "w": 15.0, "d": 20.0, "h": 18.0, "yaw": 0.0,
+             "roof": "gable", "ground": True},
+        ])
+        glb, s2 = glb_writer.build_tile_glb("t_rich_multi", [multi])
+        self.assertIsNotNone(single)
+        self.assertIsNotNone(glb)
+        self.assertGreater(s2["triangles"], s1["triangles"])
+        self.assertEqual(s2["buildings"], 1)
+
+
 class TriangulationTests(unittest.TestCase):
     def test_concave_triangles_cover_polygon_area_facing_up(self):
         ring = wm.footprint_ring(L_SHAPE)

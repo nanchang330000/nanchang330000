@@ -1330,8 +1330,65 @@ def _emit_entrance_canopy(mesh: _Mesh, ring, h: float, ground_shop: bool, seed: 
         mesh.box(mx, GROUND_H, mz, min(ln * 0.4, 9.0), 0.28, 2.2, math.atan2(-dz, dx), lin(accent))
 
 
+def _emit_near_view_details(mesh: _Mesh, b: dict, h: float, yaw: float,
+                            seed: float, style: str) -> None:
+    """Low-poly facades details for street-facing buildings only.
+
+    These are real geometry for the player at eye level: projecting balcony
+    slabs with railings and a pair of wall air-conditioner boxes. The flag is
+    computed once in build_world from surface-road proximity.
+    """
+    if not b.get("near") or h < 8.0:
+        return
+    w, d = float(b["w"]), float(b["d"])
+    cx, cz = float(b["x"]), float(b["z"])
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def at(lx: float, lz: float) -> tuple[float, float]:
+        return cx + lx * c + lz * s, cz - lx * s + lz * c
+
+    long_facade = w >= d
+    side = 1.0 if seed < 0.5 else -1.0
+    if style in ("residential", "oldtown", "stucco", "brick", "highrise"):
+        count = max(1, min(3, int((h - 3.5) / 3.5)))
+        bw = min(4.2, max(1.6, w * 0.26))
+        for i in range(count):
+            y = 4.0 + i * 3.2
+            along = ((i % 2) - 0.5) * (w if long_facade else d) * 0.30
+            if long_facade:
+                bx, bz = at(along, side * (d / 2.0 + 0.42))
+                mesh.box(bx, y, bz, bw, 0.16, 0.95, yaw, lin((202, 198, 188)))
+                rx, rz = at(along, side * (d / 2.0 + 0.90))
+                mesh.box(rx, y + 0.16, rz, bw, 0.58, 0.07, yaw, lin((164, 158, 146)))
+            else:
+                bx, bz = at(side * (w / 2.0 + 0.42), along)
+                mesh.box(bx, y, bz, 0.95, 0.16, bw, yaw, lin((202, 198, 188)))
+                rx, rz = at(side * (w / 2.0 + 0.90), along)
+                mesh.box(rx, y + 0.16, rz, 0.07, 0.58, bw, yaw, lin((164, 158, 146)))
+
+    if style not in ("glass", "heritage"):
+        for i in range(2):
+            yy = 2.4 + ((seed * 17.0 + i * 0.37) % 1.0) * max(0.1, h - 3.0)
+            along = (((seed * 11.0 + i * 0.61) % 1.0) - 0.5) * (w if long_facade else d) * 0.55
+            if long_facade:
+                ax, az = at(along, side * (d / 2.0 + 0.20))
+                mesh.box(ax, yy, az, 0.92, 0.58, 0.36, yaw, lin((214, 216, 212)))
+            else:
+                ax, az = at(side * (w / 2.0 + 0.20), along)
+                mesh.box(ax, yy, az, 0.36, 0.58, 0.92, yaw, lin((214, 216, 212)))
+
+
 def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
                   cell_of: dict[str, int]) -> None:
+    parts = b.get("parts")
+    if parts:
+        for part in parts:
+            pb = dict(b)
+            pb.update(part)
+            pb.pop("parts", None)
+            pb["form"] = "single"
+            emit_building(mesh, pb, atlas_cols, atlas_rows, cell_of)
+        return
     ring = _ring_of(b)
     h = float(b["h"])
     style = b.get("style", "oldtown")
@@ -1354,6 +1411,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
 
     spire = bool(b.get("spire", False))
     is_tower = bool(b.get("tower", False)) and h >= 40.0
+    _emit_near_view_details(mesh, b, h, yaw, seed, style)
 
     if is_tower:
         spire_h = max(3.0, min(14.0, h * 0.05)) if spire else 0.0
@@ -1485,7 +1543,8 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
             if style in ("glass", "office_stone", "public", "heritage") or (is_tower is False and h > 26):
                 mesh.box(px, deck_y, pz, 5.4, 2.4, 3.8, yaw, lin((174, 178, 180)), lin((198, 202, 204)))
         # rooftop garden planter strip on larger flat decks for aerial richness
-        if area >= 350.0 and seed > 0.42 and style in ("residential", "highrise", "public", "office_stone"):
+        if (area >= 350.0 and (seed > 0.42 or b.get("rd") == "garden")
+                and style in ("residential", "highrise", "public", "office_stone")):
             gx, gz = lw(-local_x * 0.45, -local_z * 0.45, cx, cz)
             gp = _inward_point(ring, cx, cz, gx - cx, gz - cz)
             if gp:
@@ -1504,7 +1563,7 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
                     tp2 = _inward_point(ring, cx, cz, (cx - tp[0]) * 0.9, (cz - tp[1]) * 0.9)
                     if tp2:
                         mesh.prism(tp2[0], deck_y, tp2[1], 0.95, 1.8, 6, tank_col, seed * 5.0)
-            if seed > 0.45 and area >= 220.0:
+            if (seed > 0.45 or b.get("rd") == "solar") and area >= 220.0:
                 # solar water heater row (dark blue tilted-looking panels)
                 sx, sz = lw(local_z * 0.6, -local_x * 0.6, cx, cz)
                 sp = _inward_point(ring, cx, cz, sx - cx, sz - cz)
@@ -1519,6 +1578,15 @@ def emit_building(mesh: _Mesh, b: dict, atlas_cols: int, atlas_rows: int,
                         py = deck_y + 0.5
                         mesh.quad((pc[0][0], py, pc[0][1]), (pc[1][0], py, pc[1][1]),
                                   (pc[2][0], py, pc[2][1]), (pc[3][0], py, pc[3][1]), panel_col, (0, 1, 0))
+
+    if b.get("rd") == "billboard":
+        bp = _inward_point(ring, cx, cz, *lw(0.0, 0.0, cx, cz))
+        if bp is not None:
+            bx, bz = bp
+            mesh.box(bx, deck_y, bz, 2.4, 1.1, 2.0, yaw, lin((96, 100, 102)))
+            mesh.box(bx, deck_y + 1.1, bz, 0.45, 1.3, 0.45, yaw, lin((84, 88, 90)))
+            mesh.box(bx, deck_y + 2.3, bz, min(7.5, float(b["w"]) * 0.55), 1.9, 0.24, yaw,
+                     lin((185, 72, 58)), lin((222, 178, 134)))
 
 
 # ---------- GLB assembly ----------

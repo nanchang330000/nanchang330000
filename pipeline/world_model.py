@@ -128,6 +128,32 @@ QILOU_STREETS = (
 )
 QILOU_HALF_WIDTH = 28.0
 
+# Block-level design context. The pilot block is the Zhongshan Road to
+# Wanshougong walk: a low-rise, brick-and-oldtown commercial quarter. The
+# other profiles name the city's civic, museum and temple quarters so style,
+# roof and roof-detail choices read as one place rather than per-building dice.
+PILOT_BLOCK = {"id": "wanshougong_zhongshan", "x0": 4480.0, "x1": 5300.0,
+               "z0": 2960.0, "z1": 3240.0}
+NEIGHBORHOOD_CIRCLES = (
+    ("bayi_civic", 6301.7, 3194.6, 650.0),
+    ("museum_culture", 3923.4, 2832.1, 450.0),
+    ("museum_culture", 6127.1, 3188.0, 300.0),
+    ("youmin_temple", 5567.1, 2250.6, 350.0),
+)
+
+
+def neighborhood_profile(x: float, z: float) -> str:
+    """Return the named block profile for a building centre, or '' outside."""
+    if (PILOT_BLOCK["x0"] <= x <= PILOT_BLOCK["x1"]
+            and PILOT_BLOCK["z0"] <= z <= PILOT_BLOCK["z1"]):
+        return PILOT_BLOCK["id"]
+    for name, cx, cz, radius in NEIGHBORHOOD_CIRCLES:
+        if (x - cx) ** 2 + (z - cz) ** 2 <= radius * radius:
+            return name
+    if _in_west_cbd(x, z):
+        return "honggutan_cbd"
+    return ""
+
 
 def crossing_geometry_spec() -> dict[str, float]:
     """Single source of truth for rendered crossing deck and tunnel ramp dimensions."""
@@ -498,6 +524,9 @@ class BuildingSpec:
     tower: bool
     spire: bool
     palette: str = "default"
+    form: str = "single"
+    roof_detail: str = ""
+    district: str = ""
 
 
 # Curated archetypes keep real architectural mixes out of ad-hoc if/else chains:
@@ -954,7 +983,7 @@ def estimate_height(b: dict, kind: str, area: float, x: float, z: float,
     return round(h, 1), floors, "estimate"
 
 
-def choose_style(kind: str, h: float, area: float, b: dict) -> str:
+def choose_style(kind: str, h: float, area: float, b: dict, district: str = "") -> str:
     r = h01(f"s-{b.get('id')}")
     name = str(b.get("name", "") or "")
     if kind == "heritage":
@@ -967,6 +996,24 @@ def choose_style(kind: str, h: float, area: float, b: dict) -> str:
         return "industrial"
     if kind == "construction":
         return "stucco"
+    # A named block profile is a design context, not a replacement for the
+    # functional classification above. It makes ordinary neighbours share a
+    # facade grammar (brick lane, civic stone, temple brick) instead of each
+    # rolling an unrelated style from the same hash.
+    if district == "wanshougong_zhongshan":
+        if kind in ("residential", "yes", "house") and h < 24.0:
+            return "brick" if r < 0.56 else "oldtown"
+        if kind in ("commercial", "retail") and h < 24.0:
+            return "brick" if r < 0.70 else "oldtown"
+    if district == "bayi_civic" and kind in ("residential", "yes", "house") and h < 24.0:
+        return "office_stone" if r < 0.55 else "public"
+    if district == "museum_culture" and kind in ("residential", "yes", "house") and h < 24.0:
+        return "public"
+    if district == "youmin_temple" and kind in ("residential", "yes", "house") and h < 24.0:
+        return "brick" if r < 0.60 else "oldtown"
+    if (district == "honggutan_cbd" and kind in ("residential", "yes", "house")
+            and 11.0 <= h < 36.0):
+        return "highrise" if h >= 20.0 or r < 0.50 else "residential"
     if kind in ("school", "university", "kindergarten", "hospital", "train_station",
                 "transportation", "government", "public", "civic"):
         if kind in ("school", "university") and r < 0.35:
@@ -1067,7 +1114,7 @@ def is_qilou_candidate(kind: str, h: float, area: float, x: float, z: float, b: 
 
 
 def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
-                b: dict, ring: list[tuple[float, float]]) -> tuple[str, bool]:
+                b: dict, ring: list[tuple[float, float]], district: str = "") -> tuple[str, bool]:
     """Return (roof_kind, spire). roof_kind: gable|hip|sawtooth|parapet|cornice|crown|mech."""
     r = h01(f"r-{b.get('id')}")
     tag = str(b.get("roof_shape", "")).lower()
@@ -1077,6 +1124,13 @@ def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
         return ("crown" if (style == "glass" or r < 0.5) else "mech"), spire
     if style == "highrise" and h >= 45.0:
         return "mech", (h >= 80.0 and r > 0.55)
+    if district == "wanshougong_zhongshan" and style not in (
+            "glass", "office_stone", "highrise", "public", "industrial", "heritage", "qilou"):
+        if rectish and r < 0.58:
+            return "gable", False
+        if _can_fan_roof(ring) and r < 0.86:
+            return "hip", False
+        return "parapet", False
     if style == "qilou":
         if rectish or _can_fan_roof(ring):
             return ("gable" if rectish and r < 0.65 else "hip"), False
@@ -1116,6 +1170,26 @@ def choose_roof(kind: str, style: str, h: float, area: float, rectish: bool,
     return "parapet", False
 
 
+def choose_roof_detail(kind: str, style: str, roof: str, h: float, area: float,
+                       district: str, b: dict) -> str:
+    """Name the roofscape detail for a building from its form grammar.
+
+    The writer uses these names to place actual low-poly geometry. Values are
+    intentionally small and deterministic so the manifest can count them.
+    """
+    if roof in ("gable", "hip", "sawtooth", "crown", "mech"):
+        return ""
+    r = h01(f"rd-{b.get('id')}")
+    if kind in ("commercial", "retail") and area >= 300.0 and h >= 12.0 and r < 0.55:
+        return "billboard"
+    if style in ("residential", "highrise", "oldtown", "stucco", "brick") and area >= 240.0:
+        if r < 0.18:
+            return "solar"
+        if r < 0.33:
+            return "garden"
+    return ""
+
+
 def is_convex(ring: list[tuple[float, float]]) -> bool:
     n = len(ring)
     if n < 3:
@@ -1150,6 +1224,95 @@ def _rectish(ring: list[tuple[float, float]], w: float, d: float) -> bool:
     return polygon_area(ring) / box_area >= 0.86 and len(ring) <= 4
 
 
+def choose_form(style: str, h: float, area: float, w: float, d: float,
+                rectish: bool, tower: bool, b: dict, district: str = "") -> str:
+    """Pick a structural volume form from a small, auditable grammar.
+
+    Only rectangle-ish, non-tower buildings can split into volumes. The
+    chosen form is a plain string in the manifest so its distribution can be
+    counted and compared across builds.
+    """
+    if tower or not rectish or h < 8.0:
+        return "single"
+    if style in ("heritage", "qilou", "glass", "public", "industrial"):
+        return "single"
+    r = h01(f"vf-{b.get('id')}")
+    short, long = min(w, d), max(w, d)
+    low_house = style in ("residential", "oldtown", "stucco", "brick") and h <= 24.0
+    row_cut, courtyard_cut, podium_cut = 0.30, 0.45, 0.60
+    if district == "wanshougong_zhongshan":
+        # The tight old-town block has a street-wall grammar: more lot-width rows,
+        # a courtyard and corner podium towers than the citywide default.
+        row_cut, courtyard_cut, podium_cut = 0.55, 0.85, 0.85
+    if low_house and long >= 20.0 and area >= 250.0 and r < row_cut:
+        return "row"
+    if low_house and area >= 700.0 and short >= 18.0 and r < courtyard_cut:
+        return "courtyard"
+    if (h >= 16.0 and area >= 700.0
+            and style in ("residential", "oldtown", "stucco", "brick", "office_stone")
+            and r < podium_cut):
+        return "podium_tower"
+    return "single"
+
+
+def building_volume_parts(spec: BuildingSpec, cx: float, cz: float,
+                          w: float, d: float, yaw: float) -> list[dict]:
+    """Expand a chosen form into the record-level sub-volumes for the GLB writer.
+
+    Each part is an oriented rectangle whose union stays inside (or equals)
+    the original OBB, so collision and the map footprint remain unchanged.
+    """
+    if spec.form == "single":
+        return []
+    c, s = math.cos(yaw), math.sin(yaw)
+
+    def part(lx: float, lz: float, pw: float, pd: float, ph: float,
+             roof: str, ground: bool) -> dict:
+        return {
+            "x": round(cx + lx * c + lz * s, 2),
+            "z": round(cz - lx * s + lz * c, 2),
+            "w": round(pw, 2), "d": round(pd, 2), "h": round(ph, 1),
+            "yaw": yaw, "roof": roof, "ground": ground,
+        }
+
+    parts: list[dict] = []
+    if spec.form == "row":
+        if w >= d:
+            n = 3 if w >= 36.0 else 2
+            piece = w / n
+            factors = (0.80, 1.0, 0.90) if n == 3 else (0.86, 1.0)
+            for i in range(n):
+                off = (i - (n - 1) / 2.0) * piece
+                parts.append(part(off, 0.0, piece, d, spec.h * factors[i],
+                                  spec.roof, spec.ground_shop))
+        else:
+            n = 3 if d >= 36.0 else 2
+            piece = d / n
+            factors = (0.80, 1.0, 0.90) if n == 3 else (0.86, 1.0)
+            for i in range(n):
+                off = (i - (n - 1) / 2.0) * piece
+                parts.append(part(0.0, off, w, piece, spec.h * factors[i],
+                                  spec.roof, spec.ground_shop))
+        return parts
+    if spec.form == "courtyard":
+        t = max(3.0, min(w, d) * 0.26)
+        inner_d = max(0.5, d - 2.0 * t)
+        parts.extend([
+            part(0.0, (d - t) / 2.0, w, t, spec.h * 0.86, spec.roof, spec.ground_shop),
+            part(0.0, -(d - t) / 2.0, w, t, spec.h * 0.80, spec.roof, spec.ground_shop),
+            part((w - t) / 2.0, 0.0, t, inner_d, spec.h * 0.90, spec.roof, spec.ground_shop),
+            part(-(w - t) / 2.0, 0.0, t, inner_d, spec.h, spec.roof, spec.ground_shop),
+        ])
+        return parts
+    if spec.form == "podium_tower":
+        base_h = max(4.5, spec.h * 0.66)
+        parts.append(part(0.0, 0.0, w, d, base_h, "parapet", spec.ground_shop))
+        parts.append(part(0.0, 0.0, w * 0.72, d * 0.72, spec.h,
+                          spec.roof, False))
+        return parts
+    return []
+
+
 def model_building(b: dict, ring: list[tuple[float, float]], area: float,
                    cx: float, cz: float, w: float, d: float, yaw: float) -> BuildingSpec:
     name = str(b.get("name", "") or "")
@@ -1166,7 +1329,9 @@ def model_building(b: dict, ring: list[tuple[float, float]], area: float,
         h = round(float(ov["h"]), 1)
         h_src = "override"
         floors = max(1, round(h / floor_height(kind)))
-    style = arch.get("style") or (ov or {}).get("style") or choose_style(kind, h, area, b)
+    district = neighborhood_profile(cx, cz)
+    style = (arch.get("style") or (ov or {}).get("style")
+             or choose_style(kind, h, area, b, district=district))
     if not ov and is_qilou_candidate(kind, h, area, cx, cz, b):
         style = "qilou"
     rectish = _rectish(ring, w, d)
@@ -1175,7 +1340,7 @@ def model_building(b: dict, ring: list[tuple[float, float]], area: float,
         roof = str(roof_override)
         spire = bool(arch.get("spire", (ov or {}).get("spire", False)))
     else:
-        roof, spire = choose_roof(kind, style, h, area, rectish, b, ring)
+        roof, spire = choose_roof(kind, style, h, area, rectish, b, ring, district=district)
     if roof in ("gable", "sawtooth") and not rectish:
         roof = "hip" if _can_fan_roof(ring) else "parapet"
     if roof == "hip" and not rectish and not _can_fan_roof(ring):
@@ -1199,7 +1364,10 @@ def model_building(b: dict, ring: list[tuple[float, float]], area: float,
         tower = roof in ("crown", "mech") and h >= 40.0
     palette = (arch.get("palette") or (ov or {}).get("palette")
                or choose_palette(kind, style, h, b, cx, cz))
+    form = choose_form(style, h, area, w, d, rectish, tower, b, district)
+    roof_detail = choose_roof_detail(kind, style, roof, h, area, district, b)
     return BuildingSpec(
         id=int(b.get("id", 0)), kind=kind, style=style, roof=roof, h=h, floors=floors,
         h_src=h_src, ground_shop=ground_shop, tower=tower, spire=spire, palette=palette,
+        form=form, roof_detail=roof_detail, district=district,
     )
