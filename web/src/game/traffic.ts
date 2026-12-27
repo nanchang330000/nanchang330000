@@ -255,7 +255,7 @@ function pickNextEdge(car: TrafficCar, current: GraphEdge, graph: RoadGraph): Gr
 /** Deterministic route and vehicle selection along bridges and connected arterial edges. */
 export function buildTrafficCars(
   manifest: Manifest,
-  maxCars = 92,
+  maxCars = 420,
   signalMap?: Map<string, SignalJunction>,
 ): TrafficCar[] {
   return buildTrafficFromGraph(buildRoadGraph(manifest, signalMap), maxCars);
@@ -304,26 +304,27 @@ function buildTrafficFromGraph(graph: RoadGraph, maxCars: number): TrafficCar[] 
       return (b.totalLen + bonusB) - (a.totalLen + bonusA);
     });
 
-  for (let i = 0; i < arterials.length && cars.length < maxCars; i++) {
-    const edge = arterials[i];
-    const desired = edge.totalLen > 450 ? 2 : 1;
-    for (let k = 0; k < desired && cars.length < maxCars; k++) {
-      const seed = hash2((ri + i) * 37.3 + k * 11.7, edge.totalLen * 0.13);
-      const seed2 = hash2(k * 19.1 + 3.1, (ri + i) * 23.7 + 7.9);
-      const dir: 1 | -1 = edge.oneway ? 1 : (k % 2 === 0 ? 1 : -1);
-      const laneOffset = edge.lanes[(k + Math.floor(seed2 * edge.lanes.length)) % edge.lanes.length];
-      const s = ((k + 0.2 + seed * 0.45) / desired) * edge.totalLen;
-      const clampedS = Math.min(edge.totalLen - 4, Math.max(2, s));
-      const cruiseSpeed = 10 + seed2 * 5.5;
-      const color = CAR_COLORS[Math.floor(seed * CAR_COLORS.length) % CAR_COLORS.length];
-      const scale = 0.94 + seed2 * 0.14;
-      const pose = poseOnEdge(edge, clampedS, laneOffset);
-      cars.push({
-        route: edge, edgeId: edge.edgeId, s: clampedS, dist0: clampedS,
-        cruiseSpeed, speed: cruiseSpeed, dir, laneOffset,
-        color, scale, turnCount: 0, seed, ...pose,
-      });
-    }
+  // Spread the remaining vehicles evenly over the long-arterial list instead of piling
+  // them onto the longest few edges, so most districts get some street traffic.
+  const budget = Math.max(0, maxCars - cars.length);
+  const chosen = Math.min(arterials.length, budget);
+  for (let k = 0; k < chosen; k++) {
+    const rank = Math.floor(((k + 0.5) * arterials.length) / chosen);
+    const edge = arterials[rank];
+    const seed = hash2((ri + rank) * 37.3 + k * 11.7, edge.totalLen * 0.13);
+    const seed2 = hash2(k * 19.1 + 3.1, (ri + rank) * 23.7 + 7.9);
+    const dir: 1 | -1 = edge.oneway ? 1 : (k % 2 === 0 ? 1 : -1);
+    const laneOffset = edge.lanes[Math.floor(seed2 * edge.lanes.length) % edge.lanes.length];
+    const clampedS = Math.min(edge.totalLen - 4, Math.max(2, (0.15 + seed * 0.7) * edge.totalLen));
+    const cruiseSpeed = 10 + seed2 * 5.5;
+    const color = CAR_COLORS[Math.floor(seed * CAR_COLORS.length) % CAR_COLORS.length];
+    const scale = 0.94 + seed2 * 0.14;
+    const pose = poseOnEdge(edge, clampedS, laneOffset);
+    cars.push({
+      route: edge, edgeId: edge.edgeId, s: clampedS, dist0: clampedS,
+      cruiseSpeed, speed: cruiseSpeed, dir, laneOffset,
+      color, scale, turnCount: 0, seed, ...pose,
+    });
   }
   return cars;
 }
@@ -426,7 +427,7 @@ export function stepTrafficCars(cars: TrafficCar[], graph: RoadGraph, simTime: n
 
 export function buildCityTraffic(
   manifest: Manifest,
-  maxCars = 92,
+  maxCars = 420,
   signalMap?: Map<string, SignalJunction>,
 ): CityTraffic | null {
   const graph = buildRoadGraph(manifest, signalMap);

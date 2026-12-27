@@ -575,7 +575,7 @@ export function buildStaticWorld(eng: Engine): void {
     eng.scene.add(eng.cityWalkers.group);
     eng.citySignals = buildTrafficSignalSystem(eng.manifest);
     if (eng.citySignals) eng.scene.add(eng.citySignals.group);
-    eng.cityTraffic = buildCityTraffic(eng.manifest, 92, eng.citySignals?.byNode);
+    eng.cityTraffic = buildCityTraffic(eng.manifest, 420, eng.citySignals?.byNode);
     if (eng.cityTraffic) eng.scene.add(eng.cityTraffic.group);
     void eng.fetchLanduse();
 

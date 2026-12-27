@@ -235,8 +235,8 @@ export const TIME_PRESETS: readonly TimePreset[] = [
 ];
 
 export const VIEW_PRESETS: readonly ViewPreset[] = [
-  { id: 'east_steps', label: '东阶仰阁', desc: '近看朱柱斗拱', yaw: -1.57, pitch: 0.08, dist: 12 },
-  { id: 'plaza', label: '广场全景', desc: '正望主阁与前庭', yaw: -1.85, pitch: 0.15, dist: 22 },
+  { id: 'east_steps', label: '东阶仰阁', desc: '朱柱斗拱与临江台阶', yaw: -1.868, pitch: 0.05, dist: 16 },
+  { id: 'plaza', label: '广场全景', desc: '正望主阁与前庭', yaw: -1.868, pitch: 0.04, dist: 56 },
   { id: 'south_pond', label: '南园池影', desc: '侧望莲池与红廊', yaw: -1.2, pitch: 0.12, dist: 18 },
   { id: 'north_garden', label: '北园曲景', desc: '远眺飞檐与柳岸', yaw: -2.35, pitch: 0.16, dist: 20 },
 ];

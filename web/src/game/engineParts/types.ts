@@ -36,7 +36,7 @@ export interface PeerVisual {
 export const FERRIS_MS = 12000;
 export const PLAYER_RADIUS = 0.45;
 export const CAMERA_DIST_MIN = 3.5;
-export const CAMERA_DIST_MAX = 40;
+export const CAMERA_DIST_MAX = 64;
 export const CAMERA_AVOID_OFFSETS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, Math.PI / 2, -Math.PI / 2, 2, -2, 2.5, -2.5, Math.PI] as const;
 
 export const MAX_NAV_CHEVRONS = 42;

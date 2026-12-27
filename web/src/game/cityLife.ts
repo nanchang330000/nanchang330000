@@ -25,27 +25,46 @@ export const WALKER_LOOPS: WalkerLoopDef[] = [
     walkers: [
       { look: 'uncle', phase: 0.05, dir: 1, speed: 1.05 },
       { look: 'student', phase: 0.55, dir: 1, speed: 1.2 },
+      { look: 'hanfu', phase: 0.3, dir: -1, speed: 0.95 },
     ],
   },
   {
     id: 'loop_qiushui', cx: 2308, cz: 2245, r: 6,
-    walkers: [{ look: 'auntie', phase: 0.2, dir: 1, speed: 0.95 }],
+    walkers: [
+      { look: 'auntie', phase: 0.2, dir: 1, speed: 0.95 },
+      { look: 'tourist', phase: 0.65, dir: 1, speed: 1.05 },
+      { look: 'student', phase: 0.1, dir: -1, speed: 1.15 },
+    ],
   },
   {
     id: 'loop_tengwangge', cx: 4045, cz: 2458, r: 6,
-    walkers: [{ look: 'tourist', phase: 0.4, dir: 1, speed: 1.05 }],
+    walkers: [
+      { look: 'tourist', phase: 0.4, dir: 1, speed: 1.05 },
+      { look: 'student', phase: 0.72, dir: 1, speed: 1.1 },
+      { look: 'auntie', phase: 0.15, dir: -1, speed: 0.95 },
+    ],
   },
   {
     id: 'loop_wanshougong', cx: 4534, cz: 3172, r: 5.5,
-    walkers: [{ look: 'hanfu', phase: 0.62, dir: 1, speed: 0.88 }],
+    walkers: [
+      { look: 'hanfu', phase: 0.62, dir: 1, speed: 0.88 },
+      { look: 'tourist', phase: 0.25, dir: 1, speed: 1.0 },
+    ],
   },
   {
     id: 'loop_star', cx: 1060, cz: 5150, r: 6,
-    walkers: [{ look: 'jogger', phase: 0.1, dir: 1, speed: 1.35 }],
+    walkers: [
+      { look: 'jogger', phase: 0.1, dir: 1, speed: 1.35 },
+      { look: 'student', phase: 0.5, dir: 1, speed: 1.1 },
+    ],
   },
   {
     id: 'loop_bayi', cx: 6266, cz: 3195, r: 6,
-    walkers: [{ look: 'backpacker', phase: 0.3, dir: -1, speed: 1.0 }],
+    walkers: [
+      { look: 'backpacker', phase: 0.3, dir: -1, speed: 1.0 },
+      { look: 'uncle', phase: 0.7, dir: 1, speed: 1.0 },
+      { look: 'hanfu', phase: 0.12, dir: -1, speed: 0.9 },
+    ],
   },
 ];
 

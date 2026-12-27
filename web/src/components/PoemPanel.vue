@@ -27,6 +27,8 @@ type TabId = 'quiz' | 'poetry' | 'rubbing' | 'view';
 interface NcBridge {
   setView?: (yaw: number, pitch?: number, dist?: number) => void;
   setTimeOfDay?: (tod: TwgTimeOfDay) => void;
+  getLocation?: () => { x: number; z: number; yaw: number; y?: number };
+  teleportTo?: (x: number, z: number, yaw?: number) => void;
 }
 
 function getNc(): NcBridge | undefined {
@@ -220,9 +222,13 @@ function readInitialTod(): TwgTimeOfDay {
 const bodyRef = ref<HTMLElement | null>(null);
 const activeTod = ref<TwgTimeOfDay>(readInitialTod());
 const activeViewId = ref<string | null>(null);
+const viewing = ref(false);
 const shaking = ref(false);
 const slip = ref<FortuneSlip | null>(null);
 let shakeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Tengwangge east-plaza approach point (landmark-local), kept clear by the world pipeline. */
+const TWG_STAND: [number, number] = [55.47, 16.96];
 
 function switchTime(tod: TwgTimeOfDay, label: string): void {
   activeTod.value = tod;
@@ -235,15 +241,45 @@ function switchTime(tod: TwgTimeOfDay, label: string): void {
   }
 }
 
+/** Place the player on the east-plaza approach axis, facing the main tower. */
+function standAtTengwangge(yaw: number): void {
+  const nc = getNc();
+  const lm = store.content?.landmarks.find((l) => l.id === 'lm_tengwangge');
+  if (lm && nc?.teleportTo) {
+    nc.teleportTo(lm.pos.x + TWG_STAND[0], lm.pos.z + TWG_STAND[1], yaw);
+  }
+}
+
+function applyViewPreset(preset: ViewPreset): void {
+  const nc = getNc();
+  if (!nc?.setView) {
+    store.toast(`当前预览未连接 3D 场景（${preset.label}）`, 'info');
+    return;
+  }
+  standAtTengwangge(preset.yaw);
+  nc.setView(preset.yaw, preset.pitch, preset.dist);
+  store.toast(`观景机位：${preset.label}`, 'info');
+}
+
+/** Picking a view from the tab collapses the panel so the 3D view is actually visible. */
 function switchView(preset: ViewPreset): void {
   activeViewId.value = preset.id;
-  const nc = getNc();
-  if (nc?.setView) {
-    nc.setView(preset.yaw, preset.pitch, preset.dist);
-    store.toast(`观景机位：${preset.label}`, 'info');
-  } else {
-    store.toast(`当前预览未连接 3D 场景（${preset.label}）`, 'info');
+  if (!getNc()?.setView) {
+    applyViewPreset(preset);
+    return;
   }
+  applyViewPreset(preset);
+  viewing.value = true;
+}
+
+function pickViewChip(preset: ViewPreset): void {
+  activeViewId.value = preset.id;
+  applyViewPreset(preset);
+}
+
+function exitViewing(): void {
+  viewing.value = false;
+  activeTab.value = 'view';
 }
 
 function shakeFortune(): void {
@@ -280,7 +316,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="panel-layer" @click.self="emit('close')">
+  <div v-if="!viewing" class="panel-layer" @click.self="emit('close')">
     <div class="panel card twg-panel">
       <div class="panel-head">
         <div>
@@ -552,6 +588,7 @@ onBeforeUnmount(() => {
                 <small>{{ v.desc }}</small>
               </button>
             </div>
+            <div class="hint twg-view-hint">点选机位后自动收起面板，画面下方可继续切换机位与时辰</div>
           </div>
 
           <div class="twg-block twg-fortune-box">
@@ -580,6 +617,37 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </div>
+    </div>
+  </div>
+
+  <!-- Compact sightseeing bar shown after picking a view preset, so the panel never blocks the 3D scene. -->
+  <div v-else class="twg-viewbar" role="region" aria-label="滕王阁观景机位">
+    <div class="twg-viewbar-top">
+      <span class="twg-viewbar-title">滕王阁 · 观景</span>
+      <span class="twg-viewbar-cur">{{ VIEW_PRESETS.find((v) => v.id === activeViewId)?.label ?? '自选视角' }}</span>
+      <button class="btn ghost sm" @click="exitViewing">返回诗签</button>
+    </div>
+    <div class="twg-viewbar-row" role="group" aria-label="切换观景机位">
+      <button
+        v-for="v in VIEW_PRESETS"
+        :key="v.id"
+        class="twg-vchip"
+        :class="{ active: activeViewId === v.id }"
+        @click="pickViewChip(v)"
+      >
+        {{ v.label }}
+      </button>
+    </div>
+    <div class="twg-viewbar-row" role="group" aria-label="切换时辰">
+      <button
+        v-for="t in TIME_PRESETS"
+        :key="t.id"
+        class="twg-vchip time"
+        :class="{ active: activeTod === t.id }"
+        @click="switchTime(t.id, t.label)"
+      >
+        {{ t.label }}
+      </button>
     </div>
   </div>
 </template>
@@ -1014,6 +1082,86 @@ onBeforeUnmount(() => {
   color: #5b4933;
 }
 
+.twg-view-hint {
+  margin-top: 6px;
+  line-height: 1.5;
+}
+
+/* Floating sightseeing toolbar so view/time presets are visible without a modal blocking the scene. */
+.twg-viewbar {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 48;
+  width: min(660px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(255, 250, 240, 0.94);
+  border: 1px solid rgba(145, 114, 65, 0.32);
+  box-shadow: 0 10px 28px rgba(28, 22, 12, 0.28);
+  backdrop-filter: blur(10px);
+  color: #3a2d1d;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.twg-viewbar-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.twg-viewbar-title {
+  font-family: var(--serif);
+  font-weight: 800;
+  font-size: 14px;
+  flex: 0 0 auto;
+}
+.twg-viewbar-cur {
+  font-size: 12px;
+  color: #6b563c;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.twg-viewbar-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 1px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.twg-viewbar-row::-webkit-scrollbar {
+  display: none;
+}
+.twg-vchip {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(90, 68, 38, 0.2);
+  background: rgba(255, 252, 244, 0.9);
+  color: #3a2d1d;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.twg-vchip.time {
+  min-height: 32px;
+  font-size: 12px;
+  background: rgba(246, 238, 222, 0.85);
+}
+.twg-vchip.active {
+  background: linear-gradient(135deg, #2b6f63, #1f554c);
+  border-color: #1f554c;
+  color: #fffaf0;
+}
+
 @keyframes twg-shake {
   0%, 100% { transform: rotate(0deg); }
   20% { transform: rotate(-5deg); }
@@ -1023,6 +1171,17 @@ onBeforeUnmount(() => {
 }
 .is-shaking {
   animation: twg-shake 0.44s ease-in-out;
+}
+
+@media (max-width: 700px) {
+  .twg-viewbar {
+    bottom: 132px;
+    width: calc(100vw - 16px);
+    padding: 8px 10px;
+  }
+  .twg-vchip {
+    min-height: 38px;
+  }
 }
 
 @media (max-width: 440px) {

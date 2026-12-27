@@ -55,7 +55,7 @@ describe('city walkers', () => {
   it('walks only a few metres per second and exposes colliders that block the player', () => {
     const walkers = buildCityWalkers();
     const start = walkers.positions();
-    expect(start.length).toBe(7);
+    expect(start.length).toBe(16);
     let t = 0;
     for (let i = 0; i < 120; i++) { t += 1 / 60; walkers.update(t); }
     const end = walkers.positions();
@@ -94,7 +94,7 @@ describe('city walkers', () => {
     walkers.group.traverse((o) => {
       if (o.name.startsWith('walker_')) roots.push(o);
     });
-    expect(roots.length).toBe(7);
+    expect(roots.length).toBe(16);
 
     const pivots: THREE.Group[] = [];
     let totalMeshes = 0;
@@ -126,8 +126,8 @@ describe('city walkers', () => {
         pivots.push(pivot as THREE.Group);
       }
     }
-    // 7 walkers x (1 shadow + 1 body + 4 pivots) = 42 (was 119 individual meshes)
-    expect(totalMeshes).toBeLessThanOrEqual(56);
+    // 16 walkers x (1 shadow + 1 body + 4 pivots) = 96 (was 119 individual meshes with 7 walkers)
+    expect(totalMeshes).toBeLessThanOrEqual(96);
     expect(totalMeshes).toBeLessThan(119);
 
     const before = pivots.map((p) => p.rotation.x);
