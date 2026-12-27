@@ -72,7 +72,14 @@ const PATH_STYLE: Record<string, { color: string; width: number }> = {
  * campuses, parking lots, sports pitches, internal alleys/footpaths and building
  * footprint pads (F4Map / MapLibre layer order).
  */
-export function paintLanduseTexture(manifest: Manifest, doc: LanduseDoc, size = 2048): THREE.CanvasTexture {
+export interface LanduseLandmark { x: number; z: number; radius_m?: number }
+
+export function paintLanduseTexture(
+  manifest: Manifest,
+  doc: LanduseDoc,
+  size = 2048,
+  landmarks?: LanduseLandmark[],
+): THREE.CanvasTexture {
   const sx = spanX(manifest);
   const sz = spanZ(manifest);
   const c = document.createElement('canvas');
@@ -104,6 +111,26 @@ export function paintLanduseTexture(manifest: Manifest, doc: LanduseDoc, size = 
   };
   coreWash(1900, 2400, 2100, 2350, 'rgba(196,198,192,0.88)');
   coreWash(5200, 3200, 2500, 2250, 'rgba(196,194,188,0.86)');
+
+  // Soft warm-stone plaza wash under each landmark collar so the procedurally infilled
+  // blocks around landmarks sit on paved city ground instead of raw pale base.
+  if (landmarks?.length) {
+    for (const lm of landmarks) {
+      const r = Math.max(90, lm.radius_m ?? 24) * 0.95 + 260;
+      ctx.save();
+      ctx.translate(toU(lm.x), toV(lm.z));
+      ctx.scale(r * mToPx, r * mToPx);
+      const g = ctx.createRadialGradient(0, 0, 0.25, 0, 0, 1);
+      g.addColorStop(0, 'rgba(206,198,182,0.72)');
+      g.addColorStop(0.7, 'rgba(202,195,181,0.55)');
+      g.addColorStop(1, 'rgba(198,193,182,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
 
   // Riverfront greenbelt hugging Ganjiang & lakes before drawing specific parks/paths.
   const traceRing = (pts: number[][]) => {

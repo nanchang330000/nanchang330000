@@ -70,13 +70,13 @@ const STYLE_CONFIG: Record<
 > = {
   residential: {
     wMin: 16, wMax: 26, dMin: 9, dMax: 11.5, hMin: 9.5, hMax: 18,
-    walls: [0xf1e7d5, 0xe8dac2, 0xe5d3c3, 0xdccbb5, 0xf3ecdf],
-    roofs: [0x6e7075, 0x8a6d5e, 0x7c766d, 0x62666c],
+    walls: [0xf3e6cf, 0xead7b8, 0xe8d2bd, 0xdfc7a6, 0xf4ecdc, 0xe3d3bf],
+    roofs: [0x8a6f5c, 0x7d6a5a, 0x8c8172, 0x6f6a62],
   },
   commercial: {
     wMin: 15, wMax: 22, dMin: 10, dMax: 13, hMin: 6.5, hMax: 12,
-    walls: [0xe6e4de, 0xd9dde0, 0xece5d8, 0xd2d8d6],
-    roofs: [0x5d6268, 0x727478, 0x68645e],
+    walls: [0xf1e8d6, 0xe8d8bd, 0xead9c2, 0xdfcfb3, 0xf5eee0],
+    roofs: [0x7e6a5a, 0x8c8172, 0x746c62, 0x8a6f5c],
   },
   campus: {
     wMin: 22, wMax: 32, dMin: 9.5, dMax: 12, hMin: 9, hMax: 15,
@@ -574,7 +574,84 @@ function distToSegmentSq(x: number, z: number, x1: number, z1: number, x2: numbe
   return (x - qx) * (x - qx) + (z - qz) * (z - qz);
 }
 
-/** Build 2 instanced draw calls (windowed walls + stepped parapet roof caps) for all infill buildings. */
+/** Painted timber-and-signboard shopfront strip wrapped around the ground floor of commercial infill. */
+function createShopfrontTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 512;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  // dark timber frame
+  ctx.fillStyle = '#3a2c24';
+  ctx.fillRect(0, 0, w, h);
+  const bays = 4;
+  const bw = w / bays;
+  const signH = 38;
+  const signs = ['#1f4a4a', '#7a2b26', '#23313f', '#8a5a22', '#2e4a2f'];
+  const shutters = ['#3f5f63', '#6d2b26', '#4a3728', '#2f4a44'];
+  for (let i = 0; i < bays; i++) {
+    const x0 = i * bw;
+    // signboard band
+    ctx.fillStyle = signs[(i * 2 + 1) % signs.length];
+    ctx.fillRect(x0 + 5, 5, bw - 10, signH - 8);
+    ctx.strokeStyle = '#c9a148';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(x0 + 8, 8, bw - 16, signH - 14);
+    ctx.fillStyle = '#e9c765';
+    for (let g = 0; g < 2; g++) {
+      ctx.fillRect(x0 + bw * 0.30 + g * 22, 14, 14, 14);
+    }
+    // lintel shadow under signboard
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillRect(x0, signH, bw, 4);
+    // shop opening with warm glass behind timber mullions
+    const ox = x0 + 12;
+    const ow = bw - 24;
+    const oy = signH + 8;
+    const oh = h - oy - 12;
+    const glass = ctx.createLinearGradient(0, oy, 0, oy + oh);
+    glass.addColorStop(0, '#f6d79c');
+    glass.addColorStop(0.55, '#e8b874');
+    glass.addColorStop(1, '#b98a55');
+    ctx.fillStyle = glass;
+    ctx.fillRect(ox, oy, ow, oh);
+    // interior shelf silhouettes for depth
+    ctx.fillStyle = 'rgba(74,50,30,0.42)';
+    ctx.fillRect(ox + 4, oy + oh * 0.52, ow - 8, 4);
+    ctx.fillRect(ox + 10, oy + oh * 0.30, 10, oh * 0.22);
+    ctx.fillRect(ox + ow - 26, oy + oh * 0.36, 12, oh * 0.16);
+    // timber mullions
+    ctx.fillStyle = '#3a2c24';
+    for (const fx of [0.33, 0.66]) ctx.fillRect(ox + ow * fx - 2, oy, 4, oh);
+    ctx.fillRect(ox, oy + oh * 0.42, ow, 3);
+    // side shutters
+    const sw = ow * 0.2;
+    ctx.fillStyle = shutters[i % shutters.length];
+    ctx.fillRect(ox, oy, sw, oh);
+    ctx.fillRect(ox + ow - sw, oy, sw, oh);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let s = 0; s < 4; s++) {
+      ctx.fillRect(ox + 3, oy + 8 + s * 12, sw - 6, 2);
+      ctx.fillRect(ox + ow - sw + 3, oy + 8 + s * 12, sw - 6, 2);
+    }
+  }
+  // stone plinth
+  ctx.fillStyle = '#b9ad98';
+  ctx.fillRect(0, h - 8, w, 8);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/**
+ * Build the instanced infill visuals: windowed walls + stepped parapet roof caps, plus a
+ * street-level shopfront strip on commercial blocks and small rooftop stair/AC bulkheads.
+ * 2–4 draw calls total for the whole city infill.
+ */
 export function buildInfillMeshes(
   buildings: InfillBuilding[],
   facadeGeo: THREE.BufferGeometry,
@@ -597,9 +674,14 @@ export function buildInfillMeshes(
   const mat = new THREE.Matrix4();
   const col = new THREE.Color();
 
+  // Collect shopfront strips (commercial) and rooftop units in the same pass.
+  const shops: { x: number; z: number; yaw: number; w: number; d: number; shade: number }[] = [];
+  const units: { x: number; y: number; z: number; yaw: number; w: number; h: number; d: number; roof: number; shade: number }[] = [];
+
   for (let i = 0; i < count; i++) {
     const b = buildings[i];
-    quat.setFromEuler(eul.set(0, b.yaw ?? 0, 0));
+    const yaw = b.yaw ?? 0;
+    quat.setFromEuler(eul.set(0, yaw, 0));
     pos.set(b.x, b.h / 2, b.z);
     scl.set(b.w, b.h, b.d);
     mat.compose(pos, quat, scl);
@@ -612,6 +694,33 @@ export function buildInfillMeshes(
     mat.compose(pos, quat, scl);
     roofMesh.setMatrixAt(i, mat);
     roofMesh.setColorAt(i, col.setHex(b.roofColor));
+
+    const seed = Math.round(b.x * 13 + b.z * 7 + b.w * 3);
+    if (b.kind === 'commercial') {
+      shops.push({ x: b.x, z: b.z, yaw, w: b.w, d: b.d, shade: 0.9 + h01(seed * 3 + 1) * 0.12 });
+    }
+    // Rooftop stair bulkhead / water-tank box on larger blocks.
+    if (b.w >= 13 && b.d >= 8) {
+      const n = h01(seed * 17 + 5) > 0.5 ? 2 : 1;
+      const cy = Math.cos(yaw);
+      const sy = Math.sin(yaw);
+      for (let u = 0; u < n; u++) {
+        const lx = (h01(seed * 23 + u * 7) - 0.5) * b.w * 0.5;
+        const lz = (h01(seed * 29 + u * 11) - 0.5) * b.d * 0.42;
+        const uw = 1.9 + h01(seed * 31 + u * 13) * 1.5;
+        const ud = 1.5 + h01(seed * 37 + u * 17) * 1.0;
+        const uh = 1.3 + h01(seed * 41 + u * 19) * 1.3;
+        units.push({
+          x: b.x + lx * cy + lz * sy,
+          y: b.h + 0.5 + uh / 2,
+          z: b.z - lx * sy + lz * cy,
+          yaw,
+          w: uw, h: uh, d: ud,
+          roof: b.roofColor,
+          shade: 0.8 + h01(seed * 43 + u * 23) * 0.14,
+        });
+      }
+    }
   }
   wallMesh.instanceMatrix.needsUpdate = true;
   if (wallMesh.instanceColor) wallMesh.instanceColor.needsUpdate = true;
@@ -624,6 +733,53 @@ export function buildInfillMeshes(
   roofMesh.receiveShadow = true;
 
   group.add(wallMesh, roofMesh);
+
+  let shopMesh: THREE.InstancedMesh | null = null;
+  let shopGeo: THREE.BufferGeometry | null = null;
+  let shopMat: THREE.MeshLambertMaterial | null = null;
+  let shopTex: THREE.CanvasTexture | null = null;
+  if (shops.length > 0) {
+    shopGeo = new THREE.BoxGeometry(1, 1, 1);
+    shopTex = createShopfrontTexture();
+    shopMat = new THREE.MeshLambertMaterial(shopTex
+      ? { color: 0xffffff, map: shopTex, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0.10 }
+      : { color: 0x5b4636 });
+    shopMesh = new THREE.InstancedMesh(shopGeo, shopMat, shops.length);
+    for (let i = 0; i < shops.length; i++) {
+      const sp = shops[i];
+      quat.setFromEuler(eul.set(0, sp.yaw, 0));
+      pos.set(sp.x, 1.62, sp.z);
+      scl.set(sp.w + 0.08, 3.24, sp.d + 0.08);
+      mat.compose(pos, quat, scl);
+      shopMesh.setMatrixAt(i, mat);
+      shopMesh.setColorAt(i, col.setScalar(sp.shade));
+    }
+    shopMesh.instanceMatrix.needsUpdate = true;
+    if (shopMesh.instanceColor) shopMesh.instanceColor.needsUpdate = true;
+    shopMesh.computeBoundingSphere();
+    shopMesh.receiveShadow = true;
+    group.add(shopMesh);
+  }
+
+  let unitMesh: THREE.InstancedMesh | null = null;
+  if (units.length > 0) {
+    unitMesh = new THREE.InstancedMesh(roofGeo, roofMat, units.length);
+    for (let i = 0; i < units.length; i++) {
+      const un = units[i];
+      quat.setFromEuler(eul.set(0, un.yaw, 0));
+      pos.set(un.x, un.y, un.z);
+      scl.set(un.w, un.h, un.d);
+      mat.compose(pos, quat, scl);
+      unitMesh.setMatrixAt(i, mat);
+      unitMesh.setColorAt(i, col.setHex(un.roof).multiplyScalar(un.shade));
+    }
+    unitMesh.instanceMatrix.needsUpdate = true;
+    if (unitMesh.instanceColor) unitMesh.instanceColor.needsUpdate = true;
+    unitMesh.computeBoundingSphere();
+    unitMesh.receiveShadow = true;
+    group.add(unitMesh);
+  }
+
   return {
     group,
     dispose: () => {
@@ -631,6 +787,11 @@ export function buildInfillMeshes(
       roofMesh.dispose();
       roofGeo.dispose();
       roofMat.dispose();
+      shopMesh?.dispose();
+      shopGeo?.dispose();
+      shopMat?.dispose();
+      shopTex?.dispose();
+      unitMesh?.dispose();
     },
   };
 }

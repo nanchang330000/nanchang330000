@@ -63,11 +63,12 @@ describe('procedural low-rise block infill', () => {
     const outsideLocal = new THREE.Vector3(rotated.w / 2 + 2.0, 0, rotated.d / 2 + 2.0).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry);
     expect(circleOverlaps(rotated.x + outsideLocal.x, rotated.z + outsideLocal.z, 0.2, [rotated])).toBe(false);
 
-    // Instanced mesh builder emits exactly 2 draw calls (walls + roof caps).
+    // Instanced mesh builder emits walls + roof caps + commercial shopfront strips + rooftop units.
     const geo = new THREE.BoxGeometry(1, 1, 1);
     const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     const built = buildInfillMeshes(a, geo, mat);
-    expect(built.group.children.length).toBe(2);
+    expect(built.group.children.length).toBe(4);
+    expect(built.group.children.every((c) => (c as THREE.InstancedMesh).isInstancedMesh)).toBe(true);
     built.dispose();
     geo.dispose();
     mat.dispose();

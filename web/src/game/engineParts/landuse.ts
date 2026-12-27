@@ -69,7 +69,7 @@ export async function loadLanduse(eng: Engine): Promise<void> {
       // Upgrade the 512 px base map to a crisp 2048 px OSM landuse + paths + building-pad ground map.
       if (eng.groundMat) {
         const oldMap = eng.groundMat.map;
-        const tex = paintLanduseTexture(eng.manifest, doc, 2048);
+        const tex = paintLanduseTexture(eng.manifest, doc, 2048, eng.content.landmarks.map((l) => ({ x: l.pos.x, z: l.pos.z, radius_m: l.radius_m })));
         tex.anisotropy = eng.maxAnisotropy;
         eng.groundMat.map = tex;
         eng.groundMat.needsUpdate = true;
