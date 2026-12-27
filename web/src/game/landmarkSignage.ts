@@ -209,6 +209,21 @@ const PLAQUES: Record<string, PlaqueSpec[]> = {
       w: 6.0, h: 1.18, pos: [0, 7.95, -15.06],
     },
   ],
+  lm_qiushui_square: [
+    {
+      // West entrance portal at z=-53: stone sign board on both faces (approach side faces -z).
+      text: '秋 水 广 场',
+      subtitle: 'QIUSHUI SQUARE',
+      bg: '#1c2a3e', fg: '#f4c852', border: '#c9a148',
+      w: 9.4, h: 1.34, pos: [0, 7.12, -54.34], rotY: Math.PI,
+    },
+    {
+      text: '秋 水 广 场',
+      subtitle: 'QIUSHUI SQUARE',
+      bg: '#1c2a3e', fg: '#f4c852', border: '#c9a148',
+      w: 9.4, h: 1.34, pos: [0, 7.12, -51.66],
+    },
+  ],
   lm_youmin_temple: [
     {
       text: '佑 民 寺',
