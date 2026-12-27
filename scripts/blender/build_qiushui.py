@@ -408,19 +408,20 @@ def build_static() -> None:
     for i in range(8):
         a = (i / 8.0) * math.pi * 2.0
         cyl(MAT_NOZZLE, 0.16, 0.22, 0.4, 6, math.cos(a) * 4.2, 1.97, math.sin(a) * 4.2)
-    # static nozzle rings
+    # static nozzle rings: kept low so the idle basin reads as calm water (nozzles barely
+    # break the surface) and only rise into view as jet bases when the fountain show runs.
     for count, rr in ((12, 9.0), (16, 15.0), (20, 20.5), (24, 24.6)):
         for i in range(count):
             a = (i / count) * math.pi * 2.0
-            cyl(MAT_NOZZLE, 0.18, 0.24, 0.35, 6, math.cos(a) * rr, 1.02, math.sin(a) * rr)
-    # LED dots: rim warm + three coloured nozzle rings
+            cyl(MAT_NOZZLE, 0.16, 0.22, 0.12, 6, math.cos(a) * rr, 1.02, math.sin(a) * rr)
+    # LED dots: rim warm + three coloured flush lens rings at water level
     for i in range(36):
         a = (i / 36.0) * math.pi * 2.0
         sphere(MAT_GLOW_WARM, 0.22, math.cos(a) * 26.8, 1.14, math.sin(a) * 26.8, 1)
     for count, rr, mat in ((16, 9.5, MAT_GLOW_RED), (20, 15.5, MAT_GLOW_JADE), (24, 20.8, MAT_GLOW_BLUE)):
         for i in range(count):
             a = (i / count) * math.pi * 2.0
-            sphere(mat, 0.2, math.cos(a) * rr, 1.12, math.sin(a) * rr, 1)
+            sphere(mat, 0.13, math.cos(a) * rr, 1.06, math.sin(a) * rr, 1)
 
     # ---------- east riverside terrace, steps and lower boardwalk (+x) ----------
     box(MAT_STONE_LIGHT, 10.0, 0.55, 44.0, 50.0, 0.0, 0.0)
