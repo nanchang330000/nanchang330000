@@ -55,6 +55,80 @@ export function landmarkCameraColliders(id: string, ox: number, oz: number): Col
   return spec.shapes.filter((s) => s.camera_only).map((s) => mapLandmarkShape(s, ox, oz));
 }
 
+interface ClearanceShape {
+  circle: boolean;
+  x: number; z: number; r: number;
+  hw: number; hd: number; cos: number; sin: number;
+}
+
+/**
+ * Fast spatial test for "would a tree/prop here collide with a landmark?".
+ * Covers the landmark clearance circle, approach point and every solid collider /
+ * raised platform in landmark_colliders.json; backed by a 48 m grid so scatter loops
+ * can call it tens of thousands of times cheaply.
+ */
+export function buildLandmarkClearance(
+  landmarks: { id: string; pos: { x: number; z: number }; radius_m?: number }[],
+): (x: number, z: number, pad?: number) => boolean {
+  const CELL = 48;
+  const cells = new Map<string, ClearanceShape[]>();
+  const add = (shape: ClearanceShape): void => {
+    const reach = shape.circle ? shape.r : Math.hypot(shape.hw, shape.hd);
+    const x0 = Math.floor((shape.x - reach) / CELL);
+    const x1 = Math.floor((shape.x + reach) / CELL);
+    const z0 = Math.floor((shape.z - reach) / CELL);
+    const z1 = Math.floor((shape.z + reach) / CELL);
+    for (let cx = x0; cx <= x1; cx++) {
+      for (let cz = z0; cz <= z1; cz++) {
+        const k = `${cx},${cz}`;
+        let list = cells.get(k);
+        if (!list) { list = []; cells.set(k, list); }
+        list.push(shape);
+      }
+    }
+  };
+  const circle = (x: number, z: number, r: number): void => add({ circle: true, x, z, r, hw: 0, hd: 0, cos: 1, sin: 0 });
+  const box = (x: number, z: number, w: number, d: number, yaw: number): void => {
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    add({ circle: false, x, z, r: 0, hw: w / 2, hd: d / 2, cos, sin });
+  };
+  for (const lm of landmarks) {
+    circle(lm.pos.x, lm.pos.z, Math.max(18, (lm.radius_m || 24) * 0.95));
+    const ap = landmarkApproach(lm.id, lm.pos.x, lm.pos.z);
+    if (ap) circle(ap.x, ap.z, 12);
+    for (const sh of landmarkColliders(lm.id, lm.pos.x, lm.pos.z)) {
+      if (sh.shape === 'circle') circle(sh.x, sh.z, sh.r + 0.8);
+      else box(sh.x, sh.z, sh.w + 1.6, sh.d + 1.6, sh.yaw ?? 0);
+    }
+    for (const sf of landmarkSurfaces(lm.id)) {
+      if (sf.type === 'ramp' || !sf.w || !sf.d) continue;
+      if ((sf.y ?? 0) < 0.15) continue;
+      box(lm.pos.x + sf.x, lm.pos.z + sf.z, sf.w + 2.4, sf.d + 2.4, sf.yaw ?? 0);
+    }
+  }
+  return (x: number, z: number, pad = 0): boolean => {
+    const list = cells.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`);
+    if (!list) return false;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (s.circle) {
+        const rr = s.r + pad;
+        const dx = x - s.x, dz = z - s.z;
+        if (dx * dx + dz * dz < rr * rr) return true;
+      } else {
+        const dx = x - s.x, dz = z - s.z;
+        const lx = dx * s.cos - dz * s.sin;
+        const lz = dx * s.sin + dz * s.cos;
+        const nx = Math.max(-s.hw, Math.min(lx, s.hw));
+        const nz = Math.max(-s.hd, Math.min(lz, s.hd));
+        const ex = lx - nx, ez = lz - nz;
+        if (ex * ex + ez * ez < pad * pad + 1e-6) return true;
+      }
+    }
+    return false;
+  };
+}
+
 export function landmarkSurfaces(id: string): LandmarkSurface[] {
   return LANDMARK_COLLISIONS[id]?.surfaces ?? [];
 }

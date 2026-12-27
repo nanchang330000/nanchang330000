@@ -220,7 +220,7 @@ export function buildStaticWorld(eng: Engine): void {
     eng.treeLeafDepthMat = new THREE.MeshDepthMaterial({
       depthPacking: THREE.RGBADepthPacking, map: eng.treeAtlas ?? undefined, alphaTest: 0.28,
     });
-    eng.treeMap = scatterTrees(eng.manifest);
+    eng.treeMap = scatterTrees(eng.manifest, eng.content);
     eng.lampMap = scatterLamps(eng.manifest, eng.content);
     eng.streetMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     eng.propGeos = makeStreetPropGeometries();

@@ -3,7 +3,7 @@ import type { Manifest } from './contentTypes';
 import { pickTreeVariant, type TreeSpot } from './scenery';
 import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
 import { LAWNS, PARK_ZONES } from './greenery';
-import { landmarkApproach, landmarkColliders, landmarkSurfaces } from './collision';
+import { buildLandmarkClearance, landmarkApproach, landmarkColliders, landmarkSurfaces } from './collision';
 
 export interface LanduseDoc {
   schema_version: number;
@@ -469,11 +469,18 @@ export function scatterLanduseTrees(
     return false;
   };
 
+  const landmarkClear = landmarks?.length ? buildLandmarkClearance(landmarks) : null;
   const tryAdd = (x: number, z: number, seed: number): boolean => {
     if (out.length >= maxTrees) return false;
     if (x < 10 || z < 10 || x > sx - 10 || z > sz - 10) return false;
     if (inWater(x, z, manifest)) return false;
     if (isNearRoad(x, z, manifest, 1.5)) return false;
+    // Keep every landuse tree clear of landmark solids, raised plazas, approaches and curated lawns.
+    if (landmarkClear && landmarkClear(x, z, 1.2)) return false;
+    for (const l of LAWNS) {
+      const nx = (x - l.x) / (l.rx + 2.2), nz = (z - l.z) / (l.rz + 2.2);
+      if (nx * nx + nz * nz < 1) return false;
+    }
     if (hitsBuilding(x, z)) return false;
     if (inNoTree(x, z)) return false;
     if (tooClose(x, z, 3.6)) return false;

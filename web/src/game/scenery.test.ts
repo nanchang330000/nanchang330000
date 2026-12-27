@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { makeTreeGeometries, makeTreeLeafGeometries, scatterTrees } from './scenery';
+import { buildLandmarkClearance } from './collision';
 import { LAWN_TREES } from './greenery';
 import { distToSegment } from './worldMath';
 import { roadNetwork } from './roadNetwork';
@@ -111,6 +112,24 @@ describe('tree models', () => {
       expect(parkTree, `missing park tree ${tree.x},${tree.z}`).toBeTruthy();
       expect(parkTree!.pit, `park tree ${tree.x},${tree.z} should not sit in a street tree pit`).toBeFalsy();
     }
+  });
+
+  it('keeps avenue trees out of landmark solids, plazas and curated lawns when content is given', () => {
+    if (!manifest) return;
+    const contentPath = path.resolve(process.cwd(), '../content/content.json');
+    if (!fs.existsSync(contentPath)) return;
+    const content = JSON.parse(fs.readFileSync(contentPath, 'utf8')) as { landmarks: { id: string; pos: { x: number; z: number }; radius_m?: number }[] };
+    const all = [...scatterTrees(manifest, content).values()].flat();
+    expect(all.length).toBeGreaterThan(2000);
+    // Every tree respects landmark clearance (colliders, raised plazas, approach) and the base circle.
+    const clearance = buildLandmarkClearance(content.landmarks);
+    const bad: string[] = [];
+    const lawnSpecimens = new Set(LAWN_TREES.map((t) => `${t.x.toFixed(1)},${t.z.toFixed(1)}`));
+    for (const t of all) {
+      if (lawnSpecimens.has(`${t.x.toFixed(1)},${t.z.toFixed(1)}`)) continue; // curated lawn trees sit on their lawns
+      if (clearance(t.x, t.z, 0)) { bad.push(`(${t.x},${t.z})`); if (bad.length > 8) break; }
+    }
+    expect(bad).toEqual([]);
   });
 
   it('keeps every tree and pit off carriageways, junctions, bridges, and other trees', () => {

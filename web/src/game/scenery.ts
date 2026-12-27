@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { Manifest } from './contentTypes';
 import { inWater, isNearRoad, spanX, spanZ } from './worldMath';
-import { LAWN_TREES, PARK_ZONES } from './greenery';
+import { LAWN_TREES, LAWNS, PARK_ZONES } from './greenery';
+import { buildLandmarkClearance } from './collision';
 
 // Warm palette shared with the HUD stylesheet: paper, ink, lime, jade, coral.
 export const BUILDING_TINTS = [
@@ -1065,15 +1066,17 @@ function mapUvRect(geo: THREE.BufferGeometry, rect: AtlasRect): void {
   uv.needsUpdate = true;
 }
 
-function cylindricalUv(geo: THREE.BufferGeometry, rect: AtlasRect): void {
+function cylindricalUv(geo: THREE.BufferGeometry, rect: AtlasRect, nu = 1, nv = 1): void {
   geo.computeBoundingBox();
   const bb = geo.boundingBox!;
   const span = Math.max(0.01, bb.max.y - bb.min.y);
   const pos = geo.attributes.position;
   const uv = new Float32Array(pos.count * 2);
   for (let i = 0; i < pos.count; i++) {
-    const u = Math.atan2(pos.getZ(i), pos.getX(i)) / (Math.PI * 2) + 0.5;
-    const v = Math.min(1, Math.max(0, (pos.getY(i) - bb.min.y) / span));
+    let u = Math.atan2(pos.getZ(i), pos.getX(i)) / (Math.PI * 2) + 0.5;
+    let v = Math.min(1, Math.max(0, (pos.getY(i) - bb.min.y) / span));
+    if (nu > 1) { u *= nu; u -= Math.floor(u); }
+    if (nv > 1) { v *= nv; v -= Math.floor(v); }
     uv[i * 2] = (rect.x + u * rect.w) / TREE_ATLAS;
     uv[i * 2 + 1] = 1 - (rect.y + (1 - v) * rect.h) / TREE_ATLAS;
   }
@@ -1152,18 +1155,80 @@ function twigGeo(radius: number, len: number, base: [number, number, number], ti
   return geo;
 }
 
-function addRoots(parts: TreePart[], count: number, radius: number, seed: number): void {
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + 0.3 + treeHash(seed + i) * 0.35;
-    const len = 0.5 + treeHash(seed + i + 20) * 0.35;
-    const root = new THREE.CylinderGeometry(radius * 0.26, radius * 0.62, len, 4);
-    mapUvRect(root, TREE_UV.bark);
-    root.translate(0, len / 2, 0);
-    root.rotateZ(0.6 + treeHash(seed + i + 40) * 0.24);
-    root.rotateY(angle);
-    root.translate(Math.cos(angle) * 0.1, 0.02, Math.sin(angle) * 0.1);
-    parts.push({ geo: root, color: 0xffffff });
+/**
+ * Smooth, continuous tree trunk with an integrated root flare and buttress ridges.
+ * One tapered lathe-like tube (no stacked cylinder seams, no detached root prongs):
+ * radius tapers from base to top, flares near the ground and grows `lobes` soft root
+ * ridges that melt back into the trunk within ~0.9 m.
+ */
+function trunkGeo(o: {
+  height: number; baseR: number; topR: number;
+  flare: number; lobes: number; lobeStrength: number; lobeHeight: number;
+  seed: number; segments: number; rings: number; lean: number;
+}): THREE.BufferGeometry {
+  const segs = o.segments;
+  const rings = o.rings;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const phase = treeHash(o.seed * 7 + 3) * Math.PI * 2;
+  const leanX = (treeHash(o.seed * 11 + 5) - 0.5) * 2 * o.lean * o.height;
+  const leanZ = (treeHash(o.seed * 13 + 9) - 0.5) * 2 * o.lean * o.height;
+  for (let j = 0; j <= rings; j++) {
+    // Denser rings near the base where the flare and root lobes change quickly.
+    const t = Math.pow(j / rings, 1.42);
+    const y = t * o.height;
+    const taper = o.topR + (o.baseR - o.topR) * Math.pow(1 - t, 0.92);
+    const flare = o.baseR * o.flare * Math.exp(-y / (o.height * 0.14 + 0.22));
+    const lobeW = o.lobeStrength * Math.exp(-y / o.lobeHeight);
+    const ox = leanX * t * t;
+    const oz = leanZ * t * t;
+    for (let i = 0; i <= segs; i++) {
+      const a = 0.16 + (i / segs) * Math.PI * 2;
+      const lobe = 0.5 + 0.5 * Math.cos(o.lobes * a + phase);
+      const r = taper + flare * (1 + lobeW * 1.6 * Math.pow(lobe, 2.4));
+      const wob = 1 + 0.035 * Math.sin(a * 3 + y * 0.85 + phase) * Math.min(1, y * 0.7);
+      pos.push(ox + Math.cos(a) * r * wob, y, oz + Math.sin(a) * r * wob);
+      uv.push(i / segs, t);
+    }
   }
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < segs; i++) {
+      const p0 = j * (segs + 1) + i;
+      const p1 = p0 + segs + 1;
+      idx.push(p0, p1, p0 + 1, p0 + 1, p1, p1 + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // Smooth the shading seam where the wrapped column meets the first column.
+  const nrm = geo.attributes.normal;
+  for (let j = 0; j <= rings; j++) {
+    const a = j * (segs + 1);
+    const b = a + segs;
+    const nx = nrm.getX(a) + nrm.getX(b), ny = nrm.getY(a) + nrm.getY(b), nz = nrm.getZ(a) + nrm.getZ(b);
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nrm.setXYZ(a, nx / len, ny / len, nz / len);
+    nrm.setXYZ(b, nx / len, ny / len, nz / len);
+  }
+  mapUvRect(geo, TREE_UV.bark);
+  return geo;
+}
+
+/** Tile an atlas rect across a geometry's existing 0..1 UVs (finer leaf texture on solid cores). */
+function tileUvInRect(geo: THREE.BufferGeometry, rect: AtlasRect, nu: number, nv: number): void {
+  const uv = geo.attributes.uv;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i) * nu;
+    const v = uv.getY(i) * nv;
+    const fu = u - Math.floor(u), fv = v - Math.floor(v);
+    uv.setXY(i, (rect.x + fu * rect.w) / TREE_ATLAS, 1 - (rect.y + (1 - fv) * rect.h) / TREE_ATLAS);
+  }
+  uv.needsUpdate = true;
 }
 
 /** Irregular solid foliage core; UVs sample the atlas's opaque leafy field. */
@@ -1174,22 +1239,25 @@ function lobeGeo(
   sx = 1, sy = 0.86, sz = 1,
   hi = false,
 ): THREE.BufferGeometry {
-  const geo = hi ? new THREE.SphereGeometry(radius, 7, 5) : new THREE.SphereGeometry(radius, 6, 4);
+  const geo = hi ? new THREE.SphereGeometry(radius, 9, 7) : new THREE.SphereGeometry(radius, 8, 6);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const vx = pos.getX(i) / radius;
     const vy = pos.getY(i) / radius;
     const vz = pos.getZ(i) / radius;
     const wob = 1
-      + 0.13 * Math.sin(vx * 2.5 + seed * 1.7)
-      + 0.10 * Math.sin(vy * 3.2 + seed * 0.9)
-      + 0.09 * Math.cos(vz * 2.9 + seed * 2.3)
-      + 0.05 * Math.sin((vx + vy + vz) * 5.1 + seed);
+      + 0.15 * Math.sin(vx * 2.5 + seed * 1.7)
+      + 0.12 * Math.sin(vy * 3.2 + seed * 0.9)
+      + 0.11 * Math.cos(vz * 2.9 + seed * 2.3)
+      + 0.06 * Math.sin((vx + vy + vz) * 5.1 + seed);
     pos.setXYZ(i, vx * radius * wob * sx, vy * radius * wob * sy, vz * radius * wob * sz);
   }
   geo.translate(x, y, z);
   geo.computeVertexNormals();
+  // The opaque leaf field already carries dense painted leaves; tile it so solid cores
+  // read as fine foliage volume instead of oversized smooth leaf blobs.
   mapUvRect(geo, TREE_UV.foliage);
+  tileUvInRect(geo, TREE_UV.foliage, 2.4, 1.8);
   return geo;
 }
 
@@ -1244,8 +1312,9 @@ function limbFrom(bx: number, by: number, bz: number, tilt: number, angle: numbe
   ];
 }
 
-function branchFromGeo(radius: number, len: number, base: [number, number, number], tilt: number, angle: number, seg = 5): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(radius * 0.5, radius, len, seg);
+function branchFromGeo(radius: number, len: number, base: [number, number, number], tilt: number, angle: number, seg = 6): THREE.BufferGeometry {
+  // Open-ended smooth tapered limbs: caps are buried inside the trunk / canopy.
+  const geo = new THREE.CylinderGeometry(radius * 0.46, radius, len, Math.max(5, seg), 1, true);
   geo.translate(0, len / 2, 0);
   geo.rotateZ(tilt);
   geo.rotateY(angle);
@@ -1296,17 +1365,15 @@ function buildBroadleafGeometries(spec: BroadleafSpec): { core: THREE.BufferGeom
     mapUvRect(geo, TREE_UV.bark);
     core.push({ geo, color: 0xffffff });
   };
-  const midH = spec.trunkH * 0.58;
-  const low = new THREE.CylinderGeometry(spec.trunkR * 0.72, spec.trunkR, midH, 6);
-  low.translate(0, midH / 2, 0);
-  keep(low);
-  const up = new THREE.CylinderGeometry(spec.trunkTopR, spec.trunkR * 0.72, spec.trunkH - midH, 6);
-  up.translate(0.01, midH + (spec.trunkH - midH) / 2, 0);
-  keep(up);
-  const flare = new THREE.CylinderGeometry(spec.trunkR * 0.96, spec.trunkR * 1.42, 0.45, 6);
-  flare.translate(0, 0.225, 0);
-  keep(flare);
-  addRoots(core, spec.roots, spec.rootR, spec.id * 17 + 3);
+  // One continuous tapered trunk with an integrated root flare and buttress ridges.
+  core.push({
+    geo: trunkGeo({
+      height: spec.trunkH + 0.2, baseR: spec.trunkR, topR: spec.trunkTopR,
+      flare: 0.55, lobes: spec.roots, lobeStrength: 0.42, lobeHeight: 0.36,
+      seed: spec.id * 17 + 3, segments: 14, rings: 8, lean: 0.035,
+    }),
+    color: 0xffffff,
+  });
 
   const anchors: { x: number; y: number; z: number; s: number; tint: number; seed: number }[] = [];
   const addAnchor = (x: number, y: number, z: number, s: number, tint: number, seed: number): void => {
@@ -1314,7 +1381,7 @@ function buildBroadleafGeometries(spec: BroadleafSpec): { core: THREE.BufferGeom
   };
 
   spec.limbs.forEach((lb, li) => {
-    keep(branchFromGeo(lb.r, lb.len, [0, lb.y, 0], lb.tilt, lb.angle, 5));
+    keep(branchFromGeo(lb.r, lb.len, [0, lb.y, 0], lb.tilt, lb.angle, 7));
     const tip = limbFrom(0, lb.y, 0, lb.tilt, lb.angle, lb.len);
     addAnchor(tip[0], tip[1] + 0.06, tip[2], 1.0, 0xffffff, spec.id * 1000 + li * 71 + 1);
     addAnchor(tip[0] * 0.58, lb.y + (tip[1] - lb.y) * 0.58, tip[2] * 0.58, 0.82, 0xeef6e9, spec.id * 1000 + li * 71 + 2);
@@ -1327,7 +1394,7 @@ function buildBroadleafGeometries(spec: BroadleafSpec): { core: THREE.BufferGeom
       const sang = lb.angle + (si % 2 ? 1 : -1) * (0.55 + treeHash(li * 19 + si * 7) * 0.6);
       const slen = (0.9 + treeHash(li * 23 + si * 13) * 0.55) * (lb.tilt < 0.4 ? 1.05 : 1);
       const sr = Math.max(0.034, lb.r * 0.52);
-      keep(branchFromGeo(sr, slen, [bx, by, bz], stilt, sang, 4));
+      keep(branchFromGeo(sr, slen, [bx, by, bz], stilt, sang, 5));
       const stip = limbFrom(bx, by, bz, stilt, sang, slen);
       addAnchor(stip[0], stip[1], stip[2], 0.84, 0xffffff, spec.id * 1000 + li * 131 + si * 17 + 3);
       const mx = bx + (stip[0] - bx) * 0.54, my = by + (stip[1] - by) * 0.54, mz = bz + (stip[2] - bz) * 0.54;
@@ -1339,7 +1406,7 @@ function buildBroadleafGeometries(spec: BroadleafSpec): { core: THREE.BufferGeom
         const tang = sang + (ti % 2 ? 1 : -1) * (0.5 + th * 0.5);
         const tlen = 0.5 + th * 0.4;
         const tr = Math.max(0.022, sr * 0.55);
-        keep(branchFromGeo(tr, tlen, tbase, ttilt, tang, 3));
+        keep(branchFromGeo(tr, tlen, tbase, ttilt, tang, 4));
         const ttip = limbFrom(tbase[0], tbase[1], tbase[2], ttilt, tang, tlen);
         addAnchor(ttip[0], ttip[1], ttip[2], 0.62, 0xe9f3e1, spec.id * 1000 + li * 131 + si * 17 + ti * 3 + 7);
       }
@@ -1406,7 +1473,7 @@ const CAMPHOR_SPEC: BroadleafSpec = {
     [-0.45, 4.2, -1.1, 0.82, 0xdbead4],
   ],
   cores: [
-    [0.62, 0.05, 4.45, -0.05, 0xa8c2a2],
+    [0.52, 0.05, 4.4, -0.05, 0xdcead6],
   ],
 };
 
@@ -1429,8 +1496,8 @@ const OSMANTHUS_SPEC: BroadleafSpec = {
     [-0.2, 4.15, 0.7, 0.8, 0xe6f2df],
   ],
   cores: [
-    [0.68, 0.05, 3.65, 0, 0x9ab595],
-    [0.55, -0.75, 3.15, 0.35, 0x8faa89],
+    [0.56, 0.05, 3.6, 0, 0xd6e6d0],
+    [0.44, -0.65, 3.1, 0.3, 0xcfe1c9],
   ],
 };
 
@@ -1453,8 +1520,8 @@ const GINKGO_SPEC: BroadleafSpec = {
     [-0.15, 4.55, -0.4, 0.8, 0xeae2c4],
   ],
   cores: [
-    [0.62, 0.05, 4.9, 0, 0xcabf94],
-    [0.5, 0.55, 4.25, -0.3, 0xc0b385],
+    [0.42, 0.05, 4.72, 0, 0xf2e7c0],
+    [0.32, 0.4, 4.12, -0.22, 0xe9ddb4],
   ],
 };
 
@@ -1479,7 +1546,7 @@ const PURPLE_SPEC: BroadleafSpec = {
     [0.95, 4.35, 0.55, 0.82, 0xf1ebfa],
   ],
   cores: [
-    [0.62, 0.05, 4.0, 0, 0x9aad90],
+    [0.44, 0.05, 3.95, 0, 0xdce8d6],
   ],
 };
 
@@ -1504,7 +1571,7 @@ const PINK_SPEC: BroadleafSpec = {
     [0.8, 3.85, 0.5, 0.8, 0xf8edf0],
   ],
   cores: [
-    [0.54, 0.05, 3.4, 0, 0x99b292],
+    [0.38, 0.05, 3.35, 0, 0xd9e5d3],
   ],
 };
 
@@ -1560,60 +1627,97 @@ function coniferTier(radius: number, height: number, baseY: number, seed: number
   geo.setIndex(idx);
   geo.translate(0, baseY, 0);
   geo.computeVertexNormals();
-  cylindricalUv(geo, TREE_UV.foliage);
+  cylindricalUv(geo, TREE_UV.foliage, 2, 1.2);
   return geo;
 }
 
-const METASEQUOIA_RADII = [1.86, 1.7, 1.52, 1.33, 1.13, 0.92, 0.7, 0.48, 0.3];
-const METASEQUOIA_HEIGHTS = [1.45, 1.42, 1.38, 1.32, 1.25, 1.16, 1.05, 0.95, 1.2];
-const METASEQUOIA_BASES = [1.8, 2.52, 3.22, 3.9, 4.56, 5.18, 5.76, 6.28, 6.72];
+const METASEQUOIA_TIERS = 10;
 
-/** Tall metasequoia: slim inner whorls wrapped in drooping needle-spray bough cards. */
+/** Tier radius / height / base elevation for the tall metasequoia: broad skirt, slim leader. */
+function metasequoiaTier(i: number): { y: number; radius: number; height: number } {
+  const t = i / (METASEQUOIA_TIERS - 1);
+  return {
+    y: 1.45 + t * 7.0,
+    radius: 0.34 + 1.72 * Math.pow(1 - t, 0.92),
+    height: 1.42 - 0.52 * t,
+  };
+}
+
+/** Tall metasequoia: one continuous flared trunk to the leader, slim inner whorls and drooping boughs. */
 function makeMetasequoiaTree(): THREE.BufferGeometry {
   const parts: TreePart[] = [];
-  const addBark = (geo: THREE.BufferGeometry): void => {
-    mapUvRect(geo, TREE_UV.bark);
-    parts.push({ geo, color: 0xffffff });
-  };
-  const trunk = new THREE.CylinderGeometry(0.025, 0.27, 7.05, 6);
-  trunk.translate(0, 3.525, 0);
-  addBark(trunk);
-  const flare = new THREE.CylinderGeometry(0.23, 0.38, 0.42, 6);
-  flare.translate(0, 0.21, 0);
-  addBark(flare);
-  addRoots(parts, 4, 0.26, 61);
-  const tints = [0xa7bfa1, 0xb3c9ac, 0xbfd4b8, 0xcbe0c3, 0xd7e8d0, 0xe2f0dc, 0xecf5e7, 0xf4faef, 0xffffff];
-  METASEQUOIA_BASES.forEach((y, i) => {
-    parts.push({ geo: coniferTier(METASEQUOIA_RADII[i] * 0.56, METASEQUOIA_HEIGHTS[i], y, 3 + i * 7, 9), color: tints[i] });
+  parts.push({
+    geo: trunkGeo({
+      height: 9.35, baseR: 0.26, topR: 0.022, flare: 0.42, lobes: 4,
+      lobeStrength: 0.24, lobeHeight: 0.34, seed: 61, segments: 12, rings: 12, lean: 0.012,
+    }),
+    color: 0xffffff,
   });
-  return coloredTree(parts, 1.5);
+  const tints = [0xd9e8d4, 0xdfecd9, 0xe4f0df, 0xe9f3e5, 0xeef6ea, 0xf2f9ef, 0xf5fbf2, 0xf8fcf5, 0xfbfdf9, 0xffffff];
+  for (let i = 0; i < METASEQUOIA_TIERS; i++) {
+    const { y, radius, height } = metasequoiaTier(i);
+    parts.push({ geo: coniferTier(radius * 0.3, height * 0.84, y, 3 + i * 7, 8), color: tints[i] });
+  }
+  return coloredTree(parts, 1.4);
 }
 
 function makeMetasequoiaLeaves(): THREE.BufferGeometry {
   const parts: TreePart[] = [];
-  METASEQUOIA_BASES.forEach((baseY, i) => {
-    const radius = METASEQUOIA_RADII[i];
-    const height = METASEQUOIA_HEIGHTS[i];
-    const tint = i < 4 ? 0xc0d7bb : i < 7 ? 0xddecd8 : 0xf4faf0;
-    const n = 7;
-    for (let k = 0; k < n; k++) {
-      const angle = (k / n) * Math.PI * 2 + i * 0.79 + treeHash(i * 31 + k) * 0.45;
+  for (let i = 0; i < METASEQUOIA_TIERS; i++) {
+    const { y: baseY, radius, height } = metasequoiaTier(i);
+    const t = i / (METASEQUOIA_TIERS - 1);
+    const tint = i < 3 ? 0xb9d1b4 : i < 6 ? 0xd2e6cd : i < 8 ? 0xe8f4e3 : 0xf6fbf2;
+    // Outer whorl of drooping needle boughs
+    const outer = 8;
+    for (let k = 0; k < outer; k++) {
+      const angle = (k / outer) * Math.PI * 2 + i * 0.79 + treeHash(i * 31 + k) * 0.4;
       const dx = Math.cos(angle), dz = Math.sin(angle);
-      const rad = radius * (0.46 + treeHash(i * 33 + k) * 0.1);
-      const cx = dx * rad, cz = dz * rad;
-      const cy = baseY + height * (0.2 + treeHash(i * 35 + k) * 0.1);
+      const rad = radius * (0.42 + treeHash(i * 33 + k) * 0.08);
+      const cy = baseY + height * (0.3 + treeHash(i * 35 + k) * 0.08);
       const yaw = Math.atan2(-dz, dx);
-      const roll = -0.18 - treeHash(i * 37 + k) * 0.16;
-      const pitch = (treeHash(i * 41 + k) - 0.5) * 0.3;
-      const w = radius * (1.04 + treeHash(i * 43 + k) * 0.32);
-      const h = height * (1.08 + treeHash(i * 47 + k) * 0.28);
-      const rect = ((i + k) % 2 === 0 ? TREE_UV.needleA : TREE_UV.needleB);
+      const roll = -(0.2 + (1 - t) * 0.22 + treeHash(i * 37 + k) * 0.16);
+      const pitch = (treeHash(i * 41 + k) - 0.5) * 0.24;
+      const w = radius * (1.14 + treeHash(i * 43 + k) * 0.3);
+      const h = height * (1.04 + treeHash(i * 47 + k) * 0.24);
+      const rect = (i + k) % 2 === 0 ? TREE_UV.needleA : TREE_UV.needleB;
       parts.push({
-        geo: leafCardGeo(w, h, rect, cx, cy, cz, yaw, pitch, roll),
-        color: tintColor(tint, 0.9 + treeHash(i * 53 + k) * 0.18),
+        geo: leafCardGeo(w, h, rect, dx * rad, cy, dz * rad, yaw, pitch, roll),
+        color: tintColor(tint, 0.92 + treeHash(i * 53 + k) * 0.14),
       });
     }
-  });
+    // Inner crown sprays wrap the trunk so the core reads as continuous foliage
+    const inner = 4;
+    for (let k = 0; k < inner; k++) {
+      const angle = ((k + 0.5) / inner) * Math.PI * 2 + i * 1.37;
+      const dx = Math.cos(angle), dz = Math.sin(angle);
+      const rad = radius * 0.14;
+      const cy = baseY + height * 0.68;
+      const yaw = Math.atan2(-dz, dx);
+      const roll = -(0.04 + treeHash(i * 59 + k) * 0.12);
+      const pitch = (treeHash(i * 61 + k) - 0.5) * 0.2;
+      const w = radius * (0.76 + treeHash(i * 67 + k) * 0.18);
+      const h = height * (0.92 + treeHash(i * 71 + k) * 0.16);
+      parts.push({
+        geo: leafCardGeo(w, h, k % 2 ? TREE_UV.needleA : TREE_UV.needleB, dx * rad, cy, dz * rad, yaw, pitch, roll),
+        color: tintColor(0xeef8e9, 0.95 + treeHash(i * 73 + k) * 0.1),
+      });
+    }
+  }
+  // Leader shoot: upright needle sprays over the top tiers so the crown ends in a soft tip.
+  for (let k = 0; k < 5; k++) {
+    const angle = (k / 5) * Math.PI * 2 + 0.35;
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const rad = 0.07 + k * 0.012;
+    const cy = 8.62 + (k % 2) * 0.18;
+    const yaw = Math.atan2(-dz, dx);
+    const roll = -(0.06 + treeHash(900 + k) * 0.08);
+    const w = 0.62 + treeHash(910 + k) * 0.14;
+    const h = 1.25 + treeHash(920 + k) * 0.2;
+    parts.push({
+      geo: leafCardGeo(w, h, k % 2 ? TREE_UV.needleA : TREE_UV.needleB, dx * rad, cy, dz * rad, yaw, 0.05, roll),
+      color: tintColor(0xf4fbf0, 0.96 + treeHash(930 + k) * 0.08),
+    });
+  }
   return coloredTree(parts, 0.9);
 }
 
@@ -1689,8 +1793,9 @@ export interface TreeSpot { x: number; z: number; s: number; r: number; v?: numb
  * water, carriageways, junction discs, crossing decks, and nearby trees.
  * Deterministic so reloads keep the same avenue trees.
  */
-export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
+export function scatterTrees(manifest: Manifest, content?: { landmarks?: { id: string; pos: { x: number; z: number }; radius_m?: number }[] }): Map<string, TreeSpot[]> {
   const out = new Map<string, TreeSpot[]>();
+  const landmarkClear = content?.landmarks?.length ? buildLandmarkClearance(content.landmarks) : null;
   const tile = manifest.tile_size_m;
   const cols = manifest.grid.cols;
   const rows = manifest.grid.rows;
@@ -1754,6 +1859,14 @@ export function scatterTrees(manifest: Manifest): Map<string, TreeSpot[]> {
         if (inWater(tx, tz, manifest)) continue;
         // Keep trunk and raised tree pit (half-diagonal ~1.22*s) clear of every carriageway & junction.
         if (isNearRoad(tx, tz, manifest, Math.max(1.2, 1.0 * s))) continue;
+        // Never plant avenue trees inside landmark buildings, plazas, approaches or curated lawns.
+        if (landmarkClear && landmarkClear(tx, tz, 1.6)) continue;
+        let inLawn = false;
+        for (const l of LAWNS) {
+          const nx = (tx - l.x) / (l.rx + 2.2), nz = (tz - l.z) / (l.rz + 2.2);
+          if (nx * nx + nz * nz < 1) { inLawn = true; break; }
+        }
+        if (inLawn) continue;
         if (tooClose(tx, tz, 3.0)) continue;
         const col = Math.min(cols - 1, Math.max(0, Math.floor(tx / tile)));
         const row = Math.min(rows - 1, Math.max(0, Math.floor(tz / tile)));
