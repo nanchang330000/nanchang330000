@@ -39,11 +39,11 @@ describe('Blender hero landmark models', () => {
       expect(emptyLeaves, `${file} empty leaf nodes`).toEqual([]);
       expect(doc.materials.length, file).toBeGreaterThanOrEqual(15);
       expect(doc.materials.length, file).toBeLessThanOrEqual(30);
-      // Trees use an embedded RGBA foliage atlas with alpha-clipped, double-sided leaf cards.
+      // Paper-cut foliage is solid two-tone geometry: no alpha-cutout foliage cards.
       const cutoutFoliage = (doc.materials as Record<string, any>[]).filter(
         (m) => m.alphaMode === 'MASK' && m.doubleSided === true && m.pbrMetallicRoughness?.baseColorTexture,
       );
-      expect(cutoutFoliage.length, `${file} foliage cutout material`).toBeGreaterThanOrEqual(1);
+      expect(cutoutFoliage.length, `${file} foliage cutout material`).toBe(0);
       let tris = 0;
       for (const mesh of doc.meshes as { primitives: any[] }[]) {
         for (const prim of mesh.primitives) tris += doc.accessors[prim.indices].count / 3;

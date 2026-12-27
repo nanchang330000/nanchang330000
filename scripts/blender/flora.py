@@ -1,18 +1,17 @@
 """Shared procedural Blender tree & weeping willow builder for Nanchang hero landmarks.
 
-Geometry approach mirrors the city's rebuilt street trees:
-- smooth continuous tapered trunks with an integrated root-flare/buttress profile
-  (one lathe-style tube: no stacked cone seams, no detached root prongs);
-- curved, tapering limb tubes for primary boughs and secondary twigs;
-- silhouette-defining foliage built from alpha-cutout leaf-cluster cards sampled
-  from a shared alpha-clipped atlas (``foliage_atlas.py``) plus compact opaque
-  inner crown cores, instead of big smooth sphere blobs;
-- weeping willows get a leafy umbrella cap and layered hanging leaf-spray
-  ribbons with transparent gaps (not solid flat blades), clamped clear of the
-  ground and planter rim.
+Paper-cut bonsai style (``国潮纸雕盆景``) matching the clean, saturated architectural
+maquette language of the landmarks:
+- smooth continuous tapered trunks with an integrated root-flare/buttress profile;
+- curved tapering boughs;
+- solid stacked "cloud pad" canopy lobes with a light domed paper-cut top and a
+  darker rim/side (two-tone layered relief, no alpha cutout cards, no noisy foliage
+  texture, no spheres);
+- weeping willows: a layered cloud-pad umbrella cap over bunches of solid curved
+  tapered leaf-ribbons ("柳丝"), clamped above the planter rim.
 
-Uses only the existing bark + leaf material slots (the atlas is wired onto the
-leaf materials already passed in), so GLB material counts stay unchanged.
+Uses only the existing bark + leaf material slots (no added textures), so GLB
+material/image/texture budgets stay untouched.
 """
 from __future__ import annotations
 
@@ -22,12 +21,11 @@ import bmesh  # type: ignore
 import bpy  # type: ignore
 from mathutils import Vector  # type: ignore
 
-import foliage_atlas
+_PREPARED_MATS: set[str] = set()
 
-ATLAS_SIZE = float(foliage_atlas.SIZE)
-CELLS = foliage_atlas.CELLS
-
-_WIRED_MATS: set[str] = set()
+# Warm and lift the raw leaf material colours so flat-shaded paper-cut pads read
+# as fresh jade greens (instead of dark blue-greens) under the shared daylight rig.
+LEAF_COLOUR_TINT = (1.28, 1.36, 1.16)
 
 
 def _h(seed: float) -> float:
@@ -54,86 +52,43 @@ def _leaf_list(leaf_mats) -> list:
         mats = list(leaf_mats)
     else:
         mats = [leaf_mats]
-    return [m for m in mats if m is not None] or mats
+    mats = [m for m in mats if m is not None]
+    return mats or ([leaf_mats] if leaf_mats is not None else [])
 
 
-def _wire_leaf_material(mat) -> None:
-    """Attach the shared RGBA foliage atlas (alpha-clipped) to a leaf material once."""
+def _prepare_leaf_material(mat) -> None:
+    """Flat paper-cut leaf material: no texture, safe double-sided, slightly lifted."""
     key = mat.name
-    if key in _WIRED_MATS:
+    if key in _PREPARED_MATS:
         return
-    _WIRED_MATS.add(key)
+    _PREPARED_MATS.add(key)
     nt = mat.node_tree
     if nt is None:
         mat.use_nodes = True
         nt = mat.node_tree
-    bsdf = nt.nodes.get("Principled BSDF")
-    if bsdf is None:
-        return
-    # Keep the material's own leaf colour as glTF baseColorFactor: multiply the
-    # texture with the existing Base Color constant instead of replacing it.
-    # Brighten it ~2x so sunlit leaf cards keep the lively green of the old
-    # dapple-textured landmark trees after losing the adaptLandmarkModel 1.36x
-    # fallback multiplier (which only applied to untextured foliage).
-    base_raw = tuple(bsdf.inputs["Base Color"].default_value)
-    base_const = (
-        min(1.0, base_raw[0] * 2.0),
-        min(1.0, base_raw[1] * 2.0),
-        min(1.0, base_raw[2] * 2.0),
-        1.0,
-    )
-    img = bpy.data.images.load(foliage_atlas.atlas_path(), check_existing=True)
-    img.colorspace_settings.name = "sRGB"
-    img.pack()
-    tex = nt.nodes.new("ShaderNodeTexImage")
-    tex.image = img
-    tex.extension = "CLIP"
-    tex.interpolation = "Linear"
-    tex.label = "foliage_atlas"
-    mix = nt.nodes.new("ShaderNodeMix")
-    mix.data_type = "RGBA"
-    mix.blend_type = "MULTIPLY"
-    mix.inputs["Factor"].default_value = 1.0
-    mix.inputs["A"].default_value = base_const
-    nt.links.new(tex.outputs["Color"], mix.inputs["B"])
-    nt.links.new(mix.outputs["Result"], bsdf.inputs["Base Color"])
-    # alpha = 1 - (a < 0.35) => glTF exporter detects alphaMode MASK, cutoff 0.35
-    less = nt.nodes.new("ShaderNodeMath")
-    less.operation = "LESS_THAN"
-    less.inputs[1].default_value = 0.35
-    sub = nt.nodes.new("ShaderNodeMath")
-    sub.operation = "SUBTRACT"
-    sub.inputs[0].default_value = 1.0
-    nt.links.new(tex.outputs["Alpha"], less.inputs[0])
-    nt.links.new(less.outputs[0], sub.inputs[1])
-    nt.links.new(sub.outputs[0], bsdf.inputs["Alpha"])
+    bsdf = nt.nodes.get("Principled BSDF") if nt else None
+    if bsdf is not None:
+        base = bsdf.inputs["Base Color"].default_value
+        bsdf.inputs["Base Color"].default_value = (
+            min(1.0, base[0] * LEAF_COLOUR_TINT[0]),
+            min(1.0, base[1] * LEAF_COLOUR_TINT[1]),
+            min(1.0, base[2] * LEAF_COLOUR_TINT[2]),
+            1.0,
+        )
+        if "Roughness" in bsdf.inputs:
+            bsdf.inputs["Roughness"].default_value = 0.86
     mat.use_backface_culling = False
 
 
-def _cells():
-    """Return pixel rects keyed by cell name (x, y, w, h with top-left origin)."""
-    return CELLS
-
-
-def _cell_uv(cell: str | tuple[int, int, int, int], inset: float = 3.0):
-    if isinstance(cell, str):
-        x, y, w, h = CELLS[cell]
-    else:
-        x, y, w, h = cell
-    u0 = (x + inset) / ATLAS_SIZE
-    u1 = (x + w - inset) / ATLAS_SIZE
-    vt = 1.0 - (y + inset) / ATLAS_SIZE
-    vb = 1.0 - (y + h - inset) / ATLAS_SIZE
-    return u0, u1, vt, vb
-
-
-def _new_vert(bm, to_bl, p):
-    return bm.verts.new(to_bl(p[0], p[1], p[2]))
-
-
-def _set_face_uv(face, uv_layer, uvs) -> None:
-    for loop, uv in zip(face.loops, uvs):
-        loop[uv_layer].uv = uv
+def _leaf_palette(leaf_mats: list) -> tuple[object, object, object]:
+    """Return (dark, mid, light) leaf materials from the model's existing slots."""
+    mats = _leaf_list(leaf_mats)
+    for m in mats:
+        _prepare_leaf_material(m)
+    dark = mats[0]
+    light = mats[-1]
+    mid = mats[min(1, len(mats) - 1)]
+    return dark, mid, light
 
 
 # ---------------------------------------------------------------------------
@@ -178,7 +133,7 @@ def _trunk(
             lobe = 0.5 + 0.5 * math.cos(lobes * a + phase)
             r = base_r + fl * (0.35 + 0.65 * lobe) + lobe_amp * pow(lobe, 2.4)
             r *= 1.0 + 0.035 * math.sin(a * 3.0 + y * 0.8 + phase) * min(1.0, t * 2.0)
-            ring.append(_new_vert(bm, to_bl, (ox + math.cos(a) * r, y, oz + math.sin(a) * r)))
+            ring.append(bm.verts.new(to_bl(ox + math.cos(a) * r, y, oz + math.sin(a) * r)))
         rows.append((ring, t, y))
     for j in range(rings):
         r0, t0, y0j = rows[j]
@@ -187,21 +142,19 @@ def _trunk(
             ni = (i + 1) % sides
             f = bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
             f.smooth = True
-            _set_face_uv(
-                f, uv_layer,
+            for loop, uv in zip(
+                f.loops,
                 ((i / sides * 2.0, (y0j - y0) / 2.0), ((i + 1) / sides * 2.0, (y0j - y0) / 2.0),
                  ((i + 1) / sides * 2.0, (y1j - y0) / 2.0), (i / sides * 2.0, (y1j - y0) / 2.0)),
-            )
+            ):
+                loop[uv_layer].uv = uv
 
 
-def _tube(bm, to_bl, pts: list[Vector], rads: list[float], sides: int = 5, cap_end: bool = False) -> None:
+def _tube(bm, to_bl, pts: list[Vector], rads: list[float], sides: int = 5) -> None:
     """Smooth swept tube through a polyline of game-space points (no stacked-cone seams)."""
     uv_layer = bm.loops.layers.uv.verify()
     rows = []
     acc = 0.0
-    total_len = 0.0
-    for i in range(len(pts) - 1):
-        total_len += (pts[i + 1] - pts[i]).length
     for i, p in enumerate(pts):
         if i == 0:
             tan = pts[1] - pts[0]
@@ -225,7 +178,7 @@ def _tube(bm, to_bl, pts: list[Vector], rads: list[float], sides: int = 5, cap_e
         for k in range(sides):
             a = (k / sides) * math.pi * 2.0
             q = p + uvec * (math.cos(a) * r) + vvec * (math.sin(a) * r)
-            ring.append(_new_vert(bm, to_bl, (q.x, q.y, q.z)))
+            ring.append(bm.verts.new(to_bl(q.x, q.y, q.z)))
         rows.append((ring, acc))
     for j in range(len(rows) - 1):
         r0, a0 = rows[j]
@@ -234,15 +187,12 @@ def _tube(bm, to_bl, pts: list[Vector], rads: list[float], sides: int = 5, cap_e
             ni = (i + 1) % sides
             f = bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
             f.smooth = True
-            _set_face_uv(
-                f, uv_layer,
+            for loop, uv in zip(
+                f.loops,
                 ((i / sides * 2.0, a0 / 1.6), ((i + 1) / sides * 2.0, a0 / 1.6),
                  ((i + 1) / sides * 2.0, a1 / 1.6), (i / sides * 2.0, a1 / 1.6)),
-            )
-    if cap_end:
-        f = bm.faces.new(tuple(rows[-1][0]))
-        f.smooth = False
-        _set_face_uv(f, uv_layer, tuple((0.5, 0.5) for _ in rows[-1][0]))
+            ):
+                loop[uv_layer].uv = uv
 
 
 def _bezier(p0: Vector, p1: Vector, p2: Vector, t: float) -> Vector:
@@ -252,126 +202,142 @@ def _bezier(p0: Vector, p1: Vector, p2: Vector, t: float) -> Vector:
 
 def _branch(
     bm, to_bl, p0: Vector, p1: Vector, p2: Vector, r0: float, r1: float,
-    sides: int = 5, segs: int = 4, cap_end: bool = False,
+    sides: int = 5, segs: int = 4,
 ) -> Vector:
     pts = [_bezier(p0, p1, p2, i / segs) for i in range(segs + 1)]
     rads = [r0 + (r1 - r0) * pow(i / segs, 0.85) for i in range(segs + 1)]
-    _tube(bm, to_bl, pts, rads, sides, cap_end)
+    _tube(bm, to_bl, pts, rads, sides)
     return pts[-1]
 
 
 # ---------------------------------------------------------------------------
-# Foliage cards & inner cores
+# Paper-cut cloud canopy pads
 # ---------------------------------------------------------------------------
 
-def _card(
-    bm, to_bl, uv_layer,
-    centre: Vector, right: Vector, up: Vector, w: float, h: float,
-    cell: str | tuple[int, int, int, int], bend: float = 0.0,
+def _outline_radius(theta: float, radius: float, lobes: int, phase: float) -> float:
+    scallop = abs(math.cos(lobes * theta + phase)) ** 0.62
+    wobble = 1.0 + 0.045 * math.sin(2.0 * theta + phase * 1.3)
+    return radius * (0.845 + 0.155 * scallop) * wobble
+
+
+def _pad_xform(lx: float, ly: float, lz: float, cx: float, cy: float, cz: float,
+               yaw: float, tilt_x: float, tilt_z: float) -> tuple[float, float, float]:
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    x = lx * ca + lz * sa
+    z = -lx * sa + lz * ca
+    y = ly
+    ct, st = math.cos(tilt_x), math.sin(tilt_x)
+    y, z = y * ct - z * st, y * st + z * ct
+    c2, s2 = math.cos(tilt_z), math.sin(tilt_z)
+    x, y = x * c2 - y * s2, x * s2 + y * c2
+    return (cx + x, cy + y, cz + z)
+
+
+def _cloud_pad(
+    light_bm,
+    side_bm,
+    to_bl,
+    cx: float, cy: float, cz: float,
+    radius: float, thick: float,
+    *,
+    lobes: int = 4,
+    phase: float = 0.0,
+    yaw: float = 0.0,
+    tilt_x: float = 0.0,
+    tilt_z: float = 0.0,
+    sides: int = 18,
 ) -> None:
-    """Alpha-cutout leaf card (flat quad or shallow V-bent two-quad panel)."""
-    u0, u1, vt, vb = _cell_uv(cell)
-    hw, hh = w * 0.5, h * 0.5
-    if bend <= 0.0:
-        tl = _new_vert(bm, to_bl, centre - right * hw + up * hh)
-        tr = _new_vert(bm, to_bl, centre + right * hw + up * hh)
-        br = _new_vert(bm, to_bl, centre + right * hw - up * hh)
-        bl = _new_vert(bm, to_bl, centre - right * hw - up * hh)
-        f = bm.faces.new((tl, tr, br, bl))
-        f.smooth = False
-        _set_face_uv(f, uv_layer, ((u0, vt), (u1, vt), (u1, vb), (u0, vb)))
-        return
-    nrm = right.cross(up)
-    if nrm.length < 1e-6:
-        nrm = Vector((0.0, 0.0, 1.0))
-    nrm.normalize()
-    bulge = nrm * (bend * w)
-    um = (u0 + u1) * 0.5
-    tl = _new_vert(bm, to_bl, centre - right * hw + up * hh)
-    tc = _new_vert(bm, to_bl, centre + bulge + up * hh)
-    tr = _new_vert(bm, to_bl, centre + right * hw + up * hh)
-    bl = _new_vert(bm, to_bl, centre - right * hw - up * hh)
-    bc = _new_vert(bm, to_bl, centre + bulge - up * hh)
-    br = _new_vert(bm, to_bl, centre + right * hw - up * hh)
-    f1 = bm.faces.new((tl, tc, bc, bl))
-    f2 = bm.faces.new((tc, tr, br, bc))
-    f1.smooth = False
-    f2.smooth = False
-    _set_face_uv(f1, uv_layer, ((u0, vt), (um, vt), (um, vb), (u0, vb)))
-    _set_face_uv(f2, uv_layer, ((um, vt), (u1, vt), (u1, vb), (um, vb)))
+    """Solid two-tone paper-cut canopy pad: light domed top + dark rim/side/bottom."""
+    ring_specs = []
+    for i in range(sides):
+        th = (i / sides) * math.pi * 2.0
+        ring_specs.append((th, _outline_radius(th, radius, lobes, phase)))
+
+    def P(th: float, rr: float, yy: float) -> tuple[float, float, float]:
+        return _pad_xform(math.cos(th) * rr, yy, math.sin(th) * rr, cx, cy, cz, yaw, tilt_x, tilt_z)
+
+    def add_ring(bm, frac_r: float, yy: float):
+        verts = []
+        for th, rr in ring_specs:
+            p = P(th, rr * frac_r, yy)
+            verts.append(bm.verts.new(to_bl(p[0], p[1], p[2])))
+        return verts
+
+    # Top (light) dome: centre -> inner ring -> shoulder ring.
+    top_center = light_bm.verts.new(to_bl(*P(0.0, 0.0, thick)))
+    ring_a = add_ring(light_bm, 0.56, thick * 0.96)
+    ring_b = add_ring(light_bm, 0.93, thick * 0.78)
+    for i in range(sides):
+        j = (i + 1) % sides
+        f = light_bm.faces.new((top_center, ring_a[i], ring_a[j]))
+        f.smooth = True
+        f2 = light_bm.faces.new((ring_a[i], ring_b[i], ring_b[j], ring_a[j]))
+        f2.smooth = True
+
+    # Rim & underside (dark): shoulder -> outer skirt -> tucked bottom -> centre.
+    ring_b2 = add_ring(side_bm, 0.93, thick * 0.78)
+    ring_c = add_ring(side_bm, 1.0, thick * 0.50)
+    ring_d = add_ring(side_bm, 0.86, thick * 0.08)
+    bottom_center = side_bm.verts.new(to_bl(*P(0.0, 0.0, 0.0)))
+    for i in range(sides):
+        j = (i + 1) % sides
+        f = side_bm.faces.new((ring_b2[i], ring_c[i], ring_c[j], ring_b2[j]))
+        f.smooth = True
+        f2 = side_bm.faces.new((ring_c[i], ring_d[i], ring_d[j], ring_c[j]))
+        f2.smooth = True
+        f3 = side_bm.faces.new((ring_d[i], bottom_center, ring_d[j]))
+        f3.smooth = False
 
 
-def _basis_from_normal(normal: Vector, roll: float) -> tuple[Vector, Vector, Vector]:
-    """Build a card basis (right, up, normal) facing along `normal` with roll about it."""
-    n = normal.normalized() if normal.length > 1e-6 else Vector((0.0, 0.0, 1.0))
-    ref = Vector((0.0, 1.0, 0.0)) if abs(n.y) < 0.92 else Vector((1.0, 0.0, 0.0))
-    t1 = ref.cross(n)
-    if t1.length < 1e-4:
-        t1 = Vector((1.0, 0.0, 0.0))
-    t1.normalize()
-    t2 = n.cross(t1).normalized()
-    # t2 points roughly up when normal is horizontal; flip if it points down
-    if t2.y < 0.0:
-        t2 = -t2
-        t1 = -t1
-    cr, sr = math.cos(roll), math.sin(roll)
-    right = t1 * cr + t2 * sr
-    up = -t1 * sr + t2 * cr
-    return right, up, n
+# ---------------------------------------------------------------------------
+# Paper-cut willow leaf ribbons ("柳丝")
+# ---------------------------------------------------------------------------
 
-
-def _core_blob(
-    bm, to_bl, cx: float, cy: float, cz: float, rx: float, ry: float, rz: float,
-    seed: float, u_seg: int = 8, v_seg: int = 5,
+def _paper_ribbon(
+    bm,
+    to_bl,
+    attach: Vector,
+    out: Vector,
+    flen: float,
+    out_arch: float,
+    sway: float,
+    width: float,
+    twist: float,
+    *,
+    rows_n: int = 5,
 ) -> None:
-    """Opaque textured ellipsoid for the inner crown mass (samples the atlas core tile)."""
-    uv_layer = bm.loops.layers.uv.verify()
-    cx0, cy0, cw, ch = CELLS["core"]
-
-    def cell_uv(uu: float, vv: float) -> tuple[float, float]:
-        fu = uu - math.floor(uu)
-        fv = vv - math.floor(vv)
-        return (cx0 + 2.0 + fu * (cw - 4.0)) / ATLAS_SIZE, 1.0 - (cy0 + 2.0 + fv * (ch - 4.0)) / ATLAS_SIZE
-
-    def wobble(x: float, y: float, z: float) -> float:
-        return 1.0 + 0.10 * math.sin(x * 2.9 + seed * 1.7) + 0.08 * math.sin(y * 3.4 + seed * 0.9) + 0.07 * math.cos(z * 3.1 + seed * 2.1)
-
-    top = _new_vert(bm, to_bl, (cx, cy + ry * wobble(0, 1, 0), cz))
-    rings = []
-    for j in range(1, v_seg):
-        phi = math.pi * j / v_seg
-        y = math.cos(phi)
-        rr = math.sin(phi)
-        ring = []
-        for i in range(u_seg):
-            th = (i / u_seg) * math.pi * 2.0
-            x = rr * math.cos(th)
-            z = rr * math.sin(th)
-            w = wobble(x, y, z)
-            ring.append(_new_vert(bm, to_bl, (cx + x * rx * w, cy + y * ry * w, cz + z * rz * w)))
-        rings.append(ring)
-    bot = _new_vert(bm, to_bl, (cx, cy - ry * wobble(0, -1, 0), cz))
-
-    def uvp(i: int, j: int) -> tuple[float, float]:
-        return cell_uv(i / u_seg * 2.0, j / v_seg * 1.25)
-
-    for i in range(u_seg):
-        ni = (i + 1) % u_seg
-        f = bm.faces.new((top, rings[0][i], rings[0][ni]))
+    """Solid curved lancet leaf ribbon that arches out and hangs down to a pointed tip."""
+    tangent = Vector((-out.z, 0.0, out.x))
+    up = Vector((0.0, 1.0, 0.0))
+    rows = []
+    for j in range(rows_n):
+        t = j / rows_n
+        rad_off = out_arch * math.sin(t * math.pi * 0.62)
+        lat = sway * math.sin(t * math.pi * 1.1 + 0.4)
+        drop = flen * (0.62 * t + 0.38 * t * t)
+        c = attach + out * rad_off + tangent * lat + Vector((0.0, -drop, 0.0))
+        wid = width * (0.35 + 0.75 * math.sin(math.pi * min(1.0, 0.10 + t * 0.95))) * (1.0 - t ** 4)
+        tw = twist * math.sin(t * math.pi * 0.85)
+        wdir = tangent * math.cos(tw) + up * math.sin(tw)
+        rows.append((
+            bm.verts.new(to_bl(*(c - wdir * (wid * 0.5)))),
+            bm.verts.new(to_bl(*(c + wdir * (wid * 0.5)))),
+        ))
+    # pointed tip vertex
+    t = 1.0
+    rad_off = out_arch * math.sin(t * math.pi * 0.62)
+    lat = sway * math.sin(t * math.pi * 1.1 + 0.4)
+    drop = flen
+    tip_c = attach + out * rad_off + tangent * lat + Vector((0.0, -drop, 0.0))
+    tip = bm.verts.new(to_bl(tip_c.x, tip_c.y, tip_c.z))
+    for j in range(rows_n - 1):
+        a0, a1 = rows[j]
+        b0, b1 = rows[j + 1]
+        f = bm.faces.new((a0, a1, b1, b0))
         f.smooth = True
-        _set_face_uv(f, uv_layer, (uvp(i + 0.5, 0.0), uvp(i, 1.0), uvp(i + 1, 1.0)))
-    for j in range(len(rings) - 1):
-        for i in range(u_seg):
-            ni = (i + 1) % u_seg
-            f = bm.faces.new((rings[j][i], rings[j + 1][i], rings[j + 1][ni], rings[j][ni]))
-            f.smooth = True
-            _set_face_uv(f, uv_layer, (uvp(i, j + 1), uvp(i, j + 2), uvp(i + 1, j + 2), uvp(i + 1, j + 1)))
-    last = rings[-1]
-    for i in range(u_seg):
-        ni = (i + 1) % u_seg
-        f = bm.faces.new((bot, last[ni], last[i]))
-        f.smooth = True
-        _set_face_uv(f, uv_layer, (uvp(i + 0.5, v_seg), uvp(i + 1, v_seg - 1), uvp(i, v_seg - 1)))
+    last0, last1 = rows[-1]
+    f1 = bm.faces.new((last0, last1, tip))
+    f1.smooth = True
 
 
 # ---------------------------------------------------------------------------
@@ -390,172 +356,97 @@ def add_broadleaf_tree(
     *,
     compact: bool = False,
 ) -> None:
-    """Branch-skeleton broadleaf tree: smooth trunk, curving boughs, leaf-cloud crown."""
-    mats = _leaf_list(leaf_mats)
-    # Wire the atlas onto ONE leaf material (the lightest slot) so every GLB adds
-    # only a single texture entry; other leaf slots stay untouched for shrubs.
-    foliage_mat = mats[-1]
-    _wire_leaf_material(foliage_mat)
+    """Paper-cut broadleaf tree: sculpted trunk, curved boughs, stacked cloud-pad crown."""
+    dark_mat, mid_mat, light_mat = _leaf_palette(leaf_mats)
+    dark_bm = bm_for(dark_mat)
+    light_bm = bm_for(light_mat)
+    mid_bm = bm_for(mid_mat)
     bark_bm = bm_for(bark_mat)
-    leaf_bm = bm_for(foliage_mat)
     rng = _Rng((x * 13.7 + z * 29.3) * 0.1 + scale * 3.7)
     seed = (x * 13.7 + z * 29.3) * 0.1
 
-    trunk_h = (2.50 + rng.range(0.0, 0.42)) * scale * (0.94 if compact else 1.0)
-    rb = 0.27 * scale * (0.92 if compact else 1.0)
-    lean_x = rng.range(-0.22, 0.22) * scale
-    lean_z = rng.range(-0.22, 0.22) * scale
+    trunk_h = (2.45 + rng.range(0.0, 0.40)) * scale * (0.94 if compact else 1.0)
+    rb = 0.28 * scale * (0.92 if compact else 1.0)
+    lean_x = rng.range(-0.20, 0.20) * scale
+    lean_z = rng.range(-0.20, 0.20) * scale
     _trunk(
         bark_bm, to_bl, x, y0, z, trunk_h, rb, lean_x, lean_z,
-        lobes=4, sides=10, rings=6, top_ratio=0.44, flare=0.62, seed=seed,
+        lobes=4, sides=10, rings=6, top_ratio=0.45, flare=0.62, seed=seed,
     )
     top = Vector((x + lean_x, y0 + trunk_h, z + lean_z))
-    cr = (1.42 if compact else 1.82) * scale
-    ry = (1.08 if compact else 1.36) * scale
-    cc = top + Vector((0.0, ry * 0.66, 0.0))
+    cr = (1.42 if compact else 1.85) * scale
+    ry = (1.02 if compact else 1.28) * scale
+    cc = top + Vector((0.0, ry * 0.62, 0.0))
 
-    # Primary boughs arching out from the upper trunk to the crown shell.
-    n_limbs = 4 if compact else 5
-    tips: list[tuple[Vector, Vector]] = []  # (tip, outward dir)
-    fork_pts: list[tuple[Vector, Vector]] = []
+    # Stacked paper-cut cloud pads: main crown + side lobes + top cap.
+    pads: list[tuple[float, float, float, float, float, float, str]] = []
+    pads.append((0.0, 0.05, 0.0, cr * 0.98, cr * 0.58, rng.range(0, math.pi), "light"))
+    side_n = 2 if compact else 3
+    base_a = rng.range(0.0, math.pi * 2.0)
+    for i in range(side_n):
+        a = base_a + (i / side_n) * math.pi * 2.0 + rng.range(-0.18, 0.18)
+        rr = cr * rng.range(0.54, 0.66)
+        pads.append((
+            math.cos(a) * rr, rng.range(-0.28, 0.10) * ry, math.sin(a) * rr,
+            cr * rng.range(0.60, 0.72), cr * rng.range(0.42, 0.50), rng.range(0, math.pi),
+            "mid" if i % 2 == 0 else "light",
+        ))
+    pads.append((
+        rng.range(-0.14, 0.14) * cr, ry * 0.64, rng.range(-0.14, 0.14) * cr,
+        cr * (0.62 if compact else 0.58), cr * 0.42, rng.range(0, math.pi), "light",
+    ))
+    if not compact:
+        a2 = base_a + math.pi
+        rr = cr * 0.50
+        pads.append((
+            math.cos(a2) * rr, ry * -0.34, math.sin(a2) * rr,
+            cr * 0.58, cr * 0.40, rng.range(0, math.pi), "mid",
+        ))
+
+    # Boughs reach from the upper trunk into the pad cluster bases.
+    n_limbs = 3 if compact else 5
     for i in range(n_limbs):
-        ang = (i / n_limbs) * math.pi * 2.0 + rng.range(-0.32, 0.32) + seed
+        ang = base_a + (i / n_limbs) * math.pi * 2.0 + rng.range(-0.28, 0.28)
         out = Vector((math.cos(ang), 0.0, math.sin(ang)))
-        ot = 0.78 if i == 0 else rng.range(0.58, 0.98)
+        ot = 0.76 if i == 0 else rng.range(0.55, 0.96)
         p0 = Vector((x + lean_x * pow(ot, 1.8), y0 + trunk_h * ot, z + lean_z * pow(ot, 1.8)))
-        reach = cr * rng.range(0.56, 0.74)
-        height = ry * rng.range(-0.18, 0.42)
+        reach = cr * rng.range(0.46, 0.62)
+        height = ry * rng.range(-0.16, 0.26)
         p2 = cc + out * reach + Vector((0.0, height, 0.0))
-        p1 = p0 * 0.40 + p2 * 0.60 + Vector((0.0, ry * 0.45, 0.0)) + out * (cr * 0.10)
+        p1 = p0 * 0.42 + p2 * 0.58 + Vector((out.x * cr * 0.10, ry * 0.42, out.z * cr * 0.10))
         _branch(
             bark_bm, to_bl, p0, p1, p2,
-            rb * rng.range(0.40, 0.48), max(0.022 * scale, rb * 0.10),
-            sides=5, segs=4, cap_end=False,
+            rb * rng.range(0.36, 0.44), max(0.022 * scale, rb * 0.10),
+            sides=5, segs=4,
         )
-        tips.append((p2, out))
-        fork_pts.append((_bezier(p0, p1, p2, 0.58), Vector((-out.z, 0.0, out.x))))
-        # Secondary twig forking off each primary bough
-        n_sec = 1 if (compact or i == 0) else 2
-        for si in range(n_sec):
-            t0 = 0.50 + si * 0.20 + rng.range(-0.05, 0.05)
-            sp = _bezier(p0, p1, p2, t0)
-            sa = ang + (1.0 if si % 2 == 0 else -1.0) * rng.range(0.45, 0.80)
+        if not compact and i < 2:
+            sp = _bezier(p0, p1, p2, 0.56)
+            sa = ang + (1.0 if i % 2 == 0 else -1.0) * rng.range(0.5, 0.8)
             sout = Vector((math.cos(sa), 0.0, math.sin(sa)))
-            sreach = cr * rng.range(0.28, 0.42)
-            send = sp + sout * sreach + Vector((0.0, ry * rng.range(0.12, 0.38), 0.0))
-            sctrl = sp * 0.45 + send * 0.55 + Vector((0.0, ry * 0.20, 0.0))
+            send = sp + sout * cr * rng.range(0.26, 0.36) + Vector((0.0, ry * 0.18, 0.0))
             _branch(
-                bark_bm, to_bl, sp, sctrl, send,
-                max(0.024 * scale, rb * 0.20), max(0.012 * scale, rb * 0.06),
-                sides=4, segs=3, cap_end=False,
+                bark_bm, to_bl, sp, sp * 0.5 + send * 0.5 + Vector((0.0, ry * 0.2, 0.0)), send,
+                max(0.022 * scale, rb * 0.18), max(0.012 * scale, rb * 0.06), sides=4, segs=3,
             )
-            tips.append((send, sout))
 
-    # Opaque inner crown masses (read as deep shadowed foliage behind the cards).
-    n_cores = 1 if compact else 2
-    for ci in range(n_cores):
-        off = Vector((rng.range(-0.18, 0.18) * cr, rng.range(-0.16, 0.16) * ry, rng.range(-0.18, 0.18) * cr)) if ci else Vector((0.0, 0.0, 0.0))
-        _core_blob(
-            leaf_bm, to_bl,
-            cc.x + off.x, cc.y + off.y, cc.z + off.z,
-            cr * (0.56 if ci == 0 else 0.42), ry * (0.56 if ci == 0 else 0.44), cr * (0.56 if ci == 0 else 0.42),
-            seed + ci * 5.3,
-            u_seg=7 if compact else 8, v_seg=5,
+    for dx, dy, dz, radius, thick, yaw, tone in pads:
+        top_bm = light_bm if tone == "light" else mid_bm
+        _cloud_pad(
+            top_bm, dark_bm, to_bl,
+            cc.x + dx, cc.y + dy, cc.z + dz,
+            radius, thick,
+            lobes=3 + (int(radius * 97 + seed * 13) % 2),
+            phase=rng.range(0.0, math.pi * 2.0),
+            yaw=yaw,
+            tilt_x=rng.range(-0.10, 0.10),
+            tilt_z=rng.range(-0.10, 0.10),
+            sides=18 if not compact else 16,
         )
-
-    # Alpha-cutout leaf-cloud cards over the crown shell, inner volume and branch tips.
-    def add_crown_card(centre: Vector, normal: Vector, size: float, cell_name: str, bend: float = 0.15) -> None:
-        bm = leaf_bm
-        uv_layer = bm.loops.layers.uv.verify()
-        tilt = Vector((rng.range(-0.35, 0.35), rng.range(-0.25, 0.35), rng.range(-0.35, 0.35)))
-        right, up, nrm = _basis_from_normal(normal + tilt, rng.range(0.0, math.pi * 2.0))
-        aspect = rng.range(0.94, 1.18)
-        _card(bm, to_bl, uv_layer, centre + nrm * (rng.range(-0.06, 0.06) * size), right, up, size * aspect, size, cell_name, bend)
-
-    # Outer shell cards distributed on the crown ellipsoid (upper-biased).
-    n_outer = 30 if compact else 42
-    for k in range(n_outer):
-        yy = -0.48 + ((k + 0.5) / n_outer) * 1.46
-        phi = k * 2.399963 + seed * 3.1
-        rr = math.sqrt(max(0.02, 1.0 - min(1.0, yy * yy)))
-        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
-        radial = Vector((d.x / cr, d.y / ry, d.z / cr))
-        shell = Vector((d.x * cr, d.y * ry, d.z * cr))
-        factor = rng.range(0.72, 0.94)
-        centre = cc + shell * factor
-        cell_name = "clusterA" if (k + int(seed * 7)) % 3 == 0 else "clusterB"
-        size = rng.range(0.82, 1.14) * scale * (0.86 if compact else 1.0)
-        add_crown_card(centre, radial, size, cell_name, bend=0.16)
-
-    # Inner filler cards for depth and darker silhouettes.
-    n_inner = 8 if compact else 14
-    for k in range(n_inner):
-        yy = -0.35 + (k + 0.5) / n_inner * 1.05
-        phi = k * 2.399963 + seed * 5.7 + 1.1
-        rr = math.sqrt(max(0.02, 1.0 - min(1.0, yy * yy)))
-        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
-        centre = cc + Vector((d.x * cr * 0.52, d.y * ry * 0.52, d.z * cr * 0.52))
-        size = rng.range(0.72, 0.94) * scale * (0.9 if compact else 1.0)
-        add_crown_card(centre, d, size, "clusterB", bend=0.10)
-
-    # Cards riding branch tips so foliage visibly connects to the bough skeleton.
-    for ti, (tip, out) in enumerate(tips):
-        lift = rng.range(0.05, 0.24) * scale
-        centre = tip + Vector((0.0, lift, 0.0))
-        normal = out + Vector((0.0, rng.range(0.15, 0.55), 0.0))
-        size = rng.range(0.78, 1.02) * scale * (0.9 if compact else 1.0)
-        add_crown_card(centre, normal, size, "clusterA" if ti % 2 == 0 else "clusterB", bend=0.13)
 
 
 # ---------------------------------------------------------------------------
 # Weeping willow
 # ---------------------------------------------------------------------------
-
-def _willow_spray(
-    bm, to_bl, uv_layer,
-    attach: Vector, out: Vector, flen: float, out_arch: float, sway: float,
-    width: float, cell: str,
-    rows_n: int = 5, cols_n: int = 2, bulge: float = 0.10,
-) -> None:
-    """Curved hanging willow spray panel with alpha-cutout leaf strands."""
-    u0, u1, vt, vb = _cell_uv(cell)
-    tangent = Vector((-out.z, 0.0, out.x))
-    rows = []
-    for j in range(rows_n + 1):
-        t = j / rows_n
-        rad_off = out_arch * math.sin(t * math.pi * 0.62)
-        lat = sway * math.sin(t * math.pi)
-        drop = flen * (0.62 * t + 0.38 * t * t)
-        c = attach + out * rad_off + tangent * lat + Vector((0.0, -drop, 0.0))
-        w = width * (1.0 - 0.16 * t)
-        row = []
-        if cols_n == 2:
-            # left, bulged centre, right
-            for ci, frac in enumerate((-0.5, 0.0, 0.5)):
-                off = tangent * (w * frac) + (out * (bulge * w) if ci == 1 else Vector((0.0, 0.0, 0.0)))
-                row.append(_new_vert(bm, to_bl, c + off))
-        else:
-            for frac in (-0.5, 0.5):
-                row.append(_new_vert(bm, to_bl, c + tangent * (w * frac)))
-        rows.append((row, t))
-    for j in range(rows_n):
-        r0, t0 = rows[j]
-        r1, t1 = rows[j + 1]
-        v0 = vt + (vb - vt) * t0
-        v1 = vt + (vb - vt) * t1
-        if cols_n == 2:
-            um = (u0 + u1) * 0.5
-            f1 = bm.faces.new((r0[0], r0[1], r1[1], r1[0]))
-            f2 = bm.faces.new((r0[1], r0[2], r1[2], r1[1]))
-            f1.smooth = False
-            f2.smooth = False
-            _set_face_uv(f1, uv_layer, ((u0, v0), (um, v0), (um, v1), (u0, v1)))
-            _set_face_uv(f2, uv_layer, ((um, v0), (u1, v0), (u1, v1), (um, v1)))
-        else:
-            f = bm.faces.new((r0[0], r0[1], r1[1], r1[0]))
-            f.smooth = False
-            _set_face_uv(f, uv_layer, ((u0, v0), (u1, v0), (u1, v1), (u0, v1)))
-
 
 def add_weeping_willow(
     bm_for,
@@ -567,126 +458,108 @@ def add_weeping_willow(
     bark_mat,
     leaf_mats: list,
 ) -> None:
-    """Riverside weeping willow: leaning trunk, arching boughs, leafy cap & lacy hanging sprays."""
-    mats = _leaf_list(leaf_mats)
-    foliage_mat = mats[-1]
-    _wire_leaf_material(foliage_mat)
+    """Paper-cut riverside willow: leaning trunk, cloud-pad umbrella cap & leaf-ribbon bunches."""
+    dark_mat, mid_mat, light_mat = _leaf_palette(leaf_mats)
+    dark_bm = bm_for(dark_mat)
+    light_bm = bm_for(light_mat)
+    mid_bm = bm_for(mid_mat)
     bark_bm = bm_for(bark_mat)
-    foliage_bm = bm_for(foliage_mat)
     rng = _Rng((x * 19.3 + z * 11.7) * 0.1 + scale * 5.3)
     seed = (x * 19.3 + z * 11.7) * 0.1
 
-    lean_x = rng.range(0.36, 0.68) * scale * (1.0 if rng.f() > 0.35 else -1.0)
-    lean_z = rng.range(-0.26, 0.26) * scale
-    trunk_h = (3.05 + rng.range(0.0, 0.42)) * scale
+    lean_x = rng.range(0.34, 0.62) * scale * (1.0 if rng.f() > 0.35 else -1.0)
+    lean_z = rng.range(-0.24, 0.24) * scale
+    trunk_h = (2.95 + rng.range(0.0, 0.38)) * scale
     rb = 0.30 * scale
     _trunk(
         bark_bm, to_bl, x, y0, z, trunk_h, rb, lean_x, lean_z,
-        lobes=4, sides=12, rings=6, top_ratio=0.46, flare=0.78, seed=seed,
+        lobes=4, sides=12, rings=6, top_ratio=0.47, flare=0.78, seed=seed,
     )
     top = Vector((x + lean_x, y0 + trunk_h, z + lean_z))
     cc = top + Vector((0.0, 1.00 * scale, 0.0))
-    rx = 1.62 * scale
-    ry = 0.92 * scale
-    rz = 1.48 * scale
+    rx = 1.60 * scale
+    ry = 0.86 * scale
+    rz = 1.46 * scale
 
-    # Arching boughs forming the umbrella frame.
-    n_limbs = 5
+    # Arching boughs.
+    n_limbs = 4
     for i in range(n_limbs):
         ang = (i / n_limbs) * math.pi * 2.0 + rng.range(-0.26, 0.26) + seed
         out = Vector((math.cos(ang), 0.0, math.sin(ang)))
-        p0 = Vector((top.x + out.x * rb * 0.4, top.y - rng.range(0.05, 0.55) * scale, top.z + out.z * rb * 0.4))
-        p2 = cc + Vector((out.x * rx * 0.80, rng.range(0.08, 0.55) * scale, out.z * rz * 0.80))
+        p0 = Vector((top.x + out.x * rb * 0.4, top.y - rng.range(0.05, 0.50) * scale, top.z + out.z * rb * 0.4))
+        p2 = cc + Vector((out.x * rx * 0.74, rng.range(0.04, 0.42) * scale, out.z * rz * 0.74))
         p1 = p0 * 0.40 + p2 * 0.60 + Vector((out.x * rx * 0.18, ry * 0.85, out.z * rz * 0.18))
         _branch(
             bark_bm, to_bl, p0, p1, p2,
-            rb * rng.range(0.40, 0.46), max(0.024 * scale, rb * 0.09),
-            sides=5, segs=4, cap_end=False,
+            rb * rng.range(0.38, 0.44), max(0.024 * scale, rb * 0.09),
+            sides=5, segs=4,
         )
-        # Drooping secondary branchlets
-        for si in range(2):
-            sp = _bezier(p0, p1, p2, 0.58 + si * 0.18)
-            sa = ang + (1 if si == 0 else -1) * rng.range(0.35, 0.65)
-            sout = Vector((math.cos(sa), 0.0, math.sin(sa)))
-            send = sp + sout * rx * rng.range(0.22, 0.34) + Vector((0.0, rng.range(-0.10, 0.16) * scale, 0.0))
-            sctrl = sp * 0.5 + send * 0.5 + Vector((0.0, ry * 0.28, 0.0))
-            _branch(
-                bark_bm, to_bl, sp, sctrl, send,
-                max(0.022 * scale, rb * 0.18), max(0.010 * scale, rb * 0.05),
-                sides=4, segs=3, cap_end=False,
+
+    # Layered cloud-pad umbrella cap.
+    cap_pads = [
+        (0.0, 0.10, 0.0, rx * 0.72, ry * 0.95, 0.0, "light"),
+        (-0.40 * rx, -0.16 * ry, 0.24 * rz, rx * 0.52, ry * 0.72, 0.9, "light"),
+        (0.38 * rx, -0.14 * ry, -0.26 * rz, rx * 0.52, ry * 0.72, 2.1, "mid"),
+        (0.12 * rx, 0.50 * ry, 0.30 * rz, rx * 0.40, ry * 0.58, 4.0, "light"),
+    ]
+    for dx, dy, dz, radius, thick, yaw, tone in cap_pads:
+        top_bm = light_bm if tone == "light" else mid_bm
+        _cloud_pad(
+            top_bm, dark_bm, to_bl,
+            cc.x + dx, cc.y + dy + 0.28 * scale, cc.z + dz,
+            radius, thick,
+            lobes=4, phase=rng.range(0.0, math.pi * 2.0),
+            yaw=yaw + rng.range(-0.25, 0.25),
+            tilt_x=rng.range(-0.07, 0.07), tilt_z=rng.range(-0.07, 0.07),
+            sides=18,
+        )
+
+    # Hanging bunches of solid curved leaf-ribbons around the cap rim.
+    min_bottom = y0 + 0.30 * scale
+
+    def add_bunch(fa: float, ring_r: float, attach_dy: float, strands: int,
+                  len_lo: float, len_hi: float, wid_lo: float, wid_hi: float,
+                  arch_lo: float, arch_hi: float, inner: bool) -> None:
+        center = Vector((
+            cc.x + math.cos(fa) * rx * ring_r,
+            cc.y + attach_dy * scale,
+            cc.z + math.sin(fa) * rz * ring_r,
+        ))
+        tangent = Vector((-math.sin(fa), 0.0, math.cos(fa)))
+        for sidx in range(strands):
+            spread = (sidx - (strands - 1) / 2.0)
+            lat = spread * rng.range(0.20, 0.28) * scale
+            fa_s = fa + spread * rng.range(0.10, 0.15)
+            out = Vector((math.cos(fa_s), 0.0, math.sin(fa_s)))
+            attach = center + tangent * lat + Vector((0.0, rng.range(-0.10, 0.10) * scale, 0.0))
+            flen = rng.range(len_lo, len_hi) * scale
+            max_len = max(1.35 * scale, attach.y - min_bottom)
+            flen = min(flen, max_len)
+            out_arch = rng.range(arch_lo, arch_hi) * scale
+            sway = rng.range(-0.16, 0.16) * scale
+            width = rng.range(wid_lo, wid_hi) * scale
+            twist = rng.range(-0.55, 0.55)
+            use_dark = (sidx + (1 if inner else 0)) % 3 == 1
+            bm = dark_bm if use_dark else light_bm
+            _paper_ribbon(
+                bm, to_bl, attach, out, flen, out_arch, sway, width, twist, rows_n=5,
             )
 
-    # Opaque inner crown mass (deep shade behind the lacy sprays).
-    _core_blob(
-        foliage_bm, to_bl, cc.x, cc.y + 0.12 * scale, cc.z,
-        rx * 0.58, ry * 0.62, rz * 0.58, seed + 2.9, u_seg=8, v_seg=5,
-    )
-
-    # Leafy umbrella cap: cluster cards over the upper crown shell.
-    n_cap = 22
-    for k in range(n_cap):
-        yy = 0.02 + ((k + 0.5) / n_cap) * 0.96
-        phi = k * 2.399963 + seed * 4.3
-        rr = math.sqrt(max(0.02, 1.0 - min(1.0, yy * yy)))
-        d = Vector((rr * math.cos(phi), yy, rr * math.sin(phi)))
-        radial = Vector((d.x / rx, d.y / ry, d.z / rz))
-        centre = cc + Vector((d.x * rx, d.y * ry, d.z * rz)) * rng.range(0.58, 0.86)
-        bm = foliage_bm
-        uv_layer = bm.loops.layers.uv.verify()
-        tilt = Vector((rng.range(-0.3, 0.3), rng.range(-0.2, 0.3), rng.range(-0.3, 0.3)))
-        right, up, nrm = _basis_from_normal(radial + tilt, rng.range(0.0, math.pi * 2.0))
-        size = rng.range(0.98, 1.30) * scale
-        _card(
-            bm, to_bl, uv_layer, centre, right, up, size * rng.range(0.95, 1.15), size,
-            "clusterA" if k % 3 == 1 else "clusterB", bend=0.16,
-        )
-
-    # Hanging spray ribbons around the crown perimeter: outer light curtain + inner dark layer.
-    min_bottom = y0 + 0.30 * scale
-    willow_cells = ("willowA", "willowB", "willowD", "willowC")
-
-    def max_len_for(attach_y: float) -> float:
-        return max(1.35 * scale, attach_y - min_bottom)
-
-    n_outer = 26
+    n_outer = 8
     for k in range(n_outer):
-        fa = (k / n_outer) * math.pi * 2.0 + rng.range(-0.10, 0.10) + seed
-        out = Vector((math.cos(fa), 0.0, math.sin(fa)))
-        attach = Vector((
-            cc.x + out.x * rx * rng.range(0.74, 0.88),
-            cc.y + rng.range(-0.12, 0.34) * scale,
-            cc.z + out.z * rz * rng.range(0.74, 0.88),
-        ))
-        flen = min(rng.range(2.35, 3.55) * scale, max_len_for(attach.y))
-        out_arch = rng.range(0.38, 0.64) * scale
-        sway = rng.range(-0.18, 0.18) * scale
-        width = rng.range(0.86, 1.16) * scale
-        use_dark = k % 4 == 3
-        cell = "willowC" if use_dark else willow_cells[k % 3]
-        bm = foliage_bm
-        uv_layer = bm.loops.layers.uv.verify()
-        _willow_spray(
-            bm, to_bl, uv_layer, attach, out, flen, out_arch, sway, width, cell,
-            rows_n=5, cols_n=2, bulge=0.10,
+        fa = (k / n_outer) * math.pi * 2.0 + 0.17 + rng.range(-0.10, 0.10) + seed
+        add_bunch(
+            fa, rng.range(0.68, 0.80), rng.range(0.16, 0.38),
+            strands=4 if k % 2 == 0 else 5,
+            len_lo=2.10, len_hi=3.30, wid_lo=0.24, wid_hi=0.36,
+            arch_lo=0.36, arch_hi=0.58, inner=False,
         )
-
-    n_inner = 13
+    n_inner = 5
     for k in range(n_inner):
-        fa = (k / n_inner) * math.pi * 2.0 + 0.19 + rng.range(-0.12, 0.12) + seed
-        out = Vector((math.cos(fa), 0.0, math.sin(fa)))
-        attach = Vector((
-            cc.x + out.x * rx * rng.range(0.42, 0.58),
-            cc.y + rng.range(-0.22, 0.06) * scale,
-            cc.z + out.z * rz * rng.range(0.42, 0.58),
-        ))
-        flen = min(rng.range(2.45, 3.35) * scale, max_len_for(attach.y))
-        out_arch = rng.range(0.16, 0.30) * scale
-        sway = rng.range(-0.10, 0.10) * scale
-        width = rng.range(0.70, 0.90) * scale
-        bm = foliage_bm
-        uv_layer = bm.loops.layers.uv.verify()
-        _willow_spray(
-            bm, to_bl, uv_layer, attach, out, flen, out_arch, sway, width,
-            "willowC" if k % 2 == 0 else "willowB",
-            rows_n=4, cols_n=1, bulge=0.0,
+        fa = (k / n_inner) * math.pi * 2.0 + 0.32 + rng.range(-0.12, 0.12) + seed
+        add_bunch(
+            fa, rng.range(0.40, 0.52), rng.range(-0.04, 0.12),
+            strands=3,
+            len_lo=1.95, len_hi=2.75, wid_lo=0.21, wid_hi=0.30,
+            arch_lo=0.16, arch_hi=0.28, inner=True,
         )

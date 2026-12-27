@@ -7,7 +7,7 @@ import { buildColliderIndex, isRestorableLocation, spanX, spanZ } from '../world
 import { landmarkCameraColliders, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders } from '../collision';
 import { collectJournalSpots } from '../journal';
 import { createTeleportFx } from '../teleportFx';
-import { buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createTreeAtlasTexture, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, makeTreeLeafGeometries, scatterTrees } from '../scenery';
+import { buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees } from '../scenery';
 import { ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor } from '../atmosphere';
 import { buildRoadRibbons, buildRoadSurfaces, buildSurfaceHeightSampler, createAsphaltTexture, createLampGlowTexture, makeLampPoleGeometry, makeStreetPropGeometries, makeTreePitGeometry, scatterLamps, scatterStreetProps } from '../streetscape';
 import { buildRoadIndex } from '../shopfronts';
@@ -206,20 +206,9 @@ export function buildStaticWorld(eng: Engine): void {
       emissiveIntensity: 0,
     });
     eng.treeGeos = makeTreeGeometries();
-    eng.treeLeafGeos = makeTreeLeafGeometries();
-    eng.treeAtlas = typeof document !== 'undefined' ? createTreeAtlasTexture() : null;
-    if (eng.treeAtlas) eng.treeAtlas.anisotropy = eng.maxAnisotropy;
-    eng.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: eng.treeAtlas ?? undefined });
-    eng.treeLeafMat = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-      map: eng.treeAtlas ?? undefined,
-      alphaTest: 0.28,
-      alphaToCoverage: eng.renderer.capabilities.isWebGL2,
-      side: THREE.DoubleSide,
-    });
-    eng.treeLeafDepthMat = new THREE.MeshDepthMaterial({
-      depthPacking: THREE.RGBADepthPacking, map: eng.treeAtlas ?? undefined, alphaTest: 0.28,
-    });
+    eng.treeLeafGeos = [];
+    eng.treeAtlas = null;
+    eng.treeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     eng.treeMap = scatterTrees(eng.manifest, eng.content);
     eng.lampMap = scatterLamps(eng.manifest, eng.content);
     eng.streetMat = new THREE.MeshLambertMaterial({ vertexColors: true });

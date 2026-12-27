@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { makeTreeGeometries, makeTreeLeafGeometries, scatterTrees } from './scenery';
+import { makeTreeGeometries, scatterTrees } from './scenery';
 import { buildLandmarkClearance } from './collision';
 import { LAWN_TREES } from './greenery';
 import { distToSegment } from './worldMath';
@@ -47,41 +47,29 @@ describe('tree models', () => {
     expect(Math.max(...triCounts)).toBeLessThan(900);
   });
 
-  it('builds deterministic alpha leaf-card layers with atlas UVs and a combined triangle budget', () => {
-    const cores = makeTreeGeometries();
-    const leaves = makeTreeLeafGeometries();
-    const again = makeTreeLeafGeometries();
-    expect(leaves.length).toBe(6);
-    for (let i = 0; i < leaves.length; i++) {
-      const pos = leaves[i].attributes.position;
-      const uv = leaves[i].attributes.uv;
-      const col = leaves[i].attributes.color;
-      expect(pos, `leaf ${i} positions`).toBeTruthy();
-      expect(uv, `leaf ${i} atlas UVs`).toBeTruthy();
-      expect(col, `leaf ${i} vertex colors`).toBeTruthy();
-      expect(uv.count).toBe(pos.count);
-      expect(col.count).toBe(pos.count);
-      const other = again[i].attributes.position;
-      let sum = 0, otherSum = 0;
-      for (let v = 0; v < pos.count; v++) {
-        const x = pos.getX(v), y = pos.getY(v), z = pos.getZ(v);
-        expect(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)).toBe(true);
-        sum += x + y * 1.3 + z * 2.1;
-        otherSum += other.getX(v) + other.getY(v) * 1.3 + other.getZ(v) * 2.1;
-        const u = uv.getX(v), w = uv.getY(v);
-        expect(u).toBeGreaterThanOrEqual(0);
-        expect(u).toBeLessThanOrEqual(1);
-        expect(w).toBeGreaterThanOrEqual(0);
-        expect(w).toBeLessThanOrEqual(1);
+  it('builds solid two-tone paper-cut canopy geometry without cutout textures', () => {
+    const trees = makeTreeGeometries();
+    expect(trees.length).toBe(6);
+    for (let i = 0; i < trees.length; i++) {
+      const pos = trees[i].attributes.position;
+      const col = trees[i].attributes.color;
+      const nor = trees[i].attributes.normal;
+      expect(pos, `tree ${i} positions`).toBeTruthy();
+      expect(col, `tree ${i} vertex colours`).toBeTruthy();
+      expect(nor, `tree ${i} normals`).toBeTruthy();
+      expect(trees[i].attributes.uv, `tree ${i} needs no foliage atlas UV`).toBeUndefined();
+      const tris = (trees[i].index ? trees[i].index!.count : pos.count) / 3;
+      expect(tris, `tree ${i} triangles`).toBeLessThan(1000);
+      // Two-tone palette: both light top and dark rim colours exist in vertex colours.
+      let minLum = 1, maxLum = 0;
+      for (let v = 0; v < col.count; v++) {
+        const lum = col.getX(v) * 0.3 + col.getY(v) * 0.59 + col.getZ(v) * 0.11;
+        minLum = Math.min(minLum, lum);
+        maxLum = Math.max(maxLum, lum);
       }
-      expect(Math.round(sum * 1000)).toBe(Math.round(otherSum * 1000));
-      const leafTris = (leaves[i].index ? leaves[i].index!.count : pos.count) / 3;
-      const coreTris = (cores[i].index ? cores[i].index!.count : cores[i].attributes.position.count) / 3;
-      expect(leafTris, `leaf ${i} triangle count`).toBeGreaterThan(40);
-      // Leaf cards are 2-triangle quads; ~170 cards plus branch skeleton stays under 1.1k triangles.
-      expect(coreTris + leafTris, `variant ${i} combined triangles`).toBeLessThan(1100);
-      leaves[i].computeBoundingBox();
-      expect(leaves[i].boundingBox!.max.y).toBeGreaterThan(i === 1 ? 6 : 3.2);
+      expect(maxLum - minLum, `tree ${i} has two-tone layers`).toBeGreaterThan(0.08);
+      trees[i].computeBoundingBox();
+      expect(trees[i].boundingBox!.max.y, `tree ${i} height`).toBeGreaterThan(i === 1 ? 6 : 3.2);
     }
   });
 

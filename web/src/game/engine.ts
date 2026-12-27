@@ -21,7 +21,7 @@ import { useSessionStore } from '../stores/session';
 import { track } from '../analytics/track';
 import { playBikeBell, playTone, playVehicleHorn, playVoice, resolveVoiceUrl, unlockAudio } from './audio';
 import { createTeleportFx, TELEPORT_CHARGE_S, type TeleportFx } from './teleportFx';
-import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createTreeAtlasTexture, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, makeTreeLeafGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
+import { BUILDING_TINTS, buildRiverReflections, createFacadeEmissiveTexture, createFacadeTexture, createGroundDetailTexture, createSky, createWaterLook, createZoneGroundTexture, makeFacadeGeometry, makeTreeGeometries, scatterTrees, type RiverReflections, type TreeSpot, type WaterLook } from './scenery';
 import {
   applySkyColors, ATMOSPHERE_PRESETS, buildHorizonHills, buildSkyDecor, normalizeTimeOfDay, snapShadowAnchor, type SkyDecor, type TimeOfDay,
 } from './atmosphere';
