@@ -258,6 +258,7 @@ export function applyAtmosphere(eng: Engine): void {
     eng.updateShadowAnchor(eng.pos.x, eng.pos.z);
 
     if (eng.groundMat) eng.groundMat.color.setHex(p.groundTint);
+    if (eng.groundNightUniform) eng.groundNightUniform.value = eng.timeOfDay === 'night' ? 1 : eng.timeOfDay === 'dusk' ? 0.35 : 0;
     for (const cls of Object.keys(eng.roadMats)) {
       eng.roadMats[cls].color.setHex(cls === 'tunnel' ? 0x262b35 : p.roadTint);
     }

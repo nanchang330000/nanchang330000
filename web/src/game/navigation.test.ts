@@ -50,12 +50,21 @@ describe('navigation engine', () => {
     expect(guide.aheadPoints.length).toBeGreaterThanOrEqual(2);
   });
 
-  it('detects off-route drift beyond OFF_ROUTE_M', () => {
+  it('detects off-route drift beyond OFF_ROUTE_M and reports distance to the destination', () => {
     const graph = buildNavGraph(makeSyntheticManifest());
     const route = computeNavRoute(graph, { x: 0, z: 0 }, { x: 200, z: 200 });
     const far = evaluateNavGuidance(route, { x: 0, z: OFF_ROUTE_M + 25 }, 0);
     expect(far.offRoute).toBe(true);
     expect(far.headline).toContain('偏航');
+    // Far off-route (e.g. right after a long teleport) the stale route projection must not
+    // report a tiny remaining distance; it reports the distance to the destination instead.
+    const dest = route.points[route.points.length - 1];
+    expect(far.remainingDist).toBeCloseTo(Math.hypot(dest.x - 0, dest.z - (OFF_ROUTE_M + 25)), 4);
+    expect(far.subline).toContain('正在重新规划路线');
+    // A teleport 2 km away still reports a sensible distance instead of the stale tail.
+    const teleported = evaluateNavGuidance(route, { x: -2000, z: -2000 }, 0);
+    expect(teleported.offRoute).toBe(true);
+    expect(teleported.remainingDist).toBeGreaterThan(2000);
   });
 
   it('formats distance and ETA concisely', () => {

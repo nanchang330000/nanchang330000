@@ -635,7 +635,12 @@ export function evaluateNavGuidance(
 
   const distFromRoute = Math.sqrt(bestDist2);
   const offRoute = route.routed && distFromRoute > OFF_ROUTE_M;
-  const remainingDist = Math.max(0, route.totalDist - bestS);
+  // While off-route the projection onto the stale route would report a nonsense
+  // remaining distance (e.g. "剩 10 m" after a long teleport). Report the straight-line
+  // distance to the destination instead and mark the route as re-planning.
+  const dest = route.points[route.points.length - 1];
+  const straightDist = Math.hypot(dest.x - pos.x, dest.z - pos.z);
+  const remainingDist = offRoute ? straightDist : Math.max(0, route.totalDist - bestS);
   const effSpeed = Math.max(2.2, speedMps);
   const etaSec = remainingDist / effSpeed;
 
@@ -672,7 +677,9 @@ export function evaluateNavGuidance(
   const arrowAngle = normalizeAngle(camYaw - targetYaw);
 
   const crossTag = route.crossings.length ? `经${route.crossings[0]} · ` : '';
-  const subline = `${crossTag}剩 ${formatNavDist(remainingDist)} · ${formatNavEta(etaSec)}`;
+  const subline = offRoute
+    ? `正在重新规划路线 · 距目的地 ${formatNavDist(remainingDist)}`
+    : `${crossTag}剩 ${formatNavDist(remainingDist)} · ${formatNavEta(etaSec)}`;
 
   const aheadPoints = sampleAheadPoints(route, bestS, 220, pos);
   return {

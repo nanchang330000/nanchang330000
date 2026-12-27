@@ -181,6 +181,7 @@ export class Engine {
   pendingMarkers: { x: number; z: number; color: number; radius: number }[] = [];
   markerMeshes: THREE.InstancedMesh[] = [];
   groundMat: THREE.MeshStandardMaterial | null = null;
+  groundNightUniform: { value: number } | null = null;
   roadMats: Record<string, THREE.MeshStandardMaterial> = {};
   sky: THREE.Mesh | null = null;
   skyDecor: SkyDecor | null = null;
@@ -994,6 +995,11 @@ export class Engine {
     this.camAvoidYaw = 0;
     this.jumpY = 0;
     this.velY = 0;
+    // A teleport invalidates the cached walking route: drop it so guidance re-plans
+    // from the landing spot on the very next tick instead of waiting out the off-route timer.
+    this.navRoute = null;
+    this.navOffRouteSince = 0;
+    this.navRibbonKey = '';
     this.groundY = this.elevationAt(x, z, 0).y;
     this.onRamp = false;
     this.settleCollision();

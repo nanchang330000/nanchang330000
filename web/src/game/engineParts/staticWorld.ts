@@ -52,8 +52,11 @@ export function buildStaticWorld(eng: Engine): void {
       polygonOffsetFactor: 2,
       polygonOffsetUnits: 2,
     });
+    const groundNightUniform = { value: 0 };
+    eng.groundNightUniform = groundNightUniform;
     eng.groundMat.onBeforeCompile = (shader) => {
       shader.uniforms.uDetailMap = { value: detailTex };
+      shader.uniforms.uGroundNight = groundNightUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorldPos;')
         .replace(
@@ -61,7 +64,7 @@ export function buildStaticWorld(eng: Engine): void {
           '#include <worldpos_vertex>\nvGroundWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;',
         );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nvarying vec3 vGroundWorldPos;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uDetailMap;\nuniform float uGroundNight;\nvarying vec3 vGroundWorldPos;')
         .replace(
           '#include <map_fragment>',
           [
@@ -80,12 +83,19 @@ export function buildStaticWorld(eng: Engine): void {
             'vec2 gW = fwidth(gTile);',
             'vec2 gPix = gEdge / max(gW, vec2(1e-5));',
             'float gJoint = 1.0 - clamp(min(gPix.x, gPix.y), 0.0, 1.0);',
-            'float gFade = clamp(1.0 - max(gW.x, gW.y) * 1.4, 0.0, 1.0);',
-            'float gGreen = smoothstep(0.012, 0.075, diffuseColor.g - diffuseColor.r);',
+            'float gFade = clamp(1.0 - max(gW.x, gW.y) * mix(1.4, 0.85, uGroundNight), 0.0, 1.0);',
+            // Classify grass from the raw ground map texel rather than the tinted diffuseColor:
+            // the night groundTint is bluish (g > r), which previously masked paving off entirely at night.
+            'vec3 gMapCol = texture2D(map, vMapUv).rgb;',
+            'float gGreen = smoothstep(0.012, 0.075, gMapCol.g - gMapCol.r);',
             'float gPaved = (1.0 - gGreen) * gFade;',
             'float gRnd = fract(sin(dot(floor(gTile), vec2(127.1, 311.7))) * 43758.5453);',
-            'diffuseColor.rgb *= 1.0 + (gRnd - 0.5) * 0.06 * gPaved;',
-            'diffuseColor.rgb *= 1.0 - gJoint * 0.17 * gPaved;',
+            // Moonlit paving: at night boost per-slab tone variation, deepen joints and add a
+            // faint cool lift so unlit plazas keep readable stone texture instead of flat navy.
+            'diffuseColor.rgb *= 1.0 + (gRnd - 0.5) * mix(0.06, 0.22, uGroundNight) * gPaved;',
+            'diffuseColor.rgb *= 1.0 - gJoint * mix(0.17, 0.36, uGroundNight) * gPaved;',
+            'diffuseColor.rgb *= 1.0 + 0.34 * uGroundNight * gPaved;',
+            'diffuseColor.rgb += vec3(0.030, 0.046, 0.080) * uGroundNight * gPaved;',
           ].join('\n'),
         );
     };
@@ -402,7 +412,7 @@ export function buildStaticWorld(eng: Engine): void {
       eng.scene.add(sign);
       eng.addMarker(st.pos.x, st.pos.z, 0xc8402e, 3.2);
       eng.interactables.push({
-        id: st.id, kind: 'station', title: st.name + '站',
+        id: st.id, kind: 'station', title: st.name.endsWith('站') ? st.name : st.name + '站',
         action: st.rideable ? '乘车' : '查看站点',
         x: st.pos.x, z: st.pos.z, radius: 10,
         data: { station: st },

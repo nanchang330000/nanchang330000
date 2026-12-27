@@ -113,7 +113,7 @@ onBeforeUnmount(clearTimers);
     <div class="panel card narrow">
       <div class="panel-head">
         <div>
-          <h2>{{ props.station.name }}站</h2>
+          <h2>{{ props.station.name.endsWith('站') ? props.station.name : props.station.name + '站' }}</h2>
           <div class="sub">1 号线 · 过江段 · {{ props.station.intro }}</div>
         </div>
         <button class="panel-close" @click="emit('close')">×</button>
