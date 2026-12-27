@@ -13,7 +13,7 @@ import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
 import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
 import { accessorySet, CAR_SEAT_LATERAL, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, rideHeightForVehicle, seatOffsetForVehicle, type Avatar, type AvatarMount } from './avatar';
-import { loadVrmBuffer, normalizeLookForVrm, variantForAppearance } from './vrmAvatar';
+import { normalizeLookForVrm } from './vrmAvatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
@@ -48,9 +48,9 @@ import { buildSportsCourts, type SportsCourtsVisual } from './sportsCourts';
 import { buildInfillMeshes, generateInfillBuildings, type InfillBuilding } from './infill';
 import { angleDiff, resolveControlMode, TOUCH_CONSTANTS, ZERO_MOVE, type MoveInput, type PlayControlMode } from './touchInput';
 import { FERRIS_MS, PLAYER_RADIUS, CAMERA_DIST_MIN, CAMERA_DIST_MAX, CAMERA_AVOID_OFFSETS, MAX_NAV_CHEVRONS, type TileVisual, type PeerVisual, type MoveResult } from './engineParts/types';
-import { buildStaticWorld as buildStaticWorldPart } from './engineParts/staticWorld';
+import { buildDeferredWorld as buildDeferredWorldPart, buildStaticWorld as buildStaticWorldPart } from './engineParts/staticWorld';
 import { addTreeCluster as addTreeClusterPart, addMarker as addMarkerPart, flushMarkers as flushMarkersPart } from './engineParts/markers';
-import { ensureLandmarkModels as ensureLandmarkModelsPart, attachLandmarkModel as attachLandmarkModelPart, tileKey as tileKeyPart, getGltfLoader as getGltfLoaderPart, disposeMaterial as disposeMaterialPart, disposeObject as disposeObjectPart, loadTile as loadTilePart, updateStreaming as updateStreamingPart, prewarm as prewarmPart, noteBootTile as noteBootTilePart, finishBoot as finishBootPart } from './engineParts/tiles';
+import { ensureLandmarkModels as ensureLandmarkModelsPart, attachLandmarkModel as attachLandmarkModelPart, tileKey as tileKeyPart, getGltfLoader as getGltfLoaderPart, disposeMaterial as disposeMaterialPart, disposeObject as disposeObjectPart, loadTile as loadTilePart, updateStreaming as updateStreamingPart, prewarm as prewarmPart, noteBootTile as noteBootTilePart, finishBoot as finishBootPart, prefetchBootAssets as prefetchBootAssetsPart } from './engineParts/tiles';
 import { ensureNavRibbon as ensureNavRibbonPart, ensureNavChevrons as ensureNavChevronsPart, animateNavGuide as animateNavGuidePart, updateNavRibbonGeometry as updateNavRibbonGeometryPart, getNavRoute as getNavRoutePart, setWaypoint as setWaypointPart, clearWaypoint as clearWaypointPart } from './engineParts/navigation';
 import { fetchLanduse as fetchLandusePart, computeLanduseSync as computeLanduseSyncPart, computeLanduse as computeLandusePart, loadLanduse as loadLandusePart } from './engineParts/landuse';
 import { nearbyColliders as nearbyCollidersPart, elevationAt as elevationAtPart, settleCollision as settleCollisionPart, isSpotClear as isSpotClearPart, handleMovement as handleMovementPart, tryMountNearVehicle as tryMountNearVehiclePart } from './engineParts/movement';
@@ -310,6 +310,14 @@ export class Engine {
   streamAt = 0;
   minimapAt = 0;
   booted = false;
+  /** Avatars render the lightweight procedural rig until VRM loading is enabled after boot. */
+  vrmEnabled = false;
+  /** Warm HTTP fetches for the 3x3 boot tiles, started before the static world is built. */
+  tilePrefetch = new Map<string, Promise<[Response, Response | null]>>();
+  /** Landmarks too far from the landing spot to build procedurally before the first frame. */
+  deferredLandmarks: Landmark[] = [];
+  landmarkVisualsBuilt = new Set<string>();
+  greeneryPlantsAdded = false;
   bootTargets: Set<string> | null = null;
   bootLoaded = new Set<string>();
   bootFinishing = false;
@@ -362,7 +370,9 @@ export class Engine {
   start(): void {
     this.getGltfLoader();
     this.dracoLoader?.preload();
-    void loadVrmBuffer(variantForAppearance(normalizeLookForVrm(this.store.appearance)));
+    // Kick off the 3x3 boot tile + landuse downloads before the (synchronous) static world build
+    // so network latency overlaps with JS setup instead of queueing behind it.
+    this.prefetchBootAssets();
     this.buildStaticWorld();
     this.initPlayer();
     this.bindInput();
@@ -624,7 +634,7 @@ export class Engine {
       this.player.remove(this.avatar.group);
       this.avatar.dispose();
     }
-    this.avatar = createAvatar(primary, accent, uniform?.pattern, { accessories, appearance });
+    this.avatar = createAvatar(primary, accent, uniform?.pattern, { accessories, appearance, useVrm: this.vrmEnabled });
     this.avatar.setTimeOfDay?.(this.timeOfDay);
     this.avatar.group.traverse((obj) => {
       const m = obj as THREE.Mesh;
@@ -949,6 +959,14 @@ export class Engine {
   async loadTile(col: number, row: number): Promise<void> { return loadTilePart(this, col, row); }
   updateStreaming(now: number, force = false): void { return updateStreamingPart(this, now, force); }
   prewarm(): void { return prewarmPart(this); }
+  prefetchBootAssets(): void { return prefetchBootAssetsPart(this); }
+  buildDeferredWorld(onlyLandmarkId?: string): void { return buildDeferredWorldPart(this, onlyLandmarkId); }
+  /** Upgrade the already-visible procedural avatar to the VRM rig once the world is interactive. */
+  enableVrmAvatar(): void {
+    if (this.vrmEnabled || this.disposed) return;
+    this.vrmEnabled = true;
+    this.applyUniformColor();
+  }
   noteBootTile(key: string): void { return noteBootTilePart(this, key); }
   finishBoot(): void { return finishBootPart(this); }
   findNearest(): Interactable | null { return findNearestPart(this); }

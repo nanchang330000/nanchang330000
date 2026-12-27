@@ -41,8 +41,11 @@ export function spanZ(m: Manifest): number {
 
 interface WaterShape { poly: number[][]; minX: number; maxX: number; minZ: number; maxZ: number }
 interface WaterIndex { river: WaterShape[]; lakes: WaterShape[] }
+/** Coarse 32 m lookup grid: 0 = dry, 1 = wholly inside water, 2 = boundary (exact test needed). */
+interface WaterGrid { cell: number; minX: number; minZ: number; cols: number; rows: number; data: Uint8Array }
 
 const waterIndexCache = new WeakMap<Manifest, WaterIndex>();
+const waterGridCache = new WeakMap<Manifest, WaterGrid | null>();
 
 function waterShape(poly: number[][]): WaterShape {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -67,7 +70,84 @@ function waterIndex(manifest: Manifest): WaterIndex {
   return idx;
 }
 
+function buildWaterGrid(manifest: Manifest): WaterGrid | null {
+  const idx = waterIndex(manifest);
+  const shapes = idx.river.concat(idx.lakes);
+  if (!shapes.length) return null;
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const s of shapes) {
+    if (s.minX < minX) minX = s.minX;
+    if (s.maxX > maxX) maxX = s.maxX;
+    if (s.minZ < minZ) minZ = s.minZ;
+    if (s.maxZ > maxZ) maxZ = s.maxZ;
+  }
+  const cell = 32;
+  minX -= cell;
+  minZ -= cell;
+  maxX += cell;
+  maxZ += cell;
+  const cols = Math.ceil((maxX - minX) / cell);
+  const rows = Math.ceil((maxZ - minZ) / cell);
+  const data = new Uint8Array(cols * rows);
+  for (const s of shapes) {
+    const poly = s.poly;
+    const n = poly.length;
+    // Any cell touched by, or adjacent to, a polygon edge is a boundary cell → exact test.
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const xa = poly[i][0], za = poly[i][1];
+      const xb = poly[j][0], zb = poly[j][1];
+      const c0 = Math.max(0, Math.floor((Math.min(xa, xb) - minX) / cell) - 1);
+      const c1 = Math.min(cols - 1, Math.floor((Math.max(xa, xb) - minX) / cell) + 1);
+      const r0 = Math.max(0, Math.floor((Math.min(za, zb) - minZ) / cell) - 1);
+      const r1 = Math.min(rows - 1, Math.floor((Math.max(za, zb) - minZ) / cell) + 1);
+      for (let r = r0; r <= r1; r++) {
+        const rowOff = r * cols;
+        for (let c = c0; c <= c1; c++) data[rowOff + c] = 2;
+      }
+    }
+    // Scanline fill for cells whose centre is inside and that are not near any edge.
+    const xs: number[] = [];
+    const r0 = Math.max(0, Math.ceil((s.minZ - minZ) / cell - 0.5));
+    const r1 = Math.min(rows - 1, Math.floor((s.maxZ - minZ) / cell - 0.5));
+    for (let r = r0; r <= r1; r++) {
+      const zc = minZ + (r + 0.5) * cell;
+      xs.length = 0;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = poly[i][0], zi = poly[i][1];
+        const xj = poly[j][0], zj = poly[j][1];
+        if ((zi > zc) !== (zj > zc)) xs.push(xi + ((zc - zi) * (xj - xi)) / (zj - zi));
+      }
+      xs.sort((a, b) => a - b);
+      const rowOff = r * cols;
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const c0 = Math.max(0, Math.ceil((xs[k] - minX) / cell - 0.5));
+        const c1 = Math.min(cols - 1, Math.floor((xs[k + 1] - minX) / cell - 0.5));
+        for (let c = c0; c <= c1; c++) {
+          if (data[rowOff + c] === 0) data[rowOff + c] = 1;
+        }
+      }
+    }
+  }
+  return { cell, minX, minZ, cols, rows, data };
+}
+
+function waterGrid(manifest: Manifest): WaterGrid | null {
+  if (waterGridCache.has(manifest)) return waterGridCache.get(manifest) ?? null;
+  const grid = buildWaterGrid(manifest);
+  waterGridCache.set(manifest, grid);
+  return grid;
+}
+
 export function inWater(x: number, z: number, manifest: Manifest): boolean {
+  const grid = waterGrid(manifest);
+  if (!grid) return false;
+  const c = Math.floor((x - grid.minX) / grid.cell);
+  const r = Math.floor((z - grid.minZ) / grid.cell);
+  if (c < 0 || r < 0 || c >= grid.cols || r >= grid.rows) return false;
+  const cell = grid.data[r * grid.cols + c];
+  if (cell === 0) return false;
+  if (cell === 1) return true;
+  // Boundary cell: run the exact polygon test against bbox-filtered shapes only.
   const idx = waterIndex(manifest);
   for (const s of idx.river) {
     if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;

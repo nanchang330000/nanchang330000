@@ -4,13 +4,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import type { Landmark, TileBuilding, TileDoc } from '../contentTypes';
 import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from '../landmarkModels';
-import { buildColliderIndex, hash2, type Collider } from '../worldMath';
+import { buildColliderIndex, hash2, isRestorableLocation, type Collider } from '../worldMath';
 import { buildingCollider, treeCollider } from '../collision';
 import { BUILDING_TINTS, type TreeSpot } from '../scenery';
 import { ATMOSPHERE_PRESETS } from '../atmosphere';
 import { streetPropCollider, type StreetPropKind, type StreetPropSpot } from '../streetscape';
 import { buildShopfronts } from '../shopfronts';
 import { type TileVisual } from './types';
+import { buildDeferredWorld } from './staticWorld';
 
 export function ensureLandmarkModels(eng: Engine, x: number, z: number): void {
     for (const id of nearbyLandmarkModelIds(eng.content.landmarks, x, z)) {
@@ -24,6 +25,9 @@ export function ensureLandmarkModels(eng: Engine, x: number, z: number): void {
 
 
 export async function attachLandmarkModel(eng: Engine, id: string, lm: Landmark): Promise<void> {
+    // Deferred far landmarks get their procedural group, colliders and signage right away
+    // (e.g. after a map teleport before the post-boot idle pass has run).
+    buildDeferredWorld(eng, id);
     try {
       const model = await loadLandmarkModel(id, eng.getGltfLoader(), import.meta.env.BASE_URL, eng.manifest.world_version);
       if (!model || eng.disposed) return;
@@ -104,6 +108,41 @@ export function disposeObject(eng: Engine, obj: THREE.Object3D, disposeTextures 
   }
 
 
+/**
+ * Warm the HTTP fetches for the 3x3 boot tiles and the landuse overlay. Called at the very
+ * start of Engine.start() so downloads run in parallel with the synchronous static-world build.
+ */
+export function prefetchBootAssets(eng: Engine): void {
+  const spawn = eng.manifest.spawn;
+  const saved = eng.initialLocation;
+  const resume = saved && isRestorableLocation(saved.x, saved.z, eng.manifest) ? saved : null;
+  const sx = resume ? resume.x : spawn.x;
+  const sz = resume ? resume.z : spawn.z;
+  const size = eng.manifest.tile_size_m;
+  const { cols, rows } = eng.manifest.grid;
+  const pc = Math.min(cols - 1, Math.max(0, Math.floor(sx / size)));
+  const pr = Math.min(rows - 1, Math.max(0, Math.floor(sz / size)));
+  const wv = encodeURIComponent(eng.manifest.world_version || 'dev');
+  const base = import.meta.env.BASE_URL;
+  for (let dc = -1; dc <= 1; dc++) {
+    for (let dr = -1; dr <= 1; dr++) {
+      const c = pc + dc;
+      const r = pr + dr;
+      if (c < 0 || r < 0 || c >= cols || r >= rows) continue;
+      const key = `t_${c}_${r}`;
+      const info = eng.tileMetaMap.get(key);
+      if (!info || eng.tilePrefetch.has(key)) continue;
+      const pair = Promise.all([
+        fetch(`${base}world/${info.file}?v=${wv}`, { cache: 'force-cache' }),
+        info.glb ? fetch(`${base}world/${info.glb}?v=${wv}`, { cache: 'force-cache' }) : Promise.resolve(null),
+      ]) as Promise<[Response, Response | null]>;
+      pair.catch(() => undefined);
+      eng.tilePrefetch.set(key, pair);
+    }
+  }
+  void eng.fetchLanduse();
+}
+
 export async function loadTile(eng: Engine, col: number, row: number): Promise<void> {
     const { cols, rows } = eng.manifest.grid;
     if (col < 0 || row < 0 || col >= cols || row >= rows) return;
@@ -114,10 +153,24 @@ export async function loadTile(eng: Engine, col: number, row: number): Promise<v
     eng.loadingTiles.add(key);
     try {
       const wv = encodeURIComponent(eng.manifest.world_version || 'dev');
-      const [res, glbRes] = await Promise.all([
-        fetch(`${import.meta.env.BASE_URL}world/${info.file}?v=${wv}`, { cache: 'force-cache' }),
-        info.glb ? fetch(`${import.meta.env.BASE_URL}world/${info.glb}?v=${wv}`, { cache: 'force-cache' }) : Promise.resolve(null),
-      ]);
+      const prefetch = eng.tilePrefetch.get(key);
+      eng.tilePrefetch.delete(key);
+      let pair: [Response, Response | null] | null = null;
+      if (prefetch) {
+        try {
+          const [r, g] = await prefetch;
+          if (r.ok && (!g || g.ok)) pair = [r, g];
+        } catch {
+          pair = null;
+        }
+      }
+      if (!pair) {
+        pair = await Promise.all([
+          fetch(`${import.meta.env.BASE_URL}world/${info.file}?v=${wv}`, { cache: 'force-cache' }),
+          info.glb ? fetch(`${import.meta.env.BASE_URL}world/${info.glb}?v=${wv}`, { cache: 'force-cache' }) : Promise.resolve(null),
+        ]);
+      }
+      const [res, glbRes] = pair;
       if (!res.ok) throw new Error('tile ' + key);
       const doc = (await res.json()) as TileDoc;
       if (eng.disposed || eng.tiles.has(key)) return;
@@ -464,6 +517,17 @@ export function finishBoot(eng: Engine): void {
     eng.booted = true;
     eng.updateStreaming(performance.now(), true);
     eng.cb.onBootReady(Math.round(performance.now()));
+    // Heavy optional work runs after the first interactive frame: the VRM avatar upgrade
+    // (10 MB download + parse) and the bloom shader pre-compile would otherwise delay the
+    // character appearing. The procedural avatar is already visible at this point.
+    const idle = (fn: () => void, timeout: number, fallbackMs: number): void => {
+      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') ric(() => { if (!eng.disposed) fn(); }, { timeout });
+      else setTimeout(() => { if (!eng.disposed) fn(); }, fallbackMs);
+    };
+    setTimeout(() => idle(() => eng.buildDeferredWorld(), 900, 200), 80);
+    setTimeout(() => idle(() => eng.enableVrmAvatar(), 1800, 900), 350);
+    setTimeout(() => idle(() => { if (eng.postFx && !eng.shouldUseBloom()) eng.warmPostFxShaders(); }, 1500, 700), 250);
   }
 
   // ---------- interactions ----------

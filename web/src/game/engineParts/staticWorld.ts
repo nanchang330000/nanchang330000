@@ -2,8 +2,8 @@ import type { Engine } from '../engine';
 import * as THREE from 'three';
 import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, buildRiddleStand, buildStall, buildStationSign } from '../landmarks';
 import { buildBridge, bridgeColliders } from '../bridges';
-import { buildGreenery } from '../greenery';
-import { buildColliderIndex, spanX, spanZ } from '../worldMath';
+import { buildGreenery, buildLawnPlants } from '../greenery';
+import { buildColliderIndex, isRestorableLocation, spanX, spanZ } from '../worldMath';
 import { landmarkCameraColliders, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders } from '../collision';
 import { collectJournalSpots } from '../journal';
 import { createTeleportFx } from '../teleportFx';
@@ -21,10 +21,70 @@ import { buildCityTraffic } from '../traffic';
 import { buildTrafficSignalSystem } from '../trafficSignals';
 import { buildLandmarkSignage } from '../landmarkSignage';
 import { staticSeatSpots } from '../seating';
+import type { Landmark } from '../contentTypes';
+
+/** Distance from the landing spot within which procedural landmarks are built before the first frame. */
+const IMMEDIATE_LANDMARK_RANGE = 800;
+
+function addLandmarkVisual(eng: Engine, lm: Landmark): void {
+    if (!eng.landmarkGroups.has(lm.id)) {
+      const group = buildLandmark(lm.id);
+      if (group) {
+        group.position.set(lm.pos.x, 0, lm.pos.z);
+        eng.scene.add(group);
+        eng.landmarkGroups.set(lm.id, group);
+        if (lm.id === 'lm_qiushui_square') {
+          const jets = group.userData.fountainJets as THREE.Group | undefined;
+          if (jets) { eng.fountainJets = jets; jets.visible = false; }
+        }
+        if (lm.id === 'lm_nc_star') {
+          const wheel = group.userData.wheel as THREE.Group | undefined;
+          if (wheel) eng.ferrisWheel = wheel;
+        }
+      }
+    }
+    eng.staticColliders.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z), ...landmarkCameraColliders(lm.id, lm.pos.x, lm.pos.z));
+    const signage = buildLandmarkSignage(lm.id);
+    if (signage) {
+      signage.position.set(lm.pos.x, 0, lm.pos.z);
+      eng.scene.add(signage);
+    }
+}
+
+/**
+ * Finish non-critical world dressing after the first interactive frame: lawn flower beds and
+ * the procedural landmark groups far from the landing spot (those stream in as GLBs when the
+ * player approaches; this keeps the boot splash short). Safe to call with a single landmark id
+ * when a far landmark's GLB arrives before the idle pass.
+ */
+export function buildDeferredWorld(eng: Engine, onlyLandmarkId?: string): void {
+    if (!onlyLandmarkId && !eng.greeneryPlantsAdded) {
+      eng.greeneryPlantsAdded = true;
+      const plants = new THREE.Mesh(buildLawnPlants(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      plants.name = 'lawn_plants';
+      plants.receiveShadow = true;
+      plants.castShadow = true;
+      eng.scene.add(plants);
+    }
+    let collidersAdded = false;
+    for (const lm of eng.deferredLandmarks) {
+      if (onlyLandmarkId && lm.id !== onlyLandmarkId) continue;
+      if (eng.landmarkVisualsBuilt.has(lm.id)) continue;
+      eng.landmarkVisualsBuilt.add(lm.id);
+      addLandmarkVisual(eng, lm);
+      collidersAdded = true;
+    }
+    if (!onlyLandmarkId) eng.deferredLandmarks = [];
+    if (collidersAdded && eng.staticColliderIndex) eng.staticColliderIndex = buildColliderIndex(eng.staticColliders, 32);
+}
 
 export function buildStaticWorld(eng: Engine): void {
     const sx = spanX(eng.manifest);
     const sz = spanZ(eng.manifest);
+    const savedLoc = eng.initialLocation;
+    const resume = savedLoc && isRestorableLocation(savedLoc.x, savedLoc.z, eng.manifest) ? savedLoc : null;
+    const bootX = resume ? resume.x : eng.manifest.spawn.x;
+    const bootZ = resume ? resume.z : eng.manifest.spawn.z;
 
     // sky dome, clouds/stars/moon, horizon hills and zoned ground plane
     eng.sky = createSky();
@@ -292,7 +352,7 @@ export function buildStaticWorld(eng: Engine): void {
     eng.roadIndex = buildRoadIndex(eng.manifest);
 
     // park lawns, kerbs, shrubs and flower beds
-    const greenery = buildGreenery();
+    const greenery = buildGreenery(false);
     greenery.traverse((obj) => {
       const m = obj as THREE.Mesh;
       if (!m.isMesh) return;
@@ -374,25 +434,12 @@ export function buildStaticWorld(eng: Engine): void {
           eng.landmarkLights.push({ light: pl, baseIntensity: d.intensity });
         }
       }
-      const group = buildLandmark(lm.id);
-      if (group) {
-        group.position.set(lm.pos.x, 0, lm.pos.z);
-        eng.scene.add(group);
-        eng.staticColliders.push(...landmarkColliders(lm.id, lm.pos.x, lm.pos.z), ...landmarkCameraColliders(lm.id, lm.pos.x, lm.pos.z));
-        eng.landmarkGroups.set(lm.id, group);
-        if (lm.id === 'lm_qiushui_square') {
-          const jets = group.userData.fountainJets as THREE.Group | undefined;
-          if (jets) { eng.fountainJets = jets; jets.visible = false; }
-        }
-        if (lm.id === 'lm_nc_star') {
-          const wheel = group.userData.wheel as THREE.Group | undefined;
-          if (wheel) eng.ferrisWheel = wheel;
-        }
-      }
-      const signage = buildLandmarkSignage(lm.id);
-      if (signage) {
-        signage.position.set(lm.pos.x, 0, lm.pos.z);
-        eng.scene.add(signage);
+      const distToBoot = Math.hypot(lm.pos.x - bootX, lm.pos.z - bootZ);
+      if (distToBoot > IMMEDIATE_LANDMARK_RANGE) {
+        eng.deferredLandmarks.push(lm);
+      } else {
+        eng.landmarkVisualsBuilt.add(lm.id);
+        addLandmarkVisual(eng, lm);
       }
       eng.addMarker(lm.pos.x, lm.pos.z, 0xf2c14e, lm.radius_m * 0.35);
       eng.interactables.push({

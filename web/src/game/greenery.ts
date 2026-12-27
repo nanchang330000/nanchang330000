@@ -456,7 +456,7 @@ export function buildLawnShowcase(): THREE.Group {
 }
 
 /** Static greenery layer: merged lawn patches, stone kerbs and merged shrubs/flowers. */
-export function buildGreenery(): THREE.Group {
+export function buildGreenery(includePlants = true): THREE.Group {
   const group = new THREE.Group();
   group.name = 'greenery';
   const grassParts = LAWNS.map((lawn, i) => buildLawnSurface(lawn, i + 1));
@@ -482,9 +482,11 @@ export function buildGreenery(): THREE.Group {
     group.add(curbs);
   }
 
-  const plants = new THREE.Mesh(buildLawnPlants(), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  plants.name = 'lawn_plants';
-  group.add(plants);
+  if (includePlants) {
+    const plants = new THREE.Mesh(buildLawnPlants(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    plants.name = 'lawn_plants';
+    group.add(plants);
+  }
   group.userData.lawns = LAWNS;
   group.userData.trees = LAWN_TREES;
   return group;

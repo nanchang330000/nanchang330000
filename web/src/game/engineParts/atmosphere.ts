@@ -126,7 +126,8 @@ export function ensurePostFx(eng: Engine): void {
       } else {
         eng.postFxSizedForBloom = false;
         eng.postFx.setBloom(0);
-        eng.warmPostFxShaders();
+        // Before boot finishBoot() warms the bloom shaders at idle; if postFx arrives later, warm here.
+        if (eng.booted) setTimeout(() => { if (!eng.disposed) eng.warmPostFxShaders(); }, 400);
       }
     }).catch(() => {
       // fall back to direct rendering if postprocessing fails to load or initialize
@@ -153,7 +154,7 @@ export function activatePostFxForBloom(eng: Engine, strength: number): void {
   /** Compile bloom shaders once at 8x8 behind the boot splash so the first dusk/night switch is instant. */
 
 export function warmPostFxShaders(eng: Engine): void {
-    if (!eng.postFx || eng.booted || eng.shouldUseBloom()) return;
+    if (!eng.postFx || eng.shouldUseBloom()) return;
     try {
       eng.postFx.resize(8, 8, 1);
       eng.postFx.setBloom(0.25);

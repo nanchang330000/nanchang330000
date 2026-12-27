@@ -36,6 +36,32 @@ describe('worldMath', () => {
     expect(canStand(5, 5, m)).toBe(false);
   });
 
+  it('inWater grid acceleration matches exact polygon tests inside, outside and on banks', () => {
+    const m = miniManifest();
+    m.water.lakes = [
+      { name: '菱形湖', polygon: [[2000, 1000], [2300, 1300], [2000, 1600], [1700, 1300]] },
+      { name: '方湖', polygon: [[2500, 2000], [2560, 2000], [2560, 2060], [2500, 2060]] },
+    ];
+    const exact = (x: number, z: number): boolean => {
+      for (const poly of [...m.water.river.polygons, ...m.water.lakes.map((l) => l.polygon)]) {
+        if (pointInPolygon(x, z, poly)) return true;
+      }
+      return false;
+    };
+    const pts: [number, number][] = [
+      [1200, 500], [999, 500], [1001, 500], [1401, 500], [1200, -1], [1200, 1001],
+      [2000, 1300], [2300, 1300], [1700, 1300], [2000, 1010], [2000, 1590], [2001, 1299],
+      [2530, 2030], [2499, 2030], [2561, 2030], [2530, 2061],
+      [0, 0], [500, 500], [3000, 3000], [2000, 900], [2000, 1700],
+    ];
+    for (let i = 0; i < 400; i++) {
+      pts.push([500 + (i * 137.3) % 2600, 100 + (i * 91.7) % 2400]);
+    }
+    for (const [x, z] of pts) {
+      expect(inWater(x, z, m), `(${x},${z})`).toBe(exact(x, z));
+    }
+  });
+
   it('footbridge corridors are walkable across water', () => {
     const m = miniManifest();
     m.footbridges = [{ id: 'fb', width: 6, points: [[900, 250], [1500, 250]] }];

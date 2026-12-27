@@ -1098,7 +1098,8 @@ export function createAvatar(
   // Keep procedural fallback inside its own scaled sub-group so VRM height scaling is not doubled.
   const fallbackGroup = new THREE.Group();
   fallbackGroup.scale.setScalar(heightScale(look.height));
-  if (useVrm) fallbackGroup.visible = false;
+  // Keep the procedural body visible while the VRM rig downloads/parses so the character
+  // never pops in late; it is hidden the moment the VRM rig is ready.
   group.add(fallbackGroup);
   const owned: (THREE.BufferGeometry | THREE.Material)[] = [];
   const primaryHex = '#' + new THREE.Color(primary).getHexString();
