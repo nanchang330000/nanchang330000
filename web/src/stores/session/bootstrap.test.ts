@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../../api/client';
 import type { Meta } from '../../game/contentTypes';
-import { pollMeta, type BootDeps } from './bootstrap';
+import { ensureAnonId, pollMeta, type BootDeps } from './bootstrap';
 
 function makeMeta(over: Partial<Meta> = {}): Meta {
   return {
@@ -39,7 +39,7 @@ function makeDeps(meta: Meta | null = null): BootDeps {
 }
 
 describe('pollMeta', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('records server offset and initial maintenance state when there is no baseline meta', async () => {
     const meta = makeMeta({ maintenance: true, server_time: '2030-01-01T00:00:00Z' });
@@ -84,5 +84,18 @@ describe('pollMeta', () => {
     expect(deps.updateAvailable).toBe(false);
     expect(deps.lastMetaCheckAt).toBe(123);
     expect(deps.latestMeta).toBeNull();
+  });
+});
+
+describe('ensureAnonId', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('falls back to an in-memory id when localStorage is blocked', () => {
+    vi.stubGlobal('localStorage', {
+      getItem: () => { throw new Error('blocked'); },
+      setItem: () => { throw new Error('blocked'); },
+    });
+    const id = ensureAnonId();
+    expect(id).toMatch(/^[0-9a-f]{16}$/);
   });
 });

@@ -21,6 +21,15 @@
 
 ## Open
 
+- [F012] [L2] `web/src/stores/session/economy.ts` | 游客经济流程多处 `deps.content!` / `deps.guest!` 非空断言 | 显式友好错误，补测试 | 中
+- [F013] [L2] `web/src/stores/session/transit.ts` | 游客地铁/游船缺少 guest/content 时非空断言崩溃 | 显式错误，补测试 | 中
+- [F014] [L4] `server/internal/server/chat.go` | 包级与 Server 方法 `normalizeChatBody` 逻辑重复 | 提取共享实现，测试通过 | 中
+- [F015] [L2] `web/src/game/presence.ts` | peers 帧直接强转任意数组，畸形 peer 会进入渲染 | 逐条校验过滤，补测试 | 中
+- [F016] [L3] `server/internal/server/social.go` | `areFriends` 吞掉查询错误；好友总览未检查 rows.Err | 错误可观测并显式传播 | 中
+- [F017] [L3] `server/internal/server/platform.go` | `/meta` 公告查询失败静默丢弃 | 记录错误日志并检查 rows.Err | 中
+- [F018] [L3] `web/src/analytics/track.ts` | 分析事件队列无单元测试保护 | 补队列/批量上报/降级测试 | 中
+- [F019] [L3] `web/src/stores/session/persistence.ts` | `submitSave` 成功/冲突/失败分支缺少直接测试 | 补冲突与错误测试 | 中
+- [F020] [L5] `web/src/api/client.ts` | `meta` 使用内联 `import()` 类型，契约类型不直观 | 提升为顶层类型导入 | 低
 
 ## Done
 
@@ -38,3 +47,4 @@
 - [F008] `web/src/stores/session/minigame.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 1a1a279
 - [F009] `web/src/stores/session/economy.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 0708e29
 - [F010] `server/internal/server/platform.go` + `platform_unit_test.go` | `go vet ./...` + `go test ./...` + `vue-tsc` + `vitest` 全绿 | 本轮提交
+- [F011] `web/src/stores/session/bootstrap.ts` | `vitest bootstrap.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit

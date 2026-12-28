@@ -45,8 +45,9 @@ async function loadWorld(): Promise<{ manifest: Manifest; content: ContentPack }
 }
 
 /** Client analytics id, created on first launch and reused afterwards. */
-function ensureAnonId(): string {
-  let anonId = localStorage.getItem(ANON_ID_KEY) || '';
+export function ensureAnonId(): string {
+  let anonId = '';
+  try { anonId = localStorage.getItem(ANON_ID_KEY) || ''; } catch { /* storage unavailable */ }
   if (!anonId) {
     anonId = randomAnonId();
     try { localStorage.setItem(ANON_ID_KEY, anonId); } catch { /* ignore */ }
