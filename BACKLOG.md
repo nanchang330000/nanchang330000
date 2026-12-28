@@ -2,9 +2,8 @@
 
 ## 待解决 (Open)
 
-1. **客户端分析队列 `flushBeacon` 未出队**（`web/src/analytics/track.ts`）：页面卸载时通过 `sendBeacon` 发送的事件仍留在 `localStorage` 队列，下次启动会重复上报（服务端按 event_id 去重但浪费请求）。
-2. **后台特性开关页缺少 `fireworks_enabled` 文案**（`admin/src/composables/useFlags.ts`）：默认开关包含烟花但 `FLAG_META` 没有条目，页面显示原始 key 且无说明。
-3. **后台标签映射缺少新称号/任务**（`admin/src/composables/useFormat.ts`）：`TITLE_LABEL` 缺 `title_city_walker`、`title_city_atlas`，`QUEST_LABELS` 缺 `q_fishing`、`q_riddle`，玩家详情直接显示英文 id。
+1. **后台特性开关页缺少 `fireworks_enabled` 文案**（`admin/src/composables/useFlags.ts`）：默认开关包含烟花但 `FLAG_META` 没有条目，页面显示原始 key 且无说明。
+2. **后台标签映射缺少新称号/任务**（`admin/src/composables/useFormat.ts`）：`TITLE_LABEL` 缺 `title_city_walker`、`title_city_atlas`，`QUEST_LABELS` 缺 `q_fishing`、`q_riddle`，玩家详情直接显示英文 id。
 
 ## 已解决 (Done)
 
@@ -77,6 +76,11 @@
 - 修复游客 `attendEvent` 对喷泉活动的服务端行为偏差：喷泉活动同时发放 `stamp_qiushui` 与首章任务链、返回 `title_id`/`quest_completed`，与 `attendFountain` 共享当日去重（`fountainDate`），避免两个入口双领；新增游客喷泉活动对等性测试。
 - 改动文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 307 项通过。
+
+### 第 15 轮
+- 修复客户端分析队列 `flushBeacon` 未出队：`sendBeacon` 成功后从内存队列与 `localStorage` 移除该批事件，返回 `false` 时保留待下次重试，避免页面卸载后重启重复上报；新增 `track.test.ts` 覆盖失败保留与成功出队。
+- 改动文件：`web/src/analytics/track.ts`、新增 `web/src/analytics/track.test.ts`。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run src/analytics/track.test.ts` 通过（随后全量回归）。
 
 ## 已放弃/阻塞 (Blocked)
 

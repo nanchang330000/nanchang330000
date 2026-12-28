@@ -75,11 +75,15 @@ export async function flush(): Promise<void> {
   }
 }
 
-function flushBeacon(): void {
+export function flushBeacon(): void {
   if (queue.length === 0 || !anonId || typeof navigator.sendBeacon !== 'function') return;
   const batch = queue.slice(0, 20);
   const body = JSON.stringify({ anon_id: anonId, events: batch });
-  navigator.sendBeacon(`${import.meta.env.BASE_URL}api/v1/analytics/events`, new Blob([body], { type: 'application/json' }));
+  const sent = navigator.sendBeacon(`${import.meta.env.BASE_URL}api/v1/analytics/events`, new Blob([body], { type: 'application/json' }));
+  if (!sent) return;
+  const done = new Set(batch.map((e) => e.event_id));
+  queue = queue.filter((e) => !done.has(e.event_id));
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(queue.slice(-200))); } catch { /* ignore */ }
 }
 
 export function reportClientError(message: string, stack: string, appBuild: string, worldVersion: string, fatal = false): void {
