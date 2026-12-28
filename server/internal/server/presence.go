@@ -54,6 +54,24 @@ func assignRoomPreferred(counts map[string]int, names []string, capacity int, pr
 	return assignRoom(counts, names, capacity)
 }
 
+// reserveRoom atomically counts room sizes, picks a room and inserts the client
+// under h.mu, so concurrent handshakes cannot both claim the last free slot.
+func (h *Hub) reserveRoom(client *presenceClient, preferred string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	counts := make(map[string]int, len(h.roomList))
+	for _, name := range h.roomList {
+		counts[name] = len(h.rooms[name])
+	}
+	roomName, ok := assignRoomPreferred(counts, h.roomList, h.capacity, preferred)
+	if !ok {
+		return "", false
+	}
+	client.room = roomName
+	h.rooms[roomName][client] = struct{}{}
+	return roomName, true
+}
+
 type peerState struct {
 	ID          string            `json:"id"`
 	Nickname    string            `json:"nickname"`
@@ -794,13 +812,7 @@ func (s *Server) handlePresence(c *gin.Context) {
 	if followID := strings.TrimSpace(c.Query("follow")); followID != "" && followID != rid && s.areFriends(ctx, rid, followID) {
 		preferredRoom = s.hub.roomOf(followID)
 	}
-	counts := make(map[string]int, len(s.hub.roomList))
-	s.hub.mu.Lock()
-	for _, name := range s.hub.roomList {
-		counts[name] = len(s.hub.rooms[name])
-	}
-	s.hub.mu.Unlock()
-	roomName, ok := assignRoomPreferred(counts, s.hub.roomList, s.hub.capacity, preferredRoom)
+	roomName, ok := s.hub.reserveRoom(client, preferredRoom)
 	if !ok {
 		presenceRoomFull.Inc()
 		msg, _ := json.Marshal(gin.H{"t": "error", "code": "room_full"})
@@ -808,10 +820,8 @@ func (s *Server) handlePresence(c *gin.Context) {
 		_ = conn.Close(websocket.StatusCode(4001), "room_full")
 		return
 	}
-	client.room = roomName
 	s.hub.replaceResident(rid, client)
 	s.hub.mu.Lock()
-	s.hub.rooms[roomName][client] = struct{}{}
 	peerCount := len(s.hub.rooms[roomName]) - 1
 	s.hub.updateRoomGaugeLocked(roomName)
 	s.hub.mu.Unlock()

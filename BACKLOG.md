@@ -177,6 +177,11 @@
 - 文件：`web/src/components/PassportPanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 35 轮
+- 修复 presence 房间容量分配竞态：把统计人数、选房与入房合并到 `Hub.reserveRoom` 单次 `h.mu` 临界区，并发握手不会同时抢占最后名额；新增 `presence_room_test.go` 验证 12 并发抢 2 个名额只准入 2 个、偏好线路满后回落。
+- 文件：`server/internal/server/presence.go`、新增 `server/internal/server/presence_room_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server -run TestHubReserveRoom|TestAssignRoom`、`go test -race ./internal/server` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
