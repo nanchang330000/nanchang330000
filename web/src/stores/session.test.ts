@@ -322,6 +322,15 @@ describe('guest transit guards', () => {
     await expect(store.completeMetro('guest-ride', 'st_qiushui', 'st_missing', Date.now() - 20_000))
       .rejects.toThrow('站点不存在');
   });
+
+  it('reports a missing guest save when completing a metro ride', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = null;
+    const to = store.content.metro.rideable_segments[0].to;
+    await expect(store.completeMetro('guest-ride', 'from', to, Date.now() - 20_000))
+      .rejects.toThrow('游客存档缺失');
+  });
 });
 
 describe('profile minigame guards', () => {

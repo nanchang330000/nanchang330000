@@ -51,8 +51,12 @@ export async function completeMetro(
     return res;
   }
   if (Date.now() - startedAt < 15000) throw new Error('ride_too_short');
-  const station = deps.content?.metro.stations.find((s) => s.id === to);
+  const content = deps.content;
+  if (!content) throw new Error('内容未加载');
+  const station = content.metro.stations.find((s) => s.id === to);
   if (!station) throw new Error('站点不存在');
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   let reward = 0;
   let questCompleted: string | undefined;
   if (!deps.quests.includes('q_metro')) {
@@ -94,7 +98,8 @@ export async function completeCruise(
   const to = cruise?.docks.find((d) => d.id === toDock);
   if (!cruise || !seg || !to) throw new Error('航线配置缺失');
   if (Date.now() - startedAt < cruise.min_complete_after_s * 1000) throw new Error('ride_too_short');
-  const guest = deps.guest!;
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   const day = cstDayString(deps.serverNow());
   const dailyFirst = guest.eventDates.cruise !== day;
   let reward = 0;
