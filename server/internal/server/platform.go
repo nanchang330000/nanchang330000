@@ -63,6 +63,9 @@ type clientErrorReq struct {
 }
 
 func truncate(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
 	rs := []rune(s)
 	if len(rs) <= n {
 		return s

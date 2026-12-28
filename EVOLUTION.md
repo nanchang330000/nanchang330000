@@ -9,7 +9,7 @@
   - `web/src/App.vue`、`web/src/components/LeaderboardPanel.vue`
   - `code-self.md`（未跟踪）
 - 非交互检查链（快→慢）：`go vet ./...` → `go test ./...` → `web: npx vue-tsc --noEmit` → `admin: npx vue-tsc --noEmit` → `web: npx vitest run`。
-- 当前健康度：Go 测试通过；Web 334 项测试通过；web/admin `vue-tsc` 通过；无阻断错误。已知 `server/internal/server/presence_sanitize_test.go` 未 gofmt（历史遗留）。
+- 当前健康度：Go 测试 102 项通过；Web 338 项测试通过；web/admin `vue-tsc` 通过；无阻断错误。已知 `server/internal/server/presence_sanitize_test.go` 未 gofmt（历史遗留）。
 
 ## Invariants & Lessons
 
@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F010] [L3] 验证与回归 | 补齐本轮修复的边界测试并全量跑检查链 | Go / typecheck / Vitest 全绿 | 高
 
 ## Done
 
@@ -29,7 +28,7 @@
 
 ## Blocked & Proposals
 
-- 暂无。
+- 无超限失败项；本轮未提出新功能/架构 RFC。
 - [F002] `server/internal/server/player.go` | `go vet ./...` + `go test ./internal/server` 通过 | 110a16a
 - [F003] `server/internal/server/creator.go` | `go vet ./...` + `go test ./internal/server` 通过 | a7fb951
 - [F004] `server/internal/server/fishing.go` | `go vet ./...` + `go test ./internal/server` 通过 | 2e3dd8c
@@ -37,4 +36,5 @@
 - [F006] `web/src/stores/session/quests.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 4478d84
 - [F007] `web/src/stores/session/transit.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 95e2e71
 - [F008] `web/src/stores/session/minigame.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 1a1a279
-- [F009] `web/src/stores/session/economy.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit
+- [F009] `web/src/stores/session/economy.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 0708e29
+- [F010] `server/internal/server/platform.go` + `platform_unit_test.go` | `go vet ./...` + `go test ./...` + `vue-tsc` + `vitest` 全绿 | 本轮提交
