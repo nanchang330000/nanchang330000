@@ -17,6 +17,7 @@ import {
   HAIR_COLOR_OPTIONS,
   HAIR_HIGHLIGHT_OPTIONS,
   HAIR_SHEEN_OPTIONS,
+  HAIR_STYLE_OPTIONS,
   HEAD_SHAPE_OPTIONS,
   HEIGHT_OPTIONS,
   IDLE_POSE_OPTIONS,
@@ -363,7 +364,7 @@ function randomLook(): void {
     s.inventory.accessories = [...accSet];
     s.appearance = {
       skin: pick(SKIN_OPTIONS).id,
-      hairStyle: 'short',
+      hairStyle: pick(HAIR_STYLE_OPTIONS).id,
       hairColor: pick(HAIR_COLOR_OPTIONS).id,
       hairHighlight: Math.random() < 0.45 ? pick(HAIR_HIGHLIGHT_OPTIONS).id : 'none',
       hairSheen: pick(HAIR_SHEEN_OPTIONS).id,

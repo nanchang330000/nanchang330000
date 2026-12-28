@@ -217,6 +217,11 @@
 - 文件：新增 `web/src/stores/session/social.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/session/social.test.ts` 4 项通过。
 
+### 第 44 轮
+- 修复居民证“随机形象”从不随机发型的问题：引入 `HAIR_STYLE_OPTIONS`，`randomLook()` 的 `hairStyle` 改为随机选择（4 种发型）。
+- 文件：`web/src/components/ResidentCardPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
