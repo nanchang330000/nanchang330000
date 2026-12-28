@@ -10,6 +10,8 @@ import type { GuestState, Toast } from './types';
 export const SAVE_DEBOUNCE_MS = 1500;
 /** Debounce window for a location-only flush (rememberLocation). */
 export const LOCATION_SAVE_DEBOUNCE_MS = 2500;
+/** Delay before retrying a failed profile save flush. */
+export const SAVE_RETRY_MS = 4000;
 
 /** Storage key holding the guest progress. */
 export function guestStorageKey(): string {
@@ -70,6 +72,9 @@ export async function flushProfileSave(deps: SaveDeps): Promise<void> {
     deps.toast('存档已在其他设备更新，已采用云端版本', 'warn');
   } else {
     deps.lastSaveError = outcome.message;
+    // A failed flush must retry on its own; otherwise standing still after a
+    // network blip would leave progress unsaved until the next local mutation.
+    if (!deps.saveTimer) scheduleSaveFlush(deps, SAVE_RETRY_MS);
   }
 }
 

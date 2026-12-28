@@ -2,7 +2,9 @@
 
 ## 待解决 (Open)
 
-（待下一轮扫描补充）
+1. **社交面板私信竞态与重复消息**（`web/src/components/SocialPanel.vue`）：`sendMessage` 直接 append 服务端返回消息，若轮询 `pollChat` 已先拿到该消息会出现重复渲染；`openChat` / `pollChat` 的 `await` 返回后未校验当前会话好友，快速切换好友或关闭窗口后旧响应会覆盖新会话。
+2. **居民证自定义取色器初始值未反映预设颜色**（`web/src/components/ResidentCardPanel.vue` `pickerHex`）：当前发色/瞳色/衣色为预设 id 时取色器仍显示 fallback 色，打开取色面板初始值错误。
+
 
 ## 已解决 (Done)
 
@@ -145,6 +147,11 @@
 - 修复同乘接受时 `(0,0)` 兜底坐标被当作有效位置传送的问题：新增 `worldMath.usableRideStart()` 过滤 `(0,0)`、非有限值、水域/越界坐标，`engine.startRidingWith` 仅在坐标可用时传送，否则保留当前位置继续跟随；补充 `worldMath.test.ts` 用例。
 - 文件：`web/src/game/worldMath.ts`、`web/src/game/engine.ts`、`web/src/game/worldMath.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/worldMath.test.ts` 通过。
+
+### 第 29 轮
+- 修复登录用户存档保存失败后不重试：`flushProfileSave` 记录错误后若无待执行定时器则按 `SAVE_RETRY_MS` 重新调度 flush，成功或冲突处理保持原逻辑；新增 `persistence.test.ts` 覆盖失败→重试成功、去重定时器、坐标取整/死区/非有限值忽略。
+- 文件：`web/src/stores/session/persistence.ts`、新增 `web/src/stores/session/persistence.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`persistence.test.ts` 4 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 
