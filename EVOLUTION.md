@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F012] [L2] `web/src/stores/session/economy.ts` | 游客经济流程多处 `deps.content!` / `deps.guest!` 非空断言 | 显式友好错误，补测试 | 中
 - [F013] [L2] `web/src/stores/session/transit.ts` | 游客地铁/游船缺少 guest/content 时非空断言崩溃 | 显式错误，补测试 | 中
 - [F014] [L4] `server/internal/server/chat.go` | 包级与 Server 方法 `normalizeChatBody` 逻辑重复 | 提取共享实现，测试通过 | 中
 - [F015] [L2] `web/src/game/presence.ts` | peers 帧直接强转任意数组，畸形 peer 会进入渲染 | 逐条校验过滤，补测试 | 中
@@ -47,4 +46,5 @@
 - [F008] `web/src/stores/session/minigame.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 1a1a279
 - [F009] `web/src/stores/session/economy.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 0708e29
 - [F010] `server/internal/server/platform.go` + `platform_unit_test.go` | `go vet ./...` + `go test ./...` + `vue-tsc` + `vitest` 全绿 | 本轮提交
-- [F011] `web/src/stores/session/bootstrap.ts` | `vitest bootstrap.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit
+- [F011] `web/src/stores/session/bootstrap.ts` | `vitest bootstrap.test.ts` + `vue-tsc --noEmit` 通过 | afb651b
+- [F012] `web/src/stores/session/economy.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit

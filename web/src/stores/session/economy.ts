@@ -50,7 +50,9 @@ export interface AlumniResult {
 }
 
 export async function purchase(deps: SessionDeps, itemId: string): Promise<PurchaseResult> {
-  const item = deps.content!.shop.find((s) => s.item_id === itemId);
+  const content = deps.content;
+  if (!content) throw new Error('内容未加载');
+  const item = content.shop.find((s) => s.item_id === itemId);
   if (!item) throw new Error('商品不存在');
   const profile = deps.profile;
   if (profile) {
@@ -59,7 +61,8 @@ export async function purchase(deps: SessionDeps, itemId: string): Promise<Purch
     profile.save = res.save;
     return res;
   }
-  const guest = deps.guest!;
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   const inv = guest.save.inventory;
   const owned = item.kind === 'vehicle' ? inv.vehicles.includes(itemId)
     : item.kind === 'apartment' ? inv.apartments.includes(itemId)
@@ -135,12 +138,15 @@ export async function attendFountain(deps: SessionDeps): Promise<FountainResult>
     if (res.quest_completed) deps.applyQuest(res.quest_completed);
     return res;
   }
-  const guest = deps.guest!;
+  const content = deps.content;
+  if (!content) throw new Error('内容未加载');
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   const day = cstDayString(deps.serverNow());
   if (guest.fountainDate === day) return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
   guest.fountainDate = day;
   guest.eventDates.fountain = day;
-  let reward = deps.content!.economy.fountain_daily.reward;
+  let reward = content.economy.fountain_daily.reward;
   guest.balance += reward;
   deps.track('fountain_attended', { reward });
   const gs = localGrantStamp(deps, 'stamp_qiushui', 'arrive');
@@ -160,11 +166,14 @@ export async function attendEvent(deps: SessionDeps, eventId: string): Promise<E
     if (res.quest_completed) deps.applyQuest(res.quest_completed);
     return res;
   }
-  const ev = deps.content?.events.find((e) => e.id === eventId);
+  const content = deps.content;
+  if (!content) throw new Error('内容未加载');
+  const ev = content.events.find((e) => e.id === eventId);
   if (!ev) throw new Error('活动不存在');
   const win = eventWindow(ev, deps.serverNow());
   if (!win.active) throw new Error('event_not_active');
-  const guest = deps.guest!;
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   const day = cstDayString(deps.serverNow());
   const isFountain = ev.kind === 'fountain';
   // The fountain event and the dedicated attendFountain flow share one daily
@@ -209,8 +218,10 @@ export async function checkinAlumni(deps: SessionDeps, uniformId: string): Promi
     }
     return res;
   }
-  const content = deps.content!;
-  const guest = deps.guest!;
+  const content = deps.content;
+  if (!content) throw new Error('内容未加载');
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   const uniform = content.uniforms.find((u) => u.id === uniformId);
   if (!uniform) throw new Error('校服不存在');
   if (guest.alumniCheckins.includes(uniformId)) {

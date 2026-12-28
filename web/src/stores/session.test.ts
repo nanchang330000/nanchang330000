@@ -351,3 +351,23 @@ describe('guest poem guards', () => {
     await expect(store.readPoem([0, 0, 0, 0, 0])).rejects.toThrow('诗词任务配置缺失');
   });
 });
+
+describe('guest economy guards', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('reports missing content instead of dereferencing null in attendFountain', async () => {
+    const store = useSessionStore();
+    store.content = null;
+    store.guest = store.defaultGuestState();
+    await expect(store.attendFountain()).rejects.toThrow('内容未加载');
+  });
+
+  it('reports missing guest save instead of dereferencing null in checkinAlumni', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = null;
+    await expect(store.checkinAlumni('uniform_1')).rejects.toThrow('游客存档缺失');
+  });
+});
