@@ -87,6 +87,14 @@ func (s *Server) handlePurchasePass(c *gin.Context) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	// Serialize purchases per resident so concurrent buys of the same pass see
+	// the first commit through the owned check below instead of failing on the
+	// pass_purchases unique key.
+	var lockedBalance int
+	if err := tx.QueryRow(ctx, `SELECT balance FROM wallets WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&lockedBalance); err != nil {
+		failErr(c, err)
+		return
+	}
 	var owned bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pass_purchases WHERE resident_id = $1 AND pass_id = $2)`, rid, passID).Scan(&owned); err != nil {
 		failErr(c, err)

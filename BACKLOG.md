@@ -3,7 +3,8 @@
 ## 待解决 (Open)
 
 1. **`readPoem` 重复调用 `applyWallet`**（`web/src/stores/session/economy.ts`）：登录分支对 `res.wallet.balance` 连续应用了两次（幂等但冗余，建议清理）。
-2. **购买套票并发/重复提交的 500**（`server/internal/server/passes.go` `handlePurchasePass`）：`pass_purchases` 插入未处理唯一键冲突，同套票并发购买可能以 500 结束而非返回 duplicate。
+2. **游船每日首航奖励并发重复领取**（`server/internal/server/cruise.go` `handleCruiseComplete`）：`earlier == 0` 的判定未按居民串行化，同一居民的两条待完成航程并发完成时可能都判定为当日首航并双领 `daily_reward`。
+3. **登录用户名未 trim 且与限流键不一致**（`server/internal/server/player.go` `handleLogin`）：`username` 变量 trim+lower 仅用于 `failKey`，数据库查询仍用原始 `req.Username`，带首尾空格的登录会失败且失败计数与查询键不一致。
 
 ## 已解决 (Done)
 
@@ -21,6 +22,11 @@
 - 修复游客喷泉打卡未显式落盘：`attendFountain` 游客分支在结算后 `await deps.persistGuest()`，即使喷泉印章已拥有（`localGrantStamp` 提前返回不落盘）也能保存当日奖励与 `fountainDate`。
 - 改动文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`（新增 guest fountain persistence 用例）。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 299 项全部通过。
+
+### 第 4 轮
+- 修复购买套票并发/重复提交的 500：`handlePurchasePass` 在检查是否已拥有前先对居民钱包行加 `FOR UPDATE` 锁，使同居民的并发购买串行化，后到请求稳定返回 `duplicate: true` 且只扣款一次。
+- 改动文件：`server/internal/server/passes.go`、新增 `server/internal/server/passes_concurrency_integration_test.go`（两个并发购买请求断言 1 个新购 + 1 个 duplicate 且余额只扣一次）。
+- 验证：`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过（集成测试需 Docker/PostgreSQL 环境执行）。
 
 ## 已放弃/阻塞 (Blocked)
 
