@@ -60,6 +60,10 @@ describe('Nanchang field journal', () => {
 
   it('pays one reward per first visit and unlocks two milestone titles', () => {
     expect(journalReward(content)).toBe(5);
+    expect(journalReward({ ...content, journal: { reward: 0, milestones: [] } })).toBe(0);
+    expect(journalReward({ ...content, journal: { reward: Number.NaN, milestones: [] } })).toBe(5);
+    expect(journalReward({ ...content, journal: { reward: Number.POSITIVE_INFINITY, milestones: [] } })).toBe(5);
+    expect(journalReward({ ...content, journal: { reward: -3, milestones: [] } })).toBe(5);
     expect(journalTitleFor(0, 54, content)).toBeNull();
     expect(journalTitleFor(19, 54, content)).toBeNull();
     expect(journalTitleFor(20, 54, content)).toBe('title_city_walker');

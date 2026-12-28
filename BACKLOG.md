@@ -212,6 +212,11 @@
 - 文件：新增 `web/src/stores/session/guest.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/session/guest.test.ts` 4 项通过。
 
+### 第 42 轮
+- 补齐聊天/举报模块单测：新增 `social.test.ts` 覆盖 `appendChatMessage` 按 id 去重、忽略空 id、仅保留最新 80 条，以及 `reportPlayer` 成功 toast 与失败透传不误报成功。
+- 文件：新增 `web/src/stores/session/social.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/session/social.test.ts` 4 项通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
