@@ -88,6 +88,9 @@ func (s *Server) handleRegister(c *gin.Context) {
 	}
 	req.Username = strings.TrimSpace(req.Username)
 	req.Nickname = strings.TrimSpace(req.Nickname)
+	// Invite codes are stored uppercase (admin create normalizes them); accept
+	// user input regardless of case or surrounding whitespace.
+	req.InviteCode = strings.ToUpper(strings.TrimSpace(req.InviteCode))
 	if !validUsername(req.Username) {
 		fail(c, 400, "invalid_param", "用户名需为 3 至 16 位中英文、数字或下划线")
 		return

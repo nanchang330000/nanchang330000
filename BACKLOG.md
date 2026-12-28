@@ -227,6 +227,11 @@
 - 文件：`web/src/components/MinigamePanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 46 轮
+- 修复注册邀请码大小写/空格匹配问题：`handleRegister` 对 `req.InviteCode` 做 `ToUpper(TrimSpace(...))` 后再走邀请码校验与查询，与后台创建时的规范化一致；新增 `register_invite_integration_test.go` 覆盖小写带空格成功与用尽后 `invite_invalid`。
+- 文件：`server/internal/server/player.go`、新增 `server/internal/server/register_invite_integration_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
