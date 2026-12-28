@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **后台标签映射缺少新称号/任务且旧任务名与内容不一致**（`admin/src/composables/useFormat.ts`）：`TITLE_LABEL` 缺 `title_city_walker`、`title_city_atlas`，`QUEST_LABELS` 缺 `q_fishing`、`q_riddle`，其余任务名也与 `content.json` 不一致，玩家详情直接显示英文 id 或过时名称。
+（待下一轮扫描补充）
 
 ## 已解决 (Done)
 
@@ -84,6 +84,11 @@
 ### 第 16 轮
 - 修复后台特性开关页缺少 `fireworks_enabled` 文案：在 `FLAG_META` 补齐标题与说明，不再显示原始 key 和空描述。
 - 改动文件：`admin/src/composables/useFlags.ts`。
+- 验证：`admin npx vue-tsc --noEmit` 通过。
+
+### 第 17 轮
+- 修复后台标签映射：`TITLE_LABEL` 补齐 `title_city_walker`（洪城漫步者）/`title_city_atlas`（洪城活地图）；`QUEST_LABELS` 补齐 `q_fishing`、`q_riddle` 并把已有任务名与 `content.json` 对齐（巷口过早 / 坐地铁过江 / 盖第一枚章）。
+- 改动文件：`admin/src/composables/useFormat.ts`。
 - 验证：`admin npx vue-tsc --noEmit` 通过。
 
 ## 已放弃/阻塞 (Blocked)

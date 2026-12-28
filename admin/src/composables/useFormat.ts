@@ -96,9 +96,19 @@ export const CREATOR_KIND: Record<string, { label: string; tone: string }> = {
 };
 export const CREATOR_STATE: Record<string, string> = { pending: '待审核', approved: '已通过', rejected: '已驳回' };
 export const SANCTION_LABEL: Record<string, string> = { warn: '警告', mute: '禁言', ban: '封禁' };
-export const TITLE_LABEL: Record<string, string> = { title_new_resident: '新居民', title_new_nanchang: '新南昌人' };
+export const TITLE_LABEL: Record<string, string> = {
+  title_new_resident: '新居民',
+  title_new_nanchang: '新南昌人',
+  title_city_walker: '洪城漫步者',
+  title_city_atlas: '洪城活地图',
+};
 export const QUEST_LABELS: Record<string, string> = {
-  q_downstairs: '下楼取车', q_breakfast: '拌粉初体验', q_metro: '地铁过江', q_first_stamp: '第一枚印章',
+  q_downstairs: '下楼取车',
+  q_breakfast: '巷口过早',
+  q_metro: '坐地铁过江',
+  q_first_stamp: '盖第一枚章',
+  q_fishing: '赣江夜钓',
+  q_riddle: '绳金塔猜灯谜',
 };
 
 export function reasonLabel(v: string): string { return REPORT_REASON[v] ?? v; }
