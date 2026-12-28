@@ -205,7 +205,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
-        <p><b>玩法：</b>6 位客人依次上门，每位客人有 {{ (windowMs / 1000).toFixed(1) }} 秒。看清客人想吃的小吃，<span v-if="store.touchUi">点下方对应菜品按钮端上</span><span v-else>按对应数字键 <span class="keycap">1</span> 到 <span class="keycap">6</span> 或直接点按钮端上</span>。端对一单 +{{ HIT_POINTS }} 分，端错或超时算过号；6 单全中再 +{{ ALL_BONUS }} 分。</p>
+        <p><b>玩法：</b>{{ foods.length }} 位客人依次上门，每位客人有 {{ (windowMs / 1000).toFixed(1) }} 秒。看清客人想吃的小吃，<span v-if="store.touchUi">点下方对应菜品按钮端上</span><span v-else>按对应数字键 <span class="keycap">1</span> 到 <span class="keycap">{{ foods.length }}</span> 或直接点按钮端上</span>。端对一单 +{{ HIT_POINTS }} 分，端错或超时算过号；{{ foods.length }} 单全中再 +{{ ALL_BONUS }} 分。</p>
         <div class="row between" style="margin-top: 14px">
           <span class="hint">最高分：{{ best || 0 }}</span>
           <button class="btn gold" @click="start">支摊，开张！</button>

@@ -283,6 +283,12 @@
 - 文件：`web/src/game/events.ts`、`web/src/game/events.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/events.test.ts` 通过。
 
+### 第 57 轮
+- 修复夜市摆摊玩法说明硬编码“6 位客人 / 数字键 1–6 / 6 单全中”：改为读取 `foods.length` 动态展示，与 `mg_stall.foods` 配置保持一致。
+- 文件：`web/src/components/StallPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+- 第 51–57 轮最终验证：`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./...` 通过；`web npx vue-tsc --noEmit`、`npm run test -- --run`（56 文件 / 334 项）、`npm run build` 通过；`admin npx vue-tsc --noEmit`、`npm run build` 通过；`python3 -m unittest discover -s pipeline -p 'test_*.py'`（60 项）、`verify-content.py`、`verify_openapi.py` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
