@@ -232,6 +232,11 @@
 - 文件：`server/internal/server/player.go`、新增 `server/internal/server/register_invite_integration_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
 
+### 第 47 轮
+- 加固印章来源字段：新增 `normalizeStampSource`（`TrimSpace`、空值回落 `crossing`、rune 截断 32 字），`handleStampGrant` 统一使用；新增 `stamp_unit_test.go` 覆盖空/空白/trim/超长多字节字符。
+- 文件：`server/internal/server/gameplay.go`、新增 `server/internal/server/stamp_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestNormalizeStampSource` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -39,6 +40,16 @@ func (s *Server) handleQuestComplete(c *gin.Context) {
 	})
 }
 
+// normalizeStampSource trims the client-supplied stamp source, defaults blank
+// values to "crossing" and caps the stored label at 32 runes.
+func normalizeStampSource(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "crossing"
+	}
+	return truncate(s, 32)
+}
+
 func (s *Server) handleStampGrant(c *gin.Context) {
 	ctx := c.Request.Context()
 	rid := residentID(c)
@@ -56,10 +67,7 @@ func (s *Server) handleStampGrant(c *gin.Context) {
 		Source string `json:"source"`
 	}
 	_ = c.ShouldBindJSON(&body)
-	source := body.Source
-	if source == "" {
-		source = "crossing"
-	}
+	source := normalizeStampSource(body.Source)
 	s.idempotent(c, func() (int, any) {
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
