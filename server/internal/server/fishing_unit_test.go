@@ -61,6 +61,32 @@ func TestDailyFishingFishShortPool(t *testing.T) {
 	}
 }
 
+func TestDailyFishingFishDedupesPool(t *testing.T) {
+	// Mirrors the client's `new Set(pool)` dedupe before selecting five fish.
+	dup := []string{"fish_carp", "fish_bream", "fish_carp", "fish_golden", "fish_crucian", "fish_catfish", "fish_longbarbel"}
+	got := content.DailyFishingFish(dup, "2026-12-22", "fish_qiushui", "fish_qiushui_bank")
+	if len(got) != 5 {
+		t.Fatalf("deduped daily pool length = %d, want 5: %v", len(got), got)
+	}
+	seen := map[string]bool{}
+	for _, id := range got {
+		if seen[id] {
+			t.Errorf("duplicate fish %s in daily pool: %v", id, got)
+		}
+		seen[id] = true
+	}
+	// The deduped selection must equal the client's set-based selection.
+	want := content.DailyFishingFish([]string{"fish_carp", "fish_bream", "fish_golden", "fish_crucian", "fish_catfish", "fish_longbarbel"}, "2026-12-22", "fish_qiushui", "fish_qiushui_bank")
+	if len(got) != len(want) {
+		t.Fatalf("deduped pool len = %d, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("deduped pool = %v, want %v", got, want)
+		}
+	}
+}
+
 func TestParseFishingStepsValidation(t *testing.T) {
 	p := testPack(t)
 	game := p.Minigames["mg_fishing"]

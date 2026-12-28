@@ -1152,7 +1152,12 @@ func DailyFishingFish(pool []string, day, spotID, slotID string) []string {
 		id   string
 	}
 	items := make([]keyed, 0, len(pool))
+	seen := make(map[string]struct{}, len(pool))
 	for _, id := range pool {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
 		items = append(items, keyed{hash: fnv1a32(day + "|" + spotID + "|" + slotID + "|" + id), id: id})
 	}
 	sort.Slice(items, func(i, j int) bool {

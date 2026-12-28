@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **服务端每日鱼情未像客户端一样去重**（`server/internal/content/content.go` `DailyFishingFish`）：客户端 `dailyFishingPool` 先 `new Set(pool)` 去重再取前 5，Go 端直接排序取前 5，若钓位配置含重复鱼种会导致允许鱼种集合与客户端展示不一致。
+（待下一轮扫描补充）
 
 ## 已解决 (Done)
 
@@ -91,6 +91,11 @@
 - 改动文件：`server/internal/content/content.go`、`server/internal/content/content_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test ./internal/content ./internal/server` 通过。
 
+### 第 19 轮
+- 修复服务端每日鱼情未去重导致与客户端 `dailyFishingPool`（`new Set(pool)`）不一致：`content.DailyFishingFish` 先按首次出现去重再按哈希排序取前 5；新增 `TestDailyFishingFishDedupesPool` 验证重复鱼种池输出 5 条唯一鱼种且与去重后结果一致。
+- 改动文件：`server/internal/content/content.go`、`server/internal/server/fishing_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server -run TestDailyFishing`、`go test ./...` 通过。
+
 ### 第 17 轮
 - 修复后台标签映射：`TITLE_LABEL` 补齐 `title_city_walker`（洪城漫步者）/`title_city_atlas`（洪城活地图）；`QUEST_LABELS` 补齐 `q_fishing`、`q_riddle` 并把已有任务名与 `content.json` 对齐（巷口过早 / 坐地铁过江 / 盖第一枚章）。
 - 改动文件：`admin/src/composables/useFormat.ts`。
@@ -100,6 +105,11 @@
 - 修复服务端 `content.ParseClockMinutes` 宽松解析（`fmt.Sscanf` 接受 `" 9:00"`/`"+1:00"` 等，与客户端 `hotspot.parseClockMinutes` 正则不一致）：改为严格校验 5 位 `HH:MM` 数字与范围，并新增 `TestParseClockMinutesStrict`。
 - 改动文件：`server/internal/content/content.go`、`server/internal/content/content_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test ./internal/content ./internal/server` 通过。
+
+### 第 19 轮
+- 修复服务端每日鱼情未去重导致与客户端 `dailyFishingPool`（`new Set(pool)`）不一致：`content.DailyFishingFish` 先按首次出现去重再按哈希排序取前 5；新增 `TestDailyFishingFishDedupesPool` 验证重复鱼种池输出 5 条唯一鱼种且与去重后结果一致。
+- 改动文件：`server/internal/content/content.go`、`server/internal/server/fishing_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server -run TestDailyFishing`、`go test ./...` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 
