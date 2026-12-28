@@ -541,8 +541,7 @@ func (s *Server) handleSave(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM save_revisions WHERE resident_id = $1 AND id NOT IN (
-		SELECT id FROM save_revisions WHERE resident_id = $1 ORDER BY revision DESC LIMIT 20)`, rid); err != nil {
+	if err := keepRecentSaveRevisions(ctx, tx, rid); err != nil {
 		failErr(c, err)
 		return
 	}
@@ -551,4 +550,13 @@ func (s *Server) handleSave(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"revision": newRev, "state": json.RawMessage(raw)})
+}
+
+// keepRecentSaveRevisions trims the save history to the newest 20 revisions.
+// Shared by save, shop purchase and admin rollback writes so the history table
+// stays bounded regardless of which path advances the save.
+func keepRecentSaveRevisions(ctx context.Context, tx pgx.Tx, rid string) error {
+	_, err := tx.Exec(ctx, `DELETE FROM save_revisions WHERE resident_id = $1 AND id NOT IN (
+		SELECT id FROM save_revisions WHERE resident_id = $1 ORDER BY revision DESC LIMIT 20)`, rid)
+	return err
 }

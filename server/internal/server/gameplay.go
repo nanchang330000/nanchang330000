@@ -235,6 +235,9 @@ func (s *Server) handlePurchase(c *gin.Context) {
 		if _, err := tx.Exec(ctx, `INSERT INTO save_revisions (resident_id, revision, state) VALUES ($1, $2, $3)`, rid, newRev, newRaw); err != nil {
 			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
 		}
+		if err := keepRecentSaveRevisions(ctx, tx, rid); err != nil {
+			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+		}
 		s.track(ctx, tx, "shop_purchase", "", &rid, map[string]any{"item_id": item.ItemID, "price": item.Price})
 		if err := tx.Commit(ctx); err != nil {
 			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}

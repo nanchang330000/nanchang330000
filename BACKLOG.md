@@ -253,6 +253,11 @@
 - 文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`、`web/src/stores/session/bootstrap.test.ts`。
 - 第 50 轮最终验证：`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./...` 通过；`web npx vue-tsc --noEmit`、`npm run test -- --run`（56 文件 / 334 项）、`npm run build` 通过；`admin npx vue-tsc --noEmit`、`npm run build` 通过；`python3 -m unittest discover -s pipeline -p 'test_*.py'`（60 项）、`verify-content.py`、`verify_openapi.py` 通过。
 
+### 第 51 轮
+- 修复 `handlePurchase` 与 `handleAdminRollback` 写入 `save_revisions` 后未裁剪历史导致表无限增长：抽取 `keepRecentSaveRevisions(ctx, tx, rid)` 统一保留最新 20 条，`handleSave`、`handlePurchase`、`handleAdminRollback` 全部复用；新增 `save_revisions_integration_test.go` 验证购买与连续回滚后版本数 ≤ 20。
+- 文件：`server/internal/server/player.go`、`gameplay.go`、`admin.go`，新增 `server/internal/server/save_revisions_integration_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

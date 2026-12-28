@@ -445,6 +445,10 @@ func (s *Server) handleAdminRollback(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
+	if err := keepRecentSaveRevisions(ctx, tx, rid); err != nil {
+		failErr(c, err)
+		return
+	}
 	s.audit(ctx, tx, adminID, "player.rollback", "resident", rid, gin.H{"revision": curRev}, gin.H{"revision": newRev, "restored_from": req.Revision})
 	if err := tx.Commit(ctx); err != nil {
 		failErr(c, err)
