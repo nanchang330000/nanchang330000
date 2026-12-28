@@ -2,9 +2,8 @@
 
 ## 待解决 (Open)
 
-1. **游客喷泉打卡未显式落盘**（`web/src/stores/session/economy.ts` `attendFountain`）：游客分支依赖 `localGrantStamp` 内部持久化；印章已拥有时提前返回不会写存储，当日 `fountainDate` 与余额在下次位置落盘前刷新页面会丢失。
-2. **`readPoem` 重复调用 `applyWallet`**（`web/src/stores/session/economy.ts`）：登录分支对 `res.wallet.balance` 连续应用了两次（幂等但冗余，建议清理）。
-3. **购买套票并发/重复提交的 500**（`server/internal/server/passes.go` `handlePurchasePass`）：`pass_purchases` 插入未处理唯一键冲突，同套票并发购买可能以 500 结束而非返回 duplicate。
+1. **`readPoem` 重复调用 `applyWallet`**（`web/src/stores/session/economy.ts`）：登录分支对 `res.wallet.balance` 连续应用了两次（幂等但冗余，建议清理）。
+2. **购买套票并发/重复提交的 500**（`server/internal/server/passes.go` `handlePurchasePass`）：`pass_purchases` 插入未处理唯一键冲突，同套票并发购买可能以 500 结束而非返回 duplicate。
 
 ## 已解决 (Done)
 
@@ -17,6 +16,11 @@
 - 修复小游戏每日计奖轮次并发竞争：`handleMinigameSubmit` 在统计当日已提交轮次前，先对居民钱包行加 `FOR UPDATE` 锁，使同一居民的并发提交串行化，避免多个 session 读到相同 `roundsToday` 而超额领奖。
 - 改动文件：`server/internal/server/minigame.go`、新增 `server/internal/server/minigame_concurrency_integration_test.go`（并发提交 8 局断言轮次 1..8 唯一、仅 5 局有奖励）。
 - 验证：`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server`、`go test ./...` 通过；Web 单测 298 项通过（集成测试需 Docker/PostgreSQL 环境执行）。
+
+### 第 3 轮
+- 修复游客喷泉打卡未显式落盘：`attendFountain` 游客分支在结算后 `await deps.persistGuest()`，即使喷泉印章已拥有（`localGrantStamp` 提前返回不落盘）也能保存当日奖励与 `fountainDate`。
+- 改动文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`（新增 guest fountain persistence 用例）。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 299 项全部通过。
 
 ## 已放弃/阻塞 (Blocked)
 

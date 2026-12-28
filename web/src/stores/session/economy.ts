@@ -134,6 +134,9 @@ export async function attendFountain(deps: SessionDeps): Promise<FountainResult>
   deps.track('fountain_attended', { reward });
   const gs = localGrantStamp(deps, 'stamp_qiushui', 'arrive');
   reward += gs.reward;
+  // localGrantStamp only persists when it actually grants the stamp; persist here
+  // so repeat-day attendance (stamp already owned) keeps the reward and date.
+  await deps.persistGuest();
   return { granted: true, reward, wallet: { balance: guest.balance }, stamp_granted: gs.granted, title_id: gs.title_id, quest_completed: gs.quest_completed };
 }
 

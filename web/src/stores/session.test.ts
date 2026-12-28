@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -65,6 +65,33 @@ describe('session store journal discoveries (guest)', () => {
 
     store.guest = { ...base, discoveries: ['lm_tengwangge', 'street_wanshougong'] };
     expect(store.guestProgressForMerge()?.discoveries).toEqual(['lm_tengwangge', 'street_wanshougong']);
+  });
+});
+
+describe('guest fountain attendance persistence', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('persists the reward and date even when the fountain stamp is already owned', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    store.guest.stamps = ['stamp_qiushui'];
+    store.guest.quests = ['q_first_stamp'];
+    store.guest.balance = 100;
+    const persist = vi.spyOn(store, 'persistGuest');
+
+    const res = await store.attendFountain();
+    expect(res.granted).toBe(true);
+    expect(res.stamp_granted).toBe(false);
+    expect(store.balance).toBe(100 + store.content!.economy.fountain_daily.reward);
+    expect(store.guest.fountainDate).not.toBe('');
+    expect(persist).toHaveBeenCalled();
+
+    const again = await store.attendFountain();
+    expect(again.granted).toBe(false);
+    expect(again.reward).toBe(0);
   });
 });
 
