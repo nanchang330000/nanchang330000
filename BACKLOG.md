@@ -167,6 +167,11 @@
 - 文件：`server/internal/server/creator.go`、新增 `server/internal/server/creator_unit_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestValidateCreatorPayload` 通过。
 
+### 第 33 轮
+- 修复后台更新公告标题/正文未 trim、纯空白可通过校验的问题：`handleAdminUpdateAnnouncement` 对传入 title/body 先 `TrimSpace` 再校验 1..30 / 1..200 字并回写 trimmed 值；扩展 `admin_announcement_integration_test.go` 覆盖空白拒绝与 trim 保存。
+- 文件：`server/internal/server/admin.go`、`server/internal/server/admin_announcement_integration_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

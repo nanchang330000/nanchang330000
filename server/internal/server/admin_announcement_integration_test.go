@@ -31,6 +31,16 @@ func TestIntegrationAdminAnnouncementUpdateEndsAfterStart(t *testing.T) {
 	later := time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)
 	r = env.call(t, admin, "PATCH", "/admin/api/v1/announcements/"+id, map[string]any{"ends_at": later}, nil)
 	mustStatus(t, "patch valid ends_at", r, 200)
+	// Whitespace-only title/body must be rejected like blank input on create.
+	for _, body := range []map[string]any{{"title": "   "}, {"body": "\n\t"}} {
+		r = env.call(t, admin, "PATCH", "/admin/api/v1/announcements/"+id, body, nil)
+		if r.status != 400 || r.body["code"] != "invalid_param" {
+			t.Fatalf("patch blank field %v = %d %s, want 400 invalid_param", body, r.status, r.raw)
+		}
+	}
+	// Valid title/body are trimmed before saving.
+	r = env.call(t, admin, "PATCH", "/admin/api/v1/announcements/"+id, map[string]any{"title": "  新标题  ", "body": "  新正文  "}, nil)
+	mustStatus(t, "patch trimmed fields", r, 200)
 	// Unknown id reports 404 when ends_at is patched.
 	unknown := time.Now().Add(72 * time.Hour).UTC().Format(time.RFC3339)
 	r = env.call(t, admin, "PATCH", "/admin/api/v1/announcements/no-such-id", map[string]any{"ends_at": unknown}, nil)

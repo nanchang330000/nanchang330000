@@ -570,13 +570,21 @@ func (s *Server) handleAdminUpdateAnnouncement(c *gin.Context) {
 		}
 		ends = &t
 	}
-	if req.Title != nil && (len([]rune(*req.Title)) == 0 || len([]rune(*req.Title)) > 30) {
-		fail(c, 400, "invalid_param", "标题需为 1 至 30 字")
-		return
+	if req.Title != nil {
+		trimmed := strings.TrimSpace(*req.Title)
+		if len([]rune(trimmed)) == 0 || len([]rune(trimmed)) > 30 {
+			fail(c, 400, "invalid_param", "标题需为 1 至 30 字")
+			return
+		}
+		req.Title = &trimmed
 	}
-	if req.Body != nil && (len([]rune(*req.Body)) == 0 || len([]rune(*req.Body)) > 200) {
-		fail(c, 400, "invalid_param", "正文需为 1 至 200 字")
-		return
+	if req.Body != nil {
+		trimmed := strings.TrimSpace(*req.Body)
+		if len([]rune(trimmed)) == 0 || len([]rune(trimmed)) > 200 {
+			fail(c, 400, "invalid_param", "正文需为 1 至 200 字")
+			return
+		}
+		req.Body = &trimmed
 	}
 	if ends != nil {
 		var startsAt time.Time
