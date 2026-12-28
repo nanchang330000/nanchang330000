@@ -172,6 +172,11 @@
 - 文件：`server/internal/server/admin.go`、`server/internal/server/admin_announcement_integration_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
 
+### 第 34 轮
+- 修复护照盖章页导出缺少异常处理与重复点击保护：`exportPassport` 增加 `exporting` 状态与 `try/catch/finally`，失败 toast 提示，按钮导出中禁用。
+- 文件：`web/src/components/PassportPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

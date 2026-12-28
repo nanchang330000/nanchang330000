@@ -10,6 +10,7 @@ const mvpStamps = computed(() => (store.content?.stamps ?? []).filter((s) => s.u
 const ownedCount = computed(() => mvpStamps.value.filter((s) => store.stamps.includes(s.id)).length);
 const passBusy = ref('');
 const passError = ref('');
+const exporting = ref(false);
 const passes = computed(() => store.passData?.passes ?? []);
 
 async function loadPasses(): Promise<void> {
@@ -51,26 +52,34 @@ function stampNote(id: string): string {
 }
 
 async function exportPassport(): Promise<void> {
+  if (exporting.value) return;
   if (!store.isLoggedIn) {
     store.toast('注册后才能导出十桥护照', 'warn');
     emit('open-panel', 'auth');
     return;
   }
-  const c = store.content!;
-  const data: ShareData = {
-    template: 'share_passport_page',
-    nickname: store.nickname,
-    residentNo: store.residentNo,
-    titleName: store.titleName,
-    registeredAt: store.profile?.resident.created_at ?? '',
-    stamps: store.stamps,
-    stampDefs: c.stamps.map((s) => ({ id: s.id, name: s.name, description: s.description, unlocked_in_mvp: s.unlocked_in_mvp })),
-    attribution: attributionCardLines(c).join('\n'),
-  };
-  const canvas = renderShareCard(data);
-  await exportSharePng(canvas, shareFileName('share_passport_page', store.residentNo));
-  store.track('share_export', { template: 'share_passport_page', since_boot_ms: Math.round(performance.now()) });
-  store.toast('护照盖章页已导出 PNG', 'success');
+  exporting.value = true;
+  try {
+    const c = store.content!;
+    const data: ShareData = {
+      template: 'share_passport_page',
+      nickname: store.nickname,
+      residentNo: store.residentNo,
+      titleName: store.titleName,
+      registeredAt: store.profile?.resident.created_at ?? '',
+      stamps: store.stamps,
+      stampDefs: c.stamps.map((s) => ({ id: s.id, name: s.name, description: s.description, unlocked_in_mvp: s.unlocked_in_mvp })),
+      attribution: attributionCardLines(c).join('\n'),
+    };
+    const canvas = renderShareCard(data);
+    await exportSharePng(canvas, shareFileName('share_passport_page', store.residentNo));
+    store.track('share_export', { template: 'share_passport_page', since_boot_ms: Math.round(performance.now()) });
+    store.toast('护照盖章页已导出 PNG', 'success');
+  } catch (e) {
+    store.toast(e instanceof Error ? e.message : '导出失败，请稍后再试', 'warn');
+  } finally {
+    exporting.value = false;
+  }
 }
 </script>
 
@@ -94,7 +103,7 @@ async function exportPassport(): Promise<void> {
       </div>
       <div class="row between" style="margin-top: 16px">
         <span class="hint">集齐 6 枚首版印章自动获得“新南昌人”称号。</span>
-        <button class="btn gold" @click="exportPassport">导出护照盖章页 PNG</button>
+        <button class="btn gold" :disabled="exporting" @click="exportPassport">{{ exporting ? '导出中…' : '导出护照盖章页 PNG' }}</button>
       </div>
 
       <h3 class="pass-h">文旅套票与商户券</h3>
