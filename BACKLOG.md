@@ -237,6 +237,11 @@
 - 文件：`server/internal/server/gameplay.go`、新增 `server/internal/server/stamp_unit_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestNormalizeStampSource` 通过。
 
+### 第 48 轮
+- 补齐元信息轮询关键路径单测：新增 `bootstrap.test.ts` 覆盖 `pollMeta` 无基线时维护/初始状态与服务器时钟偏移、build 变化触发更新、维护模式抑制更新横幅、请求失败保留旧状态。
+- 文件：新增 `web/src/stores/session/bootstrap.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/session/bootstrap.test.ts` 4 项通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
