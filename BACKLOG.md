@@ -207,6 +207,11 @@
 - 文件：`web/src/game/engineParts/atmosphere.ts`、`web/src/game/engineParts/disposal.ts`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 41 轮
+- 补齐游客存档 shaping 关键路径单测：新增 `guest.test.ts` 覆盖默认库存/设置/发现、空存档回退、旧存档缺失字段回填与 `bestScore`/`fountainDate` 迁移、注册合并载荷默认配饰与位置/渔获字段。
+- 文件：新增 `web/src/stores/session/guest.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/session/guest.test.ts` 4 项通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
