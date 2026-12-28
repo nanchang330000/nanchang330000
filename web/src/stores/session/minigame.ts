@@ -71,7 +71,8 @@ export async function finishMinigame(
   steps: unknown[],
 ): Promise<MinigameResult> {
   const profile = deps.profile;
-  if (profile && sessionId) {
+  if (profile) {
+    if (!sessionId) throw new Error('小游戏会话缺失，请重新开始');
     const res = await api.minigameSubmit(sessionId, score, steps);
     deps.applyWallet(res.wallet.balance);
     if (res.quest_completed) deps.applyQuest(res.quest_completed);

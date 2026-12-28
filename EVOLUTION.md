@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F008] [L2] `web/src/stores/session/minigame.ts` | 登录态小游戏缺少 sessionId 时误走游客分支并解引用空 guest | 守卫为显式错误并补测试 | 高
 - [F009] [L2] `web/src/stores/session/economy.ts` | 诗词玩法对缺失内容/任务使用非空断言，可导致未捕获崩溃 | 显式报错并补测试 | 中
 - [F010] [L3] 验证与回归 | 补齐本轮修复的边界测试并全量跑检查链 | Go / typecheck / Vitest 全绿 | 高
 
@@ -37,4 +36,5 @@
 - [F004] `server/internal/server/fishing.go` | `go vet ./...` + `go test ./internal/server` 通过 | 2e3dd8c
 - [F005] `server/internal/server/admin.go` | `go vet ./...` + `go test ./internal/server` 通过 | 7c827fc
 - [F006] `web/src/stores/session/quests.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 4478d84
-- [F007] `web/src/stores/session/transit.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit
+- [F007] `web/src/stores/session/transit.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 95e2e71
+- [F008] `web/src/stores/session/minigame.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit

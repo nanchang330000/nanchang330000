@@ -323,3 +323,17 @@ describe('guest transit guards', () => {
       .rejects.toThrow('站点不存在');
   });
 });
+
+describe('profile minigame guards', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('rejects a missing sessionId instead of falling back to the guest path', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.profile = { wallet: { balance: 0 } } as unknown as typeof store.profile;
+    await expect(store.finishMinigame('mg_breakfast', null, 80, []))
+      .rejects.toThrow('小游戏会话缺失');
+  });
+});
