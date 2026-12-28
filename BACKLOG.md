@@ -192,6 +192,11 @@
 - 文件：`pipeline/world_model.py`、`pipeline/test_world_model.py`。
 - 验证：`python3 -m unittest discover -s pipeline -p 'test_*.py'` 60 项通过。
 
+### 第 38 轮
+- 修复居民证自定义取色末次改动可能丢失：抽出 `flushPendingColor()`，`onCustomColorDone`（取色器 change 松开）和 `onBeforeUnmount` 都会立即应用防抖中的颜色补丁并清理定时器，不再丢弃最后一次选择。
+- 文件：`web/src/components/ResidentCardPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

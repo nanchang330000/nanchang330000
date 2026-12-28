@@ -277,6 +277,19 @@ let colorTimer = 0;
 let colorDragPushed = false;
 let pendingColorPatch: { key: keyof AvatarAppearance; val: string } | null = null;
 
+function flushPendingColor(): void {
+  if (colorTimer) {
+    clearTimeout(colorTimer);
+    colorTimer = 0;
+  }
+  const patch = pendingColorPatch;
+  pendingColorPatch = null;
+  if (!patch) return;
+  store.updateSave((s) => {
+    s.appearance = { ...normalizeAppearance(s.appearance), [patch.key]: patch.val };
+  });
+}
+
 function onCustomColor(key: keyof AvatarAppearance, ev: Event): void {
   const raw = (ev.target as HTMLInputElement).value;
   const enc = encodeCustomHex(raw);
@@ -287,19 +300,14 @@ function onCustomColor(key: keyof AvatarAppearance, ev: Event): void {
   }
   pendingColorPatch = { key, val: enc };
   if (colorTimer) return;
-  colorTimer = window.setTimeout(() => {
-    colorTimer = 0;
-    const patch = pendingColorPatch;
-    pendingColorPatch = null;
-    if (!patch) return;
-    store.updateSave((s) => {
-      s.appearance = { ...normalizeAppearance(s.appearance), [patch.key]: patch.val };
-    });
-  }, 120);
+  colorTimer = window.setTimeout(flushPendingColor, 120);
 }
 
 function onCustomColorDone(): void {
   colorDragPushed = false;
+  // Flush immediately on release so closing the panel before the debounce
+  // elapses cannot drop the final picked color.
+  flushPendingColor();
 }
 
 const activeAccColorRows = computed(() => {
@@ -471,9 +479,7 @@ function onKeydown(ev: KeyboardEvent): void {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
-  if (colorTimer) clearTimeout(colorTimer);
-  colorTimer = 0;
-  pendingColorPatch = null;
+  flushPendingColor();
 });
 
 onMounted(() => {
