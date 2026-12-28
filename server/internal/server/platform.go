@@ -84,8 +84,6 @@ func (s *Server) handleClientError(c *gin.Context) {
 	if rid := residentID(c); rid != "" {
 		actor = rid
 	}
-	props := map[string]any{"fatal": req.Fatal}
-	_ = props
 	_, err := s.db.Exec(c.Request.Context(), `INSERT INTO client_errors (actor, app_build, world_version, message, stack, request_id)
 		VALUES ($1, $2, $3, $4, $5, $6)`,
 		nullable(actor), truncate(req.AppBuild, 64), truncate(req.WorldVersion, 64),

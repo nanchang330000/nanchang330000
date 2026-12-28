@@ -1,0 +1,40 @@
+# EVOLUTION
+
+## Baseline
+
+- 技术栈：Go 1.24 + Gin + pgx + PostgreSQL/Redis（`server/`）；Vue 3 + TypeScript + Vite + Pinia + three.js（`web/`）；Vue 3 + Element Plus 后台（`admin/`）；Python 数据管线（`pipeline/`）。
+- 受保护既有未提交文件（严禁修改/回滚）：
+  - `admin/src/composables/useFormat.ts`
+  - `server/internal/server/alumni.go`、`analytics.go`、`cruise.go`、`events.go`、`gameplay.go`、`journal.go`、`minigame.go`、`presence.go`、`server.go`、`teleport.go`、`transit.go`
+  - `web/src/App.vue`、`web/src/components/LeaderboardPanel.vue`
+  - `code-self.md`（未跟踪）
+- 非交互检查链（快→慢）：`go vet ./...` → `go test ./...` → `web: npx vue-tsc --noEmit` → `admin: npx vue-tsc --noEmit` → `web: npx vitest run`。
+- 当前健康度：Go 测试通过；Web 334 项测试通过；web/admin `vue-tsc` 通过；无阻断错误。已知 `server/internal/server/presence_sanitize_test.go` 未 gofmt（历史遗留）。
+
+## Invariants & Lessons
+
+- `pipeline/glb_writer.py` 只依赖标准库；建筑分类/层高/风格映射集中在 `pipeline/world_model.py`。
+- 不降低 `scripts/verify-world.py` 的 GATES 阈值；世界包与前端地标改动需同步 `content/landmark_colliders.json`。
+- 服务端权威结算：钱包/印章/小游戏/活动/游船等奖励均由 Go 事务幂等结算，前端游客逻辑仅为镜像。
+- 公共接口以 `api/openapi.yaml` 为契约，路由变更需同步 `scripts/verify_openapi.py`。
+- 不改动本轮基线受保护文件；每轮提交仅包含本轮文件与 `EVOLUTION.md`。
+
+## Open
+
+- [F002] [L2/L4] `server/internal/server/player.go` | 注册流程存在无用变量且忽略默认存档 marshal 错误 | 显式错误传播、清理死变量，测试通过 | 高
+- [F003] [L2/L4] `server/internal/server/creator.go` | 投稿答题分支忽略钱包查询错误，审核分支有死变量 | 错误显式传播、清理死变量 | 中
+- [F004] [L4] `server/internal/server/fishing.go` | `fishingWeeklyBoard` 为未被生产路径使用的重复实现 | 删除死代码，保留缓存版本 | 中
+- [F005] [L4] `server/internal/server/admin.go` | `handleAdminSetFlag` 存在无意义的 `_ = tag` | 清理死赋值 | 中
+- [F006] [L2] `web/src/stores/session/quests.ts` | 游客手记收录不校验地点是否存在，可对未知 spot 发币 | 按内容目录校验并补测试 | 高
+- [F007] [L2] `web/src/stores/session/transit.ts` | 游客地铁到站对缺失站点使用非空断言，可能抛 TypeError | 显式友好报错并补测试 | 中
+- [F008] [L2] `web/src/stores/session/minigame.ts` | 登录态小游戏缺少 sessionId 时误走游客分支并解引用空 guest | 守卫为显式错误并补测试 | 高
+- [F009] [L2] `web/src/stores/session/economy.ts` | 诗词玩法对缺失内容/任务使用非空断言，可导致未捕获崩溃 | 显式报错并补测试 | 中
+- [F010] [L3] 验证与回归 | 补齐本轮修复的边界测试并全量跑检查链 | Go / typecheck / Vitest 全绿 | 高
+
+## Done
+
+- [F001] `server/internal/server/platform.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
+
+## Blocked & Proposals
+
+- 暂无。
