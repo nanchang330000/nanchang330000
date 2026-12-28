@@ -2,8 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **`nextTimeOfDay` 对非法输入返回 `day` 而非 day 的下一个时段**（`web/src/game/timeOfDay.ts`）：`indexOf(-1)` 得到 `(0)%3 = day`；应先 `normalizeTimeOfDay` 再取下一个。
-2. **`tengwanggeActivities` 进度/抽签边界健壮性**（`web/src/game/tengwanggeActivities.ts`）：`loadTwgProgress` 接受 `Infinity` 写入 `bestStreak`；`drawFortuneSlip(NaN)` 返回 `undefined` 会抛错。
+1. **`tengwanggeActivities` 进度/抽签边界健壮性**（`web/src/game/tengwanggeActivities.ts`）：`loadTwgProgress` 接受 `Infinity` 写入 `bestStreak`；`drawFortuneSlip(NaN)` 返回 `undefined` 会抛错。
 
 ## 已解决 (Done)
 
@@ -131,6 +130,11 @@
 - 修复 `formatEventSchedule` 在无 `days`/`dates` 规则时输出前导空格：无周期标签时直接输出 `HH:MM · 约 N 分钟`，补充单测。
 - 文件：`web/src/game/events.ts`、`web/src/game/events.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/events.test.ts` 通过（随后全量回归）。
+
+### 第 26 轮
+- 修复 `nextTimeOfDay` 对未知输入返回 `day` 而非先归一化再前进的问题：先 `normalizeTimeOfDay` 再取下一时段；新增 `timeOfDay.test.ts` 覆盖归一化、循环与非法输入。
+- 文件：`web/src/game/timeOfDay.ts`，新增 `web/src/game/timeOfDay.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/timeOfDay.test.ts` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 

@@ -15,6 +15,6 @@ export function normalizeTimeOfDay(value: unknown): TimeOfDay {
 }
 
 export function nextTimeOfDay(current: TimeOfDay): TimeOfDay {
-  const idx = TIME_OF_DAY_ORDER.indexOf(current);
+  const idx = TIME_OF_DAY_ORDER.indexOf(normalizeTimeOfDay(current));
   return TIME_OF_DAY_ORDER[(idx + 1) % TIME_OF_DAY_ORDER.length];
 }
