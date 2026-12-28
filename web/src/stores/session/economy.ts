@@ -3,8 +3,8 @@
 import { api } from '../../api/client';
 import type { SaveState } from '../../game/contentTypes';
 import { eventWindow } from '../../game/events';
+import { cstDayString } from '../../game/fishing';
 import { localGrantStamp } from './quests';
-import { todayCST } from './time';
 import type { SessionDeps } from './types';
 
 export interface PurchaseResult {
@@ -124,7 +124,7 @@ export async function attendFountain(deps: SessionDeps): Promise<FountainResult>
     return res;
   }
   const guest = deps.guest!;
-  const day = todayCST();
+  const day = cstDayString(deps.serverNow());
   if (guest.fountainDate === day) return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
   guest.fountainDate = day;
   guest.eventDates.fountain = day;
@@ -153,7 +153,7 @@ export async function attendEvent(deps: SessionDeps, eventId: string): Promise<E
   const win = eventWindow(ev, deps.serverNow());
   if (!win.active) throw new Error('event_not_active');
   const guest = deps.guest!;
-  const day = todayCST();
+  const day = cstDayString(deps.serverNow());
   if (guest.eventDates[eventId] === day) return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
   guest.eventDates[eventId] = day;
   const reward = ev.reward;

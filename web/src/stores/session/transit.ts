@@ -1,8 +1,8 @@
 // Metro rides and river cruises: ride start/complete with the minimum-ride guard and
 // the guest-side daily reward bookkeeping.
 import { api } from '../../api/client';
+import { cstDayString } from '../../game/fishing';
 import { localCompleteQuest } from './quests';
-import { todayCST } from './time';
 import type { SessionDeps } from './types';
 
 export interface MetroStartResult {
@@ -94,7 +94,7 @@ export async function completeCruise(
   if (!cruise || !seg || !to) throw new Error('航线配置缺失');
   if (Date.now() - startedAt < cruise.min_complete_after_s * 1000) throw new Error('ride_too_short');
   const guest = deps.guest!;
-  const day = todayCST();
+  const day = cstDayString(deps.serverNow());
   const dailyFirst = guest.eventDates.cruise !== day;
   let reward = 0;
   if (dailyFirst) {

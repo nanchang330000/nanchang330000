@@ -69,6 +69,46 @@ describe('session store journal discoveries (guest)', () => {
   });
 });
 
+describe('guest daily boundaries follow server-synced time', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  function guestStore(): ReturnType<typeof useSessionStore> {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    return store;
+  }
+
+  it('records guest minigame rounds on the server CST day even when the device clock differs', async () => {
+    const store = guestStore();
+    const serverDate = new Date('2030-01-02T12:00:00+08:00');
+    store.serverOffsetMs = serverDate.getTime() - Date.now();
+    await store.startMinigame('mg_riddle');
+    await store.finishMinigame('mg_riddle', null, 100, []);
+    expect(store.guest?.gameRounds.mg_riddle?.day).toBe('2030-01-02');
+  });
+
+  it('keys guest fountain attendance and fireworks attendance by server CST day', async () => {
+    const store = guestStore();
+    const serverDate = new Date('2030-01-05T20:31:00+08:00'); // Saturday fireworks window
+    expect(serverDate.getUTCDay()).toBe(6);
+    store.serverOffsetMs = serverDate.getTime() - Date.now();
+    const fw = await store.attendEvent('ev_fireworks_sat');
+    expect(fw.granted).toBe(true);
+    expect(store.guest?.eventDates.ev_fireworks_sat).toBe('2030-01-05');
+    const repeat = await store.attendEvent('ev_fireworks_sat');
+    expect(repeat.granted).toBe(false);
+
+    const noon = new Date('2030-01-05T12:00:00+08:00');
+    store.serverOffsetMs = noon.getTime() - Date.now();
+    await store.attendFountain();
+    expect(store.guest?.fountainDate).toBe('2030-01-05');
+    expect(store.guest?.eventDates.fountain).toBe('2030-01-05');
+  });
+});
+
 describe('journal discovery duplicate normalization', () => {
   beforeEach(() => {
     setActivePinia(createPinia());

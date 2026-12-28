@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **手记重复收录在客户端仍按新收录提示**（`web/src/stores/session/quests.ts` `discoverSpot`）：服务端重复收录返回 `discovered: true, duplicate: true`，客户端原样透传 `discovered: true`，引擎 `tryDiscover` 会再次弹出“洪城手记收录”提示（奖励为 0）。应返回 `discovered && !duplicate`。
+1. **游客 `attendEvent` 对喷泉活动缺少印章与重复防护**（`web/src/stores/session/economy.ts`）：服务端 `/events/:event_id/attend` 对喷泉活动会同时发放 `stamp_qiushui`、叠加首章任务奖励，并以 `event_attendances` 去重；游客分支只发活动奖励且用独立 `eventDates` 键，与 `attendFountain` 的 `fountainDate` 不互通，可能双领。2. **客户端分析队列 `flushBeacon` 未出队**（`web/src/analytics/track.ts`）：页面卸载时通过 `sendBeacon` 发送的事件仍留在 `localStorage` 队列，下次启动会重复上报（服务端按 event_id 去重但浪费请求）。
 
 ## 已解决 (Done)
 
@@ -60,6 +60,16 @@
 - 修复跨午夜活动窗口：服务端新增 `eventActiveWindow`（返回活动所属的起始 occurrence，`attendEvent` 据此写当日考勤键），客户端 `eventWindow` 在当天未激活时回看前一日 occurrence 的跨零点尾段，`nextEventStart` 在活动进行中直接返回当前窗口；恰好零点结束的原有语义保持不变。
 - 改动文件：`server/internal/server/events.go`、`server/internal/server/unit_test.go`（新增 `TestEventWindowCrossMidnightContinuation`）、`web/src/game/events.ts`、`web/src/game/events.test.ts`。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server` 通过；`npx vue-tsc --noEmit`、`npm run test -- --run` 48 文件 302 项通过。
+
+### 第 12 轮
+- 修复客户端手记重复收录仍按新收录返回 `discovered: true`：`discoverSpot` 登录分支改为 `discovered: res.discovered && !res.duplicate`，仍同步写入本地 `profile.discoveries`，引擎不再对重复收录弹提示；新增重复/首次两条用例。
+- 改动文件：`web/src/stores/session/quests.ts`、`web/src/stores/session.test.ts`。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 304 项通过。
+
+### 第 13 轮
+- 修复游客每日边界使用本地时钟而非服务器同步时间：`minigame.ts` 结算、`economy.ts` 喷泉与活动到场、`transit.ts` 游船首航均改用 `cstDayString(deps.serverNow())`，与开局/活动窗口及服务端北京时间一致；新增两例跨日时钟偏移测试。
+- 改动文件：`web/src/stores/session/minigame.ts`、`web/src/stores/session/economy.ts`、`web/src/stores/session/transit.ts`、`web/src/stores/session.test.ts`。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 306 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 

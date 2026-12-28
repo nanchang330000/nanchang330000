@@ -5,7 +5,6 @@ import { applyHotspot, isHotspotActive, type HotspotConfig } from '../../game/ho
 import { cstDayString, dailyFishingPool } from '../../game/fishing';
 import { guestFishingCatches, mergeProfileFishingCatches } from './fishing';
 import { localCompleteQuest } from './quests';
-import { todayCST } from './time';
 import type { FishingRoundCatch, MinigameResult, SessionDeps } from './types';
 
 export interface MinigameDeps extends SessionDeps {
@@ -91,7 +90,7 @@ export async function finishMinigame(
   const mg = content.economy.minigame[gameId] ?? content.minigames[gameId];
   const grade = gradeForScore(score);
   const band = rewardForScore(mg.reward_bands, score);
-  const day = todayCST();
+  const day = cstDayString(deps.serverNow());
   const prev = guest.gameRounds[gameId];
   const rounds = prev && prev.day === day ? prev.rounds : 0;
   const roundIndex = rounds + 1;
