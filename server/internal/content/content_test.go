@@ -15,6 +15,20 @@ func testPack(t *testing.T) *Pack {
 	return p
 }
 
+func TestParseClockMinutesStrict(t *testing.T) {
+	valid := map[string]int{"00:00": 0, "09:05": 9*60 + 5, "19:30": 19*60 + 30, "23:59": 23*60 + 59}
+	for in, want := range valid {
+		if got, ok := ParseClockMinutes(in); !ok || got != want {
+			t.Errorf("ParseClockMinutes(%q) = %d, %v; want %d, true", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{" 9:00", "+1:00", "-1:00", "9:00", "24:00", "23:60", "ab:cd", "12:3 ", ""} {
+		if got, ok := ParseClockMinutes(in); ok {
+			t.Errorf("ParseClockMinutes(%q) = %d, true; want reject", in, got)
+		}
+	}
+}
+
 func TestTeleportPoiValid(t *testing.T) {
 	p := testPack(t)
 	lm := p.Landmarks[0]

@@ -867,14 +867,17 @@ func (p *Pack) DefaultApartments() []string {
 
 // ParseClockMinutes parses an HH:MM wall-clock string into minutes since midnight.
 func ParseClockMinutes(v string) (int, bool) {
-	var h, m int
 	if len(v) != 5 || v[2] != ':' {
 		return 0, false
 	}
-	if _, err := fmt.Sscanf(v, "%02d:%02d", &h, &m); err != nil {
-		return 0, false
+	for _, i := range [4]int{0, 1, 3, 4} {
+		if v[i] < '0' || v[i] > '9' {
+			return 0, false
+		}
 	}
-	if h < 0 || h > 23 || m < 0 || m > 59 {
+	h := int(v[0]-'0')*10 + int(v[1]-'0')
+	m := int(v[3]-'0')*10 + int(v[4]-'0')
+	if h > 23 || m > 59 {
 		return 0, false
 	}
 	return h*60 + m, true
