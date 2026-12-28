@@ -273,6 +273,11 @@
 - 文件：`server/internal/server/admin.go`、新增 `server/internal/server/admin_flag_unit_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestIsKnownFlag` 通过。
 
+### 第 55 轮
+- 修复居民证自定义颜色防抖覆盖不同槽位的问题：`pendingColorPatch` 单值改为 `pendingColorPatches` Map（按 appearance key 累积），`flushPendingColor` 一次性合并写入所有待应用补丁，120ms 内连续修改多个颜色槽位不再丢失前一次。
+- 文件：`web/src/components/ResidentCardPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

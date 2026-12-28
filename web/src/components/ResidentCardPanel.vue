@@ -276,18 +276,20 @@ function setAppearance(key: keyof AvatarAppearance, id: string): void {
 
 let colorTimer = 0;
 let colorDragPushed = false;
-let pendingColorPatch: { key: keyof AvatarAppearance; val: string } | null = null;
+const pendingColorPatches = new Map<keyof AvatarAppearance, string>();
 
 function flushPendingColor(): void {
   if (colorTimer) {
     clearTimeout(colorTimer);
     colorTimer = 0;
   }
-  const patch = pendingColorPatch;
-  pendingColorPatch = null;
-  if (!patch) return;
+  if (!pendingColorPatches.size) return;
+  const patches = [...pendingColorPatches.entries()];
+  pendingColorPatches.clear();
   store.updateSave((s) => {
-    s.appearance = { ...normalizeAppearance(s.appearance), [patch.key]: patch.val };
+    const next = normalizeAppearance(s.appearance);
+    for (const [key, val] of patches) next[key] = val;
+    s.appearance = next;
   });
 }
 
@@ -299,7 +301,9 @@ function onCustomColor(key: keyof AvatarAppearance, ev: Event): void {
     pushUndo();
     colorDragPushed = true;
   }
-  pendingColorPatch = { key, val: enc };
+  // Keep patches per slot so quick edits to two different color slots inside
+  // the same 120 ms debounce window are both applied, not just the last one.
+  pendingColorPatches.set(key, enc);
   if (colorTimer) return;
   colorTimer = window.setTimeout(flushPendingColor, 120);
 }
