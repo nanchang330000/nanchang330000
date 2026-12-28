@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
   clampMapCenter, collectMapPois, createMapTransform, distanceTo, formatDistance,
-  hitTestPoi, MAP_FILTERS, poiGlyph, resolveTeleportTarget, sortPoisByDistance,
+  hitTestPoi, MAP_FILTERS, poiGlyph, resolveTeleportTarget, sortPoisByDistance, stationDisplayName,
 } from './mapModel';
 import { landmarkColliders } from './collision';
 import { canStand, circleOverlaps, inWater, isNearRoad, onCrossing } from './worldMath';
@@ -42,6 +42,8 @@ describe('map model', () => {
     const metro = collectMapPois(content, 'metro');
     expect(metro.some((p) => p.name === '南昌站')).toBe(true);
     for (const p of metro) expect(p.name.endsWith('站站')).toBe(false);
+    expect(stationDisplayName('南昌站')).toBe('南昌站');
+    expect(stationDisplayName('滕王阁')).toBe('滕王阁站');
     const bridges = collectMapPois(content, 'bridge');
     expect(bridges.length).toBe(content.crossings.length);
     expect(bridges.every((p) => Number.isFinite(p.x) && Number.isFinite(p.z))).toBe(true);

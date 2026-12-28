@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSessionStore } from '../stores/session';
 import { attributionLabel } from '../game/attribution';
 import MiniMap from './MiniMap.vue';
+import { stationDisplayName } from '../game/mapModel';
 
 const emit = defineEmits<{ (e: 'continue'): void; (e: 'open-panel', panel: string): void }>();
 const store = useSessionStore();
@@ -34,7 +35,7 @@ const allPois = computed<GuidePOI[]>(() => {
   for (const l of c.landmarks) list.push({ id: l.id, name: l.name, kind: 'landmark', kindLabel: '地标', text: l.poi_text, pos: l.pos });
   for (const s of c.streets) list.push({ id: s.id, name: s.name, kind: 'street', kindLabel: '街区', text: s.intro, pos: s.pos });
   for (const f of c.foods) list.push({ id: f.id, name: f.name, kind: 'food', kindLabel: '美食', text: f.intro, pos: f.pos });
-  for (const st of c.metro.stations) list.push({ id: st.id, name: st.name + '站', kind: 'metro', kindLabel: '地铁', text: st.intro, pos: st.pos });
+  for (const st of c.metro.stations) list.push({ id: st.id, name: stationDisplayName(st.name), kind: 'metro', kindLabel: '地铁', text: st.intro, pos: st.pos });
   for (const m of c.night_markets ?? []) list.push({ id: m.id, name: m.name, kind: 'market', kindLabel: '夜市', text: m.intro, pos: m.pos });
   for (const cr of c.cruises ?? []) {
     for (const d of cr.docks) list.push({ id: d.id, name: d.name, kind: 'cruise', kindLabel: '游船', text: `${cr.name} · ${cr.intro}`, pos: d.pos });

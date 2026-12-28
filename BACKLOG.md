@@ -2,7 +2,9 @@
 
 ## 待解决 (Open)
 
-（待下一轮扫描补充）
+1. **后台新建赛季只填未来开始时间时会误报错**（`server/internal/server/league.go` `handleAdminCreateSeason`）：默认 `endsAt = now + 30 天`，若 `starts_at` 晚于 30 天后而未显式给 `ends_at`，校验 `endsAt.After(startsAt)` 失败；默认结束时间应基于解析后的开始时间。
+2. **移动端 2D 导览地铁站名重复“站站”**（`web/src/components/MobileGuide.vue`、`web/src/App.vue`）：`南昌站` 原样拼接 `+ '站'` 变成“南昌站站”，应由统一 `stationDisplayName` 处理。
+3. **后台回滚存档未同步 `residents.uniform_id`**（`server/internal/server/admin.go` `handleAdminRollback`）：回滚玩家存档后校友榜/同屏校服仍显示回滚前校服，直到下次保存。
 
 ## 已解决 (Done)
 
@@ -96,6 +98,11 @@
 - 改动文件：`server/internal/content/content.go`、`server/internal/server/fishing_unit_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server -run TestDailyFishing`、`go test ./...` 通过。
 
+### 第 20 轮
+- 修复地铁站名在移动端 2D 导览与任务带路中重复拼接“站”：新增 `mapModel.stationDisplayName()`（已以“站”结尾不重复追加），`collectMapPois`、`MobileGuide.vue`、`App.vue` 任务带路统一复用，避免“南昌站站”；补充单测。
+- 改动文件：`web/src/game/mapModel.ts`、`web/src/game/mapModel.test.ts`、`web/src/components/MobileGuide.vue`、`web/src/App.vue`。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run src/game/mapModel.test.ts` 10 项通过。
+
 ### 第 17 轮
 - 修复后台标签映射：`TITLE_LABEL` 补齐 `title_city_walker`（洪城漫步者）/`title_city_atlas`（洪城活地图）；`QUEST_LABELS` 补齐 `q_fishing`、`q_riddle` 并把已有任务名与 `content.json` 对齐（巷口过早 / 坐地铁过江 / 盖第一枚章）。
 - 改动文件：`admin/src/composables/useFormat.ts`。
@@ -110,6 +117,11 @@
 - 修复服务端每日鱼情未去重导致与客户端 `dailyFishingPool`（`new Set(pool)`）不一致：`content.DailyFishingFish` 先按首次出现去重再按哈希排序取前 5；新增 `TestDailyFishingFishDedupesPool` 验证重复鱼种池输出 5 条唯一鱼种且与去重后结果一致。
 - 改动文件：`server/internal/content/content.go`、`server/internal/server/fishing_unit_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server -run TestDailyFishing`、`go test ./...` 通过。
+
+### 第 20 轮
+- 修复地铁站名在移动端 2D 导览与任务带路中重复拼接“站”：新增 `mapModel.stationDisplayName()`（已以“站”结尾不重复追加），`collectMapPois`、`MobileGuide.vue`、`App.vue` 任务带路统一复用，避免“南昌站站”；补充单测。
+- 改动文件：`web/src/game/mapModel.ts`、`web/src/game/mapModel.test.ts`、`web/src/components/MobileGuide.vue`、`web/src/App.vue`。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run src/game/mapModel.test.ts` 10 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 

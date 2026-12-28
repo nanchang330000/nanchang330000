@@ -56,6 +56,11 @@ const LANDMARK_GLYPHS: Record<string, string> = {
   lm_zhongshan_arcade: '楼',
 };
 
+/** Append “站” only when the raw station name does not already end with it. */
+export function stationDisplayName(name: string): string {
+  return name.endsWith('站') ? name : `${name}站`;
+}
+
 export function poiGlyph(p: MapPoi): string {
   if (p.kind === 'landmark') return LANDMARK_GLYPHS[p.id] ?? p.name.slice(0, 1);
   return POI_STYLE[p.kind].glyph;
@@ -97,7 +102,7 @@ export function collectMapPois(content: ContentPack, filter: MapFilter = 'all', 
   if (want('metro')) {
     for (const s of content.metro.stations) {
       out.push({
-        id: s.id, name: s.name.endsWith('站') ? s.name : `${s.name}站`, kind: 'metro', kindLabel: '地铁',
+        id: s.id, name: stationDisplayName(s.name), kind: 'metro', kindLabel: '地铁',
         x: s.pos.x, z: s.pos.z, desc: s.intro, major: false,
       });
     }

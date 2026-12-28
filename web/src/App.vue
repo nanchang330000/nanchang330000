@@ -40,7 +40,7 @@ import { api } from './api/client';
 import { reportClientError, flush } from './analytics/track';
 import { eventWindow, formatCountdown, formatEventCountdown, formatEventStartLabel, nextEventStart } from './game/events';
 import { collectJournalSpots, journalProgress, journalReward, nearestUndiscovered } from './game/journal';
-import { formatDistance, resolveTeleportTarget, type MapPoi } from './game/mapModel';
+import { formatDistance, resolveTeleportTarget, stationDisplayName, type MapPoi } from './game/mapModel';
 import { circleOverlaps } from './game/worldMath';
 import { evaluateMeta } from './game/update';
 import { unlockAudio } from './game/audio';
@@ -189,7 +189,7 @@ function questTarget(questId: string): { x: number; z: number; name: string } | 
   }
   if (questId === 'q_metro') {
     const st = nearest(c.metro.stations.filter((x) => x.rideable), (t) => t.pos);
-    return st ? { x: st.pos.x, z: st.pos.z, name: st.name + '站' } : null;
+    return st ? { x: st.pos.x, z: st.pos.z, name: stationDisplayName(st.name) } : null;
   }
   if (questId === 'q_riddle') {
     const spots = c.riddle_spots ?? [];
