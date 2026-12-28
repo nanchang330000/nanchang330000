@@ -26,16 +26,7 @@ func hasSensitive(s string) bool {
 }
 
 func filterSensitive(s string) string {
-	out := s
-	for _, w := range sensitiveWords {
-		w = strings.TrimSpace(w)
-		idx := strings.Index(strings.ToLower(out), w)
-		for idx >= 0 {
-			out = out[:idx] + "***" + out[idx+len(w):]
-			idx = strings.Index(strings.ToLower(out), w)
-		}
-	}
-	return out
+	return replaceSensitive(s, sensitiveWords)
 }
 
 type reportReq struct {

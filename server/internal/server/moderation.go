@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
@@ -132,19 +133,49 @@ func (s *Server) hasSensitive(input string) bool {
 }
 
 func (s *Server) filterSensitive(input string) string {
-	words := s.sensitiveWordList()
-	out := input
-	for _, w := range words {
-		if w == "" {
+	return replaceSensitive(input, s.sensitiveWordList())
+}
+
+// replaceSensitive masks every occurrence of any word in input with "***".
+// Matching is case-insensitive per rune, so Unicode case mappings that change
+// UTF-8 byte length (e.g. 'İ' -> 'i') cannot shift byte offsets or corrupt the
+// surrounding text the way byte-index slicing on strings.ToLower did.
+func replaceSensitive(input string, words []string) string {
+	runes := []rune(input)
+	for _, raw := range words {
+		trimmed := []rune(strings.TrimSpace(raw))
+		if len(trimmed) == 0 {
 			continue
 		}
-		idx := strings.Index(strings.ToLower(out), w)
-		for idx >= 0 {
-			out = out[:idx] + "***" + out[idx+len(w):]
-			idx = strings.Index(strings.ToLower(out), w)
+		word := make([]rune, len(trimmed))
+		for i, r := range trimmed {
+			word[i] = unicode.ToLower(r)
+		}
+		out := make([]rune, 0, len(runes))
+		for i := 0; i < len(runes); {
+			if hasLowerPrefix(runes[i:], word) {
+				out = append(out, '*', '*', '*')
+				i += len(word)
+				continue
+			}
+			out = append(out, runes[i])
+			i++
+		}
+		runes = out
+	}
+	return string(runes)
+}
+
+func hasLowerPrefix(runes, lowerWord []rune) bool {
+	if len(runes) < len(lowerWord) {
+		return false
+	}
+	for i, w := range lowerWord {
+		if unicode.ToLower(runes[i]) != w {
+			return false
 		}
 	}
-	return out
+	return true
 }
 
 // isMuted reports whether the resident has an active mute sanction.

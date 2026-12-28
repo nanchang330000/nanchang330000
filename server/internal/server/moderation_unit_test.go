@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestNormalizeSensitiveWordList(t *testing.T) {
@@ -74,6 +75,22 @@ func TestModerationCache(t *testing.T) {
 	}
 	if out := s.filterSensitive("傻逼 和 傻逼"); strings.Contains(out, "傻逼") {
 		t.Errorf("filterSensitive left word: %q", out)
+	}
+	// Unicode lowercase must not shift byte offsets or split runes.
+	for _, in := range []string{"İfuck", "İ fuck", "Kfuck", "fuckİ"} {
+		out := s.filterSensitive(in)
+		if !utf8.ValidString(out) {
+			t.Errorf("filterSensitive(%q) produced invalid UTF-8: %q", in, out)
+		}
+		if strings.Contains(strings.ToLower(out), "fuck") {
+			t.Errorf("filterSensitive(%q) left word: %q", in, out)
+		}
+	}
+	if got := s.filterSensitive("İfuck"); got != "İ***" {
+		t.Errorf("filterSensitive(İfuck) = %q, want %q", got, "İ***")
+	}
+	if got := filterSensitive("İfuck"); got != "İ***" {
+		t.Errorf("package filterSensitive(İfuck) = %q, want %q", got, "İ***")
 	}
 
 	s.setSensitiveWords([]string{"自定义词", "aaa"})
