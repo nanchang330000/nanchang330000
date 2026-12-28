@@ -162,6 +162,11 @@
 - 文件：`web/src/game/appearance.ts`、新增 `web/src/game/appearance.test.ts`、`web/src/components/ResidentCardPanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/appearance.test.ts` 2 项通过。
 
+### 第 32 轮
+- 修复创作投稿 `uniform` 配色校验缺口：逐个校验 `palette` 元素为非空字符串且不超过 32 字（拒绝数字/null/空白/超长），新增 `creator_unit_test.go` 覆盖三类合法投稿与 12 类非法输入。
+- 文件：`server/internal/server/creator.go`、新增 `server/internal/server/creator_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestValidateCreatorPayload` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

@@ -138,6 +138,12 @@ func validateCreatorPayload(kind string, raw json.RawMessage) error {
 		if !ok || len(palette) < 2 || len(palette) > 4 {
 			return errors.New("校服投稿需要 2 至 4 个配色（palette 数组）")
 		}
+		for _, v := range palette {
+			s, ok := v.(string)
+			if !ok || strings.TrimSpace(s) == "" || len([]rune(s)) > 32 {
+				return errors.New("校服配色需为 1 至 32 字的非空文本")
+			}
+		}
 	default:
 		return errors.New("投稿类型仅支持 route、shop 或 uniform")
 	}
