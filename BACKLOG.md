@@ -222,6 +222,11 @@
 - 文件：`web/src/components/ResidentCardPanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 45 轮
+- 修复过早摊玩法说明与计分规则不一致：桌面端与触屏端文案改为“命中得 12 分，按错得 6 分，超时不得分”，与 `loop`/`pressStep` 的 hit/partial/miss 计分一致。
+- 文件：`web/src/components/MinigamePanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

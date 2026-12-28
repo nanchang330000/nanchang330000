@@ -206,8 +206,8 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="phase === 'intro'">
-        <p v-if="store.touchUi"><b>玩法：</b>前 20 秒拌粉，看提示点按亮起的工序按钮（1.5 秒内命中得 12 分，点错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时点下方大大的「起罐」按钮，命中 40 分。</p>
-        <p v-else><b>玩法：</b>前 20 秒拌粉，依次按提示按下 <span class="keycap">F</span> <span class="keycap">G</span> <span class="keycap">H</span>（1.5 秒内命中得 12 分，按错或慢半拍得 6 分）。后 10 秒瓦罐汤，指针进绿区时按 <span class="keycap">Space</span> 起罐，命中 40 分。</p>
+        <p v-if="store.touchUi"><b>玩法：</b>前 20 秒拌粉，看提示点按亮起的工序按钮（1.5 秒内命中得 12 分，点错得 6 分，超时不得分）。后 10 秒瓦罐汤，指针进绿区时点下方大大的「起罐」按钮，命中 40 分。</p>
+        <p v-else><b>玩法：</b>前 20 秒拌粉，依次按提示按下 <span class="keycap">F</span> <span class="keycap">G</span> <span class="keycap">H</span>（1.5 秒内命中得 12 分，按错得 6 分，超时不得分）。后 10 秒瓦罐汤，指针进绿区时按 <span class="keycap">Space</span> 起罐，命中 40 分。</p>
         <div class="row between" style="margin-top: 14px">
           <span class="hint">最高分：{{ store.bestScore || 0 }}</span>
           <button class="btn gold" @click="start">开火，过早！</button>
