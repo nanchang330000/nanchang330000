@@ -65,11 +65,12 @@ export function guestDiscoverSpot(
   if (!content || !guest) return { discovered: false, reward: 0 };
   if (!guest.discoveries) guest.discoveries = [];
   if (guest.discoveries.includes(spotId)) return { discovered: false, reward: 0 };
+  const spots = collectJournalSpots(content, deps.manifest ?? undefined);
+  if (!spots.some((s) => s.id === spotId)) return { discovered: false, reward: 0 };
   guest.discoveries.push(spotId);
   const reward = journalReward(content);
   guest.balance += reward;
   let unlockedTitle: string | undefined;
-  const spots = collectJournalSpots(content, deps.manifest ?? undefined);
   const progress = journalProgress(spots, guest.discoveries);
   const candidate = journalTitleFor(progress.count, progress.total, content);
   const nextTitle = preferredTitle(guest.titleId, candidate);

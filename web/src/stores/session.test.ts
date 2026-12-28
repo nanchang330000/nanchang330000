@@ -56,6 +56,14 @@ describe('session store journal discoveries (guest)', () => {
     expect(store.balance).toBe(spots.length * 5);
   });
 
+  it('ignores unknown journal spots without paying or recording them', async () => {
+    const store = guestStore();
+    const res = await store.discoverSpot('unknown_spot_id');
+    expect(res).toEqual({ discovered: false, reward: 0 });
+    expect(store.discoveries).toEqual([]);
+    expect(store.balance).toBe(0);
+  });
+
   it('backfills discoveries for older guest saves and forwards them when merging', () => {
     const store = guestStore();
     const base = store.defaultGuestState();
