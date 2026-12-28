@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-（待下一轮扫描补充）
+1. **游客背诗 `poemAttempts` 在未获章/重复通过时未落盘**（`web/src/stores/session/economy.ts` `readPoem`）：游客失败或已拥有 `stamp_tengwangge` 时 `localGrantStamp` 提前返回不写存储，`poemAttempts` 丢失，重载后尝试次数回退。
 
 
 ## 已解决 (Done)
@@ -241,6 +241,11 @@
 - 补齐元信息轮询关键路径单测：新增 `bootstrap.test.ts` 覆盖 `pollMeta` 无基线时维护/初始状态与服务器时钟偏移、build 变化触发更新、维护模式抑制更新横幅、请求失败保留旧状态。
 - 文件：新增 `web/src/stores/session/bootstrap.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/session/bootstrap.test.ts` 4 项通过。
+
+### 第 49 轮
+- 修复后台登录响应返回未 trim 用户名：`handleAdminLogin` 提取 `username := strings.TrimSpace(req.Username)` 同时用于查询与响应 `admin.username`。
+- 文件：`server/internal/server/admin.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 

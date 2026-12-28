@@ -51,7 +51,8 @@ func (s *Server) handleAdminLogin(c *gin.Context) {
 		return
 	}
 	var id, hash string
-	err := s.db.QueryRow(ctx, `SELECT id::text, password_hash FROM admin_users WHERE username = $1`, strings.TrimSpace(req.Username)).Scan(&id, &hash)
+	username := strings.TrimSpace(req.Username)
+	err := s.db.QueryRow(ctx, `SELECT id::text, password_hash FROM admin_users WHERE username = $1`, username).Scan(&id, &hash)
 	if err != nil || !verifyPassword(req.Password, hash) {
 		fail(c, 401, "unauthorized", "管理员账号或密码不正确")
 		return
@@ -64,7 +65,7 @@ func (s *Server) handleAdminLogin(c *gin.Context) {
 	_, _ = s.db.Exec(ctx, `UPDATE admin_users SET last_login_at = now() WHERE id = $1`, id)
 	c.SetSameSite(http.SameSiteLaxMode)
 	c.SetCookie("nc_admin_sid", token, 8*3600, "/", "", s.cfg.CookieSecure, true)
-	c.JSON(http.StatusOK, gin.H{"admin": gin.H{"id": id, "username": req.Username}})
+	c.JSON(http.StatusOK, gin.H{"admin": gin.H{"id": id, "username": username}})
 }
 
 func (s *Server) handleAdminLogout(c *gin.Context) {
