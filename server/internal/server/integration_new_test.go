@@ -250,8 +250,8 @@ func TestIntegrationJournalDiscoveries(t *testing.T) {
 		catalog = append(catalog, id)
 	}
 	sort.Strings(catalog)
-	if len(catalog) != 53 {
-		t.Fatalf("journal catalog size = %d, want 53", len(catalog))
+	if len(catalog) != 54 {
+		t.Fatalf("journal catalog size = %d, want 54", len(catalog))
 	}
 	first := catalog[0]
 

@@ -5,8 +5,8 @@ import "testing"
 func TestJournalCatalog(t *testing.T) {
 	p := testPack(t)
 	ids := p.JournalSpotIDs()
-	if len(ids) != 53 {
-		t.Fatalf("journal catalog size = %d, want 53", len(ids))
+	if len(ids) != 54 {
+		t.Fatalf("journal catalog size = %d, want 54", len(ids))
 	}
 	for _, id := range []string{"lm_tengwangge", "fish_tengwangge", "riddle_shengjinta", "br_bayidaqiao"} {
 		if !p.JournalSpot(id) {
@@ -27,7 +27,8 @@ func TestJournalTitleFor(t *testing.T) {
 		19: "",
 		20: "title_city_walker",
 		52: "title_city_walker",
-		53: "title_city_atlas",
+		53: "title_city_walker",
+		54: "title_city_atlas",
 	}
 	for count, want := range cases {
 		if got := p.JournalTitleFor(count); got != want {

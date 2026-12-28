@@ -123,7 +123,7 @@
 | 前端类型与构建 | `cd web && npx vue-tsc --noEmit`、`npx vite build` | 均通过；Vite 仅有既有的 chunk 体积提示 |
 | Go 格式与静态检查 | `gofmt -l`、`cd server && go vet ./...` | 改动文件无格式输出；vet 通过 |
 | presence 指标单测 | `cd server && go test ./internal/server -run 'Presence\|AssignRoom\|Hub'` | 全部通过，含新增 `TestPresenceTrySendCountsDroppedFrames`：发送缓冲满时 `/metrics` 的 `nanchang_presence_send_dropped_total` +1，首帧仍保留在队列中 |
-| Go 全量单测基线 | `cd server && go test ./...` | 存在与本次改动无关的既有失败：`TestJournalCatalog`（目录 54 项，断言 53）与 `TestJournalTitleFor`（53 项时仍返回 `title_city_walker`）；已在 HEAD 的独立 worktree 复现同样失败。本次 content 只改 `content_version` 与 `attribution`，未改景点列表 |
+| Go 全量单测 | `cd server && go test ./...` | 通过。首次运行发现既有断言仍按旧目录 53 项；核对 content、Web 单测与 UI 冒烟均为 54 项后，将 `journal_test.go` 与 `integration_new_test.go` 的断言更新为 54（`JournalTitleFor` 增补 53 项仍为 `title_city_walker`、54 项为 `title_city_atlas`），重跑全绿 |
 
 修复内容：`content/content.json` 的 `attribution` 增加 `gba`（CC BY-NC 4.0，Technical University of Munich, zhu-xlab）；前端统一由 `web/src/game/attribution.ts` 生成署名——关于页、移动端导览、设置、居民证/护照分享卡与探索地图底部均展示；`scripts/verify-content.py` 强制 `osm`/`gba`/`disclaimer` 非空；README、IMPLEMENTATION、DATA-COVERAGE、DEPLOYMENT、CHANGELOG 对齐当前 manifest；新增 `docs/adr/0001-presence-scale-out.md` 与 `server/internal/server/presence_metrics.go`，`/metrics` 暴露 `nanchang_presence_room_clients{room}`、`nanchang_presence_room_full_total`、`nanchang_presence_send_dropped_total`、`nanchang_presence_broadcast_duration_seconds`。presence 跨节点分片（P2）未实施；Engine 与 store 解耦、server/glb_writer 拆包按 ADR/原方案继续暂缓。
 
