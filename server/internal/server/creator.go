@@ -60,7 +60,10 @@ func (s *Server) handleSuburbanVisit(c *gin.Context) {
 	}
 	if req.AnswerIndex != route.Question.AnswerIndex {
 		var bal int
-		_ = s.db.QueryRow(ctx, `SELECT balance FROM wallets WHERE resident_id = $1`, rid).Scan(&bal)
+		if err := s.db.QueryRow(ctx, `SELECT balance FROM wallets WHERE resident_id = $1`, rid).Scan(&bal); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			failErr(c, err)
+			return
+		}
 		c.JSON(http.StatusOK, gin.H{"correct": false, "first_visit": false, "reward": 0, "wallet": gin.H{"balance": bal}})
 		return
 	}
@@ -304,13 +307,11 @@ func (s *Server) handleAdminReviewSubmission(c *gin.Context) {
 	reward := 0
 	if req.Approve {
 		newStatus = "approved"
-		bal, err := s.grantCoinsTx(ctx, tx, residentID, 20, "creator_approved", "creator_submission", id)
-		if err != nil {
+		if _, err := s.grantCoinsTx(ctx, tx, residentID, 20, "creator_approved", "creator_submission", id); err != nil {
 			failErr(c, err)
 			return
 		}
 		reward = 20
-		_ = bal
 	}
 	if _, err := tx.Exec(ctx, `UPDATE creator_submissions SET status = $1, review_note = $2, reviewed_by = $3, reviewed_at = now() WHERE id = $4`,
 		newStatus, req.Note, nullable(adminIDFrom(c)), id); err != nil {

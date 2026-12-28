@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F003] [L2/L4] `server/internal/server/creator.go` | 投稿答题分支忽略钱包查询错误，审核分支有死变量 | 错误显式传播、清理死变量 | 中
 - [F004] [L4] `server/internal/server/fishing.go` | `fishingWeeklyBoard` 为未被生产路径使用的重复实现 | 删除死代码，保留缓存版本 | 中
 - [F005] [L4] `server/internal/server/admin.go` | `handleAdminSetFlag` 存在无意义的 `_ = tag` | 清理死赋值 | 中
 - [F006] [L2] `web/src/stores/session/quests.ts` | 游客手记收录不校验地点是否存在，可对未知 spot 发币 | 按内容目录校验并补测试 | 高
@@ -37,4 +36,5 @@
 ## Blocked & Proposals
 
 - 暂无。
-- [F002] `server/internal/server/player.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
+- [F002] `server/internal/server/player.go` | `go vet ./...` + `go test ./internal/server` 通过 | 110a16a
+- [F003] `server/internal/server/creator.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
