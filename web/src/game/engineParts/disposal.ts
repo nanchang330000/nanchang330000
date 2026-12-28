@@ -1,5 +1,6 @@
 import type { Engine } from '../engine';
 import * as THREE from 'three';
+import { disposeEnvironments } from './atmosphere';
 
 export function dispose(eng: Engine): void {
     eng.disposed = true;
@@ -165,7 +166,7 @@ export function dispose(eng: Engine): void {
     eng.postFx?.dispose();
     eng.postFx = null;
     eng.postFxSizedForBloom = false;
-    eng.envTex?.dispose();
+    disposeEnvironments(eng);
     eng.envTex = null;
     eng.scene.environment = null;
     eng.facadeGeo?.dispose();

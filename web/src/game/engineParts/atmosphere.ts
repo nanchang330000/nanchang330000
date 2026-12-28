@@ -167,6 +167,14 @@ export function warmPostFxShaders(eng: Engine): void {
 
 const envTexCache = new WeakMap<Engine, Partial<Record<TimeOfDay, THREE.Texture>>>();
 
+/** Release every cached time-of-day PMREM environment texture for an engine. */
+export function disposeEnvironments(eng: Engine): void {
+  const cache = envTexCache.get(eng);
+  if (!cache) return;
+  for (const tex of Object.values(cache)) tex?.dispose();
+  envTexCache.delete(eng);
+}
+
 export function bakeEnvironment(eng: Engine, tod: TimeOfDay = eng.timeOfDay): void {
     let cache = envTexCache.get(eng);
     if (!cache) {

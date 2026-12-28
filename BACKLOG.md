@@ -202,6 +202,11 @@
 - 文件：`web/src/game/engineParts/disposal.ts`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 40 轮
+- 修复引擎销毁时仅释放当前 `envTex`、其余时段缓存的 PMREM 环境贴图泄漏：`engineParts/atmosphere.ts` 新增 `disposeEnvironments(eng)` 遍历并释放 `envTexCache` 内全部贴图，`disposal.ts` 调用它替代单张释放。
+- 文件：`web/src/game/engineParts/atmosphere.ts`、`web/src/game/engineParts/disposal.ts`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
