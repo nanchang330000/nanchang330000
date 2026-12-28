@@ -424,8 +424,19 @@ func (s *Server) handleAdminRollback(c *gin.Context) {
 		failErr(c, err)
 		return
 	}
+	var restored SaveState
+	if err := json.Unmarshal(oldState, &restored); err != nil {
+		fail(c, 400, "invalid_param", "历史存档损坏，无法回滚")
+		return
+	}
 	newRev := curRev + 1
 	if _, err := tx.Exec(ctx, `UPDATE player_saves SET state = $1, revision = $2, updated_at = now() WHERE resident_id = $3`, oldState, newRev, rid); err != nil {
+		failErr(c, err)
+		return
+	}
+	// Keep the denormalized active uniform in sync with the restored save so
+	// alumni boards and presence reflect the rolled-back school.
+	if _, err := tx.Exec(ctx, `UPDATE residents SET uniform_id = $1 WHERE account_id = $2`, restored.Inventory.ActiveUniform, rid); err != nil {
 		failErr(c, err)
 		return
 	}
@@ -566,6 +577,21 @@ func (s *Server) handleAdminUpdateAnnouncement(c *gin.Context) {
 	if req.Body != nil && (len([]rune(*req.Body)) == 0 || len([]rune(*req.Body)) > 200) {
 		fail(c, 400, "invalid_param", "正文需为 1 至 200 字")
 		return
+	}
+	if ends != nil {
+		var startsAt time.Time
+		if err := s.db.QueryRow(ctx, `SELECT starts_at FROM announcements WHERE id = $1`, id).Scan(&startsAt); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				fail(c, 404, "not_found", "公告不存在")
+				return
+			}
+			failErr(c, err)
+			return
+		}
+		if !ends.After(startsAt) {
+			fail(c, 400, "invalid_param", "结束时间必须晚于开始时间")
+			return
+		}
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE announcements SET
 			active = COALESCE($2, active), title = COALESCE($3, title), body = COALESCE($4, body), ends_at = COALESCE($5, ends_at)
