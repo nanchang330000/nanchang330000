@@ -41,19 +41,19 @@ func (s *Server) handleAlumniCheckin(c *gin.Context) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		tag, err := tx.Exec(ctx, `INSERT INTO alumni_checkins (resident_id, uniform_id) VALUES ($1, $2)
 			ON CONFLICT (resident_id, uniform_id) DO NOTHING`, rid, uniform.ID)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		granted := tag.RowsAffected() > 0
 		reward := 0
 		if granted && rewardCfg > 0 {
 			if _, err := s.grantCoinsTx(ctx, tx, rid, rewardCfg, "alumni_checkin", "uniform", uniform.ID); err != nil {
-				return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+				return 500, internalError(reqID)
 			}
 			reward = rewardCfg
 		}
@@ -64,7 +64,7 @@ func (s *Server) handleAlumniCheckin(c *gin.Context) {
 			})
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		return http.StatusOK, gin.H{
 			"checked_in": true, "duplicate": !granted, "uniform_id": uniform.ID,

@@ -54,7 +54,7 @@ func (s *Server) handleCruiseComplete(c *gin.Context) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		var fromDock, toDock, status string
@@ -65,7 +65,7 @@ func (s *Server) handleCruiseComplete(c *gin.Context) {
 			return 404, gin.H{"code": "not_found", "message": "乘船记录不存在", "request_id": reqID}
 		}
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		cruise, _, _, toDockDef, ok := s.content.CruiseByDocks(fromDock, toDock)
 		if !ok {
@@ -83,24 +83,24 @@ func (s *Server) handleCruiseComplete(c *gin.Context) {
 		}
 		now := time.Now()
 		if _, err := tx.Exec(ctx, `UPDATE cruise_rides SET status = 'completed', completed_at = $1 WHERE id = $2`, now, rideID); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		// Serialize completion per resident before checking the daily first-ride
 		// bonus so concurrent completions cannot both claim it.
 		var lockedBalance int
 		if err := tx.QueryRow(ctx, `SELECT balance FROM wallets WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&lockedBalance); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		var earlier int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM cruise_rides WHERE resident_id = $1 AND status = 'completed'
 			AND completed_at >= $2 AND id <> $3`, rid, dayStartCST(now), rideID).Scan(&earlier); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		dailyFirst := earlier == 0
 		reward := 0
 		if dailyFirst && cruise.DailyReward > 0 {
 			if _, err := s.grantCoinsTx(ctx, tx, rid, cruise.DailyReward, "cruise_attendance", "cruise_ride", rideID); err != nil {
-				return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+				return 500, internalError(reqID)
 			}
 			reward = cruise.DailyReward
 		}
@@ -110,7 +110,7 @@ func (s *Server) handleCruiseComplete(c *gin.Context) {
 			"reward": reward, "daily_first": dailyFirst,
 		})
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		return http.StatusOK, gin.H{
 			"completed": true, "exit": exit, "reward": reward, "daily_first": dailyFirst,

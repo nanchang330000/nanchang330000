@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/jackc/pgx/v5"
 )
 
 func (s *Server) handleQuestComplete(c *gin.Context) {
@@ -22,16 +21,16 @@ func (s *Server) handleQuestComplete(c *gin.Context) {
 	s.idempotent(c, func() (int, any) {
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": c.GetString("request_id")}
+			return 500, internalError(c.GetString("request_id"))
 		}
 		defer tx.Rollback(ctx)
 		completed, reward, err := s.completeQuestTx(ctx, tx, rid, questID)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": c.GetString("request_id")}
+			return 500, internalError(c.GetString("request_id"))
 		}
 		balance, _ := s.walletBalanceTx(ctx, tx, rid)
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": c.GetString("request_id")}
+			return 500, internalError(c.GetString("request_id"))
 		}
 		return http.StatusOK, gin.H{
 			"quest_id": questID, "completed": completed, "reward": reward,
@@ -71,15 +70,15 @@ func (s *Server) handleStampGrant(c *gin.Context) {
 	s.idempotent(c, func() (int, any) {
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": c.GetString("request_id")}
+			return 500, internalError(c.GetString("request_id"))
 		}
 		defer tx.Rollback(ctx)
 		res, err := s.grantStampTx(ctx, tx, rid, stampID, source)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": c.GetString("request_id")}
+			return 500, internalError(c.GetString("request_id"))
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": c.GetString("request_id")}
+			return 500, internalError(c.GetString("request_id"))
 		}
 		out := gin.H{
 			"granted": res.Granted, "stamp_id": stampID, "reward": res.Reward,
@@ -184,13 +183,13 @@ func (s *Server) handlePurchase(c *gin.Context) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		var stateRaw []byte
 		var revision int64
 		if err := tx.QueryRow(ctx, `SELECT state, revision FROM player_saves WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&stateRaw, &revision); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		var state SaveState
 		if err := json.Unmarshal(stateRaw, &state); err != nil {
@@ -215,7 +214,7 @@ func (s *Server) handlePurchase(c *gin.Context) {
 			return http.StatusConflict, gin.H{"code": "insufficient_funds", "message": "洪城币不足", "request_id": reqID}
 		}
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		switch item.Kind {
 		case "vehicle":
@@ -230,17 +229,17 @@ func (s *Server) handlePurchase(c *gin.Context) {
 		newRaw, _ := json.Marshal(state)
 		newRev := revision + 1
 		if _, err := tx.Exec(ctx, `UPDATE player_saves SET state = $1, revision = $2, updated_at = now() WHERE resident_id = $3`, newRaw, newRev, rid); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO save_revisions (resident_id, revision, state) VALUES ($1, $2, $3)`, rid, newRev, newRaw); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		if err := keepRecentSaveRevisions(ctx, tx, rid); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		s.track(ctx, tx, "shop_purchase", "", &rid, map[string]any{"item_id": item.ItemID, "price": item.Price})
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		return http.StatusOK, gin.H{
 			"item_id": item.ItemID, "wallet": gin.H{"balance": bal},
@@ -248,5 +247,3 @@ func (s *Server) handlePurchase(c *gin.Context) {
 		}
 	})
 }
-
-var _ = pgx.ErrNoRows

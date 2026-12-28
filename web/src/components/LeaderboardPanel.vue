@@ -32,6 +32,35 @@ const board = computed(() => {
 const me = computed(() => board.value?.me ?? null);
 const meRanked = computed(() => !!me.value && me.value.rank > 0);
 
+interface BoardRow {
+  rank: number;
+  value: number;
+  nickname: string;
+  school_name: string;
+  palette: string[];
+  uniform_id?: string | null;
+  resident_no?: string;
+}
+
+const rows = computed<BoardRow[]>(() => {
+  const entries = board.value?.entries ?? [];
+  return entries.map((entry) => {
+    if (tab.value === 'alumni') {
+      const alumni = entry as { rank: number; value: number; school_name: string; palette: string[]; uniform_id?: string };
+      return {
+        rank: alumni.rank, value: alumni.value, nickname: '', school_name: alumni.school_name,
+        palette: alumni.palette ?? [], uniform_id: alumni.uniform_id,
+      };
+    }
+    const resident = entry as { rank: number; value: number; nickname: string; school_name: string; uniform_id?: string | null; resident_no?: string };
+    return {
+      rank: resident.rank, value: resident.value, nickname: resident.nickname,
+      school_name: resident.school_name, palette: [], uniform_id: resident.uniform_id,
+      resident_no: resident.resident_no,
+    };
+  });
+});
+
 async function selectTab(id: TabId): Promise<void> {
   tab.value = id;
   if (id !== 'league' || league.value) return;
@@ -70,7 +99,7 @@ function unitText(value: number): string {
   return `${value} 位居民`;
 }
 
-function isMine(e: { rank: number; uniform_id?: string | null; resident_no?: string }): boolean {
+function isMine(e: BoardRow): boolean {
   if (!store.isLoggedIn || !meRanked.value || !me.value) return false;
   if (tab.value === 'alumni') return !!e.uniform_id && e.uniform_id === me.value.uniform_id;
   if (e.resident_no && store.profile?.resident.resident_no) {
@@ -211,19 +240,19 @@ onMounted(refresh);
         </span>
       </div>
       <div v-else-if="tab !== 'league' && data && board" class="lb-list">
-        <div v-for="(e, idx) in board.entries" :key="tab + '-' + idx"
-             class="lb-row" :class="{ top: e.rank <= 3, mine: isMine(e as any) }">
+        <div v-for="(e, idx) in rows" :key="tab + '-' + idx"
+             class="lb-row" :class="{ top: e.rank <= 3, mine: isMine(e) }">
           <span class="lb-rank mono" :class="'r' + Math.min(e.rank, 4)">{{ e.rank }}</span>
           <template v-if="tab === 'alumni'">
             <span class="lb-swatches">
-              <i v-for="(c, ci) in (e as any).palette" :key="ci" :style="{ background: c }" />
+              <i v-for="(c, ci) in e.palette" :key="ci" :style="{ background: c }" />
             </span>
-            <span class="lb-name"><b>{{ (e as any).school_name }}</b></span>
+            <span class="lb-name"><b>{{ e.school_name }}</b></span>
           </template>
           <template v-else>
             <span class="lb-name">
-              <b>{{ (e as any).nickname }}</b>
-              <small v-if="(e as any).school_name">{{ (e as any).school_name }}</small>
+              <b>{{ e.nickname }}</b>
+              <small v-if="e.school_name">{{ e.school_name }}</small>
             </span>
           </template>
           <span class="lb-value mono">{{ unitText(e.value) }}</span>

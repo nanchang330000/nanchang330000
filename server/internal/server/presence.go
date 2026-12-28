@@ -935,5 +935,3 @@ func (s *Server) handlePresence(c *gin.Context) {
 func (s *Server) publishKick(ctx context.Context, rid string) {
 	_ = s.rdb.Publish(ctx, "presence:kick", rid).Err()
 }
-
-var _ = http.StatusOK

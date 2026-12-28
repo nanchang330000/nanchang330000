@@ -10,6 +10,24 @@ import (
 	"online-nanchang/server/internal/content"
 )
 
+var eventWeekdayKeys = map[time.Weekday]string{
+	time.Monday: "mon", time.Tuesday: "tue", time.Wednesday: "wed", time.Thursday: "thu",
+	time.Friday: "fri", time.Saturday: "sat", time.Sunday: "sun",
+}
+
+func containsString(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func eventDayMatches(ev content.Event, lt time.Time) bool {
+	return containsString(ev.Days, eventWeekdayKeys[lt.Weekday()]) || containsString(ev.Dates, lt.Format("01-02"))
+}
+
 // eventWindow resolves an event's start and end for the CST day containing now.
 func eventWindow(ev content.Event, now time.Time) (start, end time.Time, ok bool) {
 	var hh, mm int
@@ -19,28 +37,7 @@ func eventWindow(ev content.Event, now time.Time) (start, end time.Time, ok bool
 	lt := now.In(cst)
 	start = time.Date(lt.Year(), lt.Month(), lt.Day(), hh, mm, 0, 0, cst)
 	end = start.Add(time.Duration(ev.DurationS) * time.Second)
-	weekday := lt.Weekday()
-	dayNames := map[time.Weekday]string{
-		time.Monday: "mon", time.Tuesday: "tue", time.Wednesday: "wed", time.Thursday: "thu",
-		time.Friday: "fri", time.Saturday: "sat", time.Sunday: "sun",
-	}
-	dayMatches := false
-	for _, d := range ev.Days {
-		if d == dayNames[weekday] {
-			dayMatches = true
-			break
-		}
-	}
-	if !dayMatches {
-		monthDay := lt.Format("01-02")
-		for _, d := range ev.Dates {
-			if d == monthDay {
-				dayMatches = true
-				break
-			}
-		}
-	}
-	return start, end, dayMatches
+	return start, end, eventDayMatches(ev, lt)
 }
 
 // eventActiveWindow resolves whether now falls inside the event's occurrence,
@@ -123,13 +120,13 @@ func (s *Server) attendEvent(c *gin.Context, eventID string) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		tag, err := tx.Exec(ctx, `INSERT INTO event_attendances (resident_id, event_id, event_date)
 			VALUES ($1, $2, $3) ON CONFLICT (resident_id, event_id, event_date) DO NOTHING`, rid, ev.ID, dateStr)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		granted := tag.RowsAffected() > 0
 		reward := 0
@@ -145,7 +142,7 @@ func (s *Server) attendEvent(c *gin.Context, eventID string) {
 			}
 			if ev.Reward > 0 {
 				if _, err := s.grantCoinsTx(ctx, tx, rid, ev.Reward, reason, "event", ev.ID+":"+dateStr); err != nil {
-					return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+					return 500, internalError(reqID)
 				}
 				reward += ev.Reward
 			}
@@ -154,7 +151,7 @@ func (s *Server) attendEvent(c *gin.Context, eventID string) {
 				if st, ok := s.content.Stamp("stamp_qiushui"); ok && st.UnlockedInMVP {
 					res, err := s.grantStampTx(ctx, tx, rid, "stamp_qiushui", "arrive")
 					if err != nil {
-						return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+						return 500, internalError(reqID)
 					}
 					stampGranted = res.Granted
 					reward += res.Reward
@@ -167,7 +164,7 @@ func (s *Server) attendEvent(c *gin.Context, eventID string) {
 		}
 		bal, _ := s.walletBalanceTx(ctx, tx, rid)
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		out := gin.H{"granted": granted, "reward": reward, "wallet": gin.H{"balance": bal}, "stamp_granted": stampGranted}
 		if titleID != "" {

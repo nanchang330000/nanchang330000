@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -29,11 +28,10 @@ func parseClientTS(raw json.RawMessage) time.Time {
 	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			return t
-		}
-		if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-			return t
+		for _, layout := range []string{time.RFC3339, time.RFC3339Nano} {
+			if t, err := time.Parse(layout, s); err == nil {
+				return t
+			}
 		}
 	}
 	var n int64
@@ -96,5 +94,3 @@ func (s *Server) handleAnalyticsEvents(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{"accepted": accepted, "duplicates": duplicates})
 }
-
-var _ = strconv.Itoa

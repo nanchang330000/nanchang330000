@@ -51,7 +51,7 @@ func (s *Server) handleMetroRideComplete(c *gin.Context) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		var status, fromStation, toStation string
@@ -62,7 +62,7 @@ func (s *Server) handleMetroRideComplete(c *gin.Context) {
 			return 404, gin.H{"code": "not_found", "message": "乘车记录不存在", "request_id": reqID}
 		}
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		station, ok := s.content.Station(toStation)
 		if !ok {
@@ -79,18 +79,18 @@ func (s *Server) handleMetroRideComplete(c *gin.Context) {
 			return http.StatusConflict, gin.H{"code": "ride_too_short", "message": "请完成乘车后再下车", "request_id": reqID}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE metro_rides SET status = 'completed', completed_at = now() WHERE id = $1`, rideID); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		done, reward, err := s.completeQuestTx(ctx, tx, rid, "q_metro")
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		bal, _ := s.walletBalanceTx(ctx, tx, rid)
 		s.track(ctx, tx, "metro_ride_completed", "", &rid, map[string]any{
 			"from_station": fromStation, "to_station": station.ID, "duration_ms": elapsed.Milliseconds(),
 		})
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		out := gin.H{"completed": true, "exit": exit, "reward": reward, "wallet": gin.H{"balance": bal}}
 		if done {

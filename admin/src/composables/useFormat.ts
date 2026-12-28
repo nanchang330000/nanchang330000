@@ -20,25 +20,25 @@ export function pct(v: number | null | undefined): string {
   return (v * 100).toFixed(1) + '%';
 }
 
-export function fmt(ts: string | null | undefined): string {
+function parseDate(ts: string | null | undefined): Date | string {
   if (!ts) return '—';
   const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return String(ts);
-  return d.toLocaleString('zh-CN', { hour12: false });
+  return Number.isNaN(d.getTime()) ? String(ts) : d;
+}
+
+export function fmt(ts: string | null | undefined): string {
+  const v = parseDate(ts);
+  return typeof v === 'string' ? v : v.toLocaleString('zh-CN', { hour12: false });
 }
 
 export function fmtShort(ts: string | null | undefined): string {
-  if (!ts) return '—';
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return String(ts);
-  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  const v = parseDate(ts);
+  return typeof v === 'string' ? v : v.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
 }
 
 export function dayText(ts: string | null | undefined): string {
-  if (!ts) return '—';
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return String(ts);
-  return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
+  const v = parseDate(ts);
+  return typeof v === 'string' ? v : v.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
 export function metricStatus(v: number | null | undefined, target: number): 'good' | 'warn' | 'none' {
@@ -84,7 +84,7 @@ export function payloadText(p: unknown): string {
     if (payload.intro) return '介绍：' + String(payload.intro);
     if (Array.isArray(payload.palette)) return '配色：' + payload.palette.join(' ');
   }
-  return JSON.stringify(p) as string;
+  return JSON.stringify(p) ?? '';
 }
 
 /* ---------- 枚举 / 标签映射 ---------- */

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -342,5 +341,3 @@ func dayStartCST(t time.Time) time.Time {
 	lt := t.In(cst)
 	return time.Date(lt.Year(), lt.Month(), lt.Day(), 0, 0, 0, 0, cst)
 }
-
-var _ = context.Background

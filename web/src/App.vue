@@ -6,7 +6,7 @@ import type { Engine, MinimapState, PromptInfo, ScreenPeer } from './game/engine
 import type { PlayControlMode } from './game/touchInput';
 import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/timeOfDay';
 import { attributionLabel } from './game/attribution';
-import type { DignityZone, TileBuilding } from './game/contentTypes';
+import type { Cruise, CruiseDock, DignityZone, Station, TileBuilding } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
 import MobileGuide from './components/MobileGuide.vue';
@@ -277,13 +277,24 @@ const infoPayload = computed(() => {
     title: p.title as string | undefined, subtitle: p.subtitle as string | undefined, body: p.body as string | undefined,
     tags: p.tags as string[] | undefined, event: p.event as string | undefined,
     targetId: p.targetId as string | undefined, targetNickname: p.targetNickname as string | undefined,
-    zoneId: p.zoneId as string | undefined, station: p.station, stallName: p.stall?.name as string | undefined,
+    zoneId: p.zoneId as string | undefined, station: p.station as Station | undefined,
+    stallName: p.stall?.name as string | undefined,
     stallVoiceId: p.stall?.voice_id as string | undefined,
     marketName: p.market?.name as string | undefined,
     marketVoiceId: p.market?.voice_id as string | undefined,
     landmarkName: (p.landmark?.name as string | undefined) ?? '史料卡片',
+    spot: p.spot as { name?: string; id?: string } | undefined,
+    apartment: p.apartment as { id: string; name: string; style?: string; tagline?: string } | undefined,
+    dock: p.dock as CruiseDock | undefined,
+    cruise: p.cruise as Cruise | undefined,
   };
 });
+const currentApartment = computed(() => infoPayload.value.apartment ?? store.content?.apartments?.[0] ?? { id: 'apt_1802', name: '江景公寓 1802 室' });
+const cruisePayload = computed(() => {
+  const { dock, cruise } = infoPayload.value;
+  return dock && cruise ? { dock, cruise } : null;
+});
+const metroStation = computed(() => infoPayload.value.station ?? null);
 const dignityCards = computed(() => (store.content?.dignity_content ?? []).filter((d) => d.zone_id === infoPayload.value.zoneId));
 const eventCountdown = computed(() => {
   const ev = store.content?.events.find((e) => e.kind === 'fountain');
@@ -1406,14 +1417,14 @@ function stopAerialTourFromTouch(): void {
       />
       <ApartmentInterior
         v-else-if="ui.panel === 'interior'"
-        :apartment="(ui.payload as any)?.apartment || store.content?.apartments?.[0] || { id: 'apt_1802', name: '江景公寓 1802 室' }"
+        :apartment="currentApartment"
         @close="closePanel"
       />
       <SettingsPanel v-else-if="ui.panel === 'settings'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <MinigamePanel v-else-if="ui.panel === 'minigame'" :stall-name="infoPayload.stallName" :voice-id="infoPayload.stallVoiceId" @close="closePanel" />
       <StallPanel v-else-if="ui.panel === 'stall'" :stall-name="infoPayload.marketName" :voice-id="infoPayload.marketVoiceId" @close="closePanel" />
-      <FishingPanel v-else-if="ui.panel === 'fishing'" :spot-name="(ui.payload as any)?.spot?.name" :spot-id="(ui.payload as any)?.spot?.id" @close="closePanel" />
-      <RiddlePanel v-else-if="ui.panel === 'riddle'" :spot-name="(ui.payload as any)?.spot?.name" @close="closePanel" />
+      <FishingPanel v-else-if="ui.panel === 'fishing'" :spot-name="infoPayload.spot?.name" :spot-id="infoPayload.spot?.id" @close="closePanel" />
+      <RiddlePanel v-else-if="ui.panel === 'riddle'" :spot-name="infoPayload.spot?.name" @close="closePanel" />
       <ItineraryPanel v-else-if="ui.panel === 'itinerary'" @close="closePanel" @waypoint="onCalendarWaypoint" />
       <JournalPanel v-else-if="ui.panel === 'journal'" :player="ui.minimap" @close="closePanel" @waypoint="onJournalWaypoint" />
       <LeaderboardPanel v-else-if="ui.panel === 'leaderboard'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
@@ -1421,9 +1432,9 @@ function stopAerialTourFromTouch(): void {
       <SocialPanel v-else-if="ui.panel === 'social'" @close="closePanel" @open-panel="(p) => openPanel(p)" />
       <ChatPanel v-else-if="ui.panel === 'chat'" :connected="ui.presence === 'connected'" @close="closePanel" @open-panel="(p) => openPanel(p)" @send="handleChatSend" />
       <CreatorPanel v-else-if="ui.panel === 'creator'" @close="closePanel" @open-panel="(p) => openPanel(p)" @waypoint="onCalendarWaypoint" />
-      <CruiseOverlay v-else-if="ui.panel === 'cruise' && (ui.payload as any)?.dock" :dock="(ui.payload as any).dock" :cruise="(ui.payload as any).cruise" @close="closePanel" @arrived="onMetroArrived" />
+      <CruiseOverlay v-else-if="ui.panel === 'cruise' && cruisePayload" :dock="cruisePayload.dock" :cruise="cruisePayload.cruise" @close="closePanel" @arrived="onMetroArrived" />
       <EventCalendarPanel v-else-if="ui.panel === 'calendar'" @close="closePanel" @waypoint="onCalendarWaypoint" />
-      <MetroOverlay v-else-if="ui.panel === 'metro' && infoPayload.station" :station="(ui.payload as any).station" @close="closePanel" @arrived="onMetroArrived" />
+      <MetroOverlay v-else-if="ui.panel === 'metro' && metroStation" :station="metroStation" @close="closePanel" @arrived="onMetroArrived" />
       <PoemPanel v-else-if="ui.panel === 'poem'" @close="closePanel" />
       <AuthModal v-else-if="ui.panel === 'auth'" @close="closePanel" />
 

@@ -37,7 +37,7 @@ func (s *Server) handleTeleport(c *gin.Context) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		// Unique refID per ride keeps the ledger key from collapsing repeat visits to the same POI;
@@ -47,10 +47,10 @@ func (s *Server) handleTeleport(c *gin.Context) {
 			return 409, gin.H{"code": "insufficient_funds", "message": fmt.Sprintf("洪城币不足，每次传送需要 %d 洪城币", cost)}
 		}
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		return http.StatusOK, gin.H{"cost": cost, "wallet": gin.H{"balance": bal}}
 	})

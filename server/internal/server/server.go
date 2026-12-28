@@ -89,6 +89,11 @@ func fail(c *gin.Context, status int, code, msg string) {
 	c.AbortWithStatusJSON(status, gin.H{"code": code, "message": msg, "request_id": c.GetString("request_id")})
 }
 
+// internalError builds the standard 500 response payload for idempotent handlers.
+func internalError(reqID string) gin.H {
+	return internalError(reqID)
+}
+
 func failErr(c *gin.Context, err error) {
 	slog.Error("server_error",
 		"method", c.Request.Method,

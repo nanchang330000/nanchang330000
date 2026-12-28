@@ -68,19 +68,19 @@ func (s *Server) handleJournalDiscover(c *gin.Context) {
 		reqID := c.GetString("request_id")
 		tx, err := s.db.Begin(ctx)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		defer tx.Rollback(ctx)
 		tag, err := tx.Exec(ctx, `INSERT INTO journal_discoveries (resident_id, spot_id) VALUES ($1, $2)
 			ON CONFLICT (resident_id, spot_id) DO NOTHING`, rid, req.SpotID)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		granted := tag.RowsAffected() > 0
 		reward := 0
 		if granted && rewardCfg > 0 {
 			if _, err := s.grantCoinsTx(ctx, tx, rid, rewardCfg, "journal_discovery", "spot", req.SpotID); err != nil {
-				return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+				return 500, internalError(reqID)
 			}
 			reward = rewardCfg
 		}
@@ -91,14 +91,14 @@ func (s *Server) handleJournalDiscover(c *gin.Context) {
 		}
 		titleID, titleChanged, err := s.promoteJournalTitleTx(ctx, tx, rid)
 		if err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		if titleChanged {
 			s.track(ctx, tx, "title_changed", "", &rid, map[string]any{"title_id": titleID})
 		}
 		bal, _ := s.walletBalanceTx(ctx, tx, rid)
 		if err := tx.Commit(ctx); err != nil {
-			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+			return 500, internalError(reqID)
 		}
 		return http.StatusOK, gin.H{
 			"discovered": true, "duplicate": !granted, "spot_id": req.SpotID,
