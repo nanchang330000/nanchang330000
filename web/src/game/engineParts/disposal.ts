@@ -98,6 +98,32 @@ export function dispose(eng: Engine): void {
       eng.skyDecor.dispose();
       eng.skyDecor = null;
     }
+    if (eng.sky) {
+      eng.scene.remove(eng.sky);
+      eng.disposeObject(eng.sky);
+      eng.sky = null;
+    }
+    if (eng.hills) {
+      eng.scene.remove(eng.hills);
+      eng.disposeObject(eng.hills);
+      eng.hills = null;
+    }
+    if (eng.fireworksGroup) {
+      eng.scene.remove(eng.fireworksGroup);
+      eng.disposeObject(eng.fireworksGroup);
+      eng.fireworksGroup = null;
+      eng.fireworksBursts = [];
+    }
+    if (eng.viaductBuild) {
+      eng.viaductBuild.deck.dispose();
+      eng.viaductBuild.structure.dispose();
+      eng.viaductBuild.markings?.dispose();
+      eng.viaductBuild = null;
+    }
+    const roadAsphalt = eng.roadMats.arterial?.map ?? null;
+    for (const mat of Object.values(eng.roadMats)) mat?.dispose();
+    eng.roadMats = {};
+    roadAsphalt?.dispose();
     if (eng.riverReflections) {
       eng.scene.remove(eng.riverReflections.group);
       eng.riverReflections.dispose();

@@ -182,6 +182,11 @@
 - 文件：`server/internal/server/presence.go`、新增 `server/internal/server/presence_room_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server -run TestHubReserveRoom|TestAssignRoom`、`go test -race ./internal/server` 通过。
 
+### 第 36 轮
+- 补全引擎 `dispose()` 资源释放：移除并释放天空 `sky`、远山 `hills`、烟花组 `fireworksGroup`，释放 `viaductBuild` 的 deck/structure/markings 几何体，释放 `roadMats` 及共享沥青贴图，避免维护模式或重复创建引擎时 GPU 资源泄漏。
+- 文件：`web/src/game/engineParts/disposal.ts`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测 53 文件 321 项通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
