@@ -309,10 +309,14 @@ export const FORTUNE_SLIPS: readonly FortuneSlip[] = [
 ];
 
 export function drawFortuneSlip(seed?: number): FortuneSlip {
-  const idx = seed === undefined
+  const idx = seed === undefined || !Number.isFinite(seed)
     ? Math.floor(Math.random() * FORTUNE_SLIPS.length)
     : Math.abs(Math.floor(seed)) % FORTUNE_SLIPS.length;
-  return FORTUNE_SLIPS[idx];
+  return FORTUNE_SLIPS[idx] ?? FORTUNE_SLIPS[0];
+}
+
+function nonNegativeInt(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
 export function defaultProgress(): TwgProgress {
@@ -331,8 +335,8 @@ export function loadTwgProgress(): TwgProgress {
     if (!raw) return defaultProgress();
     const parsed = JSON.parse(raw) as Partial<TwgProgress>;
     return {
-      bestStreak: typeof parsed.bestStreak === 'number' && parsed.bestStreak >= 0 ? Math.floor(parsed.bestStreak) : 0,
-      currentStreak: typeof parsed.currentStreak === 'number' && parsed.currentStreak >= 0 ? Math.floor(parsed.currentStreak) : 0,
+      bestStreak: nonNegativeInt(parsed.bestStreak),
+      currentStreak: nonNegativeInt(parsed.currentStreak),
       completedPoetryIds: Array.isArray(parsed.completedPoetryIds)
         ? parsed.completedPoetryIds.filter((x): x is string => typeof x === 'string')
         : [],

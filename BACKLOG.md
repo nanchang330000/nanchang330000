@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **`tengwanggeActivities` 进度/抽签边界健壮性**（`web/src/game/tengwanggeActivities.ts`）：`loadTwgProgress` 接受 `Infinity` 写入 `bestStreak`；`drawFortuneSlip(NaN)` 返回 `undefined` 会抛错。
+（待下一轮扫描补充）
 
 ## 已解决 (Done)
 
@@ -135,6 +135,11 @@
 - 修复 `nextTimeOfDay` 对未知输入返回 `day` 而非先归一化再前进的问题：先 `normalizeTimeOfDay` 再取下一时段；新增 `timeOfDay.test.ts` 覆盖归一化、循环与非法输入。
 - 文件：`web/src/game/timeOfDay.ts`，新增 `web/src/game/timeOfDay.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/timeOfDay.test.ts` 通过。
+
+### 第 27 轮
+- 修复 `tengwanggeActivities` 边界健壮性：`drawFortuneSlip` 对 NaN/Infinity 种子回退随机且永不为 undefined；`loadTwgProgress` 用 `Number.isFinite` 清洗 1e999 之类非有限连签值，避免写入 Infinity；补充单测。
+- 文件：`web/src/game/tengwanggeActivities.ts`、`web/src/game/tengwanggeActivities.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/tengwanggeActivities.test.ts` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 

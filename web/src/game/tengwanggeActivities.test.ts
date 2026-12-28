@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   FORTUNE_SLIPS,
+  loadTwgProgress,
   POETRY_PUZZLES,
   RUBBING_ITEMS,
   TIME_PRESETS,
@@ -14,6 +15,8 @@ import {
   markRubbingCollected,
   shuffleQuestionOptions,
 } from './tengwanggeActivities';
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('tengwangge quiz option shuffling', () => {
   it('preserves all options and maps picked display indices back to original indices', () => {
@@ -107,6 +110,20 @@ describe('tengwangge viewpoints, time presets and fortune slips', () => {
     expect(drawFortuneSlip(-3).id).toBe(FORTUNE_SLIPS[3 % FORTUNE_SLIPS.length].id);
     const randomSlip = drawFortuneSlip();
     expect(FORTUNE_SLIPS.some((s) => s.id === randomSlip.id)).toBe(true);
+  });
+
+  it('handles non-finite fortune seeds and Infinity streaks defensively', () => {
+    expect(FORTUNE_SLIPS.some((s) => s.id === drawFortuneSlip(Number.NaN).id)).toBe(true);
+    expect(FORTUNE_SLIPS.some((s) => s.id === drawFortuneSlip(Number.POSITIVE_INFINITY).id)).toBe(true);
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => '{"bestStreak":1e999,"currentStreak":1e999,"completedPoetryIds":["p"],"collectedRubbings":[]}',
+      },
+    });
+    const loaded = loadTwgProgress();
+    expect(loaded.bestStreak).toBe(0);
+    expect(loaded.currentStreak).toBe(0);
+    expect(loaded.completedPoetryIds).toEqual(['p']);
   });
 
   it('creates clean default progress state', () => {
