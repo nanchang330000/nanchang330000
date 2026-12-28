@@ -485,14 +485,12 @@ func (s *Server) handleAdminSetFlag(c *gin.Context) {
 		return
 	}
 	raw, _ := json.Marshal(*req.Value)
-	tag, err := s.db.Exec(ctx, `INSERT INTO feature_flags (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
+	if _, err := s.db.Exec(ctx, `INSERT INTO feature_flags (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-		key, raw, nullable(adminIDFrom(c)))
-	if err != nil {
+		key, raw, nullable(adminIDFrom(c))); err != nil {
 		failErr(c, err)
 		return
 	}
-	_ = tag
 	s.invalidateFlags()
 	s.audit(ctx, s.db, adminIDFrom(c), "flag.set", "flag", key, nil, gin.H{"value": *req.Value})
 	c.JSON(http.StatusOK, gin.H{"key": key, "value": *req.Value})

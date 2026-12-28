@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F005] [L4] `server/internal/server/admin.go` | `handleAdminSetFlag` 存在无意义的 `_ = tag` | 清理死赋值 | 中
 - [F006] [L2] `web/src/stores/session/quests.ts` | 游客手记收录不校验地点是否存在，可对未知 spot 发币 | 按内容目录校验并补测试 | 高
 - [F007] [L2] `web/src/stores/session/transit.ts` | 游客地铁到站对缺失站点使用非空断言，可能抛 TypeError | 显式友好报错并补测试 | 中
 - [F008] [L2] `web/src/stores/session/minigame.ts` | 登录态小游戏缺少 sessionId 时误走游客分支并解引用空 guest | 守卫为显式错误并补测试 | 高
@@ -37,4 +36,5 @@
 - 暂无。
 - [F002] `server/internal/server/player.go` | `go vet ./...` + `go test ./internal/server` 通过 | 110a16a
 - [F003] `server/internal/server/creator.go` | `go vet ./...` + `go test ./internal/server` 通过 | a7fb951
-- [F004] `server/internal/server/fishing.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
+- [F004] `server/internal/server/fishing.go` | `go vet ./...` + `go test ./internal/server` 通过 | 2e3dd8c
+- [F005] `server/internal/server/admin.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
