@@ -1,6 +1,6 @@
 # 实现状态与验证记录
 
-本文件汇总各模块的实现位置、与产品方案的偏差、验证记录及待办。方案原文见 [docs/product/README.md](product/README.md)，v2.0 版本变更见 [CHANGELOG-v2.md](CHANGELOG-v2.md)，2026-12-22 逐项开发流水已归档至 [archive/IMPLEMENTATION-LOG.md](archive/IMPLEMENTATION-LOG.md)，压测详情见 [load/README.md](load/README.md)。
+本文件汇总各模块的实现位置、与产品方案的偏差、验证记录及待办。方案原文见 [docs/product/README.md](product/README.md)，v3.0 版本变更见 [CHANGELOG-v3.md](CHANGELOG-v3.md)，v2.0 版本变更见 [CHANGELOG-v2.md](CHANGELOG-v2.md)，2026-12-22 逐项开发流水已归档至 [archive/IMPLEMENTATION-LOG.md](archive/IMPLEMENTATION-LOG.md)，压测详情见 [load/README.md](load/README.md)。
 
 > 当前本地世界包快照（`world-build/manifest.json`，2026-12-28 重建实测）：`world_version=5089923261b1`、`content_version=dbe8b932f644`，11,355 栋建筑（OSM 保留 9,202 栋 + GBA 补齐 3,410 栋；真实轮廓 11,347 / OBB 回落 8；高度来源 gba 8,111 / estimate 2,931 / height 112 / levels 190 / override 11，有数据依据 8,424 栋 / 74.19%）、1,997 条道路段（来自 2,171 条 OSM 道路，含 250 条高架/立交道路，合计 62.1 km）、4 片赣江水面 + 89 个湖泊/水体、61 个 POI；89 个 Draco 压缩 GLB 瓦片（17,317,672 字节，约 16.5 MB，总三角面 2,075,257，单瓦片最高 60,549 / 150,000）。
 

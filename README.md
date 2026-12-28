@@ -86,6 +86,7 @@ world-build/ 管线产物（gitignore，由 make world 生成）
 
 - [产品方案](docs/product/README.md)
 - [实现状态、验证记录与已知偏差](docs/IMPLEMENTATION.md)
+- [v3.0 更新说明](docs/CHANGELOG-v3.md)
 - [v2.0 更新说明](docs/CHANGELOG-v2.md)
 - [数据覆盖说明](docs/DATA-COVERAGE.md)
 - [部署说明](docs/DEPLOYMENT.md)
