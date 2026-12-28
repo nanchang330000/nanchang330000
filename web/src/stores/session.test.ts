@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { useSessionStore } from './session';
+import { api } from '../api/client';
 import { collectJournalSpots } from '../game/journal';
 import type { ContentPack } from '../game/contentTypes';
 
@@ -65,6 +66,27 @@ describe('session store journal discoveries (guest)', () => {
 
     store.guest = { ...base, discoveries: ['lm_tengwangge', 'street_wanshougong'] };
     expect(store.guestProgressForMerge()?.discoveries).toEqual(['lm_tengwangge', 'street_wanshougong']);
+  });
+});
+
+describe('logged-in poem wallet apply', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('applies the returned wallet balance exactly once', async () => {
+    const store = useSessionStore();
+    store.profile = { wallet: { balance: 0 } } as unknown as typeof store.profile;
+    const poem = vi.spyOn(api, 'poem').mockResolvedValue({
+      correct: 3, passed: false, stamp_granted: false, reward: 0, wallet: { balance: 123 },
+    });
+    const applyWallet = vi.spyOn(store, 'applyWallet');
+    await store.readPoem([0, 0, 0, 0, 0]);
+    expect(poem).toHaveBeenCalledTimes(1);
+    expect(applyWallet).toHaveBeenCalledTimes(1);
+    expect(applyWallet).toHaveBeenCalledWith(123);
+    expect(store.profile?.wallet.balance).toBe(123);
+    poem.mockRestore();
   });
 });
 

@@ -97,7 +97,6 @@ export async function readPoem(deps: SessionDeps, answers: number[]): Promise<Po
   if (deps.profile) {
     const res = await api.poem(answers);
     deps.applyWallet(res.wallet.balance);
-    if (res.wallet) deps.applyWallet(res.wallet.balance);
     if (res.stamp_granted) deps.applyStamp('stamp_tengwangge');
     if (res.title_id) deps.applyTitle(res.title_id);
     if (res.quest_completed) deps.applyQuest(res.quest_completed);
