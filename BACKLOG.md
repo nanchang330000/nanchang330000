@@ -268,6 +268,11 @@
 - 文件：`server/internal/server/admin.go`、新增 `server/internal/server/admin_invite_unit_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestValidInviteCode` 通过。
 
+### 第 54 轮
+- 加固后台特性开关写入：新增 `isKnownFlag` 校验 key 必须属于 `defaultFlags()` 已知开关集合，未知 key 返回 400；新增 `admin_flag_unit_test.go` 验证 9 个已知开关与未知/大小写错误 key。
+- 文件：`server/internal/server/admin.go`、新增 `server/internal/server/admin_flag_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestIsKnownFlag` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

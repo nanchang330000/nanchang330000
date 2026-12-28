@@ -461,6 +461,12 @@ func (s *Server) handleAdminFlags(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"flags": s.allFlags(c.Request.Context())})
 }
 
+// isKnownFlag reports whether key is one of the supported feature flags.
+func isKnownFlag(key string) bool {
+	_, ok := defaultFlags()[key]
+	return ok
+}
+
 func (s *Server) handleAdminSetFlag(c *gin.Context) {
 	ctx := c.Request.Context()
 	key := c.Param("key")
@@ -472,6 +478,10 @@ func (s *Server) handleAdminSetFlag(c *gin.Context) {
 	}
 	if req.Value == nil {
 		fail(c, 400, "invalid_param", "value 必须为布尔值")
+		return
+	}
+	if !isKnownFlag(key) {
+		fail(c, 400, "invalid_param", "未知特性开关")
 		return
 	}
 	raw, _ := json.Marshal(*req.Value)
