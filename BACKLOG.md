@@ -2,7 +2,8 @@
 
 ## 待解决 (Open)
 
-（待下一轮重新扫描补充）
+1. **敏感词过滤按字节偏移切片会破坏 UTF-8**（`server/internal/server/moderation.go`、`safety.go`）：`strings.ToLower` 对 `İ` 等字符会改变字节长度，`strings.Index` 得到的偏移再切原串会切坏字符/错位替换（如 `filterSensitive("İfuck")` 产出非法 UTF-8）。
+2. **`ttlCache` 失效与在途加载竞态**（`server/internal/server/cache.go`）：加载期间若发生 `invalidate()`，等待者被唤醒后直接返回 `ok=false` 而不会重新拉取；在途 fetcher 还会把失效前拉到的旧值当成功结果返回。
 
 ## 已解决 (Done)
 
@@ -40,6 +41,11 @@
 - 修复登录用户名未 trim 且与限流键不一致：`handleLogin` 对用户名 `TrimSpace` 后同时用于数据库查询与限流键（小写化仅用于限流键，保持用户名大小写敏感语义不变）。
 - 改动文件：`server/internal/server/player.go`、新增 `server/internal/server/login_integration_test.go`（带首尾空格登录成功、大小写不同仍 401）。
 - 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
+
+### 第 8 轮
+- 修复游客收齐全部 MVP 印章时称号被降级：`localGrantStamp` 改用 `preferredTitle(guest.titleId, 'title_new_nanchang')`，不再把 `title_city_atlas` 覆盖为 rank 更低的 `title_new_nanchang`，与服务端 `titleRank` 逻辑一致。
+- 改动文件：`web/src/stores/session/quests.ts`、`web/src/stores/session.test.ts`（新增游客印章称号升级/不降级两例）。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 302 项全部通过。
 
 ## 已放弃/阻塞 (Blocked)
 

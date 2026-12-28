@@ -43,9 +43,13 @@ export function localGrantStamp(deps: SessionDeps, stampId: string, source: stri
     if (q) { reward += q.reward; questCompleted = 'q_first_stamp'; }
   }
   const mvp = content.stamps.filter((s) => s.unlocked_in_mvp).map((s) => s.id);
-  if (mvp.every((id) => guest.stamps.includes(id)) && guest.titleId !== 'title_new_nanchang') {
-    guest.titleId = 'title_new_nanchang';
-    deps.track('title_changed', { title_id: 'title_new_nanchang' });
+  if (mvp.every((id) => guest.stamps.includes(id))) {
+    // Never downgrade a higher title (e.g. title_city_atlas from the journal).
+    const nextTitle = preferredTitle(guest.titleId, 'title_new_nanchang');
+    if (nextTitle) {
+      guest.titleId = nextTitle;
+      deps.track('title_changed', { title_id: nextTitle });
+    }
   }
   deps.track('stamp_granted', { stamp_id: stampId, source });
   void deps.persistGuest();

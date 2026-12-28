@@ -69,6 +69,34 @@ describe('session store journal discoveries (guest)', () => {
   });
 });
 
+describe('guest stamp titles', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('promotes to title_new_nanchang on all MVP stamps without downgrading title_city_atlas', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    store.guest.stamps = store.content.stamps.filter((s) => s.unlocked_in_mvp).map((s) => s.id).slice(0, -1);
+    store.guest.titleId = 'title_city_atlas';
+    const last = store.content.stamps.filter((s) => s.unlocked_in_mvp).slice(-1)[0];
+    store.localGrantStamp(last.id, 'test');
+    expect(store.titleId).toBe('title_city_atlas');
+  });
+
+  it('still upgrades title_new_resident to title_new_nanchang on all MVP stamps', () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    store.guest.stamps = store.content.stamps.filter((s) => s.unlocked_in_mvp).map((s) => s.id).slice(0, -1);
+    store.guest.titleId = 'title_new_resident';
+    const last = store.content.stamps.filter((s) => s.unlocked_in_mvp).slice(-1)[0];
+    store.localGrantStamp(last.id, 'test');
+    expect(store.titleId).toBe('title_new_nanchang');
+  });
+});
+
 describe('logged-in poem wallet apply', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
