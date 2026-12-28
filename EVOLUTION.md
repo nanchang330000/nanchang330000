@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F015] [L2] `web/src/game/presence.ts` | peers 帧直接强转任意数组，畸形 peer 会进入渲染 | 逐条校验过滤，补测试 | 中
 - [F016] [L3] `server/internal/server/social.go` | `areFriends` 吞掉查询错误；好友总览未检查 rows.Err | 错误可观测并显式传播 | 中
 - [F017] [L3] `server/internal/server/platform.go` | `/meta` 公告查询失败静默丢弃 | 记录错误日志并检查 rows.Err | 中
 - [F018] [L3] `web/src/analytics/track.ts` | 分析事件队列无单元测试保护 | 补队列/批量上报/降级测试 | 中
@@ -47,4 +46,5 @@
 - [F011] `web/src/stores/session/bootstrap.ts` | `vitest bootstrap.test.ts` + `vue-tsc --noEmit` 通过 | afb651b
 - [F012] `web/src/stores/session/economy.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | a149491
 - [F013] `web/src/stores/session/transit.ts` | `vitest session.test.ts` + `vue-tsc --noEmit` 通过 | 9711d2b
-- [F014] `server/internal/server/chat.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
+- [F014] `server/internal/server/chat.go` | `go vet ./...` + `go test ./internal/server` 通过 | 733d3de
+- [F015] `web/src/game/presence.ts` | `vitest presence.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit

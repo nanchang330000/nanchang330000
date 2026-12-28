@@ -46,6 +46,38 @@ export type PresenceFrame =
   | { t: 'chat'; message: ChatMessage }
   | { t: 'chat_error'; code: string; message: string };
 
+function finiteNumber(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+}
+
+function parsePeerState(value: unknown): PeerState | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.id !== 'string' || !raw.id || typeof raw.nickname !== 'string') return null;
+  const peer: PeerState = {
+    id: raw.id,
+    nickname: raw.nickname,
+    uniform: typeof raw.uniform === 'string' ? raw.uniform : null,
+    vehicle: typeof raw.vehicle === 'string' ? raw.vehicle : null,
+    x: finiteNumber(raw.x),
+    y: finiteNumber(raw.y),
+    z: finiteNumber(raw.z),
+    yaw: finiteNumber(raw.yaw),
+    anim: typeof raw.anim === 'string' ? raw.anim : 'idle',
+  };
+  if (raw.appearance && typeof raw.appearance === 'object' && !Array.isArray(raw.appearance)) {
+    const appearance: Record<string, string> = {};
+    for (const [key, val] of Object.entries(raw.appearance as Record<string, unknown>)) {
+      if (typeof val === 'string') appearance[key] = val;
+    }
+    peer.appearance = appearance;
+  }
+  if (Array.isArray(raw.accessories)) {
+    peer.accessories = raw.accessories.filter((item): item is string => typeof item === 'string');
+  }
+  return peer;
+}
+
 /** Parse one server frame from the presence socket. Returns null for frames the client ignores. */
 export function parsePresenceFrame(input: unknown): PresenceFrame | null {
   let msg: Record<string, unknown>;
@@ -64,7 +96,9 @@ export function parsePresenceFrame(input: unknown): PresenceFrame | null {
   }
 
   if (msg.t === 'welcome') return { t: 'welcome' };
-  if (msg.t === 'peers' && Array.isArray(msg.players)) return { t: 'peers', players: msg.players as PeerState[] };
+  if (msg.t === 'peers' && Array.isArray(msg.players)) {
+    return { t: 'peers', players: msg.players.map(parsePeerState).filter((p): p is PeerState => p !== null) };
+  }
   if (msg.t === 'event' && typeof msg.kind === 'string' && msg.kind) {
     return { t: 'event', kind: msg.kind, phase: typeof msg.phase === 'string' ? msg.phase : '', durationS: Number(msg.duration_s) || 0 };
   }

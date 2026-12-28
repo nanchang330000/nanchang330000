@@ -58,6 +58,18 @@ describe('parsePresenceFrame', () => {
     expect(parsePresenceFrame({ t: 'error', code: 'room_full' })).toEqual({ t: 'error', code: 'room_full' });
   });
 
+  it('filters malformed peer entries instead of trusting the raw array', () => {
+    const valid = { id: 'r2', nickname: '乙', uniform: null, vehicle: null, x: 1, y: 0, z: 2, yaw: 0, anim: 'idle' };
+    const frame = parsePresenceFrame({
+      t: 'peers',
+      players: [valid, null, { id: 42, nickname: '坏' }, { id: 'r3', nickname: '丙' }],
+    });
+    expect(frame).toEqual({
+      t: 'peers',
+      players: [valid, { id: 'r3', nickname: '丙', uniform: null, vehicle: null, x: 0, y: 0, z: 0, yaw: 0, anim: 'idle' }],
+    });
+  });
+
   it('returns null for invalid input or unknown frames', () => {
     expect(parsePresenceFrame('not json')).toBeNull();
     expect(parsePresenceFrame('')).toBeNull();
