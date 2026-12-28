@@ -179,6 +179,16 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     geometries.push(geo);
     return mesh(geo, material);
   };
+  const rod = (a: [number, number, number], b: [number, number, number], radius: number, material: THREE.Material, seg = 5): THREE.Mesh => {
+    const va = new THREE.Vector3(...a);
+    const vb = new THREE.Vector3(...b);
+    const dir = vb.clone().sub(va);
+    const len = Math.max(0.001, dir.length());
+    const geo = sharedGeo(`rod:${radius}:${len.toFixed(3)}:${seg}`, () => new THREE.CylinderGeometry(radius, radius, len, seg));
+    const m = mesh(geo, material, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    return m;
+  };
 
   const wood = mat(0x8a5a34);
   const woodDark = mat(0x4b3324);
@@ -218,10 +228,25 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     g.add(tri([[0.62, 3.0, 0.02], [0.62, 11.9, 0.02], [-3.45, 3.1, 0.02]], whiteSail));
     g.add(tri([[0.66, 3.1, 0.05], [0.66, 4.7, 0.05], [-2.95, 3.25, 0.05]], sailAccent));
     g.add(tri([[0.9, 2.7, 0.01], [0.9, 10.2, 0.01], [4.7, 1.6, 0.01]], whiteSail));
-    // masthead pennant + stern lantern
+    // bowsprit + taut standing rigging + masthead pennant + stern lantern
+    g.add(rod([4.45, 1.15, 0], [5.65, 1.52, 0], 0.06, woodDark, 7));
+    g.add(rod([0.6, 12.05, 0], [5.6, 1.52, 0], 0.018, woodDark, 5));
+    g.add(rod([0.6, 8.4, 0], [-4.05, 1.2, 0], 0.018, woodDark, 5));
+    for (const sz of [-1, 1]) g.add(rod([0.6, 7.6, 0], [-0.25, 1.0, sz * 1.02], 0.016, woodDark, 5));
     g.add(tri([[0.6, 12.1, 0], [0.6, 11.45, 0], [1.45, 11.8, 0]], basic(0xc8402e, { side: THREE.DoubleSide })));
     g.add(cyl(0.04, 0.04, 1.2, woodDark, -3.4, 1.35, 0, 6));
     g.add(sphere(0.17, warm, -3.4, 2.0, 0));
+    // warm cabin portholes facing both sides
+    for (const pz of [-0.78, 0.78]) {
+      for (const px of [-2.35, -1.9, -1.45]) {
+        const port = cyl(0.105, 0.105, 0.05, pz > 0 ? warm : mat(0x3a4a56), px, 1.4, pz, 10);
+        port.rotation.x = Math.PI / 2;
+        g.add(port);
+      }
+    }
+    // stern rail with varnished handrail
+    for (const pz of [-0.78, 0, 0.78]) g.add(box(0.08, 0.66, 0.08, woodDark, -4.15, 1.0, pz));
+    g.add(box(0.09, 0.07, 1.72, woodDark, -4.15, 1.66, 0));
     // lifebuoy accent on the cabin wall
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.07, 6, 14), mat(0xc8402e));
     geometries.push(ring.geometry);
@@ -258,11 +283,26 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
     const pole = cyl(0.025, 0.03, 2.3, wood, -2.15, 1.25, 0.15, 6);
     pole.rotation.z = 0.55;
     g.add(pole);
-    // bow lantern
-    g.add(cyl(0.035, 0.04, 1.15, woodDark, 2.85, 1.16, 0, 6));
-    g.add(box(0.5, 0.06, 0.06, woodDark, 2.66, 1.72, 0));
-    g.add(sphere(0.16, warm, 2.44, 1.56, 0));
-    g.add(cyl(0.11, 0.08, 0.08, woodDark, 2.44, 1.76, 0, 8));
+    // bamboo canopy ribs, woven cargo baskets and stern lantern
+    const ribGeo = sharedGeo('wupeng:rib', () => new THREE.TorusGeometry(0.94, 0.032, 5, 12, Math.PI));
+    for (const rx of [-1.7, -0.95, -0.2, 0.55]) {
+      const rib = mesh(ribGeo, woodDark, rx, 0.72, 0);
+      rib.rotation.y = Math.PI / 2;
+      g.add(rib);
+    }
+    for (const [bx, bz] of [[-1.35, 0.32], [0.35, -0.34]] as const) {
+      g.add(cyl(0.22, 0.18, 0.28, mat(0x9c7a52), bx, 0.75, bz, 10));
+      g.add(cyl(0.24, 0.24, 0.05, woodDark, bx, 1.03, bz, 10));
+      g.add(sphere(0.13, mat(0xc8402e), bx + 0.04, 1.1, bz, 8));
+    }
+    // bow & stern lanterns with warm glowing cores
+    for (const [lx, lz, ly] of [[2.44, 0, 1.56], [-3.05, 0, 1.3]] as const) {
+      g.add(cyl(0.035, 0.04, lx > 0 ? 0.9 : 1.05, woodDark, lx + 0.25, ly - 0.1, lz, 6));
+      g.add(box(0.5, 0.06, 0.06, woodDark, lx + 0.02, ly + 0.32, lz));
+      g.add(sphere(0.16, warm, lx, ly, lz));
+      g.add(cyl(0.11, 0.08, 0.08, woodDark, lx, ly + 0.2, lz, 8));
+      g.add(cyl(0.08, 0.11, 0.06, woodDark, lx, ly - 0.17, lz, 8));
+    }
     return g;
   };
 
