@@ -1,4 +1,4 @@
-import type { CreatorSubmissionView, DailyData, LeaderboardData, LeagueData, MailItem, PassData, Profile, SaveState, SocialMessage, SocialOverview, SuburbanRouteView, WorldCommand } from '../game/contentTypes';
+import type { CreatorSubmissionView, DailyData, LeaderboardData, LeagueData, MailItem, Meta, PassData, Profile, SaveState, SocialMessage, SocialOverview, SuburbanRouteView, WorldCommand } from '../game/contentTypes';
 
 export class ApiError extends Error {
   status: number;
@@ -54,7 +54,7 @@ export interface FishingCollection {
 }
 
 export const api = {
-  meta: () => request<import('../game/contentTypes').Meta>('/meta'),
+  meta: () => request<Meta>('/meta'),
   guest: () => post<{ guest_token: string; expires_at: string }>('/guest'),
   register: (payload: { username: string; password: string; nickname: string; invite_code?: string; guest_token?: string; guest_progress?: GuestProgress }) => post<{ profile: Profile }>('/auth/register', payload),
   login: (username: string, password: string) => post<{ profile: Profile }>('/auth/login', { username, password }),
