@@ -19,7 +19,10 @@ func (s *Server) residentBrief(ctx context.Context, rid string) (nickname, resid
 
 func (s *Server) areFriends(ctx context.Context, a, b string) bool {
 	var ok bool
-	_ = s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM friendships WHERE resident_id = $1 AND friend_id = $2)`, a, b).Scan(&ok)
+	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM friendships WHERE resident_id = $1 AND friend_id = $2)`, a, b).Scan(&ok); err != nil {
+		s.logf("social: friendship lookup failed", "err", err)
+		return false
+	}
 	return ok
 }
 
@@ -80,6 +83,10 @@ func (s *Server) handleSocialOverview(c *gin.Context) {
 			})
 		}
 	}
+	if err := rows.Err(); err != nil {
+		failErr(c, err)
+		return
+	}
 	rows.Close()
 
 	incoming := []gin.H{}
@@ -97,6 +104,10 @@ func (s *Server) handleSocialOverview(c *gin.Context) {
 			incoming = append(incoming, gin.H{"id": id, "created_at": created, "from": gin.H{"id": fromID, "nickname": nickname, "resident_no": strings.TrimSpace(rno)}})
 		}
 	}
+	if err := rows.Err(); err != nil {
+		failErr(c, err)
+		return
+	}
 	rows.Close()
 
 	outgoing := []gin.H{}
@@ -113,6 +124,10 @@ func (s *Server) handleSocialOverview(c *gin.Context) {
 		if rows.Scan(&id, &created, &toID, &nickname, &rno) == nil {
 			outgoing = append(outgoing, gin.H{"id": id, "created_at": created, "to": gin.H{"id": toID, "nickname": nickname, "resident_no": strings.TrimSpace(rno)}})
 		}
+	}
+	if err := rows.Err(); err != nil {
+		failErr(c, err)
+		return
 	}
 	rows.Close()
 
