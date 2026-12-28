@@ -1,4 +1,5 @@
 import type { ContentPack, Manifest } from './contentTypes';
+import { attributionMapLines } from './attribution';
 import { spanX, spanZ } from './worldMath';
 import {
   clampMapCenter as clampModelMapCenter,
@@ -1527,10 +1528,14 @@ export function drawCityMap(o: MapRenderOptions): MapTransform {
 
     // attribution
     ctx.fillStyle = 'rgba(98, 95, 86, .72)';
-    ctx.font = '600 9.5px ui-monospace, Menlo, monospace';
+    ctx.font = '600 9px ui-monospace, Menlo, monospace';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('© OpenStreetMap · 8.8 × 7.2 km', width - 10, height - 7);
+    const creditLines = attributionMapLines(o.content);
+    const creditStep = 11;
+    creditLines.forEach((line, i) => {
+      ctx.fillText(line, width - 10, height - 7 - (creditLines.length - 1 - i) * creditStep);
+    });
   }
 
   return tf;

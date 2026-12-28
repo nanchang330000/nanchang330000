@@ -1,6 +1,6 @@
 # 网上南昌 · NANCHANG ONLINE
 
-把一座 667 万人的城市做成能走进去的产品。首版 MVP：按 OpenStreetMap 真实数据定稿约 8.8×7.2 公里核心区（8,446 栋建筑、1,997 条道路段，含 250 条高架/立交），一江两岸，12 个地标，过早摊、地铁过江与十桥护照、滕王阁诗词印章三个玩法，一条南昌一日线（8 站时间线行程面板，7 站必打卡进度、自动读取任务/印章/小游戏成绩、下一站一键带路）；洪城手记寻访收集（53 处地标、街区、美食、站点、码头、夜钓、灯谜与过江通道，走近或穿过自动收录，首访 +5 洪城币，20 处与全收集解锁「洪城漫步者」「洪城活地图」称号，地图标记已寻访并在任务完成后由 HUD 给出下一处带路）。后续阶段的功能已分批提前落地：夜市摆摊（蛤蟆街、羊子巷，20:00–23:00 热点收益 ×1.5）、赣江夜钓（滕王阁 / 秋水广场 / 南昌之星三处钓台、9 个钓位与 12 种赣江鱼图鉴，每日按钓位轮换 5 种鱼情，19:00–23:00 热点收益 ×1.5）、五个排行榜（十桥打卡 / 拌粉速度 / 赣江夜钓（含本周周榜） / 绳金塔灯谜 / 校友人气）、每日 7 天签到与每日委托、移动端 2D 导览页与触屏操控（窄屏默认 2D 导览，可切回 3D 使用虚拟摇杆与动作键）、赣江游船「滕王阁号」（滕王阁 / 秋水广场 / 南昌之星三座码头）、城市活动日历与秋水广场烟花（每周六 20:30 周末烟花，以及节庆烟花：八一 8 月 1 日、国庆 10 月 1–7 日、跨年 12 月 31 日）、29 所高校校服与母校打卡、好友 / 私信 / 同乘 / 全城与附近 150 米频道、校园联赛与赛季、文旅套票与商户券、近郊专线与创作者投稿、城主后台 v1（信箱 / 世界导演 / 经济倍率 / 赛季 / 创作审核 / 内容安全：禁言生效、敏感词热更新、频道巡查）、维护模式与新版本提示（后台特性开关 `maintenance_mode` 开启后玩家 API 与联机入口返回 503 维护提示并展示维护页，关闭后自动刷新恢复；`/api/v1/meta` 版本变化时顶栏提示立即刷新）、载具与软装阶梯（10 辆载具、7 件公寓软装，补齐拌粉外卖电驴与洪城熊猫 GT 的商店条目）、地图与迷你地图重绘（桥梁、POI 与已寻访样式）、地图付费传送（每次 10 洪城币，`POST /api/v1/teleport`）、OSM 高架/立交桥面与桥墩（`viaducts.ts`）、有向路网车流与路口红绿灯（`traffic.ts` / `trafficSignals.ts`）以及 PWA 离线壳。
+把一座 667 万人的城市做成能走进去的产品。首版 MVP：按 OpenStreetMap 与 GlobalBuildingAtlas LoD1 真实数据定稿约 8.8×7.2 公里核心区（11,355 栋建筑、1,997 条道路段，含 250 条高架/立交），一江两岸，12 个地标，过早摊、地铁过江与十桥护照、滕王阁诗词印章三个玩法，一条南昌一日线（8 站时间线行程面板，7 站必打卡进度、自动读取任务/印章/小游戏成绩、下一站一键带路）；洪城手记寻访收集（53 处地标、街区、美食、站点、码头、夜钓、灯谜与过江通道，走近或穿过自动收录，首访 +5 洪城币，20 处与全收集解锁「洪城漫步者」「洪城活地图」称号，地图标记已寻访并在任务完成后由 HUD 给出下一处带路）。后续阶段的功能已分批提前落地：夜市摆摊（蛤蟆街、羊子巷，20:00–23:00 热点收益 ×1.5）、赣江夜钓（滕王阁 / 秋水广场 / 南昌之星三处钓台、9 个钓位与 12 种赣江鱼图鉴，每日按钓位轮换 5 种鱼情，19:00–23:00 热点收益 ×1.5）、五个排行榜（十桥打卡 / 拌粉速度 / 赣江夜钓（含本周周榜） / 绳金塔灯谜 / 校友人气）、每日 7 天签到与每日委托、移动端 2D 导览页与触屏操控（窄屏默认 2D 导览，可切回 3D 使用虚拟摇杆与动作键）、赣江游船「滕王阁号」（滕王阁 / 秋水广场 / 南昌之星三座码头）、城市活动日历与秋水广场烟花（每周六 20:30 周末烟花，以及节庆烟花：八一 8 月 1 日、国庆 10 月 1–7 日、跨年 12 月 31 日）、29 所高校校服与母校打卡、好友 / 私信 / 同乘 / 全城与附近 150 米频道、校园联赛与赛季、文旅套票与商户券、近郊专线与创作者投稿、城主后台 v1（信箱 / 世界导演 / 经济倍率 / 赛季 / 创作审核 / 内容安全：禁言生效、敏感词热更新、频道巡查）、维护模式与新版本提示（后台特性开关 `maintenance_mode` 开启后玩家 API 与联机入口返回 503 维护提示并展示维护页，关闭后自动刷新恢复；`/api/v1/meta` 版本变化时顶栏提示立即刷新）、载具与软装阶梯（10 辆载具、7 件公寓软装，补齐拌粉外卖电驴与洪城熊猫 GT 的商店条目）、地图与迷你地图重绘（桥梁、POI 与已寻访样式）、地图付费传送（每次 10 洪城币，`POST /api/v1/teleport`）、OSM 高架/立交桥面与桥墩（`viaducts.ts`）、有向路网车流与路口红绿灯（`traffic.ts` / `trafficSignals.ts`）以及 PWA 离线壳。
 
 产品方案见 [docs/product/README.md](docs/product/README.md)，实现状态、验证记录与已知偏差见 [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)，v2.0 更新说明见 [docs/CHANGELOG-v2.md](docs/CHANGELOG-v2.md)，压测记录见 [docs/load/README.md](docs/load/README.md)。
 
@@ -49,7 +49,8 @@ launch/       中转页静态子项目（GitHub Pages → https://nanchang330000
 server/       Go 1.24 全栈单体（Gin、coder/websocket、pgx、PostgreSQL 15+、Redis 7）
               cmd/server（serve / migrate up / healthcheck）、cmd/loadtest（压测工具）、internal/{config,content,server}、migrations
 api/          OpenAPI 3.1 契约；scripts/verify_openapi.py 校验与 router.go 一致
-pipeline/     Python 城市数据管线：fetch_osm.py 抓取并紧凑化 OSM（pipeline/data/，ODbL）→ apply_places.py 对齐内容坐标 →
+pipeline/     Python 城市数据管线：fetch_osm.py 抓取并紧凑化 OSM（含功能面域 osm_functional.json，pipeline/data/，ODbL）→ apply_places.py 对齐内容坐标 →
+              fetch_gba.py 拉取 GlobalBuildingAtlas LoD1（CC BY-NC 4.0），world_data_merge.py 合并 GBA 高度与补齐轮廓 →
               world_model.py 做建筑分类/高度/轮廓建模，glb_writer.py 生成真实轮廓挤出、立面图集、屋型与屋顶细节的 GLB 瓦片并做 Draco 压缩；build_world.py 生成 world-build/（manifest + 11×9 瓦片 + 带版本的内容包）；make_voice_audio.py 生成普通话 TTS 语音；scripts/verify-world.py 为建模质量门禁
 content/      content.json（地标、街区、美食、29 套高校校服、普通话语音与字幕、任务、活动、游船航线、庄重区、经济数值；坐标基于 OSM 锚点）
 deploy/       docker compose（本地 / 开发 / 测试 / 生产 / oldbird 宿主机 Nginx 方案）、Dockerfile、Caddyfile、Nginx 子路径配置、部署与备份脚本
@@ -58,6 +59,13 @@ docs/         实现状态、v2.0 更新说明、部署说明、压测报告（d
 world-build/  管线产物（gitignore，由 make world 生成）
 .github/workflows/ci.yml  CI：verify（含类型检查）+ 集成测试（ubuntu），原生栈 PWA 校验与浏览器冒烟（macOS，scripts/ci-ui-stack.sh + scripts/verify_pwa.py + scripts/ui_smoke.py）
 ```
+
+## 数据来源与许可
+
+- **OpenStreetMap**（`pipeline/data/osm_*.json`，含 `osm_functional.json`）：地图数据 © OpenStreetMap 贡献者，按 ODbL-1.0 使用与署名。
+- **GlobalBuildingAtlas LoD1**（`pipeline/data/gba_buildings.json`，由 `pipeline/fetch_gba.py` 获取）：部分建筑高度与补齐轮廓来自 GlobalBuildingAtlas LoD1；其中 `GBA.Height` / `GBA.LoD1` 采用 **CC BY-NC 4.0**，需署名 Technical University of Munich, zhu-xlab，且**限制商业使用**。任何商业化部署前必须重新评估许可并取得授权。
+- 合并后共 11,355 栋建筑：OSM 保留 9,202 栋原始轮廓，叠加 GBA 补齐 3,410 栋（其余候选因重叠或面积被跳过），高度来源为 gba 8,111 / estimate 2,931 / height 112 / levels 190 / override 11；数据细节与历史对比见 [docs/DATA-COVERAGE.md](docs/DATA-COVERAGE.md)。
+- `content/content.json` 的 `attribution` 与 `world-build/manifest.json` 的 `attribution` 同步携带 `osm`、`gba`、`disclaimer` 三段署名；游戏内设置/居民证/护照/分享图与探索地图均展示；`scripts/verify-content.py` 会在任一段缺失时失败。
 
 ## 技术要点
 
@@ -69,5 +77,5 @@ world-build/  管线产物（gitignore，由 make world 生成）
 - PWA 离线壳：`web/public/manifest.webmanifest`、`web/public/sw.js` 与 `web/public/icons/`；生产构建注册 service worker，导航请求网络优先回退缓存 `index.html`，同源静态资源 stale-while-revalidate，不缓存 `/api/` 与 `/ws/`；支持默认 `/` 与 `VITE_PUBLIC_BASE` 子路径；`make verify-pwa` 用 Playwright 对两种构建做离线重载、深链接回退与缓存隔离校验。
 - 社交与运营扩展：信箱（`mail`、`mail_claims`）、世界导演指令（烟花 / 全城横幅，经 presence WebSocket 实时下发）、经济倍率（`ops_settings`，只放大玩法正向收益）；好友申请 / 私信 / 同乘邀请（`social.go`，同乘为跟随好友移动，可随时结束）；全城与附近 150 米频道消息仅保存在 API 进程内存（最近 200 条，重启清空，不落库），私信持久化在 `direct_messages`；校园联赛赛季（`seasons`、`season_scores`，收益自动累积个人与母校战队积分）；文旅套票与商户券（用洪城币购买，无真实支付）；近郊专线定点传送讲解答题与创作者投稿审核（`creator_submissions`）。
 - 可用性：进入城市时从上次所在位置与朝向继续（每约 1.2 秒上报位置并写入游客本地存档或登录用户云端存档，水域、越界或缺失时回退公寓出生点）；任务卡「带路」与地图 POI「导航」在街面升起金色光柱、小地图画虚线并在底部显示随镜头旋转的方向胶囊，8 米内自动到达；探索地图（M）为双栏交互地图，支持滚轮缩放、拖动平移、全城/定位我、分类筛选与标注避让、悬停提示、点选联动按距离排序的列表，并可在 POI 上花费洪城币传送直达（每次 10 币，服务端 `POST /api/v1/teleport` 结算）；左上角小地图与探索地图共用同一套渲染器（`mapRender.ts`，含桥梁、POI 与已寻访标记），点击即可打开地图；居民证面板提供 3D 形象试穿（拖动旋转、29 所高校校服实时换装、4 档肤色、4 种发型、5 种发色、4 种头型、3 种性别轮廓、3 档身高、4 种裤装、6 种配饰（棒球帽/墨镜/双肩包/口罩/耳机/围巾）与随机搭配，同步世界内角色、骑行坐姿与存档）；触屏窄屏自动进入 2D 导览页（不启动 3D 引擎，可查地标、街区、美食、地铁、夜市、游船、夜钓、灯谜与过江通道等九类 POI 及距公寓距离、居民证、护照、排行榜）；选择继续 3D 或 URL 带 `?touch=1` 时启用触屏操控（虚拟摇杆、动作键与紧凑停靠栏）；1024 宽隐藏键位条避免重叠。
-- presence 为按线自动分房的 WebSocket：`line_core_0` 至 `line_core_7`，每线 300 人（总容量 2,400），10 Hz 状态、100 米兴趣半径、单客户端同屏上限 50 人；状态携带校服、外观七项、配饰与载具/骑行信息，服务端按白名单清洗后广播，远端玩家按真实外观、配饰与所骑车辆渲染；同账号新连接会顶替旧连接（4002 replaced），广播排除自身并按居民 ID 去重，客户端同时过滤自身 ID，避免移动后旧位置残影；1,000 与 2,000 CCU 压测通过。
+- presence 为按线自动分房的 WebSocket：`line_core_0` 至 `line_core_7`，每线 300 人（总容量 2,400），10 Hz 状态、100 米兴趣半径、单客户端同屏上限 50 人；状态携带校服、外观七项、配饰与载具/骑行信息，服务端按白名单清洗后广播，远端玩家按真实外观、配饰与所骑车辆渲染；同账号新连接会顶替旧连接（4002 replaced），广播排除自身并按居民 ID 去重，客户端同时过滤自身 ID，避免移动后旧位置残影；1,000 与 2,000 CCU 短时压测通过（正式时长复跑见 `docs/IMPLEMENTATION.md` 偏差 14）。presence 仍为单实例内存态：`/metrics` 暴露各线连接数、`room_full` 拒绝数、发送缓冲满丢帧数与 10 Hz 广播耗时，部署边界、扩容触发条件与按线分片方案见 [ADR 0001](docs/adr/0001-presence-scale-out.md)。
 - 埋点直接写 `analytics_events`，后台「Gate 指标」页按方案口径复算注册、次日留存、首进加载 P50/P90、分享率。

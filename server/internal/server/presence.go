@@ -241,6 +241,7 @@ func (c *presenceClient) trySend(msg []byte) {
 	select {
 	case c.send <- msg:
 	default:
+		presenceSendDropped.Inc()
 	}
 }
 
@@ -285,6 +286,7 @@ func newHub(s *Server) *Hub {
 	rooms := make(map[string]map[*presenceClient]struct{}, len(names))
 	for _, n := range names {
 		rooms[n] = map[*presenceClient]struct{}{}
+		presenceRoomClients.WithLabelValues(n).Set(0)
 	}
 	h := &Hub{s: s, instanceID: newID(), rooms: rooms, roomList: names, capacity: capacity}
 	go h.run()
@@ -399,6 +401,9 @@ func (h *Hub) replaceResident(rid string, except *presenceClient) {
 			}
 		}
 	}
+	for name := range h.rooms {
+		h.updateRoomGaugeLocked(name)
+	}
 	h.mu.Unlock()
 	for _, c := range victims {
 		c.mu.Lock()
@@ -421,6 +426,9 @@ func (h *Hub) KickResident(rid string) {
 				delete(room, c)
 			}
 		}
+	}
+	for name := range h.rooms {
+		h.updateRoomGaugeLocked(name)
 	}
 	h.mu.Unlock()
 	for _, c := range victims {
@@ -551,7 +559,9 @@ func (h *Hub) run() {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	for range ticker.C {
+		start := time.Now()
 		h.broadcastPeers()
+		presenceBroadcastSeconds.Observe(time.Since(start).Seconds())
 	}
 }
 
@@ -792,6 +802,7 @@ func (s *Server) handlePresence(c *gin.Context) {
 	s.hub.mu.Unlock()
 	roomName, ok := assignRoomPreferred(counts, s.hub.roomList, s.hub.capacity, preferredRoom)
 	if !ok {
+		presenceRoomFull.Inc()
 		msg, _ := json.Marshal(gin.H{"t": "error", "code": "room_full"})
 		_ = conn.Write(ctx, websocket.MessageText, msg)
 		_ = conn.Close(websocket.StatusCode(4001), "room_full")
@@ -802,10 +813,12 @@ func (s *Server) handlePresence(c *gin.Context) {
 	s.hub.mu.Lock()
 	s.hub.rooms[roomName][client] = struct{}{}
 	peerCount := len(s.hub.rooms[roomName]) - 1
+	s.hub.updateRoomGaugeLocked(roomName)
 	s.hub.mu.Unlock()
 	defer func() {
 		s.hub.mu.Lock()
 		delete(s.hub.rooms[roomName], client)
+		s.hub.updateRoomGaugeLocked(roomName)
 		s.hub.mu.Unlock()
 		client.mu.Lock()
 		if !client.closed {

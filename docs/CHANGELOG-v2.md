@@ -132,4 +132,4 @@ v2.0 把《网上南昌》从「可逛的 3D 原型」升级为「**真实建模
 - **地图升级与付费传送**：小地图与探索地图重绘桥梁、POI 与已寻访样式；探索地图支持花费洪城币传送直达 POI（每次 10 币，服务端 `POST /api/v1/teleport`，`server/internal/server/teleport.go`）。
 - **触屏操控**：新增 `TouchControls.vue`（虚拟摇杆、动作键、紧凑停靠栏）；窄屏默认仍进入 2D 导览页，选择继续 3D 或 `?touch=1` 后启用触屏 3D 操控。
 - **视觉与修复**：夜景玻璃防过曝、天空接缝柔化、水面/PBR 与植被表现、山墙屋顶几何修复、Service Worker 瓦片缓存版本更新。
-- **当前世界包**：8,446 栋建筑、1,997 条道路段（含 250 条高架/立交）、88 个 Draco 压缩 GLB 瓦片（约 8.06 MB），详见 [IMPLEMENTATION.md](IMPLEMENTATION.md) 顶部快照。
+- **v2 发布时的世界包（历史快照）**：8,446 栋建筑、1,997 条道路段（含 250 条高架/立交）、88 个 Draco 压缩 GLB 瓦片（约 8.06 MB）。后续并入 GlobalBuildingAtlas LoD1 后当前规模为 11,355 栋建筑、89 个有建筑瓦片（17,317,672 字节），详见 [IMPLEMENTATION.md](IMPLEMENTATION.md) 顶部快照。

@@ -1,6 +1,6 @@
 {
  "schema_version": 1,
- "content_version": "6e4e2488d376",
+ "content_version": "dbe8b932f644",
  "landmarks": [
   {
    "id": "lm_tengwangge",
@@ -2885,6 +2885,7 @@
  ],
  "attribution": {
   "osm": "地图数据来自 OpenStreetMap 贡献者",
+  "gba": "部分建筑高度与轮廓来自 GlobalBuildingAtlas LoD1（CC BY-NC 4.0，Technical University of Munich, zhu-xlab）",
   "disclaimer": "网上南昌为本地文化互动项目，地图与位置为示意，非精确比例。"
  },
  "position_source": "OpenStreetMap (ODbL) 2026-12-21 anchors + schematic offsets",

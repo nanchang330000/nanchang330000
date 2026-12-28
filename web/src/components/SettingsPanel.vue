@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { attributionLabel } from '../game/attribution';
 import { playVoice } from '../game/audio';
 
 const store = useSessionStore();
@@ -127,8 +128,7 @@ const touchKeys = [
       </template>
       <h3>关于</h3>
       <p class="hint">
-        {{ store.content?.attribution.osm }}<br />
-        {{ store.content?.attribution.disclaimer }}<br />
+        {{ attributionLabel(store.content) }}<br />
         <span class="about-meta">
           <span class="about-seg">世界版本 {{ store.manifest?.world_version }}</span>
           <span class="about-sep" aria-hidden="true">·</span>

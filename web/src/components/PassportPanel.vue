@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { attributionCardLines } from '../game/attribution';
 import { exportSharePng, renderShareCard, shareFileName, type ShareData } from '../share/cards';
 
 const store = useSessionStore();
@@ -64,7 +65,7 @@ async function exportPassport(): Promise<void> {
     registeredAt: store.profile?.resident.created_at ?? '',
     stamps: store.stamps,
     stampDefs: c.stamps.map((s) => ({ id: s.id, name: s.name, description: s.description, unlocked_in_mvp: s.unlocked_in_mvp })),
-    attribution: c.attribution.osm,
+    attribution: attributionCardLines(c).join('\n'),
   };
   const canvas = renderShareCard(data);
   await exportSharePng(canvas, shareFileName('share_passport_page', store.residentNo));

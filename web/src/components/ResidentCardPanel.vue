@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useSessionStore } from '../stores/session';
 import { DEFAULT_ACCENT, DEFAULT_PRIMARY } from '../game/avatar';
+import { attributionCardLines } from '../game/attribution';
 import {
   ACCESSORY_COLOR_OPTIONS,
   ACCESSORY_MUTEX_GROUPS,
@@ -406,7 +407,7 @@ function buildData(template: ShareTemplate, nickname: string): ShareData | null 
     registeredAt: registeredAt.value,
     stamps: store.stamps,
     stampDefs: c.stamps.map((s) => ({ id: s.id, name: s.name, description: s.description, unlocked_in_mvp: s.unlocked_in_mvp })),
-    attribution: c.attribution.osm,
+    attribution: attributionCardLines(c).join('\n'),
   };
 }
 

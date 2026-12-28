@@ -2,6 +2,8 @@
 
 2026-12-25 补数据前后实测对比（`world-build`，由 `python3 scripts/data_coverage.py` 与 `python3 scripts/verify-world.py` 实测）：
 
+> 注：下表是 2026-12-25 补数据前后（`fa6a8d404de5` → `04c2f9bf198e`）的历史快照。2026-12-28 重建的当前世界包为 `world_version=5089923261b1`、`content_version=dbe8b932f644`，共 **11,355 栋建筑**（真实多边形 11,347 / OBB 8）、61 个 POI、89 个有建筑瓦片；高度来源 gba 8,111 / estimate 2,931 / height 112 / levels 190 / override 11，有数据依据 8,424 栋（74.19%）。与下表的历史值（11,378 / 8,443 / 2,935 / 1.52M 三角面 / 10.46 MB GLB）相比，建筑数因后续去重/过滤少 23 栋，GLB 因屋顶、商用立面等细节增长到 17,317,672 字节（2,075,257 三角面）。当前数字以 `world-build/manifest.json` 与 `docs/IMPLEMENTATION.md` 顶部快照为准。
+
 | 指标 | 补数据前（`fa6a8d404de5`） | 补数据后（`04c2f9bf198e`） | 变化 |
 |---|---:|---:|---:|
 | 核心区（边界矩形）面积 | 63.36 km² | 63.36 km² | — |

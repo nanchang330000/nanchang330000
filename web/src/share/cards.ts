@@ -42,6 +42,15 @@ function rr(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.closePath();
 }
 
+// ShareData.attribution may hold several credit lines separated by newlines.
+// Draw them bottom-up from the footer baseline so 1080px cards keep all credits.
+function drawAttribution(ctx: CanvasRenderingContext2D, text: string, x: number, y: number): void {
+  const lines = text.split('\n').filter((line) => line.trim().length > 0);
+  ctx.fillStyle = '#6c6a60';
+  ctx.font = '400 17px "PingFang SC", sans-serif';
+  lines.forEach((line, i) => ctx.fillText(line, x, y - (lines.length - 1 - i) * 25));
+}
+
 function pavilion(ctx: CanvasRenderingContext2D, cx: number, baseY: number, s: number, color: string): void {
   ctx.save();
   ctx.translate(cx, baseY);
@@ -150,8 +159,7 @@ function drawResident(ctx: CanvasRenderingContext2D, d: ShareData): void {
   ctx.fillStyle = '#6c6a60';
   ctx.font = '500 24px "PingFang SC", sans-serif';
   ctx.fillText('一江两岸 · 英雄城南昌 · nanchang330000.com', 72, 1320);
-  ctx.font = '400 20px "PingFang SC", sans-serif';
-  ctx.fillText(d.attribution, 72, 1376);
+  drawAttribution(ctx, d.attribution, 72, 1376);
 }
 
 function drawPassport(ctx: CanvasRenderingContext2D, d: ShareData): void {
@@ -207,9 +215,7 @@ function drawPassport(ctx: CanvasRenderingContext2D, d: ShareData): void {
     ctx.fillText(s.owned ? '已盖章' : (s.mvp ? '未盖章' : '公测开放'), x + 164, y + 118);
     ctx.restore();
   });
-  ctx.fillStyle = '#6c6a60';
-  ctx.font = '400 20px "PingFang SC", sans-serif';
-  ctx.fillText(d.attribution, 70, 1376);
+  drawAttribution(ctx, d.attribution, 70, 1376);
   ctx.fillStyle = '#16181c';
   ctx.fillRect(0, SHARE_HEIGHT - 26, SHARE_WIDTH, 26);
 }
@@ -252,9 +258,7 @@ function drawPostcard(ctx: CanvasRenderingContext2D, d: ShareData): void {
   ctx.fillStyle = '#f4f0e6';
   ctx.font = '700 32px "PingFang SC", sans-serif';
   ctx.fillText('网上南昌', 818, 1154);
-  ctx.fillStyle = '#6c6a60';
-  ctx.font = '400 20px "PingFang SC", sans-serif';
-  ctx.fillText(d.attribution, 70, 1376);
+  drawAttribution(ctx, d.attribution, 70, 1376);
 }
 
 export function renderShareCard(d: ShareData): HTMLCanvasElement {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useSessionStore } from '../stores/session';
+import { attributionLabel } from '../game/attribution';
 import MiniMap from './MiniMap.vue';
 
 const emit = defineEmits<{ (e: 'continue'): void; (e: 'open-panel', panel: string): void }>();
@@ -156,6 +157,6 @@ onBeforeUnmount(() => window.removeEventListener('resize', onResize));
       </div>
     </section>
 
-    <p class="hint mg-attr">{{ store.content?.attribution.osm }}<br />{{ store.content?.attribution.disclaimer }}</p>
+    <p class="hint mg-attr">{{ attributionLabel(store.content) }}</p>
   </div>
 </template>

@@ -5,6 +5,7 @@ import { waypointTarget } from './game/collision';
 import type { Engine, MinimapState, PromptInfo, ScreenPeer } from './game/engine';
 import type { PlayControlMode } from './game/touchInput';
 import { nextTimeOfDay, normalizeTimeOfDay, TIME_OF_DAY_LABELS } from './game/timeOfDay';
+import { attributionLabel } from './game/attribution';
 import type { DignityZone, TileBuilding } from './game/contentTypes';
 import type { ChatScope, PresenceStatus } from './game/presence';
 import MiniMap from './components/MiniMap.vue';
@@ -839,7 +840,7 @@ function stopAerialTourFromTouch(): void {
         <span class="k">称号</span><span>{{ store.titleName }}</span>
         <span class="k">印章</span><span>{{ store.stamps.length }} 枚</span>
       </div>
-      <p class="hint">{{ store.content?.attribution.osm }}</p>
+      <p class="hint">{{ attributionLabel(store.content) }}</p>
     </div>
   </div>
 

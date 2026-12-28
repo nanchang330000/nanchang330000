@@ -297,6 +297,15 @@ poi_count = (len(content["landmarks"]) + len(content["metro"]["stations"]) + len
 if poi_count != 61:
     errors.append(f"poi count {poi_count} != 61")
 
+attribution = content.get("attribution")
+if not isinstance(attribution, dict):
+    errors.append("attribution: missing")
+else:
+    # GBA LoD1 heights/footprints are CC BY-NC 4.0 and require visible credit.
+    for key in ("osm", "gba", "disclaimer"):
+        if not str(attribution.get(key, "")).strip():
+            errors.append(f"attribution: missing {key}")
+
 evil = re.compile(r"[<>/\"'`]")
 for key in ("nickname",):
     pass
