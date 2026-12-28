@@ -95,7 +95,7 @@ export function nearestUndiscovered(
 
 export function journalReward(content: ContentPack): number {
   const reward = content.journal?.reward;
-  return typeof reward === 'number' && reward >= 0 ? reward : 5;
+  return typeof reward === 'number' && Number.isFinite(reward) && reward >= 0 ? reward : 5;
 }
 
 export function journalMilestones(content: ContentPack): { count?: number; all?: boolean; title_id: string }[] {
