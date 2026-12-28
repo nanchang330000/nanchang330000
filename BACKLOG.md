@@ -187,6 +187,11 @@
 - 文件：`web/src/game/engineParts/disposal.ts`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测 53 文件 321 项通过。
 
+### 第 37 轮
+- 修复管线 `clean_ring` 接受零面积共线环：定向后校验 `abs(signed_area(pts)) < 1e-6` 返回 `[]`，避免退化轮廓进入挤出/屋顶建模；`test_world_model.py` 新增共线三点与非相邻点退化用例。
+- 文件：`pipeline/world_model.py`、`pipeline/test_world_model.py`。
+- 验证：`python3 -m unittest discover -s pipeline -p 'test_*.py'` 60 项通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

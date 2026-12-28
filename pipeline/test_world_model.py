@@ -42,6 +42,11 @@ class FootprintTests(unittest.TestCase):
         bowtie = [(0, 0), (10, 10), (10, 0), (0, 10)]
         self.assertEqual(wm.footprint_ring(bowtie), [])
 
+    def test_zero_area_collinear_ring_rejected(self):
+        self.assertEqual(wm.clean_ring([(0, 0), (10, 0), (20, 0)]), [])
+        self.assertEqual(wm.footprint_ring([(0, 0), (10, 0), (20, 0)]), [])
+        self.assertEqual(wm.footprint_ring([(0, 0), (5, 0), (10, 0), (0, 0)]), [])
+
     def test_simplify_keeps_corners_removes_midpoints(self):
         pts = [(0, 0), (0, 5), (0, 10), (5, 10), (10, 10), (10, 0)]
         ring = wm.simplify_ring(wm.clean_ring(pts), tol=0.2)

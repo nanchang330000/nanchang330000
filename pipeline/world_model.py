@@ -407,6 +407,9 @@ def clean_ring(raw: list[tuple[float, float]]) -> list[tuple[float, float]]:
         pts.pop()
     if len(pts) < 3:
         return []
+    # Reject fully collinear rings (zero area) before they reach extrusion/roof generation.
+    if abs(signed_area(pts)) < 1e-6:
+        return []
     if signed_area(pts) > 0:
         pts.reverse()
     # remove collinear vertices (angle under ~1.5 degrees)
