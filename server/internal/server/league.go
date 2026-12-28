@@ -182,6 +182,31 @@ func (s *Server) handleAdminSeasons(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"seasons": out})
 }
 
+// resolveSeasonWindow parses optional RFC3339 bounds for a new season. When
+// ends_at is omitted it defaults to 30 days after the resolved start time, not
+// after now, so a future start date never fails the ordering check.
+func resolveSeasonWindow(now time.Time, startsRaw, endsRaw string) (startsAt, endsAt time.Time, msg string) {
+	startsAt = now
+	endsAt = now.AddDate(0, 0, 30)
+	var err error
+	if startsRaw != "" {
+		if startsAt, err = time.Parse(time.RFC3339, startsRaw); err != nil {
+			return time.Time{}, time.Time{}, "开始时间格式应为 RFC3339"
+		}
+	}
+	if endsRaw != "" {
+		if endsAt, err = time.Parse(time.RFC3339, endsRaw); err != nil {
+			return time.Time{}, time.Time{}, "结束时间格式应为 RFC3339"
+		}
+	} else {
+		endsAt = startsAt.AddDate(0, 0, 30)
+	}
+	if !endsAt.After(startsAt) {
+		return time.Time{}, time.Time{}, "结束时间必须晚于开始时间"
+	}
+	return startsAt, endsAt, ""
+}
+
 func (s *Server) handleAdminCreateSeason(c *gin.Context) {
 	ctx := c.Request.Context()
 	var req struct {
@@ -197,24 +222,9 @@ func (s *Server) handleAdminCreateSeason(c *gin.Context) {
 		fail(c, 400, "invalid_param", "赛季名称需为 2 至 40 字")
 		return
 	}
-	now := time.Now()
-	startsAt := now
-	endsAt := now.AddDate(0, 0, 30)
-	var err error
-	if req.StartsAt != "" {
-		if startsAt, err = time.Parse(time.RFC3339, req.StartsAt); err != nil {
-			fail(c, 400, "invalid_param", "开始时间格式应为 RFC3339")
-			return
-		}
-	}
-	if req.EndsAt != "" {
-		if endsAt, err = time.Parse(time.RFC3339, req.EndsAt); err != nil {
-			fail(c, 400, "invalid_param", "结束时间格式应为 RFC3339")
-			return
-		}
-	}
-	if !endsAt.After(startsAt) {
-		fail(c, 400, "invalid_param", "结束时间必须晚于开始时间")
+	startsAt, endsAt, msg := resolveSeasonWindow(time.Now(), req.StartsAt, req.EndsAt)
+	if msg != "" {
+		fail(c, 400, "invalid_param", msg)
 		return
 	}
 	id := newID()

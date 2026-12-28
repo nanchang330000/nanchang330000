@@ -2,9 +2,9 @@
 
 ## 待解决 (Open)
 
-1. **后台新建赛季只填未来开始时间时会误报错**（`server/internal/server/league.go` `handleAdminCreateSeason`）：默认 `endsAt = now + 30 天`，若 `starts_at` 晚于 30 天后而未显式给 `ends_at`，校验 `endsAt.After(startsAt)` 失败；默认结束时间应基于解析后的开始时间。
-2. **移动端 2D 导览地铁站名重复“站站”**（`web/src/components/MobileGuide.vue`、`web/src/App.vue`）：`南昌站` 原样拼接 `+ '站'` 变成“南昌站站”，应由统一 `stationDisplayName` 处理。
-3. **后台回滚存档未同步 `residents.uniform_id`**（`server/internal/server/admin.go` `handleAdminRollback`）：回滚玩家存档后校友榜/同屏校服仍显示回滚前校服，直到下次保存。
+1. **后台回滚存档未同步 `residents.uniform_id`**（`server/internal/server/admin.go` `handleAdminRollback`）：回滚玩家存档后校友榜/同屏校服仍显示回滚前校服，直到下次保存。
+2. **后台更新公告未校验 `ends_at` 晚于 `starts_at`**（`server/internal/server/admin.go` `handleAdminUpdateAnnouncement`）：可把公告结束时间改到开始时间之前，列表/展示异常。
+3. **本地存储 `idbSet` 失败时旧 IndexedDB 值遮蔽新 localStorage 值**（`web/src/stores/localSave.ts`）：IDB 写失败仍写 localStorage，但 `idbGet` 优先返回旧 IDB 值，丢最新游客进度。
 
 ## 已解决 (Done)
 
@@ -103,6 +103,11 @@
 - 改动文件：`web/src/game/mapModel.ts`、`web/src/game/mapModel.test.ts`、`web/src/components/MobileGuide.vue`、`web/src/App.vue`。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run src/game/mapModel.test.ts` 10 项通过。
 
+### 第 21 轮
+- 修复新建赛季只填未来 `starts_at` 时默认 `ends_at` 基于 now 导致误报“结束时间必须晚于开始时间”：抽出 `resolveSeasonWindow(now, startsRaw, endsRaw)`，省略 `ends_at` 时改为 `startsAt + 30 天`；新增 `TestResolveSeasonWindow` 覆盖默认/未来开始/显式结束/错误格式/倒序。
+- 改动文件：`server/internal/server/league.go`、新增 `server/internal/server/league_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test -run TestResolveSeasonWindow`、`go test ./...` 通过。
+
 ### 第 17 轮
 - 修复后台标签映射：`TITLE_LABEL` 补齐 `title_city_walker`（洪城漫步者）/`title_city_atlas`（洪城活地图）；`QUEST_LABELS` 补齐 `q_fishing`、`q_riddle` 并把已有任务名与 `content.json` 对齐（巷口过早 / 坐地铁过江 / 盖第一枚章）。
 - 改动文件：`admin/src/composables/useFormat.ts`。
@@ -122,6 +127,11 @@
 - 修复地铁站名在移动端 2D 导览与任务带路中重复拼接“站”：新增 `mapModel.stationDisplayName()`（已以“站”结尾不重复追加），`collectMapPois`、`MobileGuide.vue`、`App.vue` 任务带路统一复用，避免“南昌站站”；补充单测。
 - 改动文件：`web/src/game/mapModel.ts`、`web/src/game/mapModel.test.ts`、`web/src/components/MobileGuide.vue`、`web/src/App.vue`。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run src/game/mapModel.test.ts` 10 项通过。
+
+### 第 21 轮
+- 修复新建赛季只填未来 `starts_at` 时默认 `ends_at` 基于 now 导致误报“结束时间必须晚于开始时间”：抽出 `resolveSeasonWindow(now, startsRaw, endsRaw)`，省略 `ends_at` 时改为 `startsAt + 30 天`；新增 `TestResolveSeasonWindow` 覆盖默认/未来开始/显式结束/错误格式/倒序。
+- 改动文件：`server/internal/server/league.go`、新增 `server/internal/server/league_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test -run TestResolveSeasonWindow`、`go test ./...` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 
