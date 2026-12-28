@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import {
-  SAVE_RETRY_MS, flushProfileSave, rememberLocationInSave, roundLocation, sameLocation,
+  SAVE_RETRY_MS, flushProfileSave, rememberLocationInSave, roundLocation, sameLocation, submitSave,
   type SaveDeps,
 } from './persistence';
 import type { SaveState } from '../../game/contentTypes';
@@ -77,5 +77,29 @@ describe('profile save persistence', () => {
     const deps = makeDeps();
     rememberLocationInSave(deps, Number.NaN, 10, 0);
     expect(deps.profile!.save.state.lastLocation).toBeUndefined();
+  });
+});
+
+describe('submitSave outcomes', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('returns the saved revision and state on success', async () => {
+    const state = { schema_version: 1 } as unknown as SaveState;
+    vi.spyOn(api, 'save').mockResolvedValue({ revision: 3, state });
+    await expect(submitSave(2, state)).resolves.toEqual({ kind: 'saved', save: { revision: 3, state } });
+  });
+
+  it('resolves revision_conflict with the server save when provided', async () => {
+    const state = { schema_version: 1 } as unknown as SaveState;
+    vi.spyOn(api, 'save').mockRejectedValue(new ApiError(409, 'revision_conflict', 'conflict', {
+      save: { revision: 4, state },
+    }));
+    await expect(submitSave(2, state)).resolves.toEqual({ kind: 'conflict', save: { revision: 4, state } });
+  });
+
+  it('returns an error outcome for non-conflict failures', async () => {
+    const state = { schema_version: 1 } as unknown as SaveState;
+    vi.spyOn(api, 'save').mockRejectedValue(new Error('服务暂时不可用'));
+    await expect(submitSave(2, state)).resolves.toEqual({ kind: 'error', message: '服务暂时不可用' });
   });
 });
