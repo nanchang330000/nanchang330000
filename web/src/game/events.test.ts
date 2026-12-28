@@ -81,6 +81,7 @@ describe('nextEventStart & schedule labels', () => {
     expect(formatEventSchedule(army)).toBe('8 月 1 日 20:00 · 约 5 分钟');
     expect(formatEventSchedule(national)).toBe('10 月 1 日–7 日 20:30 · 约 5 分钟');
     expect(formatEventSchedule(newYear)).toBe('12 月 31 日 23:30 · 约 30 分钟');
+    expect(formatEventSchedule({ days: [], dates: [], start: '20:30', duration_s: 300 })).toBe('20:30 · 约 5 分钟');
     expect(formatEventSchedule({ days: [], dates: ['10-01', '10-03'], start: '20:00', duration_s: 300 }))
       .toBe('10 月 1 日、10 月 3 日 20:00 · 约 5 分钟');
   });

@@ -148,7 +148,7 @@ export function formatEventSchedule(ev: EventSchedule): string {
   if (ev.dates && ev.dates.length > 0) parts.push(formatDateList(ev.dates));
   const label = parts.join('、');
   const minutes = Math.max(1, Math.round(ev.duration_s / 60));
-  return `${label} ${ev.start} · 约 ${minutes} 分钟`;
+  return label ? `${label} ${ev.start} · 约 ${minutes} 分钟` : `${ev.start} · 约 ${minutes} 分钟`;
 }
 
 export function formatCountdown(ms: number): string {
