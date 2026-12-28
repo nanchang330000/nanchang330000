@@ -17,7 +17,9 @@ func (s *Server) handleMeta(c *gin.Context) {
 	announcements := []gin.H{}
 	rows, err := s.db.Query(ctx, `SELECT id::text, title, body, starts_at, ends_at FROM announcements
 		WHERE active = true AND starts_at <= now() AND ends_at >= now() ORDER BY created_at DESC LIMIT 5`)
-	if err == nil {
+	if err != nil {
+		s.logf("meta: announcements query failed", "err", err)
+	} else {
 		for rows.Next() {
 			var id, title, body string
 			var starts, ends time.Time
@@ -27,6 +29,9 @@ func (s *Server) handleMeta(c *gin.Context) {
 					"starts_at": starts.In(cst).Format(time.RFC3339), "ends_at": ends.In(cst).Format(time.RFC3339),
 				})
 			}
+		}
+		if err := rows.Err(); err != nil {
+			s.logf("meta: announcements read failed", "err", err)
 		}
 		rows.Close()
 	}
