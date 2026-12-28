@@ -2,8 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **游船每日首航奖励并发重复领取**（`server/internal/server/cruise.go` `handleCruiseComplete`）：`earlier == 0` 的判定未按居民串行化，同一居民的两条待完成航程并发完成时可能都判定为当日首航并双领 `daily_reward`。
-2. **登录用户名未 trim 且与限流键不一致**（`server/internal/server/player.go` `handleLogin`）：`username` 变量 trim+lower 仅用于 `failKey`，数据库查询仍用原始 `req.Username`，带首尾空格的登录会失败且失败计数与查询键不一致。
+（待下一轮重新扫描补充）
 
 ## 已解决 (Done)
 
@@ -31,6 +30,16 @@
 - 清理 `readPoem` 登录分支对 `res.wallet.balance` 的重复 `applyWallet` 调用，并新增测试断言只应用一次。
 - 改动文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 300 项全部通过。
+
+### 第 6 轮
+- 修复游船每日首航奖励并发重复领取：`handleCruiseComplete` 在统计当日已完成航次前对居民钱包行加 `FOR UPDATE` 锁，同一居民并发完成多条航程时只有一条能拿到 `daily_reward`。
+- 改动文件：`server/internal/server/cruise.go`、新增 `server/internal/server/cruise_concurrency_integration_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过（集成测试需 Docker/PostgreSQL 环境执行）。
+
+### 第 7 轮
+- 修复登录用户名未 trim 且与限流键不一致：`handleLogin` 对用户名 `TrimSpace` 后同时用于数据库查询与限流键（小写化仅用于限流键，保持用户名大小写敏感语义不变）。
+- 改动文件：`server/internal/server/player.go`、新增 `server/internal/server/login_integration_test.go`（带首尾空格登录成功、大小写不同仍 401）。
+- 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 

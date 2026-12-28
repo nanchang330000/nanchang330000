@@ -406,8 +406,8 @@ func (s *Server) handleLogin(c *gin.Context) {
 	if !bindJSON(c, &req) {
 		return
 	}
-	username := strings.ToLower(strings.TrimSpace(req.Username))
-	failKey := "loginfail:" + username
+	username := strings.TrimSpace(req.Username)
+	failKey := "loginfail:" + strings.ToLower(username)
 	if n, _ := s.rdb.Get(ctx, failKey).Int(); n >= 5 {
 		fail(c, 429, "rate_limited", "尝试次数过多，请 15 分钟后再试")
 		return
@@ -416,7 +416,7 @@ func (s *Server) handleLogin(c *gin.Context) {
 	var banExpires *time.Time
 	err := s.db.QueryRow(ctx, `SELECT a.id::text, a.password_hash, a.status,
 		(SELECT max(s.expires_at) FROM sanctions s WHERE s.resident_id = a.id AND s.type = 'ban' AND s.lifted_at IS NULL)
-		FROM accounts a WHERE a.username = $1`, req.Username).Scan(&accountID, &passwordHash, &status, &banExpires)
+		FROM accounts a WHERE a.username = $1`, username).Scan(&accountID, &passwordHash, &status, &banExpires)
 	if err != nil || !verifyPassword(req.Password, passwordHash) {
 		pipe := s.rdb.TxPipeline()
 		pipe.Incr(ctx, failKey)

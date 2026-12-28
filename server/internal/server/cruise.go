@@ -85,6 +85,12 @@ func (s *Server) handleCruiseComplete(c *gin.Context) {
 		if _, err := tx.Exec(ctx, `UPDATE cruise_rides SET status = 'completed', completed_at = $1 WHERE id = $2`, now, rideID); err != nil {
 			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
 		}
+		// Serialize completion per resident before checking the daily first-ride
+		// bonus so concurrent completions cannot both claim it.
+		var lockedBalance int
+		if err := tx.QueryRow(ctx, `SELECT balance FROM wallets WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&lockedBalance); err != nil {
+			return 500, gin.H{"code": "internal", "message": "服务暂时不可用", "request_id": reqID}
+		}
 		var earlier int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM cruise_rides WHERE resident_id = $1 AND status = 'completed'
 			AND completed_at >= $2 AND id <> $3`, rid, dayStartCST(now), rideID).Scan(&earlier); err != nil {
