@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F018] [L3] `web/src/analytics/track.ts` | 分析事件队列无单元测试保护 | 补队列/批量上报/降级测试 | 中
 - [F019] [L3] `web/src/stores/session/persistence.ts` | `submitSave` 成功/冲突/失败分支缺少直接测试 | 补冲突与错误测试 | 中
 - [F020] [L5] `web/src/api/client.ts` | `meta` 使用内联 `import()` 类型，契约类型不直观 | 提升为顶层类型导入 | 低
 
@@ -47,4 +46,5 @@
 - [F014] `server/internal/server/chat.go` | `go vet ./...` + `go test ./internal/server` 通过 | 733d3de
 - [F015] `web/src/game/presence.ts` | `vitest presence.test.ts` + `vue-tsc --noEmit` 通过 | 715a51e
 - [F016] `server/internal/server/social.go` | `go vet ./...` + `go test ./internal/server` 通过 | 82017d5
-- [F017] `server/internal/server/platform.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
+- [F017] `server/internal/server/platform.go` | `go vet ./...` + `go test ./internal/server` 通过 | 585fa12
+- [F018] `web/src/analytics/track.test.ts` | `vitest track.test.ts` + `vue-tsc --noEmit` 通过 | pending-commit
