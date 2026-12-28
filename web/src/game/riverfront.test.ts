@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { extractBankSegments, riverfrontColliders } from './riverfront';
+import * as THREE from 'three';
+import { buildRiverfrontDetails, extractBankSegments, riverfrontColliders } from './riverfront';
 import { circleOverlaps } from './worldMath';
 import type { ContentPack, Manifest } from './contentTypes';
 
@@ -59,5 +60,25 @@ describe('extractBankSegments', () => {
         expect(circleOverlaps(d.pos.x, d.pos.z, 0.65, cols), d.id).toBe(false);
       }
     }
+  });
+});
+
+describe('riverfront promenade details', () => {
+  it('adds coping and mid-rail instancing while keeping colliders unchanged', () => {
+    const manifest = {
+      world_span_x_m: 1000,
+      world_span_z_m: 1000,
+      bridges: [],
+      water: {
+        river: { polygons: [[[300, 0], [700, 0], [700, 1000], [300, 1000]]] },
+        lakes: [],
+      },
+    } as unknown as Manifest;
+    const visual = buildRiverfrontDetails(manifest);
+    let instanced = 0;
+    visual.group.traverse((obj) => { if ((obj as THREE.InstancedMesh).isInstancedMesh) instanced++; });
+    expect(instanced).toBe(5);
+    expect(visual.colliders).toEqual(riverfrontColliders(manifest));
+    visual.dispose();
   });
 });

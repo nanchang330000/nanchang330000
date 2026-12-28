@@ -161,9 +161,14 @@ export function buildRiverfrontDetails(manifest: Manifest, clearZones: Riverfron
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xa4a096, roughness: 0.90, metalness: 0.04 });
     const railGeo = new THREE.BoxGeometry(1, 0.16, 0.24);
     const railMat = new THREE.MeshStandardMaterial({ color: 0xe6e0d4, roughness: 0.78, metalness: 0.06 });
+    const capGeo = new THREE.BoxGeometry(1, 0.12, 1.52);
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xbcb6a8, roughness: 0.84, metalness: 0.05 });
+    const midRailGeo = new THREE.BoxGeometry(1, 0.08, 0.14);
 
     const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, segs.length);
+    const capMesh = new THREE.InstancedMesh(capGeo, capMat, segs.length);
     const railMesh = new THREE.InstancedMesh(railGeo, railMat, segs.length);
+    const midRailMesh = new THREE.InstancedMesh(midRailGeo, railMat, segs.length);
 
     let postCount = 0;
     for (const s of segs) postCount += Math.max(1, Math.floor(s.len / 10));
@@ -179,9 +184,17 @@ export function buildRiverfrontDetails(manifest: Manifest, clearZones: Riverfron
       dummy.updateMatrix();
       wallMesh.setMatrixAt(i, dummy.matrix);
 
+      dummy.position.set(s.x, 0.42, s.z);
+      dummy.updateMatrix();
+      capMesh.setMatrixAt(i, dummy.matrix);
+
       dummy.position.set(s.x, 0.84, s.z);
       dummy.updateMatrix();
       railMesh.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(s.x, 0.58, s.z);
+      dummy.updateMatrix();
+      midRailMesh.setMatrixAt(i, dummy.matrix);
 
       const nPosts = Math.max(1, Math.floor(s.len / 10));
       const cos = Math.cos(s.yaw);
@@ -196,10 +209,12 @@ export function buildRiverfrontDetails(manifest: Manifest, clearZones: Riverfron
     });
     postMesh.count = pi;
     wallMesh.instanceMatrix.needsUpdate = true;
+    capMesh.instanceMatrix.needsUpdate = true;
     railMesh.instanceMatrix.needsUpdate = true;
+    midRailMesh.instanceMatrix.needsUpdate = true;
     postMesh.instanceMatrix.needsUpdate = true;
-    group.add(wallMesh, railMesh, postMesh);
-    disposables.push(wallGeo, wallMat, railGeo, railMat, postGeo);
+    group.add(wallMesh, capMesh, railMesh, midRailMesh, postMesh);
+    disposables.push(wallGeo, wallMat, capGeo, capMat, railGeo, railMat, midRailGeo, postGeo);
   }
 
   // Distant north horizon cable-stayed silhouette: 英雄大桥
