@@ -1,3 +1,7 @@
+# local agent artifacts
+.cursor/
+.gemini-task/
+
 # local env and build output
 deploy/.env
 .env
