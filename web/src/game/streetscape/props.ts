@@ -227,18 +227,23 @@ function buildBinGeometry(): THREE.BufferGeometry {
   const body = 0x46605c;
   const panel = 0x2f3f3d;
   const gold = 0xd7b25a;
+  // Stepped stone plinth + rim band ground the bin silhouette on the pavement.
+  boxPart(parts, 0.62, 0.045, 0.54, 0x262b2f, 0, 0.012, 0);
   boxPart(parts, 0.64, 0.08, 0.56, 0x8e887c, 0, 0.04, 0);
   boxPart(parts, 0.54, 0.74, 0.46, body, 0, 0.45, 0);
   boxPart(parts, 0.4, 0.48, 0.02, panel, 0, 0.45, 0.238);
   boxPart(parts, 0.46, 0.05, 0.49, gold, 0, 0.8, 0);
   boxPart(parts, 0.62, 0.1, 0.54, dark, 0, 0.89, 0);
   boxPart(parts, 0.66, 0.045, 0.58, 0x454e55, 0, 0.955, 0);
-  // top slot and two small collection doors
+  boxPart(parts, 0.68, 0.035, 0.60, 0x6d7b74, 0, 0.975, 0);
+  // top slot, two collection doors, side carry handles and sorting label
   boxPart(parts, 0.38, 0.09, 0.05, 0x1d2225, 0, 0.66, 0.245);
   for (const sx of [-1, 1]) {
     boxPart(parts, 0.14, 0.14, 0.025, 0x536b66, sx * 0.1, 0.46, 0.25);
     boxPart(parts, 0.05, 0.025, 0.035, gold, sx * 0.1, 0.56, 0.255);
+    boxPart(parts, 0.04, 0.16, 0.20, dark, sx * 0.285, 0.63, 0);
   }
+  boxPart(parts, 0.18, 0.06, 0.03, 0x6f9f7a, 0, 0.26, 0.252);
   return mergeColoredParts(parts);
 }
 

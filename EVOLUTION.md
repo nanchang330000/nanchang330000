@@ -17,16 +17,15 @@
 
 ## Open
 
-- [F023] [L6] `web/src/game/streetscape/props.ts` | 街边分类垃圾桶造型偏方盒 | 补充压顶、分类标识、侧提手与底座层次，保持三角面预算 | 中
 - [F024] [L6] `web/src/game/riverfront.ts` | 赣江堤岸栏杆仅单横杆，近景偏空 | 增加压顶石与中横杆实例化层，保持碰撞体不变 | 中
 - [F025] [L6] `web/src/game/landmarks/leisure.ts` | 游船码头与停泊游船较简略 | 增加码头栏杆/救生圈/系缆桩/船窗与檐灯，同步场馆几何断言 | 中
 
 ## Done
 
-- 历史总数：22 条；以下保留最近 10 条。
-- [F022] `web/src/game/riverLife.ts` | vitest riverLife.test.ts + vue-tsc --noEmit 通过 | pending
+- 历史总数：23 条；以下保留最近 10 条。
+- [F023] `web/src/game/streetscape/props.ts` | vitest streetscape.test.ts + vue-tsc --noEmit 通过 | pending
+- [F022] `web/src/game/riverLife.ts` | vitest riverLife.test.ts + vue-tsc --noEmit 通过 | ddb703c
 - [F021] `web/src/game/riverLife.ts` | vitest riverLife.test.ts + vue-tsc --noEmit 通过 | cfc7d1b
-- [F013] `web/src/stores/session/transit.ts` | vitest session.test.ts + vue-tsc | 9711d2b
 - [F014] `server/internal/server/chat.go` | go vet + go test | 733d3de
 - [F015] `web/src/game/presence.ts` | vitest presence.test.ts + vue-tsc | 715a51e
 - [F016] `server/internal/server/social.go` | go vet + go test | 82017d5
