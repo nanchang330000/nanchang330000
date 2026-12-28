@@ -337,3 +337,17 @@ describe('profile minigame guards', () => {
       .rejects.toThrow('小游戏会话缺失');
   });
 });
+
+describe('guest poem guards', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('reports a missing poem task configuration instead of crashing', async () => {
+    const store = useSessionStore();
+    const content = readContent();
+    store.content = { ...content, landmark_tasks: [] };
+    store.guest = store.defaultGuestState();
+    await expect(store.readPoem([0, 0, 0, 0, 0])).rejects.toThrow('诗词任务配置缺失');
+  });
+});

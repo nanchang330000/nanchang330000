@@ -104,11 +104,15 @@ export async function readPoem(deps: SessionDeps, answers: number[]): Promise<Po
     if (res.quest_completed) deps.applyQuest(res.quest_completed);
     return res;
   }
-  const task = deps.content!.landmark_tasks.find((t) => t.id === 'task_tengwangge_poem')!;
+  const content = deps.content;
+  if (!content) throw new Error('内容未加载');
+  const task = content.landmark_tasks.find((t) => t.id === 'task_tengwangge_poem');
+  if (!task) throw new Error('诗词任务配置缺失');
   let correct = 0;
   task.questions.forEach((q, i) => { if (answers[i] === q.answer_index) correct++; });
   const passed = correct >= task.pass_correct;
-  const guest = deps.guest!;
+  const guest = deps.guest;
+  if (!guest) throw new Error('游客存档缺失');
   guest.poemAttempts += 1;
   deps.track('poem_attempt', { correct_count: correct, passed, attempt_no: guest.poemAttempts });
   if (!passed) {
