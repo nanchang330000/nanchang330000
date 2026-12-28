@@ -63,6 +63,16 @@ func dailyCheckinReward(streak int) int {
 	return dailyStreakRewards[streak-1]
 }
 
+// dailyNextReward returns the reward the next check-in will pay for the given
+// current streak (0 when there is no streak yet). Days past the ladder cap
+// continue to pay the top reward via dailyCheckinReward.
+func dailyNextReward(streak int) int {
+	if streak < 0 {
+		streak = 0
+	}
+	return dailyCheckinReward(streak + 1)
+}
+
 // dailyDayBounds computes today's date string, UTC start instant, and
 // yesterday's date string in Beijing time (UTC+8).
 func dailyDayBounds(now time.Time) (day string, start time.Time, prevDay string) {
@@ -173,10 +183,9 @@ func (s *Server) handleDailyStatus(c *gin.Context) {
 			"claimed":   claimed[d.ID],
 		})
 	}
-	nextReward := dailyCheckinReward(streak + 1)
-	if checkedIn {
-		nextReward = dailyCheckinReward(streak)
-	}
+	// When not checked in today, streak is yesterday's streak; when checked in,
+	// streak is today's streak. Either way the next check-in pays streak+1.
+	nextReward := dailyNextReward(streak)
 	c.JSON(http.StatusOK, gin.H{
 		"day": day,
 		"checkin": gin.H{

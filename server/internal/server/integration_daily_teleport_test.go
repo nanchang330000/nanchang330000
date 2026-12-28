@@ -132,7 +132,7 @@ func TestIntegrationDailyCheckinAndCommissions(t *testing.T) {
 		t.Errorf("daily_transit should still be incomplete: %v", state["daily_transit"])
 	}
 	ci = r.body["checkin"].(map[string]any)
-	if ci["checked_in"] != true || ci["streak"].(float64) != 1 || ci["total_days"].(float64) != 1 {
+	if ci["checked_in"] != true || ci["streak"].(float64) != 1 || ci["total_days"].(float64) != 1 || ci["next_reward"].(float64) != 12 {
 		t.Errorf("checkin status after checkin unexpected: %s", r.raw)
 	}
 
