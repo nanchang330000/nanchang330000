@@ -49,7 +49,8 @@ describe('pollMeta', () => {
     expect(deps.latestMeta).toBe(meta);
     expect(deps.maintenance).toBe(true);
     expect(deps.updateAvailable).toBe(false);
-    expect(deps.serverOffsetMs).toBe(Date.parse(meta.server_time) - Date.now());
+    const expectedOffset = Date.parse(meta.server_time) - Date.now();
+    expect(Math.abs(deps.serverOffsetMs - expectedOffset)).toBeLessThan(1000);
     expect(deps.lastMetaCheckAt).toBeGreaterThan(0);
   });
 

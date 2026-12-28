@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **游客背诗 `poemAttempts` 在未获章/重复通过时未落盘**（`web/src/stores/session/economy.ts` `readPoem`）：游客失败或已拥有 `stamp_tengwangge` 时 `localGrantStamp` 提前返回不写存储，`poemAttempts` 丢失，重载后尝试次数回退。
+（本轮扫描后暂未发现新的高价值真实缺陷；后续可继续从缺失测试与边缘校验入手。）
 
 
 ## 已解决 (Done)
@@ -246,6 +246,12 @@
 - 修复后台登录响应返回未 trim 用户名：`handleAdminLogin` 提取 `username := strings.TrimSpace(req.Username)` 同时用于查询与响应 `admin.username`。
 - 文件：`server/internal/server/admin.go`。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server` 通过。
+
+### 第 50 轮
+- 修复游客背诗 `poemAttempts` 在失败或已拥有 `stamp_tengwangge` 时未落盘：`readPoem` 游客分支在失败与 `localGrantStamp` 返回后都显式 `await deps.persistGuest()`；`session.test.ts` 新增游客背诗尝试持久化用例。
+- 修复 `bootstrap.test.ts` 时钟偏移断言的毫秒抖动（改为容差比较）。
+- 文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`、`web/src/stores/session/bootstrap.test.ts`。
+- 第 50 轮最终验证：`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./...` 通过；`web npx vue-tsc --noEmit`、`npm run test -- --run`（56 文件 / 334 项）、`npm run build` 通过；`admin npx vue-tsc --noEmit`、`npm run build` 通过；`python3 -m unittest discover -s pipeline -p 'test_*.py'`（60 项）、`verify-content.py`、`verify_openapi.py` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 

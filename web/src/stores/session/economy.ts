@@ -111,8 +111,14 @@ export async function readPoem(deps: SessionDeps, answers: number[]): Promise<Po
   const guest = deps.guest!;
   guest.poemAttempts += 1;
   deps.track('poem_attempt', { correct_count: correct, passed, attempt_no: guest.poemAttempts });
-  if (!passed) return { correct, passed, stamp_granted: false, reward: 0, wallet: { balance: deps.balance } };
+  if (!passed) {
+    // Persist the attempt counter even though no stamp/reward was granted.
+    await deps.persistGuest();
+    return { correct, passed, stamp_granted: false, reward: 0, wallet: { balance: deps.balance } };
+  }
   const gs = localGrantStamp(deps, task.stamp_id, 'poem');
+  // localGrantStamp skips persisting when the stamp is already owned; keep attempts too.
+  await deps.persistGuest();
   return { correct, passed, stamp_granted: gs.granted, reward: gs.reward, wallet: gs.wallet, title_id: gs.title_id, quest_completed: gs.quest_completed };
 }
 

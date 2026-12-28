@@ -137,6 +137,33 @@ describe('guest fountain event parity', () => {
   });
 });
 
+describe('guest poem attempt persistence', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('persists attempts on failed and already-stamped passing runs', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    store.guest.stamps = ['stamp_tengwangge'];
+    store.guest.quests = ['q_first_stamp'];
+    const task = store.content!.landmark_tasks.find((t) => t.id === 'task_tengwangge_poem')!;
+    const wrong = task.questions.map(() => -1);
+    const right = task.questions.map((q) => q.answer_index);
+    const persist = vi.spyOn(store, 'persistGuest');
+
+    const failed = await store.readPoem(wrong);
+    expect(failed.passed).toBe(false);
+    expect(store.guest.poemAttempts).toBe(1);
+    const passed = await store.readPoem(right);
+    expect(passed.passed).toBe(true);
+    expect(passed.stamp_granted).toBe(false);
+    expect(store.guest.poemAttempts).toBe(2);
+    expect(persist).toHaveBeenCalled();
+  });
+});
+
 describe('journal discovery duplicate normalization', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
