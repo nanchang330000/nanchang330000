@@ -58,7 +58,7 @@ async function submit(): Promise<void> {
         </div>
         <div class="field">
           <label>密码（至少 8 位，含字母与数字）</label>
-          <input v-model="password" type="password" autocomplete="current-password" required />
+          <input v-model="password" type="password" :autocomplete="tab === 'register' ? 'new-password' : 'current-password'" required />
         </div>
         <div v-if="tab === 'register' && inviteRequired" class="field">
           <label>邀请码（内测需要）</label>

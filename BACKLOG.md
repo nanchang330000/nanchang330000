@@ -258,6 +258,11 @@
 - 文件：`server/internal/server/player.go`、`gameplay.go`、`admin.go`，新增 `server/internal/server/save_revisions_integration_test.go`。
 - 验证：`gofmt`、`go vet ./...`、`go vet -tags=integration ./internal/server`、`go test -race ./internal/server` 通过。
 
+### 第 52 轮
+- 修复注册弹窗密码框 `autocomplete`：根据当前页签在 `register` 时输出 `new-password`、登录时输出 `current-password`。
+- 文件：`web/src/components/AuthModal.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
