@@ -263,6 +263,11 @@
 - 文件：`web/src/components/AuthModal.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 53 轮
+- 加固邀请码创建：新增 `validInviteCode` 仅允许 4–24 位大写字母、数字、下划线或中划线，`handleAdminCreateInvite` 使用新校验与提示；新增 `admin_invite_unit_test.go` 覆盖合法与非法字符集/长度。
+- 文件：`server/internal/server/admin.go`、新增 `server/internal/server/admin_invite_unit_test.go`。
+- 验证：`gofmt`、`go vet ./...`、`go test ./internal/server -run TestValidInviteCode` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

@@ -663,6 +663,20 @@ func (s *Server) handleAdminInvites(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"invites": out})
 }
 
+// validInviteCode accepts 4–24 uppercase ASCII letters, digits, underscores or hyphens.
+func validInviteCode(code string) bool {
+	if len(code) < 4 || len(code) > 24 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		b := code[i]
+		if !((b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) handleAdminCreateInvite(c *gin.Context) {
 	ctx := c.Request.Context()
 	var req struct {
@@ -677,8 +691,8 @@ func (s *Server) handleAdminCreateInvite(c *gin.Context) {
 	if code == "" {
 		code = "NC" + strings.ToUpper(randomToken(4))
 	}
-	if len(code) < 4 || len(code) > 24 {
-		fail(c, 400, "invalid_param", "邀请码长度需为 4 至 24 位")
+	if !validInviteCode(code) {
+		fail(c, 400, "invalid_param", "邀请码需为 4 至 24 位字母、数字、下划线或中划线")
 		return
 	}
 	maxUses := req.MaxUses
