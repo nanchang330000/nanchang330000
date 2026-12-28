@@ -38,11 +38,28 @@ export interface EventWindow {
 export function eventWindow(ev: EventSchedule, now: Date): EventWindow {
   const [hh, mm] = ev.start.split(':').map(Number);
   const p = cstParts(now);
+  const t = now.getTime();
   const dayMatches = dayMatchesSchedule(ev, p.dow, monthDay(p.m, p.day));
   const startsAt = cstDateToUtc(p.y, p.m, p.day, hh || 0, mm || 0);
   const endsAt = new Date(startsAt.getTime() + ev.duration_s * 1000);
-  const t = now.getTime();
   const active = dayMatches && t >= startsAt.getTime() && t <= endsAt.getTime();
+  if (!active && ev.duration_s > 0) {
+    // An event that runs past midnight continues into the next calendar day;
+    // resolve it against yesterday's occurrence so the tail stays active.
+    const prev = new Date(Date.UTC(p.y, p.m, p.day - 1));
+    const py = prev.getUTCFullYear(), pm = prev.getUTCMonth(), pd = prev.getUTCDate();
+    if (dayMatchesSchedule(ev, prev.getUTCDay(), monthDay(pm, pd))) {
+      const prevStart = cstDateToUtc(py, pm, pd, hh || 0, mm || 0);
+      const prevEnd = new Date(prevStart.getTime() + ev.duration_s * 1000);
+      // Strictly before prevEnd so an event ending exactly at midnight does not leak.
+      if (t >= prevStart.getTime() && t < prevEnd.getTime()) {
+        return {
+          dayMatches: true, startsAt: prevStart, endsAt: prevEnd, active: true,
+          startsInMs: prevStart.getTime() - t, endsInMs: prevEnd.getTime() - t,
+        };
+      }
+    }
+  }
   return {
     dayMatches, startsAt, endsAt, active,
     startsInMs: startsAt.getTime() - t,
@@ -55,6 +72,8 @@ export function eventWindow(ev: EventSchedule, now: Date): EventWindow {
  * Weekly events resolve within 8 days; festival date rules can be up to a year away.
  */
 export function nextEventStart(ev: EventSchedule, now: Date): EventWindow {
+  const current = eventWindow(ev, now);
+  if (current.active) return current;
   const p = cstParts(now);
   const [hh, mm] = ev.start.split(':').map(Number);
   const t = now.getTime();

@@ -43,9 +43,27 @@ func eventWindow(ev content.Event, now time.Time) (start, end time.Time, ok bool
 	return start, end, dayMatches
 }
 
-func eventActive(ev content.Event, now time.Time) bool {
+// eventActiveWindow resolves whether now falls inside the event's occurrence,
+// including the tail of a previous-day occurrence that runs past midnight.
+// The returned start/end belong to the active occurrence so callers can key
+// attendance by the occurrence's start date.
+func eventActiveWindow(ev content.Event, now time.Time) (start, end time.Time, active bool) {
 	start, end, dayOK := eventWindow(ev, now)
-	return dayOK && !now.Before(start) && !now.After(end)
+	if dayOK && !now.Before(start) && !now.After(end) {
+		return start, end, true
+	}
+	prevStart, prevEnd, prevDayOK := eventWindow(ev, now.AddDate(0, 0, -1))
+	// Strictly before prevEnd keeps an event that ends exactly at midnight from
+	// leaking into the next calendar day's date rule.
+	if prevDayOK && !now.Before(prevStart) && now.Before(prevEnd) {
+		return prevStart, prevEnd, true
+	}
+	return start, end, false
+}
+
+func eventActive(ev content.Event, now time.Time) bool {
+	_, _, active := eventActiveWindow(ev, now)
+	return active
 }
 
 // handleEventAttend serves POST /events/:event_id/attend. The path accepts a
@@ -95,8 +113,8 @@ func (s *Server) attendEvent(c *gin.Context, eventID string) {
 		return
 	}
 	now := time.Now()
-	start, _, dayOK := eventWindow(ev, now)
-	if !dayOK || !eventActive(ev, now) {
+	start, _, active := eventActiveWindow(ev, now)
+	if !active {
 		fail(c, 409, "event_not_active", ev.Name+"还没开始，请在活动时段再来")
 		return
 	}

@@ -118,6 +118,16 @@ describe('date-rule events', () => {
     expect(eventWindow(newYear, cstAt(2026, 11, 31, 23, 45)).active).toBe(true);
     expect(eventWindow(newYear, cstAt(2027, 0, 1, 0, 0)).active).toBe(false);
     expect(eventWindow(newYear, cstAt(2027, 0, 1, 0, 0)).dayMatches).toBe(false);
+
+    // An occurrence that runs past midnight stays active on the next calendar day.
+    const longNY = { days: [], dates: ['12-31'], start: '23:30', duration_s: 3600 };
+    const tail = eventWindow(longNY, cstAt(2027, 0, 1, 0, 15));
+    expect(tail.active).toBe(true);
+    expect(tail.startsAt.toISOString()).toBe(cstAt(2026, 11, 31, 23, 30).toISOString());
+    expect(tail.endsAt.toISOString()).toBe(cstAt(2027, 0, 1, 0, 30).toISOString());
+    expect(nextEventStart(longNY, cstAt(2027, 0, 1, 0, 15)).active).toBe(true);
+    expect(eventWindow(longNY, cstAt(2027, 0, 1, 0, 30)).active).toBe(false);
+    expect(eventWindow(longNY, cstAt(2027, 0, 2, 0, 15)).active).toBe(false);
   });
 
   it('nextEventStart finds festival dates across the year boundary', () => {

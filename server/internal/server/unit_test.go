@@ -152,6 +152,25 @@ func TestEventWindow(t *testing.T) {
 	}
 }
 
+func TestEventWindowCrossMidnightContinuation(t *testing.T) {
+	// A festival event starting 23:30 with a 60-minute duration runs until 00:30
+	// the next day; attendance after midnight must still resolve to the Dec 31 occurrence.
+	ev := content.Event{ID: "ev_long_ny", Kind: "fireworks", Dates: []string{"12-31"}, Start: "23:30", DurationS: 3600}
+	if !eventActive(ev, time.Date(2027, 1, 1, 0, 15, 0, 0, cst)) {
+		t.Error("cross-midnight event should still be active at 2027-01-01 00:15")
+	}
+	start, end, active := eventActiveWindow(ev, time.Date(2027, 1, 1, 0, 15, 0, 0, cst))
+	if !active || start.In(cst).Day() != 31 || start.In(cst).Month() != time.December || end.In(cst).Hour() != 0 || end.In(cst).Minute() != 30 {
+		t.Errorf("unexpected cross-midnight window: active=%v start=%v end=%v", active, start, end)
+	}
+	if eventActive(ev, time.Date(2027, 1, 1, 0, 30, 0, 0, cst)) {
+		t.Error("cross-midnight event should end before 00:30 on the next day")
+	}
+	if _, _, active := eventActiveWindow(ev, time.Date(2027, 1, 2, 0, 15, 0, 0, cst)); active {
+		t.Error("cross-midnight continuation must not fire two days later")
+	}
+}
+
 func TestGuestToken(t *testing.T) {
 	s := testServer(t)
 	exp := time.Now().Add(time.Hour)

@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-（待下一轮扫描补充）
+1. **手记重复收录在客户端仍按新收录提示**（`web/src/stores/session/quests.ts` `discoverSpot`）：服务端重复收录返回 `discovered: true, duplicate: true`，客户端原样透传 `discovered: true`，引擎 `tryDiscover` 会再次弹出“洪城手记收录”提示（奖励为 0）。应返回 `discovered && !duplicate`。
 
 ## 已解决 (Done)
 
@@ -55,6 +55,11 @@
 - 修复 `ttlCache` 失效与在途加载竞态：记录 `loadingGen`，等待者被唤醒后若发现期间发生 `invalidate()` 会自动重新拉取新值；在途 fetcher 若代际已变化则丢弃旧快照返回 miss，不再把失效前数据当成功结果返回。
 - 改动文件：`server/internal/server/cache.go`、`server/internal/server/cache_test.go`（新增 `TestTTLCacheInvalidateDuringInFlightReturnsFresh`，覆盖等待者重试与旧值丢弃）。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server` 全部通过（含全部 TTL/keyed cache 测试）。
+
+### 第 11 轮
+- 修复跨午夜活动窗口：服务端新增 `eventActiveWindow`（返回活动所属的起始 occurrence，`attendEvent` 据此写当日考勤键），客户端 `eventWindow` 在当天未激活时回看前一日 occurrence 的跨零点尾段，`nextEventStart` 在活动进行中直接返回当前窗口；恰好零点结束的原有语义保持不变。
+- 改动文件：`server/internal/server/events.go`、`server/internal/server/unit_test.go`（新增 `TestEventWindowCrossMidnightContinuation`）、`web/src/game/events.ts`、`web/src/game/events.test.ts`。
+- 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server` 通过；`npx vue-tsc --noEmit`、`npm run test -- --run` 48 文件 302 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 
