@@ -280,26 +280,71 @@ export function buildRiverLife(manifest: Manifest): RiverLife {
   }
 
   interface BirdItem { group: THREE.Group; wings: [THREE.Group, THREE.Group]; flock: BirdFlockRoute }
-  const birdWingGeo = sharedGeo('bird:wing', () => new THREE.BoxGeometry(0.42, 0.055, 1.35));
+  const makeSweptWing = (): THREE.BufferGeometry => {
+    const sections = [
+      { z: 0, x: 0.06, chord: 0.30, thick: 0.075 },
+      { z: -0.36, x: 0.02, chord: 0.34, thick: 0.080 },
+      { z: -0.78, x: -0.06, chord: 0.27, thick: 0.060 },
+      { z: -1.18, x: -0.15, chord: 0.16, thick: 0.040 },
+      { z: -1.48, x: -0.23, chord: 0.025, thick: 0.010 },
+    ];
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (const sec of sections) {
+      const half = sec.chord / 2;
+      const t = sec.thick / 2;
+      // Diamond airfoil cross-section: leading, top, trailing, bottom.
+      pos.push(sec.x + half, 0, sec.z, sec.x, t, sec.z, sec.x - half, 0, sec.z, sec.x, -t, sec.z);
+    }
+    for (let i = 0; i < sections.length - 1; i++) {
+      const a = i * 4;
+      const b = a + 4;
+      for (let k = 0; k < 4; k++) {
+        const n = (k + 1) % 4;
+        idx.push(a + k, b + k, a + n, a + n, b + k, b + n);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const birdWingGeo = sharedGeo('bird:wing', makeSweptWing);
+  const birdBodyGeo = sharedGeo('bird:body', () => new THREE.CapsuleGeometry(0.105, 0.36, 5, 10));
+  const birdBeakGeo = sharedGeo('bird:beak', () => new THREE.ConeGeometry(0.05, 0.16, 6));
+  const birdTailGeo = sharedGeo('bird:tail', () => new THREE.ConeGeometry(0.13, 0.42, 5));
+  const birdCrownMat = mat(0xc8402e);
   const buildBird = (): { group: THREE.Group; wings: [THREE.Group, THREE.Group] } => {
     const g = new THREE.Group();
-    g.add(box(0.55, 0.14, 0.2, birdWhite, 0, 0, 0));
-    g.add(box(0.14, 0.07, 0.08, beak, 0.34, 0.01, 0));
+    const body = mesh(birdBodyGeo, birdWhite, 0, 0, 0);
+    body.rotation.z = Math.PI / 2;
+    g.add(body);
+    const neck = cyl(0.045, 0.065, 0.26, birdWhite, 0.30, 0.12, 0, 8);
+    neck.rotation.z = -0.85;
+    g.add(neck);
+    g.add(sphere(0.085, birdWhite, 0.43, 0.19, 0));
+    const beakMesh = mesh(birdBeakGeo, beak, 0.53, 0.18, 0);
+    beakMesh.rotation.z = -Math.PI / 2;
+    g.add(beakMesh);
+    g.add(sphere(0.032, birdCrownMat, 0.43, 0.265, 0));
+    const tail = mesh(birdTailGeo, birdGrey, -0.38, 0.01, 0);
+    tail.rotation.z = Math.PI / 2;
+    g.add(tail);
     const wingL = new THREE.Mesh(birdWingGeo, birdGrey);
-    wingL.position.set(0, 0.02, -0.68);
     const wingR = new THREE.Mesh(birdWingGeo, birdGrey);
-    wingR.position.set(0, 0.02, 0.68);
+    wingR.scale.z = -1;
     const pivotL = new THREE.Group();
     pivotL.userData.dynamic = true;
-    pivotL.position.set(0, 0.02, -0.02);
+    pivotL.position.set(0.02, 0.02, 0);
     pivotL.add(wingL);
     const pivotR = new THREE.Group();
     pivotR.userData.dynamic = true;
-    pivotR.position.set(0, 0.02, 0.02);
+    pivotR.position.set(0.02, 0.02, 0);
     pivotR.add(wingR);
     g.add(pivotL, pivotR);
     g.scale.setScalar(1.55);
-    // Merge body/beak; dynamic wing pivots stay intact so wings still flap individually.
+    // Merge body/neck/tail; dynamic wing pivots stay intact so wings still flap individually.
     batchStaticLandmarkMeshes(g);
     return { group: g, wings: [pivotL, pivotR] };
   };
