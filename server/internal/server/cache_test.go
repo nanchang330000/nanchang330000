@@ -153,6 +153,54 @@ func TestTTLCacheInvalidateDiscardsInFlightLoad(t *testing.T) {
 	}
 }
 
+func TestTTLCacheInvalidateDuringInFlightReturnsFresh(t *testing.T) {
+	var c ttlCache[string]
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	fetch := func(context.Context) (string, bool) {
+		if calls.Add(1) == 1 {
+			close(started)
+			<-release
+			return "stale", true
+		}
+		return "fresh", true
+	}
+	type result struct {
+		v  string
+		ok bool
+	}
+	first := make(chan result, 1)
+	go func() {
+		v, ok := c.get(context.Background(), time.Minute, fetch)
+		first <- result{v, ok}
+	}()
+	<-started
+	// A second caller joins the in-flight load, then the cache is invalidated
+	// before that load finishes. Both callers must observe the fresh value.
+	waiter := make(chan result, 1)
+	go func() {
+		v, ok := c.get(context.Background(), time.Minute, fetch)
+		waiter <- result{v, ok}
+	}()
+	// Give the waiter a moment to attach to the in-flight load.
+	time.Sleep(30 * time.Millisecond)
+	c.invalidate()
+	close(release)
+	// The fetcher that started before invalidation must not return its stale
+	// snapshot; it reports a miss so callers fall back instead of seeing old data.
+	if r := <-first; r.ok || r.v != "" {
+		t.Fatalf("stale fetcher result = %q, %v; want zero, false", r.v, r.ok)
+	}
+	// The waiter attached to the invalidated load retries and gets fresh data.
+	if r := <-waiter; !r.ok || r.v != "fresh" {
+		t.Fatalf("waiter result = %q, %v; want fresh, true", r.v, r.ok)
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("fetch calls = %d, want 2 (one stale + one fresh)", calls.Load())
+	}
+}
+
 func TestTTLCacheWaiterContextCancel(t *testing.T) {
 	var c ttlCache[string]
 	started := make(chan struct{})

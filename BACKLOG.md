@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **`ttlCache` 失效与在途加载竞态**（`server/internal/server/cache.go`）：加载期间若发生 `invalidate()`，等待者被唤醒后直接返回 `ok=false` 而不会重新拉取；在途 fetcher 还会把失效前拉到的旧值当成功结果返回。
+（待下一轮扫描补充）
 
 ## 已解决 (Done)
 
@@ -50,6 +50,11 @@
 - 修复敏感词过滤 `filterSensitive` / `replaceSensitive`：改为 rune 级大小写不敏感匹配与替换，避免 `strings.ToLower` 改变 UTF-8 字节长度导致的字符切坏、错位替换和非法 UTF-8 输出；`safety.go` 与服务端热更新词表共用同一实现。
 - 改动文件：`server/internal/server/moderation.go`、`server/internal/server/safety.go`、`server/internal/server/moderation_unit_test.go`（新增 `İfuck`、`Kfuck` 等 Unicode 用例）。
 - 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server`、`go test ./...` 全部通过。
+
+### 第 10 轮
+- 修复 `ttlCache` 失效与在途加载竞态：记录 `loadingGen`，等待者被唤醒后若发现期间发生 `invalidate()` 会自动重新拉取新值；在途 fetcher 若代际已变化则丢弃旧快照返回 miss，不再把失效前数据当成功结果返回。
+- 改动文件：`server/internal/server/cache.go`、`server/internal/server/cache_test.go`（新增 `TestTTLCacheInvalidateDuringInFlightReturnsFresh`，覆盖等待者重试与旧值丢弃）。
+- 验证：`gofmt`、`go vet ./...`、`go test -race ./internal/server` 全部通过（含全部 TTL/keyed cache 测试）。
 
 ## 已放弃/阻塞 (Blocked)
 

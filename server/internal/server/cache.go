@@ -17,12 +17,13 @@ const (
 // so a hot cache hit does no work and a cold cache does one fetch.
 // The zero value is ready to use.
 type ttlCache[T any] struct {
-	mu      sync.RWMutex
-	val     T
-	ok      bool
-	expires time.Time
-	loading chan struct{}
-	gen     uint64
+	mu         sync.RWMutex
+	val        T
+	ok         bool
+	expires    time.Time
+	loading    chan struct{}
+	loadingGen uint64
+	gen        uint64
 }
 
 // get returns the cached value when it is fresh, otherwise calls fetch while
@@ -31,52 +32,69 @@ type ttlCache[T any] struct {
 // before the invalidation cannot repopulate the cache with stale data.
 func (c *ttlCache[T]) get(ctx context.Context, ttl time.Duration, fetch func(context.Context) (T, bool)) (T, bool) {
 	var zero T
-	c.mu.Lock()
-	if c.ok && time.Now().Before(c.expires) {
-		v := c.val
+	for {
+		c.mu.Lock()
+		if c.ok && time.Now().Before(c.expires) {
+			v := c.val
+			c.mu.Unlock()
+			return v, true
+		}
+		if c.loading != nil {
+			ch := c.loading
+			gen := c.loadingGen
+			c.mu.Unlock()
+			select {
+			case <-ch:
+				c.mu.Lock()
+				if c.ok && time.Now().Before(c.expires) {
+					v := c.val
+					c.mu.Unlock()
+					return v, true
+				}
+				changed := c.gen != gen
+				c.mu.Unlock()
+				if changed {
+					// Cache was invalidated while waiting: fetch the fresh value.
+					continue
+				}
+				return zero, false
+			case <-ctx.Done():
+				return zero, false
+			}
+		}
+		ch := make(chan struct{})
+		c.loading = ch
+		gen := c.gen
+		c.loadingGen = gen
 		c.mu.Unlock()
+
+		v, ok := fetch(ctx)
+
+		c.mu.Lock()
+		stored := false
+		if c.gen == gen {
+			if ok {
+				c.val = v
+				c.ok = true
+				c.expires = time.Now().Add(ttl)
+				stored = true
+			} else {
+				c.ok = false
+				c.expires = time.Time{}
+			}
+		}
+		c.loading = nil
+		close(ch)
+		c.mu.Unlock()
+		if !ok {
+			return zero, false
+		}
+		if !stored {
+			// Invalidated while fetching: discard instead of handing back the stale snapshot.
+			return zero, false
+		}
 		return v, true
 	}
-	if c.loading != nil {
-		ch := c.loading
-		c.mu.Unlock()
-		select {
-		case <-ch:
-			c.mu.RLock()
-			defer c.mu.RUnlock()
-			if c.ok && time.Now().Before(c.expires) {
-				return c.val, true
-			}
-			return zero, false
-		case <-ctx.Done():
-			return zero, false
-		}
-	}
-	ch := make(chan struct{})
-	c.loading = ch
-	gen := c.gen
-	c.mu.Unlock()
-
-	v, ok := fetch(ctx)
-
-	c.mu.Lock()
-	if c.gen == gen {
-		if ok {
-			c.val = v
-			c.ok = true
-			c.expires = time.Now().Add(ttl)
-		} else {
-			c.ok = false
-			c.expires = time.Time{}
-		}
-	}
-	c.loading = nil
-	close(ch)
-	c.mu.Unlock()
-	if !ok {
-		return zero, false
-	}
-	return v, true
 }
 
 // invalidate drops the cached snapshot immediately.
