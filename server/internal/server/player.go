@@ -155,7 +155,6 @@ func (s *Server) handleRegister(c *gin.Context) {
 	// District codes rotate when a district's 1,000 daily slots collide.
 	// 红谷滩 first (default landing bank), then 东湖、西湖, then the other core districts.
 	areaCodes := []string{"360113", "360102", "360103", "360104", "360111", "360112", "360121", "360123", "360124"}
-	areaCode := areaCodes[0]
 	var residentNo string
 	for attempt := 0; attempt < 120; attempt++ {
 		candidateArea := areaCodes[attempt%len(areaCodes)]
@@ -173,10 +172,8 @@ func (s *Server) handleRegister(c *gin.Context) {
 			return
 		}
 		residentNo = candidate
-		areaCode = candidateArea
 		break
 	}
-	_ = areaCode
 	if residentNo == "" {
 		failErr(c, errors.New("could not allocate resident number"))
 		return
@@ -192,7 +189,11 @@ func (s *Server) handleRegister(c *gin.Context) {
 		}
 	}
 	def := s.defaultSaveState()
-	stateRaw, _ := json.Marshal(def)
+	stateRaw, err := json.Marshal(def)
+	if err != nil {
+		failErr(c, err)
+		return
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO player_saves (resident_id, state, revision) VALUES ($1, $2, 1)`, accountID, stateRaw); err != nil {
 		failErr(c, err)
 		return
@@ -210,9 +211,8 @@ func (s *Server) handleRegister(c *gin.Context) {
 
 	anonID := ""
 	merged := false
-	if gid, ok := s.verifyGuestToken(req.GuestToken); ok {
+	if _, ok := s.verifyGuestToken(req.GuestToken); ok {
 		anonID = anonIDFromGuestToken(req.GuestToken)
-		_ = gid
 		if req.GuestProgress != nil {
 			if err := s.mergeGuestTx(ctx, tx, accountID, anonID, req.GuestProgress); err != nil {
 				failErr(c, err)

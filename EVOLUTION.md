@@ -21,7 +21,6 @@
 
 ## Open
 
-- [F002] [L2/L4] `server/internal/server/player.go` | 注册流程存在无用变量且忽略默认存档 marshal 错误 | 显式错误传播、清理死变量，测试通过 | 高
 - [F003] [L2/L4] `server/internal/server/creator.go` | 投稿答题分支忽略钱包查询错误，审核分支有死变量 | 错误显式传播、清理死变量 | 中
 - [F004] [L4] `server/internal/server/fishing.go` | `fishingWeeklyBoard` 为未被生产路径使用的重复实现 | 删除死代码，保留缓存版本 | 中
 - [F005] [L4] `server/internal/server/admin.go` | `handleAdminSetFlag` 存在无意义的 `_ = tag` | 清理死赋值 | 中
@@ -33,8 +32,9 @@
 
 ## Done
 
-- [F001] `server/internal/server/platform.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
+- [F001] `server/internal/server/platform.go` | `go vet ./...` + `go test ./internal/server` 通过 | f6df240
 
 ## Blocked & Proposals
 
 - 暂无。
+- [F002] `server/internal/server/player.go` | `go vet ./...` + `go test ./internal/server` 通过 | pending-commit
