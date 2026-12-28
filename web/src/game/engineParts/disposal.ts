@@ -110,9 +110,16 @@ export function dispose(eng: Engine): void {
     }
     if (eng.fireworksGroup) {
       eng.scene.remove(eng.fireworksGroup);
-      eng.disposeObject(eng.fireworksGroup);
-      eng.fireworksGroup = null;
+      // Fireworks are THREE.Points, which disposeObject's Mesh traversal skips.
+      const burstMaps = new Set<THREE.Texture>();
+      for (const burst of eng.fireworksBursts) {
+        burst.points.geometry.dispose();
+        if (burst.mat.map) burstMaps.add(burst.mat.map);
+        burst.mat.dispose();
+      }
+      burstMaps.forEach((map) => map.dispose());
       eng.fireworksBursts = [];
+      eng.fireworksGroup = null;
     }
     if (eng.viaductBuild) {
       eng.viaductBuild.deck.dispose();

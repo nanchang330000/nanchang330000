@@ -197,6 +197,11 @@
 - 文件：`web/src/components/ResidentCardPanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 39 轮
+- 补全烟花资源释放：`disposal.ts` 显式遍历 `fireworksBursts` 释放每个 `Points` 的 geometry 与材质，并对共享贴图用 Set 去重释放一次（`disposeObject` 的 Mesh 遍历不覆盖 `THREE.Points`）。
+- 文件：`web/src/game/engineParts/disposal.ts`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
