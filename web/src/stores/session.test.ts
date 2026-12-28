@@ -309,3 +309,17 @@ describe('guest teleport coin cost', () => {
     expect(store.balance).toBe(5);
   });
 });
+
+describe('guest transit guards', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('rejects an unknown metro destination instead of throwing a TypeError', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    await expect(store.completeMetro('guest-ride', 'st_qiushui', 'st_missing', Date.now() - 20_000))
+      .rejects.toThrow('站点不存在');
+  });
+});

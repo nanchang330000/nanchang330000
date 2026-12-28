@@ -51,7 +51,8 @@ export async function completeMetro(
     return res;
   }
   if (Date.now() - startedAt < 15000) throw new Error('ride_too_short');
-  const station = deps.content!.metro.stations.find((s) => s.id === to)!;
+  const station = deps.content?.metro.stations.find((s) => s.id === to);
+  if (!station) throw new Error('站点不存在');
   let reward = 0;
   let questCompleted: string | undefined;
   if (!deps.quests.includes('q_metro')) {
