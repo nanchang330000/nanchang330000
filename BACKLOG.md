@@ -2,8 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **后台特性开关页缺少 `fireworks_enabled` 文案**（`admin/src/composables/useFlags.ts`）：默认开关包含烟花但 `FLAG_META` 没有条目，页面显示原始 key 且无说明。
-2. **后台标签映射缺少新称号/任务**（`admin/src/composables/useFormat.ts`）：`TITLE_LABEL` 缺 `title_city_walker`、`title_city_atlas`，`QUEST_LABELS` 缺 `q_fishing`、`q_riddle`，玩家详情直接显示英文 id。
+1. **后台标签映射缺少新称号/任务且旧任务名与内容不一致**（`admin/src/composables/useFormat.ts`）：`TITLE_LABEL` 缺 `title_city_walker`、`title_city_atlas`，`QUEST_LABELS` 缺 `q_fishing`、`q_riddle`，其余任务名也与 `content.json` 不一致，玩家详情直接显示英文 id 或过时名称。
 
 ## 已解决 (Done)
 
@@ -81,6 +80,11 @@
 - 修复客户端分析队列 `flushBeacon` 未出队：`sendBeacon` 成功后从内存队列与 `localStorage` 移除该批事件，返回 `false` 时保留待下次重试，避免页面卸载后重启重复上报；新增 `track.test.ts` 覆盖失败保留与成功出队。
 - 改动文件：`web/src/analytics/track.ts`、新增 `web/src/analytics/track.test.ts`。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run src/analytics/track.test.ts` 通过（随后全量回归）。
+
+### 第 16 轮
+- 修复后台特性开关页缺少 `fireworks_enabled` 文案：在 `FLAG_META` 补齐标题与说明，不再显示原始 key 和空描述。
+- 改动文件：`admin/src/composables/useFlags.ts`。
+- 验证：`admin npx vue-tsc --noEmit` 通过。
 
 ## 已放弃/阻塞 (Blocked)
 
