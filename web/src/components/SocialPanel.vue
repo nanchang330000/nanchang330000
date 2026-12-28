@@ -110,12 +110,14 @@ async function openChat(f: SocialFriend): Promise<void> {
   chatLoading.value = true;
   try {
     const res = await api.socialMessages(f.id);
+    // Ignore stale responses if the user switched/closed chats while loading.
+    if (chatFriend.value?.id !== f.id) return;
     messages.value = res.messages;
     await scrollChat();
   } catch (e) {
-    store.toast(errText(e, '聊天记录加载失败'), 'warn');
+    if (chatFriend.value?.id === f.id) store.toast(errText(e, '聊天记录加载失败'), 'warn');
   } finally {
-    chatLoading.value = false;
+    if (chatFriend.value?.id === f.id) chatLoading.value = false;
   }
   await refreshOverview(true);
 }
@@ -127,9 +129,11 @@ function closeChat(): void {
 }
 
 async function pollChat(): Promise<void> {
-  if (!chatFriend.value || document.hidden) return;
+  const friendId = chatFriend.value?.id;
+  if (!friendId || document.hidden) return;
   try {
-    const res = await api.socialMessages(chatFriend.value.id);
+    const res = await api.socialMessages(friendId);
+    if (chatFriend.value?.id !== friendId) return; // switched or closed while polling
     const changed = res.messages.length !== messages.value.length || res.messages.some((m, i) => m.id !== messages.value[i]?.id);
     if (changed) {
       messages.value = res.messages;
@@ -145,9 +149,12 @@ async function sendMessage(): Promise<void> {
   sending.value = true;
   try {
     const msg = await api.sendSocialMessage(friend.id, body);
-    messages.value = [...messages.value, msg];
-    draft.value = '';
-    await scrollChat();
+    if (chatFriend.value?.id === friend.id) {
+      // A poll may already have fetched this message; dedupe by id before appending.
+      if (!messages.value.some((m) => m.id === msg.id)) messages.value = [...messages.value, msg];
+      if (draft.value.trim() === body) draft.value = '';
+      await scrollChat();
+    }
   } catch (e) {
     store.toast(errText(e, '发送失败'), 'warn');
   } finally {

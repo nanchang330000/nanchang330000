@@ -113,8 +113,10 @@ describe('tengwangge viewpoints, time presets and fortune slips', () => {
   });
 
   it('handles non-finite fortune seeds and Infinity streaks defensively', () => {
-    expect(FORTUNE_SLIPS.some((s) => s.id === drawFortuneSlip(Number.NaN).id)).toBe(true);
-    expect(FORTUNE_SLIPS.some((s) => s.id === drawFortuneSlip(Number.POSITIVE_INFINITY).id)).toBe(true);
+    const nanSlip = drawFortuneSlip(Number.NaN);
+    const infSlip = drawFortuneSlip(Number.POSITIVE_INFINITY);
+    expect(FORTUNE_SLIPS).toContain(nanSlip);
+    expect(FORTUNE_SLIPS).toContain(infSlip);
     vi.stubGlobal('window', {
       localStorage: {
         getItem: () => '{"bestStreak":1e999,"currentStreak":1e999,"completedPoetryIds":["p"],"collectedRubbings":[]}',

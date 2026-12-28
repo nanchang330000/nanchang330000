@@ -2,8 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **社交面板私信竞态与重复消息**（`web/src/components/SocialPanel.vue`）：`sendMessage` 直接 append 服务端返回消息，若轮询 `pollChat` 已先拿到该消息会出现重复渲染；`openChat` / `pollChat` 的 `await` 返回后未校验当前会话好友，快速切换好友或关闭窗口后旧响应会覆盖新会话。
-2. **居民证自定义取色器初始值未反映预设颜色**（`web/src/components/ResidentCardPanel.vue` `pickerHex`）：当前发色/瞳色/衣色为预设 id 时取色器仍显示 fallback 色，打开取色面板初始值错误。
+1. **居民证自定义取色器初始值未反映预设颜色**（`web/src/components/ResidentCardPanel.vue` `pickerHex`）：当前发色/瞳色/衣色为预设 id 时取色器仍显示 fallback 色，打开取色面板初始值错误。
 
 
 ## 已解决 (Done)
@@ -152,6 +151,11 @@
 - 修复登录用户存档保存失败后不重试：`flushProfileSave` 记录错误后若无待执行定时器则按 `SAVE_RETRY_MS` 重新调度 flush，成功或冲突处理保持原逻辑；新增 `persistence.test.ts` 覆盖失败→重试成功、去重定时器、坐标取整/死区/非有限值忽略。
 - 文件：`web/src/stores/session/persistence.ts`、新增 `web/src/stores/session/persistence.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`persistence.test.ts` 4 项通过。
+
+### 第 30 轮
+- 修复社交面板私信竞态与重复消息：`openChat`/`pollChat` 在 `await` 返回后校验当前会话好友 id，忽略过期响应并正确复位 loading；`sendMessage` 仅在会话仍匹配时清空草稿，并按消息 id 去重后追加，避免轮询与发送响应重复渲染。
+- 文件：`web/src/components/SocialPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
 ## 已放弃/阻塞 (Blocked)
 
