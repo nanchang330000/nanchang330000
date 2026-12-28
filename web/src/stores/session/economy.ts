@@ -36,6 +36,8 @@ export interface EventResult {
   reward: number;
   wallet: { balance: number };
   stamp_granted?: boolean;
+  title_id?: string;
+  quest_completed?: string;
 }
 
 export interface AlumniResult {
@@ -154,13 +156,36 @@ export async function attendEvent(deps: SessionDeps, eventId: string): Promise<E
   if (!win.active) throw new Error('event_not_active');
   const guest = deps.guest!;
   const day = cstDayString(deps.serverNow());
-  if (guest.eventDates[eventId] === day) return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
+  const isFountain = ev.kind === 'fountain';
+  // The fountain event and the dedicated attendFountain flow share one daily
+  // occurrence on the server (event_attendances), so share the guest guard too.
+  if (guest.eventDates[eventId] === day || (isFountain && guest.fountainDate === day)) {
+    return { granted: false, reward: 0, wallet: { balance: guest.balance }, stamp_granted: false };
+  }
   guest.eventDates[eventId] = day;
-  const reward = ev.reward;
+  if (isFountain) guest.fountainDate = day;
+  let reward = ev.reward;
   guest.balance += reward;
-  deps.track('event_attended', { event_id: eventId, reward });
-  void deps.persistGuest();
-  return { granted: true, reward, wallet: { balance: guest.balance }, stamp_granted: false };
+  deps.track('event_attended', { event_id: eventId, reward: ev.reward });
+  let stampGranted = false;
+  let titleId: string | undefined;
+  let questCompleted: string | undefined;
+  if (isFountain) {
+    // Mirror the server: fountain attendance also grants stamp_qiushui and its
+    // stamp reward / q_first_stamp chain.
+    const gs = localGrantStamp(deps, 'stamp_qiushui', 'arrive');
+    stampGranted = gs.granted;
+    reward += gs.reward;
+    titleId = gs.title_id;
+    questCompleted = gs.quest_completed;
+  }
+  await deps.persistGuest();
+  const out: EventResult = {
+    granted: true, reward, wallet: { balance: guest.balance }, stamp_granted: stampGranted,
+  };
+  if (titleId) out.title_id = titleId;
+  if (questCompleted) out.quest_completed = questCompleted;
+  return out;
 }
 
 export async function checkinAlumni(deps: SessionDeps, uniformId: string): Promise<AlumniResult> {

@@ -2,7 +2,9 @@
 
 ## 待解决 (Open)
 
-1. **游客 `attendEvent` 对喷泉活动缺少印章与重复防护**（`web/src/stores/session/economy.ts`）：服务端 `/events/:event_id/attend` 对喷泉活动会同时发放 `stamp_qiushui`、叠加首章任务奖励，并以 `event_attendances` 去重；游客分支只发活动奖励且用独立 `eventDates` 键，与 `attendFountain` 的 `fountainDate` 不互通，可能双领。2. **客户端分析队列 `flushBeacon` 未出队**（`web/src/analytics/track.ts`）：页面卸载时通过 `sendBeacon` 发送的事件仍留在 `localStorage` 队列，下次启动会重复上报（服务端按 event_id 去重但浪费请求）。
+1. **客户端分析队列 `flushBeacon` 未出队**（`web/src/analytics/track.ts`）：页面卸载时通过 `sendBeacon` 发送的事件仍留在 `localStorage` 队列，下次启动会重复上报（服务端按 event_id 去重但浪费请求）。
+2. **后台特性开关页缺少 `fireworks_enabled` 文案**（`admin/src/composables/useFlags.ts`）：默认开关包含烟花但 `FLAG_META` 没有条目，页面显示原始 key 且无说明。
+3. **后台标签映射缺少新称号/任务**（`admin/src/composables/useFormat.ts`）：`TITLE_LABEL` 缺 `title_city_walker`、`title_city_atlas`，`QUEST_LABELS` 缺 `q_fishing`、`q_riddle`，玩家详情直接显示英文 id。
 
 ## 已解决 (Done)
 
@@ -70,6 +72,11 @@
 - 修复游客每日边界使用本地时钟而非服务器同步时间：`minigame.ts` 结算、`economy.ts` 喷泉与活动到场、`transit.ts` 游船首航均改用 `cstDayString(deps.serverNow())`，与开局/活动窗口及服务端北京时间一致；新增两例跨日时钟偏移测试。
 - 改动文件：`web/src/stores/session/minigame.ts`、`web/src/stores/session/economy.ts`、`web/src/stores/session/transit.ts`、`web/src/stores/session.test.ts`。
 - 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 306 项通过。
+
+### 第 14 轮
+- 修复游客 `attendEvent` 对喷泉活动的服务端行为偏差：喷泉活动同时发放 `stamp_qiushui` 与首章任务链、返回 `title_id`/`quest_completed`，与 `attendFountain` 共享当日去重（`fountainDate`），避免两个入口双领；新增游客喷泉活动对等性测试。
+- 改动文件：`web/src/stores/session/economy.ts`、`web/src/stores/session.test.ts`。
+- 验证：`npx vue-tsc --noEmit` 通过；`npm run test -- --run` 48 文件 307 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 

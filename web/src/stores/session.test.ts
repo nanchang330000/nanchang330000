@@ -109,6 +109,34 @@ describe('guest daily boundaries follow server-synced time', () => {
   });
 });
 
+describe('guest fountain event parity', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('grants stamp_qiushui and q_first_stamp and blocks a second claim via attendFountain', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.guest = store.defaultGuestState();
+    store.serverOffsetMs = new Date('2030-01-05T19:35:00+08:00').getTime() - Date.now();
+    const economy = store.content.economy;
+
+    const res = await store.attendEvent('ev_fountain_daily');
+    expect(res.granted).toBe(true);
+    expect(res.stamp_granted).toBe(true);
+    expect(res.quest_completed).toBe('q_first_stamp');
+    expect(res.reward).toBe(10 + economy.stamp_reward + economy.quest_rewards.q_first_stamp);
+    expect(store.guest?.stamps).toContain('stamp_qiushui');
+    expect(store.guest?.quests).toContain('q_first_stamp');
+    expect(store.guest?.fountainDate).toBe('2030-01-05');
+
+    const again = await store.attendEvent('ev_fountain_daily');
+    expect(again.granted).toBe(false);
+    const viaDedicated = await store.attendFountain();
+    expect(viaDedicated.granted).toBe(false);
+  });
+});
+
 describe('journal discovery duplicate normalization', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
