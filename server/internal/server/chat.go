@@ -69,31 +69,28 @@ func validateChatText(body string) (code, message string) {
 	return "", ""
 }
 
-// normalizeChatBody validates a chat body against the package-level default
-// blocklist. It returns the normalized body and an empty code on success, or
-// the error code and message on failure.
-func normalizeChatBody(raw string) (body, code, message string) {
+func normalizeChatBodyWith(raw string, isSensitive func(string) bool) (body, code, message string) {
 	body = normalizeChatText(raw)
 	if code, message = validateChatText(body); code != "" {
 		return "", code, message
 	}
-	if hasSensitive(body) {
+	if isSensitive(body) {
 		return "", "sensitive", "消息包含敏感词"
 	}
 	return body, "", ""
 }
 
+// normalizeChatBody validates a chat body against the package-level default
+// blocklist. It returns the normalized body and an empty code on success, or
+// the error code and message on failure.
+func normalizeChatBody(raw string) (body, code, message string) {
+	return normalizeChatBodyWith(raw, hasSensitive)
+}
+
 // normalizeChatBody validates a chat body against the hot-reloadable server
 // blocklist.
 func (s *Server) normalizeChatBody(raw string) (body, code, message string) {
-	body = normalizeChatText(raw)
-	if code, message = validateChatText(body); code != "" {
-		return "", code, message
-	}
-	if s.hasSensitive(body) {
-		return "", "sensitive", "消息包含敏感词"
-	}
-	return body, "", ""
+	return normalizeChatBodyWith(raw, s.hasSensitive)
 }
 
 // chatRateLimiter enforces per-connection chat limits: one message per
