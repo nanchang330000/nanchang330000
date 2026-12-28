@@ -126,7 +126,13 @@ export async function discoverSpot(
         if (!profile.discoveries.includes(spotId)) profile.discoveries.push(spotId);
       }
       if (res.title_changed && res.title_id) deps.applyTitle(res.title_id);
-      return { discovered: res.discovered, reward: res.reward, unlockedTitle: res.title_changed ? res.title_id : undefined };
+      // The server acknowledges known spots with duplicate=true; only a first
+      // discovery should surface a toast/reward in the engine.
+      return {
+        discovered: res.discovered && !res.duplicate,
+        reward: res.reward,
+        unlockedTitle: res.title_changed ? res.title_id : undefined,
+      };
     } catch {
       return { discovered: false, reward: 0 };
     }

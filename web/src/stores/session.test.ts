@@ -69,6 +69,45 @@ describe('session store journal discoveries (guest)', () => {
   });
 });
 
+describe('journal discovery duplicate normalization', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it('returns discovered=false for a server duplicate but still mirrors it locally', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.profile = {
+      wallet: { balance: 10 }, discoveries: [], resident: { title_id: 'title_new_resident' },
+    } as unknown as typeof store.profile;
+    const spy = vi.spyOn(api, 'journalDiscover').mockResolvedValue({
+      discovered: true, duplicate: true, spot_id: 'lm_tengwangge', reward: 0,
+      wallet: { balance: 10 }, title_id: 'title_new_resident', title_changed: false,
+    });
+    const res = await store.discoverSpot('lm_tengwangge');
+    expect(res).toEqual({ discovered: false, reward: 0, unlockedTitle: undefined });
+    expect(store.profile?.discoveries).toEqual(['lm_tengwangge']);
+    spy.mockRestore();
+  });
+
+  it('returns discovered=true for a first server discovery', async () => {
+    const store = useSessionStore();
+    store.content = readContent();
+    store.profile = {
+      wallet: { balance: 10 }, discoveries: [], resident: { title_id: 'title_new_resident' },
+    } as unknown as typeof store.profile;
+    const spy = vi.spyOn(api, 'journalDiscover').mockResolvedValue({
+      discovered: true, duplicate: false, spot_id: 'lm_tengwangge', reward: 5,
+      wallet: { balance: 15 }, title_id: 'title_new_resident', title_changed: false,
+    });
+    const res = await store.discoverSpot('lm_tengwangge');
+    expect(res).toEqual({ discovered: true, reward: 5, unlockedTitle: undefined });
+    expect(store.balance).toBe(15);
+    expect(store.profile?.discoveries).toEqual(['lm_tengwangge']);
+    spy.mockRestore();
+  });
+});
+
 describe('guest stamp titles', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
