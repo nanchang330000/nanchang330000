@@ -5,7 +5,7 @@
 - 技术栈：Go 1.24 + Gin + pgx + PostgreSQL/Redis（`server/`）；Vue 3 + TypeScript + Vite + Pinia + three.js（`web/`）；Vue 3 + Element Plus 后台（`admin/`）；Python 数据管线（`pipeline/`）。
 - 受保护既有未提交文件（严禁修改/回滚）：`code-self.md`（未跟踪，保留原状）。此前受保护文件已随 `781ab4c` 提交，工作区其余已干净。
 - 非交互检查链（快→慢）：`go vet ./...` → `go test ./...` → `web: npx vue-tsc --noEmit` → `admin: npx vue-tsc --noEmit` → `web: npx vitest run`。
-- 当前健康度：Go 测试 102 项通过；Web 349 项测试通过；web/admin `vue-tsc` 通过；无阻断错误。
+- 当前健康度：Go 测试 102 项通过；Web 350 项测试通过；web/admin `vue-tsc` 通过；无阻断错误。
 - 本轮主题：建模与视觉效果优化（默认不改 Blender GLB 与碰撞契约，优先程序化 3D 模型/场景细节与测试护栏）。
 
 ## Invariants & Lessons
@@ -17,16 +17,15 @@
 
 ## Open
 
-- [F025] [L6] `web/src/game/landmarks/leisure.ts` | 游船码头与停泊游船较简略 | 增加码头栏杆/救生圈/系缆桩/船窗与檐灯，同步场馆几何断言 | 中
 
 ## Done
 
-- 历史总数：24 条；以下保留最近 10 条。
-- [F024] `web/src/game/riverfront.ts` | vitest riverfront.test.ts + vue-tsc --noEmit 通过 | pending
+- 历史总数：25 条；以下保留最近 10 条。
+- [F025] `web/src/game/landmarks/leisure.ts` | vitest landmarks.test.ts + vue-tsc --noEmit 通过 | pending
+- [F024] `web/src/game/riverfront.ts` | vitest riverfront.test.ts + vue-tsc --noEmit 通过 | 5415efc
 - [F023] `web/src/game/streetscape/props.ts` | vitest streetscape.test.ts + vue-tsc --noEmit 通过 | af0deb5
 - [F022] `web/src/game/riverLife.ts` | vitest riverLife.test.ts + vue-tsc --noEmit 通过 | ddb703c
 - [F021] `web/src/game/riverLife.ts` | vitest riverLife.test.ts + vue-tsc --noEmit 通过 | cfc7d1b
-- [F015] `web/src/game/presence.ts` | vitest presence.test.ts + vue-tsc | 715a51e
 - [F016] `server/internal/server/social.go` | go vet + go test | 82017d5
 - [F017] `server/internal/server/platform.go` | go vet + go test | 585fa12
 - [F018] `web/src/analytics/track.test.ts` | vitest track.test.ts + vue-tsc | 2bcb993

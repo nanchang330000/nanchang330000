@@ -100,21 +100,47 @@ export function buildNightMarket(): THREE.Group {
 
 export function buildCruiseDock(): THREE.Group {
   const g = new THREE.Group();
-  // wooden pier
-  g.add(box(8, 0.5, 3.2, mat(0x9a6a3c), 0, 0.2, 0));
+  const timber = mat(0x9a6a3c), timberDark = mat(0x6f4a26), iron = mat(0x2b2f36);
+  // wooden pier with plank seams + granite coping lip
+  g.add(box(8, 0.5, 3.2, timber, 0, 0.2, 0));
+  for (let i = -2; i <= 2; i++) g.add(box(7.4, 0.035, 0.08, timberDark, 0, 0.7, i * 0.62));
+  g.add(box(8.1, 0.12, 0.18, mat(0xb7ae9d), 0, 0.68, 1.62));
   for (const px of [-3.4, 0, 3.4]) {
-    g.add(cyl(0.16, 0.16, 1.1, 6, mat(0x6f4a26), px, 0.7, 1.4));
+    g.add(cyl(0.16, 0.16, 1.1, 6, timberDark, px, 0.7, 1.4));
   }
-  // dock sign
-  g.add(box(0.24, 2.6, 0.24, mat(0x2b2f36), -3.6, 0.7, -1.2));
+  // rear promenade railing and mooring bollards along the water edge
+  for (const px of [-3.8, -1.9, 0, 1.9, 3.8]) g.add(box(0.09, 0.92, 0.09, timberDark, px, 0.7, -1.45));
+  g.add(box(7.85, 0.08, 0.12, timberDark, 0, 1.56, -1.45));
+  g.add(box(7.85, 0.06, 0.08, timberDark, 0, 1.16, -1.45));
+  for (const px of [-2.6, 0, 2.6]) {
+    g.add(cyl(0.12, 0.16, 0.34, 8, iron, px, 0.7, 1.28));
+    g.add(cyl(0.17, 0.17, 0.07, 8, mat(GOLD), px, 1.04, 1.28));
+  }
+  // dock sign with lifebuoy ring
+  g.add(box(0.24, 2.6, 0.24, iron, -3.6, 0.7, -1.2));
   g.add(box(2.2, 0.8, 0.14, mat(GLASS), -3.6, 3.2, -1.2));
-  // moored boat
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.075, 6, 14), mat(RED));
+  ring.position.set(-3.55, 2.0, -1.05);
+  g.add(ring);
+  // moored boat with windows, canopy posts, pennant and lanterns
   const boat = new THREE.Group();
   boat.add(box(5.2, 0.8, 1.9, mat(0xf6f1e6), 0, 0.25, 0));
   boat.add(box(5.4, 0.25, 2.05, mat(RED), 0, 0.05, 0));
+  boat.add(box(5.25, 0.1, 1.98, mat(GOLD), 0, 0.62, 0));
   boat.add(box(2.4, 0.9, 1.5, mat(0xf3e9d2), -0.4, 1.05, 0));
   boat.add(box(2.8, 0.16, 1.8, mat(GOLD), -0.4, 1.95, 0));
+  for (const side of [-1, 1]) {
+    for (const wx of [-1.15, -0.62, -0.09, 0.44]) {
+      boat.add(box(0.36, 0.3, 0.05, mat(GLASS), wx, 1.22, side * 0.755));
+    }
+  }
+  boat.add(box(0.52, 1.65, 0.08, mat(0x7a3a20), 1.62, 1.05, 0));
   boat.add(cyl(0.08, 0.08, 1.2, 6, mat(INK), 1.4, 1.05, 0));
+  boat.add(box(0.62, 0.28, 0.035, mat(RED), 1.68, 2.0, 0));
+  for (const [lx, lz] of [[-1.85, 0.82], [-1.85, -0.82], [1.0, 0.82], [1.0, -0.82]] as const) {
+    boat.add(cyl(0.025, 0.025, 0.42, 5, iron, lx, 1.95, lz));
+    boat.add(sphere(0.13, mat(GOLD), lx, 2.38, lz, 8, 6));
+  }
   boat.position.set(1.6, 0, 2.8);
   g.add(boat);
   return batchStaticLandmarkMeshes(g);
