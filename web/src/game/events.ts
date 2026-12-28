@@ -1,7 +1,9 @@
 import type { GameEvent } from './contentTypes';
 
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-const MAX_SCAN_DAYS = 370;
+// Cover a full Gregorian leap cycle (Feb 29 events can be up to 8 years apart
+// around a skipped century leap year; 4 years + margin covers normal gaps).
+const MAX_SCAN_DAYS = 1462;
 
 export type EventSchedule = Pick<GameEvent, 'days' | 'dates' | 'start' | 'duration_s'>;
 export type EventScheduleWithKind = EventSchedule & { kind: string };

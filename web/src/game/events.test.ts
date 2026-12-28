@@ -129,6 +129,12 @@ describe('date-rule events', () => {
     expect(nextEventStart(longNY, cstAt(2027, 0, 1, 0, 15)).active).toBe(true);
     expect(eventWindow(longNY, cstAt(2027, 0, 1, 0, 30)).active).toBe(false);
     expect(eventWindow(longNY, cstAt(2027, 0, 2, 0, 15)).active).toBe(false);
+
+    // Feb 29 date rules must scan across a leap cycle, not stop after one year.
+    const leapDay = { days: [], dates: ['02-29'], start: '20:00', duration_s: 60 };
+    const nextLeap = nextEventStart(leapDay, cstAt(2028, 2, 1, 10, 0));
+    expect(nextLeap.active).toBe(false);
+    expect(nextLeap.startsAt.toISOString()).toBe(cstAt(2032, 1, 29, 20, 0).toISOString());
   });
 
   it('nextEventStart finds festival dates across the year boundary', () => {

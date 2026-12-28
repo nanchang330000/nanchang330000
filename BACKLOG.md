@@ -278,6 +278,11 @@
 - 文件：`web/src/components/ResidentCardPanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
 
+### 第 56 轮
+- 修复 `nextEventStart` 扫描窗口不足：`MAX_SCAN_DAYS` 由 370 提升到 1462（覆盖 4 年闰周期及余量），使 `dates: ['02-29']` 等活动能找到下一次出现；新增跨闰周期测试（2028-03-01 → 2032-02-29 20:00）。
+- 文件：`web/src/game/events.ts`、`web/src/game/events.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/events.test.ts` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）
