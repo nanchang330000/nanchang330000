@@ -35,6 +35,7 @@ import {
   encodeLookCode,
   isCustomHexId,
   normalizeAppearance,
+  pickerColorHex,
   sanitizeAccessories,
   type AvatarAppearance,
 } from '../game/appearance';
@@ -321,8 +322,8 @@ const activeAccColorRows = computed(() => {
   });
 });
 
-function pickerHex(id: string, fallback = '#6b4230'): string {
-  return decodeCustomHex(id) || fallback;
+function pickerHex(id: string, fallback: string, options: readonly { id: string; color?: string }[]): string {
+  return pickerColorHex(id, options, fallback);
 }
 
 function resetLook(): void {
@@ -622,7 +623,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in EYE_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.eyeColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('eyeColor', o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.eyeColor) }" :style="isCustomHexId(appearance.eyeColor) ? { background: decodeCustomHex(appearance.eyeColor) } : undefined" title="自定义左瞳色">
-                    <input type="color" :value="pickerHex(appearance.eyeColor, '#3b66b8')" @input="onCustomColor('eyeColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.eyeColor, '#3b66b8', EYE_COLOR_OPTIONS)" @input="onCustomColor('eyeColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -631,7 +632,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in EYE_COLOR_R_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.eyeColorR === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('eyeColorR', o.id)">{{ o.color ? '' : '同' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.eyeColorR) }" :style="isCustomHexId(appearance.eyeColorR) ? { background: decodeCustomHex(appearance.eyeColorR) } : undefined" title="自定义右瞳色">
-                    <input type="color" :value="pickerHex(appearance.eyeColorR, '#d4862e')" @input="onCustomColor('eyeColorR', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.eyeColorR === 'same' ? appearance.eyeColor : appearance.eyeColorR, '#d4862e', EYE_COLOR_OPTIONS)" @input="onCustomColor('eyeColorR', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -640,7 +641,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in BROW_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.browColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('browColor', o.id)">{{ o.color ? '' : '随' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.browColor) }" :style="isCustomHexId(appearance.browColor) ? { background: decodeCustomHex(appearance.browColor) } : undefined" title="自定义眉色">
-                    <input type="color" :value="pickerHex(appearance.browColor, '#5c3d2e')" @input="onCustomColor('browColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.browColor, '#5c3d2e', BROW_COLOR_OPTIONS)" @input="onCustomColor('browColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -681,7 +682,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in HAIR_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.hairColor === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('hairColor', o.id)" />
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.hairColor) }" :style="isCustomHexId(appearance.hairColor) ? { background: decodeCustomHex(appearance.hairColor) } : undefined" title="自定义主发色">
-                    <input type="color" :value="pickerHex(appearance.hairColor, '#6b4230')" @input="onCustomColor('hairColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.hairColor, '#6b4230', HAIR_COLOR_OPTIONS)" @input="onCustomColor('hairColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -690,7 +691,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in HAIR_HIGHLIGHT_OPTIONS" :key="o.id" type="button" class="look-dot" :class="{ active: appearance.hairHighlight === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('hairHighlight', o.id)">{{ o.color ? '' : '无' }}</button>
                   <label class="look-dot custom-picker" :class="{ active: isCustomHexId(appearance.hairHighlight) }" :style="isCustomHexId(appearance.hairHighlight) ? { background: decodeCustomHex(appearance.hairHighlight) } : undefined" title="自定义挑染色">
-                    <input type="color" :value="pickerHex(appearance.hairHighlight, '#d97b96')" @input="onCustomColor('hairHighlight', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.hairHighlight, '#d97b96', HAIR_HIGHLIGHT_OPTIONS)" @input="onCustomColor('hairHighlight', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -710,7 +711,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in SHIRT_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.shirtColor === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('shirtColor', o.id)" />
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.shirtColor) }" :style="isCustomHexId(appearance.shirtColor) ? { background: decodeCustomHex(appearance.shirtColor) } : undefined" title="自定义衬衫色">
-                    <input type="color" :value="pickerHex(appearance.shirtColor, '#f7f7f5')" @input="onCustomColor('shirtColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.shirtColor, '#f7f7f5', SHIRT_COLOR_OPTIONS)" @input="onCustomColor('shirtColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -719,7 +720,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in VEST_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.vestColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('vestColor', o.id)">{{ o.color ? '' : '校' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.vestColor) }" :style="isCustomHexId(appearance.vestColor) ? { background: decodeCustomHex(appearance.vestColor) } : undefined" title="自定义马甲色">
-                    <input type="color" :value="pickerHex(appearance.vestColor, previewPalette[0])" @input="onCustomColor('vestColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.vestColor, previewPalette[0], VEST_COLOR_OPTIONS)" @input="onCustomColor('vestColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -728,7 +729,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in TIE_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.tieColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('tieColor', o.id)">{{ o.color ? '' : '校' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.tieColor) }" :style="isCustomHexId(appearance.tieColor) ? { background: decodeCustomHex(appearance.tieColor) } : undefined" title="自定义领结色">
-                    <input type="color" :value="pickerHex(appearance.tieColor, previewPalette[1])" @input="onCustomColor('tieColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.tieColor, previewPalette[1], TIE_COLOR_OPTIONS)" @input="onCustomColor('tieColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -737,7 +738,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in PANTS_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.pants === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('pants', o.id)" />
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.pants) }" :style="isCustomHexId(appearance.pants) ? { background: decodeCustomHex(appearance.pants) } : undefined" title="自定义下装色">
-                    <input type="color" :value="pickerHex(appearance.pants, '#b39c76')" @input="onCustomColor('pants', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.pants, '#b39c76', PANTS_OPTIONS)" @input="onCustomColor('pants', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -746,7 +747,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in SOCK_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.sockColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('sockColor', o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.sockColor) }" :style="isCustomHexId(appearance.sockColor) ? { background: decodeCustomHex(appearance.sockColor) } : undefined" title="自定义袜色">
-                    <input type="color" :value="pickerHex(appearance.sockColor, '#ece9e4')" @input="onCustomColor('sockColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.sockColor, '#ece9e4', SOCK_COLOR_OPTIONS)" @input="onCustomColor('sockColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -755,7 +756,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in SHOE_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.shoeColor === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance('shoeColor', o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.shoeColor) }" :style="isCustomHexId(appearance.shoeColor) ? { background: decodeCustomHex(appearance.shoeColor) } : undefined" title="自定义鞋色">
-                    <input type="color" :value="pickerHex(appearance.shoeColor, '#7c482d')" @input="onCustomColor('shoeColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.shoeColor, '#7c482d', SHOE_COLOR_OPTIONS)" @input="onCustomColor('shoeColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -784,7 +785,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in PACK_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance.packColor === o.id }" :style="{ background: o.color }" :title="o.label" @click="setAppearance('packColor', o.id)" />
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance.packColor) }" :style="isCustomHexId(appearance.packColor) ? { background: decodeCustomHex(appearance.packColor) } : undefined" title="自定义包色">
-                    <input type="color" :value="pickerHex(appearance.packColor, '#323946')" @input="onCustomColor('packColor', $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance.packColor, '#323946', PACK_COLOR_OPTIONS)" @input="onCustomColor('packColor', $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>
@@ -793,7 +794,7 @@ onMounted(() => {
                 <div class="look-dots">
                   <button v-for="o in ACCESSORY_COLOR_OPTIONS" :key="o.id" type="button" class="look-dot square" :class="{ active: appearance[row.key] === o.id, auto: !o.color }" :style="o.color ? { background: o.color } : undefined" :title="o.label" @click="setAppearance(row.key, o.id)">{{ o.color ? '' : '原' }}</button>
                   <label class="look-dot square custom-picker" :class="{ active: isCustomHexId(appearance[row.key]) }" :style="isCustomHexId(appearance[row.key]) ? { background: decodeCustomHex(appearance[row.key]) } : undefined" :title="'自定义' + row.label">
-                    <input type="color" :value="pickerHex(appearance[row.key], row.fallback)" @input="onCustomColor(row.key, $event)" @change="onCustomColorDone" />
+                    <input type="color" :value="pickerHex(appearance[row.key], row.fallback, ACCESSORY_COLOR_OPTIONS)" @input="onCustomColor(row.key, $event)" @change="onCustomColorDone" />
                   </label>
                 </div>
               </div>

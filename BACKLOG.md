@@ -2,7 +2,7 @@
 
 ## 待解决 (Open)
 
-1. **居民证自定义取色器初始值未反映预设颜色**（`web/src/components/ResidentCardPanel.vue` `pickerHex`）：当前发色/瞳色/衣色为预设 id 时取色器仍显示 fallback 色，打开取色面板初始值错误。
+（待下一轮扫描补充）
 
 
 ## 已解决 (Done)
@@ -156,6 +156,11 @@
 - 修复社交面板私信竞态与重复消息：`openChat`/`pollChat` 在 `await` 返回后校验当前会话好友 id，忽略过期响应并正确复位 loading；`sendMessage` 仅在会话仍匹配时清空草稿，并按消息 id 去重后追加，避免轮询与发送响应重复渲染。
 - 文件：`web/src/components/SocialPanel.vue`。
 - 验证：`npx vue-tsc --noEmit`；全量 Web 单测回归。
+
+### 第 31 轮
+- 修复居民证自定义取色器初始值未反映预设颜色：新增 `appearance.pickerColorHex(id, options, fallback)`（自定义 hex 优先、预设 id 取自身色值、auto/未知回落 fallback），`ResidentCardPanel` 全量取色器改用该函数（右瞳为 same 时取左瞳色）；新增 `appearance.test.ts`。
+- 文件：`web/src/game/appearance.ts`、新增 `web/src/game/appearance.test.ts`、`web/src/components/ResidentCardPanel.vue`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/appearance.test.ts` 2 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 

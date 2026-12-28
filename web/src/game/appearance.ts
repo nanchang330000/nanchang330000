@@ -344,6 +344,17 @@ export function isCustomHexId(id: string | undefined): boolean {
   return !!id && CUSTOM_HEX_RE.test(id);
 }
 
+/**
+ * Initial `<input type="color">` value for an appearance color field: custom
+ * cXXXXXX values decode directly, preset ids resolve to their palette color,
+ * and only unknown/auto ids fall back to the provided default.
+ */
+export function pickerColorHex(id: string | undefined, options: readonly { id: string; color?: string }[], fallback: string): string {
+  const custom = decodeCustomHex(id);
+  if (custom) return custom;
+  return options.find((o) => o.id === id)?.color || fallback;
+}
+
 function pick(value: string | undefined, ids: readonly string[], fallback: string): string {
   return value && ids.includes(value) ? value : fallback;
 }
