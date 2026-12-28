@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Publishes launch/ to the GitHub Pages repository (main branch root).
-# Usage: bash scripts/publish-launch.sh
+# Usage: LAUNCH_REMOTE=git@github.com:<owner>/<pages-repo>.git bash scripts/publish-launch.sh
 # Requires SSH access to github.com for the account that owns the Pages repo.
+# Optional env: LAUNCH_REPO_PATH (owner/repo for GitHub API), LAUNCH_CUSTOM_DOMAIN.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REMOTE="${LAUNCH_REMOTE:-git@github.com:nanchang333000/nanchang333000.github.io.git}"
-REPO_PATH="${LAUNCH_REPO_PATH:-nanchang333000/nanchang333000.github.io}"
-CUSTOM_DOMAIN="${LAUNCH_CUSTOM_DOMAIN:-nanchang330000.com}"
+REMOTE="${LAUNCH_REMOTE:?set LAUNCH_REMOTE to the GitHub Pages repository remote}"
+REPO_PATH="${LAUNCH_REPO_PATH:-}"
+CUSTOM_DOMAIN="${LAUNCH_CUSTOM_DOMAIN:-}"
 
 if [[ ! -f "$ROOT/launch/index.html" ]]; then
   echo "launch/index.html not found" >&2
   exit 1
 fi
 
-AUTHOR_NAME="$(git -C "$ROOT" config user.name || true)"
-AUTHOR_EMAIL="$(git -C "$ROOT" config user.email || true)"
-AUTHOR_NAME="${AUTHOR_NAME:-laijihua}"
-AUTHOR_EMAIL="${AUTHOR_EMAIL:-laijihua@users.noreply.github.com}"
+AUTHOR_NAME="${AUTHOR_NAME:-$(git -C "$ROOT" config user.name || true)}"
+AUTHOR_EMAIL="${AUTHOR_EMAIL:-$(git -C "$ROOT" config user.email || true)}"
+AUTHOR_NAME="${AUTHOR_NAME:-nanchang-online}"
+AUTHOR_EMAIL="${AUTHOR_EMAIL:-nanchang-online@users.noreply.github.com}"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -32,7 +33,7 @@ git remote add origin "$REMOTE"
 echo "[launch] pushing to $REMOTE (main)"
 git push --force origin main
 
-if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+if [[ -n "$REPO_PATH" ]] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
   if ! gh api "repos/$REPO_PATH/pages" >/dev/null 2>&1; then
     echo "[launch] enabling GitHub Pages (main / root)"
     gh api -X POST "repos/$REPO_PATH/pages" -f "source[branch]=main" -f "source[path]=/" >/dev/null
@@ -42,6 +43,10 @@ if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
     echo "[launch] setting custom domain $CUSTOM_DOMAIN (was ${current_cname:-none})"
     gh api -X PUT "repos/$REPO_PATH/pages" -f "cname=$CUSTOM_DOMAIN" >/dev/null || true
   fi
-  echo "[launch] Pages: https://$(gh api "repos/$REPO_PATH/pages" --jq '.html_url // empty' 2>/dev/null || echo "nanchang333000.github.io/")"
+  echo "[launch] Pages: https://$(gh api "repos/$REPO_PATH/pages" --jq '.html_url // empty' 2>/dev/null || echo "$REPO_PATH")"
 fi
-echo "[launch] done. Custom domain: https://$CUSTOM_DOMAIN/ (DNS must point to GitHub Pages)"
+if [[ -n "$CUSTOM_DOMAIN" ]]; then
+  echo "[launch] done. Custom domain: https://$CUSTOM_DOMAIN/ (DNS must point to GitHub Pages)"
+else
+  echo "[launch] done."
+fi

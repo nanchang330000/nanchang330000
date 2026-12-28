@@ -1,6 +1,7 @@
 .git
 .env
 deploy/.env
+deploy/.env.deploy
 web/node_modules
 admin/node_modules
 web/dist

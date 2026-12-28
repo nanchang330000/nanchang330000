@@ -1,10 +1,17 @@
 # local agent artifacts
 .cursor/
 .gemini-task/
+.alma-snapshots/
+.thinkrail/
+.impeccable/
 
 # local env and build output
 deploy/.env
+deploy/.env.deploy
 .env
+.env.*
+!.env.example
+!deploy/*.example
 world-build/
 web/node_modules/
 node_modules/
@@ -19,7 +26,6 @@ web/test-results/
 pipeline/.venv/
 __pycache__/
 .workbuddy/
-.impeccable/
 .hyperframes/
 .thumbnails/
 .transcode-cache/

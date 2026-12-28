@@ -1,13 +1,10 @@
-# Production stack for https://oldbird.run/nanchang330000/ on the shared OldBird server.
+# Production stack for a sub-path deployment behind a host Nginx.
 #
-# The server already runs Baota Nginx on 80/443 for oldbird.run and other sites, so this
-# stack only runs data + API containers. Host Nginx serves the built web/admin bundles and
-# world tiles directly from /opt/nanchang333000/www and /opt/nanchang333000/world-build,
-# and reverse-proxies /nanchang330000/api/, /nanchang330000/admin/api/, /nanchang330000/ws/
-# and /nanchang330000/healthz to 127.0.0.1:18080 (see deploy/nginx/nanchang330000.conf).
+# The host Nginx serves the built web/admin bundles and world tiles directly from
+# <OLDBIRD_DIR>/www and <OLDBIRD_DIR>/world-build, and reverse-proxies the API/WS/healthz
+# routes to 127.0.0.1:18080 (see deploy/nginx/nanchang330000.conf).
 #
-# Base images postgres:16-alpine and redis:7.4.7-alpine are already cached on the server;
-# the API image is built as a tiny scratch image on the workstation for linux/amd64 and
+# The API image is built as a tiny scratch image on the workstation for linux/amd64 and
 # loaded with `docker load`. Usage: deploy/scripts/deploy-oldbird.sh
 name: nanchang333000-oldbird
 

@@ -37,7 +37,14 @@ make load-api          # 压测：200 RPS 混合读写（load-auth / load-saves 
 ## 中转页与线上部署
 
 - 中转页：[`launch/`](launch/README.md) → <https://nanchang330000.com>，主按钮跳转游戏；发布用 `make launch-publish`。
-- 游戏本体：`make deploy-oldbird` 调用 `deploy/scripts/deploy-oldbird.sh`，以 `VITE_PUBLIC_BASE=/nanchang330000/` 构建 web/admin，交叉编译 linux/amd64 的 Go API 为 scratch 镜像推到 OldBird 服务器；宿主机宝塔 Nginx 托管静态并反代 `/nanchang330000/api/`、`/admin/api/`、`/ws/`、`/healthz`，Docker Compose 只运行 postgres / redis / migrate / api。服务器密钥首次部署自动生成于 `/opt/nanchang333000/deploy/.env`。完整步骤与文件布局见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+- 游戏本体：`make deploy-oldbird` 调用 `deploy/scripts/deploy-oldbird.sh`，按 `deploy/.env.deploy`（由 `deploy/.env.deploy.example` 复制，已 gitignore）中的 `OLDBIRD_PUBLIC_BASE` 构建 web/admin，交叉编译 linux/amd64 的 Go API 为 scratch 镜像推到自建服务器；宿主机 Nginx 托管静态并反代 API/WS/healthz，Docker Compose 只运行 postgres / redis / migrate / api。服务器密钥首次部署自动生成于远程 `<OLDBIRD_DIR>/deploy/.env`。完整步骤与文件布局见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
+
+## 环境变量与密钥
+
+- 本地开发：`make env` 从 `deploy/.env.example` 生成 `deploy/.env`；所有真实环境文件（`deploy/.env`、`deploy/.env.deploy`、`.env.*`）均已 gitignore，禁止提交。
+- 服务端机密只放 `deploy/.env`：`POSTGRES_PASSWORD`、`DATABASE_URL`（含库密码）、`REDIS_PASSWORD`、`SESSION_SECRET`、`ADMIN_PASSWORD`；生产环境必须替换为随机值（`deploy/scripts/oldbird-env-init.sh` 会自动生成）。
+- 部署目标与域名等非机密配置也走环境变量或 `deploy/.env.deploy`：`OLDBIRD_HOST`、`OLDBIRD_PORT`、`OLDBIRD_USER`、`OLDBIRD_DIR`、`OLDBIRD_NGINX_TARGET`、`PUBLIC_URL`、`LAUNCH_REMOTE`、`LAUNCH_REPO_PATH`、`LAUNCH_CUSTOM_DOMAIN`、`DOMAIN`、`ACME_EMAIL`、`ALLOWED_ORIGINS`。
+- 前端 `VITE_*`（`VITE_PUBLIC_BASE`、`VITE_PROXY_TARGET`）会被编译进公开 JS，只能放构建配置，绝不能放密钥。
 
 ## 仓库结构
 
