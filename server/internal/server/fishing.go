@@ -207,37 +207,3 @@ const fishingWeeklyBoardCTE = `WITH best AS (
 		SELECT rank() OVER (ORDER BY value DESC, tie_at ASC, resident_no ASC) AS pos, *
 		FROM agg
 	)`
-
-// fishingWeeklyBoard ranks this week's submitted mg_fishing sessions by each
-// resident's best score, tie-broken by earliest best time then resident_no.
-func (s *Server) fishingWeeklyBoard(ctx context.Context, rid string, schools map[string]schoolInfo) ([]gin.H, gin.H) {
-	weekStart := weekStartCST(time.Now())
-	entries := []gin.H{}
-	rows, err := s.db.Query(ctx, fishingWeeklyBoardCTE+`
-		SELECT pos, nickname, title_id, uniform_id, resident_no, value
-		FROM ranked ORDER BY pos, resident_no LIMIT $2`, weekStart, leaderboardLimit)
-	if err == nil {
-		for rows.Next() {
-			var pos, value int
-			var nickname, titleID, residentNo string
-			var uniformID *string
-			if rows.Scan(&pos, &nickname, &titleID, &uniformID, &residentNo, &value) == nil {
-				entries = append(entries, gin.H{
-					"rank": pos, "nickname": nickname, "title_id": titleID, "uniform_id": uniformID,
-					"resident_no": residentNo, "school_name": schoolNameOf(schools, uniformID), "value": value,
-				})
-			}
-		}
-		rows.Close()
-	}
-	me := gin.H{"rank": 0, "value": 0}
-	if rid != "" {
-		var pos, value int
-		err := s.db.QueryRow(ctx, fishingWeeklyBoardCTE+`
-			SELECT pos, value FROM ranked WHERE account_id = $2`, weekStart, rid).Scan(&pos, &value)
-		if err == nil {
-			me = gin.H{"rank": pos, "value": value}
-		}
-	}
-	return entries, me
-}
