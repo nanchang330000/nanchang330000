@@ -292,6 +292,20 @@ export function isRestorableLocation(x: number, z: number, manifest: Manifest): 
   return Number.isFinite(x) && Number.isFinite(z) && canStand(x, z, manifest);
 }
 
+/**
+ * Resolve a peer's shared ride-start position. The server falls back to (0,0)
+ * when the driver's live state is unavailable (another instance / not yet
+ * reported); that sentinel must be ignored so the passenger follows from their
+ * current position instead of being teleported to the world corner.
+ */
+export function usableRideStart(x: unknown, z: unknown, manifest: Manifest): { x: number; z: number } | null {
+  if (typeof x !== 'number' || typeof z !== 'number') return null;
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  if (x === 0 && z === 0) return null;
+  if (!canStand(x, z, manifest)) return null;
+  return { x, z };
+}
+
 export interface BoxCollider { shape?: 'box'; x: number; z: number; w: number; d: number; h: number; yaw?: number; base?: number; camera_only?: boolean }
 export interface CircleCollider { shape: 'circle'; x: number; z: number; r: number; h: number; base?: number; camera_only?: boolean }
 /** Exact concave footprint (world-space ring) used for OSM buildings so alleys and notches stay walkable. */

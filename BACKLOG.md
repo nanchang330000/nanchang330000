@@ -141,6 +141,11 @@
 - 文件：`web/src/game/tengwanggeActivities.ts`、`web/src/game/tengwanggeActivities.test.ts`。
 - 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/tengwanggeActivities.test.ts` 通过。
 
+### 第 28 轮
+- 修复同乘接受时 `(0,0)` 兜底坐标被当作有效位置传送的问题：新增 `worldMath.usableRideStart()` 过滤 `(0,0)`、非有限值、水域/越界坐标，`engine.startRidingWith` 仅在坐标可用时传送，否则保留当前位置继续跟随；补充 `worldMath.test.ts` 用例。
+- 文件：`web/src/game/worldMath.ts`、`web/src/game/engine.ts`、`web/src/game/worldMath.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/game/worldMath.test.ts` 通过。
+
 ## 已放弃/阻塞 (Blocked)
 
 （暂无）

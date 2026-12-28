@@ -10,7 +10,7 @@ import { buildCruiseDock, buildFishingSpot, buildLandmark, buildNightMarket, bui
 import { buildBridge, bridgeColliders } from './bridges';
 import { buildGreenery } from './greenery';
 import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from './landmarkModels';
-import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, zoneAt, type Collider, type ColliderIndex } from './worldMath';
+import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, usableRideStart, zoneAt, type Collider, type ColliderIndex } from './worldMath';
 import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
 import { accessorySet, CAR_SEAT_LATERAL, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, rideHeightForVehicle, seatOffsetForVehicle, type Avatar, type AvatarMount } from './avatar';
 import { normalizeLookForVrm } from './vrmAvatar';
@@ -1054,7 +1054,8 @@ export class Engine {
     this.followPeerId = peerId;
     if (this.riding) this.dismount(true);
     this.seated = null;
-    if (typeof x === 'number' && typeof z === 'number') this.teleportTo(x, z);
+    const start = usableRideStart(x, z, this.manifest);
+    if (start) this.teleportTo(start.x, start.z);
   }
 
   stopRiding(): void {
