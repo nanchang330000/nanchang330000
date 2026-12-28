@@ -231,6 +231,14 @@ func (s *Server) handleMinigameSubmit(c *gin.Context) {
 			return
 		}
 	}
+	// Serialize submissions per resident before counting today's rewarded rounds.
+	// Without this lock, concurrent submits of different sessions can both read
+	// the same roundsToday and exceed DailyRewardedRounds.
+	var lockedBalance int
+	if err := tx.QueryRow(ctx, `SELECT balance FROM wallets WHERE resident_id = $1 FOR UPDATE`, rid).Scan(&lockedBalance); err != nil {
+		failErr(c, err)
+		return
+	}
 	dayStart := dayStartCST(now)
 	var roundsToday int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM minigame_sessions WHERE resident_id = $1 AND game_id = $2
