@@ -2,11 +2,9 @@
 
 ## 待解决 (Open)
 
-1. **本地存储 `idbSet` 失败时旧 IndexedDB 值遮蔽新 localStorage 值**（`web/src/stores/localSave.ts`）：IDB 写失败仍写 localStorage，但 `idbGet` 优先返回旧 IDB 值，丢最新游客进度。
-2. **`formatEventSchedule` 无 days/dates 时输出前导空格**（`web/src/game/events.ts`）：无周期规则的活动会格式化成 `" 20:30 · 约 5 分钟"`。
-3. **`nextTimeOfDay` 对非法输入返回 `day` 而非 day 的下一个时段**（`web/src/game/timeOfDay.ts`）：`indexOf(-1)` 得到 `(0)%3 = day`；应先 `normalizeTimeOfDay` 再取下一个。
-4. **`tengwanggeActivities` 进度/抽签边界健壮性**（`web/src/game/tengwanggeActivities.ts`）：`loadTwgProgress` 接受 `Infinity` 写入 `bestStreak`；`drawFortuneSlip(NaN)` 返回 `undefined` 会抛错。
-5. **后台更新公告已补齐 `ends_at > starts_at` 校验**（Done 见第 23 轮）。
+1. **`formatEventSchedule` 无 days/dates 时输出前导空格**（`web/src/game/events.ts`）：无周期规则的活动会格式化成 `" 20:30 · 约 5 分钟"`。
+2. **`nextTimeOfDay` 对非法输入返回 `day` 而非 day 的下一个时段**（`web/src/game/timeOfDay.ts`）：`indexOf(-1)` 得到 `(0)%3 = day`；应先 `normalizeTimeOfDay` 再取下一个。
+3. **`tengwanggeActivities` 进度/抽签边界健壮性**（`web/src/game/tengwanggeActivities.ts`）：`loadTwgProgress` 接受 `Infinity` 写入 `bestStreak`；`drawFortuneSlip(NaN)` 返回 `undefined` 会抛错。
 
 ## 已解决 (Done)
 
@@ -124,6 +122,11 @@
 - `handleAdminUpdateAnnouncement` 在设置 `ends_at` 时校验其晚于该公告 `starts_at`，解析前先检查存在性并返回 404。
 - 文件：`server/internal/server/admin.go`，新增 `admin_announcement_integration_test.go`。
 - 验证：`gofmt`、`go vet`、`go vet -tags=integration`、`go test -race ./internal/server` 通过。
+
+### 第 24 轮
+- 修复 `localSave.idbSet` 在 IndexedDB 写入失败时留下旧 IDB 记录遮蔽新 localStorage 值：`put` 返回失败时删除该 key 再写 localStorage，使 `idbGet` 回退读取最新值；新增 `localSave.test.ts` 覆盖回退读写/覆盖与损坏值。
+- 文件：`web/src/stores/localSave.ts`、新增 `web/src/stores/localSave.test.ts`。
+- 验证：`npx vue-tsc --noEmit`；`npm run test -- --run src/stores/localSave.test.ts` 2 项通过。
 
 ## 已放弃/阻塞 (Blocked)
 

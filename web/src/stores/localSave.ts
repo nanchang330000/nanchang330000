@@ -37,18 +37,42 @@ export async function idbGet<T>(key: string): Promise<T | null> {
   } catch { return null; }
 }
 
+async function idbDelete(key: string): Promise<void> {
+  const db = await openDB();
+  if (!db) return;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch { resolve(); }
+  });
+  db.close();
+}
+
 export async function idbSet(key: string, value: unknown): Promise<void> {
   const db = await openDB();
   if (db) {
-    await new Promise<void>((resolve) => {
+    const wrote = await new Promise<boolean>((resolve) => {
       try {
         const tx = db.transaction(STORE, 'readwrite');
         tx.objectStore(STORE).put(value, key);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      } catch { resolve(); }
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+        tx.onabort = () => resolve(false);
+      } catch { resolve(false); }
     });
     db.close();
+    if (wrote) {
+      // Mirror for fallback readers; IndexedDB remains the primary copy.
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore quota */ }
+      return;
+    }
+    // A failed put must not leave an older IndexedDB record shadowing the
+    // localStorage copy that idbGet will fall back to.
+    await idbDelete(key);
   }
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* ignore quota */ }
 }
