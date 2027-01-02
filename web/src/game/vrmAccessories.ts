@@ -232,28 +232,33 @@ export function mountVrmAccessories(opts: {
     const starMat = track(new THREE.MeshStandardMaterial({ color: 0xc8402e, roughness: 0.42, metalness: 0.22 }));
 
     const longHair = variant === 'girl';
-    const bz = longHair ? 0.138 : 0.130;
+    const bz = longHair ? 0.136 : 0.128;
     const by = longHair ? -0.048 : -0.025;
-    addMesh(pack, makeRoundedBoxGeo(0.220, 0.275, 0.078, 0.038, 0.012), bodyMat, 0, by, bz);
-    addMesh(pack, makeRoundedBoxGeo(0.226, 0.092, 0.084, 0.032, 0.012), flapMat, 0, by + 0.092, bz + 0.005);
-    addMesh(pack, makeRoundedBoxGeo(0.222, 0.020, 0.081, 0.010, 0.005), accentMat, 0, by - 0.125, bz);
-    addMesh(pack, makeRoundedBoxGeo(0.156, 0.108, 0.026, 0.020, 0.008), pocketMat, 0, by - 0.040, bz + 0.044);
-    addMesh(pack, new THREE.BoxGeometry(0.108, 0.006, 0.007), metalMat, 0, by + 0.002, bz + 0.059);
-    addMesh(pack, new THREE.BoxGeometry(0.026, 0.018, 0.011), metalMat, 0, by + 0.062, bz + 0.050);
-    addMesh(pack, new THREE.TorusGeometry(0.030, 0.007, 8, 18, Math.PI), darkMat, 0, by + 0.144, bz - 0.004);
+    const strapMat = track(new THREE.MeshStandardMaterial({ color: pBase.clone().multiplyScalar(0.70), roughness: 0.84, metalness: 0.02 }));
+    addMesh(pack, makeRoundedBoxGeo(0.204, 0.262, 0.086, 0.046, 0.016), bodyMat, 0, by, bz);
+    addMesh(pack, makeRoundedBoxGeo(0.210, 0.090, 0.090, 0.038, 0.014), flapMat, 0, by + 0.090, bz + 0.004);
+    addMesh(pack, makeRoundedBoxGeo(0.206, 0.018, 0.084, 0.009, 0.005), accentMat, 0, by - 0.122, bz);
+    addMesh(pack, makeRoundedBoxGeo(0.148, 0.104, 0.028, 0.022, 0.009), pocketMat, 0, by - 0.040, bz + 0.046);
+    addMesh(pack, new THREE.BoxGeometry(0.100, 0.0055, 0.007), metalMat, 0, by + 0.002, bz + 0.060);
+    addMesh(pack, new THREE.BoxGeometry(0.024, 0.016, 0.010), metalMat, 0, by + 0.060, bz + 0.052);
+    // Padded top grab handle
+    addMesh(pack, new THREE.TorusGeometry(0.028, 0.0058, 8, 18, Math.PI), strapMat, 0, by + 0.140, bz - 0.004);
     for (const sx of [-1, 1]) {
-      addMesh(pack, makeRoundedBoxGeo(0.024, 0.092, 0.052, 0.011, 0.006), flapMat, sx * 0.114, by - 0.048, bz - 0.004);
+      addMesh(pack, makeRoundedBoxGeo(0.022, 0.088, 0.048, 0.011, 0.006), flapMat, sx * 0.105, by - 0.046, bz - 0.004);
+      // Slim flat shoulder straps that hug the collar instead of thick dark tubes.
       const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sx * 0.088, by + 0.095, bz - 0.036),
-        new THREE.Vector3(sx * 0.098, by + 0.152, bz - 0.095),
-        new THREE.Vector3(sx * 0.098, by + 0.135, -0.056),
-        new THREE.Vector3(sx * 0.090, by + 0.045, -0.088),
-        new THREE.Vector3(sx * 0.084, by - 0.055, -0.072),
+        new THREE.Vector3(sx * 0.080, by + 0.098, bz - 0.032),
+        new THREE.Vector3(sx * 0.088, by + 0.150, bz - 0.090),
+        new THREE.Vector3(sx * 0.086, by + 0.128, -0.042),
+        new THREE.Vector3(sx * 0.078, by + 0.036, -0.074),
+        new THREE.Vector3(sx * 0.074, by - 0.056, -0.060),
       ]);
-      addMesh(pack, new THREE.TubeGeometry(curve, 14, 0.0095, 6, false), darkMat);
+      addMesh(pack, new THREE.TubeGeometry(curve, 16, 0.0058, 6, false), strapMat);
+      // Small strap adjuster slider on the chest run
+      addMesh(pack, new THREE.BoxGeometry(0.020, 0.010, 0.006), metalMat, sx * 0.078, by + 0.030, -0.078, 0.08, 0, sx * 0.05);
     }
-    addMesh(pack, new THREE.CylinderGeometry(0.0024, 0.0024, 0.030, 6), metalMat, 0.116, by + 0.036, bz + 0.022);
-    addMesh(pack, new THREE.OctahedronGeometry(0.013, 0), starMat, 0.116, by + 0.017, bz + 0.022);
+    addMesh(pack, new THREE.CylinderGeometry(0.0022, 0.0022, 0.028, 6), metalMat, 0.106, by + 0.034, bz + 0.024);
+    addMesh(pack, new THREE.OctahedronGeometry(0.012, 0), starMat, 0.106, by + 0.016, bz + 0.024);
   }
 
   // Minimalist canvas crossbody tote bag with gold badge (mounted on hips/chest)
@@ -263,10 +268,12 @@ export function mountVrmAccessories(opts: {
     tote.scale.setScalar(inv);
     hips.add(tote);
     mounted.push(tote);
-    const canvasMat = track(new THREE.MeshStandardMaterial({ color: new THREE.Color(colors?.tote || '#eee6d6'), roughness: 0.92, metalness: 0.0 }));
-    addMesh(tote, makeRoundedBoxGeo(0.068, 0.23, 0.22, 0.024, 0.008), canvasMat, 0.185, -0.04, 0.03);
+    const toteCol = new THREE.Color(colors?.tote || '#eee6d6');
+    const canvasMat = track(new THREE.MeshStandardMaterial({ color: toteCol, roughness: 0.92, metalness: 0.0 }));
+    const toteStrapMat = track(new THREE.MeshStandardMaterial({ color: toteCol.clone().multiplyScalar(0.66), roughness: 0.82, metalness: 0.02 }));
+    addMesh(tote, makeRoundedBoxGeo(0.068, 0.23, 0.22, 0.026, 0.009), canvasMat, 0.185, -0.04, 0.03);
     addMesh(tote, makeRoundedBoxGeo(0.072, 0.022, 0.224, 0.008, 0.004), accentMat, 0.185, -0.145, 0.03);
-    addMesh(tote, new THREE.CylinderGeometry(0.020, 0.020, 0.008, 16), metalMat, 0.220, -0.02, 0.03, 0, 0, Math.PI / 2);
+    addMesh(tote, new THREE.CylinderGeometry(0.018, 0.018, 0.008, 16), metalMat, 0.220, -0.02, 0.03, 0, 0, Math.PI / 2);
     // Crossbody strap diagonally across torso
     const strap = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0.18, 0.07, 0.02),
@@ -276,7 +283,7 @@ export function mountVrmAccessories(opts: {
       new THREE.Vector3(0.05, 0.22, 0.115),
       new THREE.Vector3(0.18, 0.07, 0.04),
     ]);
-    addMesh(tote, new THREE.TubeGeometry(strap, 18, 0.0085, 6, false), darkMat);
+    addMesh(tote, new THREE.TubeGeometry(strap, 18, 0.0072, 6, false), toteStrapMat);
   }
 
   return { pack, tote, mounted, disposables };

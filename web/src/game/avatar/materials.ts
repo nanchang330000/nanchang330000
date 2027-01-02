@@ -25,9 +25,11 @@ export function applySoftRimAndWrap(
   mat.onBeforeCompile = (shader) => {
     const sheenBlock = opts.hairSheen
       ? `
-    float _sheen = pow( max( 0.0, dot( _n, normalize( vec3( 0.10, 0.80, 0.58 ) ) ) ), 18.0 );
-    float _sheenMask = smoothstep( 0.10, 0.55, _n.y ) * smoothstep( 0.15, 0.85, _ndv );
-    outgoingLight += ${rimVec} * _sheen * _sheenMask * ${hs};`
+    vec3 _sheenDir = normalize( vec3( -0.12, 0.86, 0.50 ) );
+    float _band = exp( -pow( ( dot( _n, _sheenDir ) - 0.72 ) / 0.11, 2.0 ) );
+    float _haloMask = smoothstep( -0.2, 0.45, _ndv ) * smoothstep( 0.02, 0.35, _n.y );
+    vec3 _hlCol = mix( diffuseColor.rgb, mix( ${rimVec}, vec3( 1.0 ), 0.30 ), 0.62 );
+    outgoingLight += _hlCol * _band * _haloMask * ${hs};`
       : '';
     const inject = `
   {
@@ -57,16 +59,50 @@ export const clothMat = applySoftRimAndWrap(
   { rimColor: 0xf4f0e8, rimStrength: 0.16, wrapBoost: 0.06, cacheKey: 'avatar-cloth-rim-v2' },
 );
 export const hairMat = applySoftRimAndWrap(
-  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.08 }),
+  new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.0 }),
   {
-    rimColor: 0x8fa4c8,
-    rimStrength: 0.20,
-    wrapBoost: 0.025,
-    rimMix: 0.86,
-    hairSheen: 0.16,
-    cacheKey: 'avatar-hair-rim-v2',
+    rimColor: 0x9fb0cc,
+    rimStrength: 0.10,
+    wrapBoost: 0.04,
+    rimMix: 0.62,
+    hairSheen: 0.24,
+    cacheKey: 'avatar-hair-rim-v4',
   },
 );
+
+const hairMaterialTiers = new Map<string, THREE.MeshStandardMaterial>();
+export function getHairMaterial(sheen: string): THREE.MeshStandardMaterial {
+  const tier = sheen === 'matte' || sheen === 'glossy' ? sheen : 'natural';
+  let mat = hairMaterialTiers.get(tier);
+  if (!mat) {
+    const roughness = tier === 'matte' ? 0.74 : tier === 'glossy' ? 0.46 : 0.60;
+    const sheenAmt = tier === 'matte' ? 0.0 : tier === 'glossy' ? 0.40 : 0.24;
+    mat = applySoftRimAndWrap(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness, metalness: 0.0 }),
+      {
+        rimColor: 0xa6b8d8,
+        rimStrength: tier === 'matte' ? 0.08 : 0.11,
+        wrapBoost: 0.04,
+        rimMix: 0.62,
+        hairSheen: sheenAmt || undefined,
+        cacheKey: `avatar-hair-rim-v4-${tier}`,
+      },
+    );
+    hairMaterialTiers.set(tier, mat);
+  }
+  return mat;
+}
+
+let skirtMatShared: THREE.MeshStandardMaterial | null = null;
+export function getSkirtMaterial(): THREE.MeshStandardMaterial {
+  if (!skirtMatShared) {
+    skirtMatShared = applySoftRimAndWrap(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0.0, side: THREE.DoubleSide }),
+      { rimColor: 0xf4f0e8, rimStrength: 0.15, wrapBoost: 0.06, cacheKey: 'avatar-skirt-rim-v1' },
+    );
+  }
+  return skirtMatShared;
+}
 export const leatherMat = applySoftRimAndWrap(
   new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.54, metalness: 0.05 }),
   { rimColor: 0xf4f0e8, rimStrength: 0.16, wrapBoost: 0.05, cacheKey: 'avatar-leather-rim-v2' },

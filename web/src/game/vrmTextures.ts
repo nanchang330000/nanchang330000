@@ -54,75 +54,86 @@ function getOrBuildCanvas(key: string, src: { img: CanvasImageSource; w: number;
   return canvas;
 }
 
-/** Split-region uniform top: preserves shirt sleeves & collar in selected shirtColor and recolors knitted vest with university hem stripe. */
+
+/** Parse #rgb/#rrggbb into sRGB 0-255 components (three.Color stores linear values, unsuitable for canvas pixels). */
+function parseHex(hex: string): [number, number, number] {
+  const raw = (hex || '').trim().replace('#', '');
+  const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw;
+  const n = Number.parseInt(full, 16);
+  if (!Number.isFinite(n)) return [128, 128, 128];
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+/**
+ * Split-region uniform top: keeps blouse sleeves, sailor collar and front placket in shirtColor,
+ * recolors the sailor band + neck ribbon in tieColor, and recolors the knit vest in vestColor
+ * while preserving every fold, seam and ribbed-hem highlight from the source atlas.
+ */
 export function buildUniformTopTexture(
   srcMap: THREE.Texture | null | undefined,
   vestHex: string,
   accentHex: string,
   shirtHex: string,
+  tieHex: string,
   variant: VrmTexVariant,
 ): THREE.CanvasTexture | null {
   const src = getSourceImage(srcMap);
   if (!src) return null;
-  const key = `top|${variant}|${vestHex}|${accentHex}|${shirtHex}|${src.w}x${src.h}`;
+  const key = `top|v2|${variant}|${vestHex}|${accentHex}|${shirtHex}|${tieHex}|${src.w}x${src.h}`;
   const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
     const imageData = ctx.getImageData(0, 0, w, h);
     const d = imageData.data;
-
-    const target = new THREE.Color(vestHex);
-    const hsl = { h: 0, s: 0, l: 0 };
-    target.getHSL(hsl);
-    const vestCol = new THREE.Color().setHSL(hsl.h, Math.min(0.68, hsl.s * 0.95), Math.max(0.24, Math.min(0.66, hsl.l)));
-    const vr = vestCol.r * 255;
-    const vg = vestCol.g * 255;
-    const vb = vestCol.b * 255;
-
-    const accent = new THREE.Color(accentHex);
-    const ar = accent.r * 255;
-    const ag = accent.g * 255;
-    const ab = accent.b * 255;
-
-    const shirt = new THREE.Color(shirtHex);
-    const sr = shirt.r;
-    const sg = shirt.g;
-    const sb = shirt.b;
+    const [vr, vg, vb] = parseHex(vestHex);
+    const [ar, ag, ab] = parseHex(accentHex);
+    const [sr, sg, sb] = parseHex(shirtHex);
+    const [tr, tg, tb] = parseHex(tieHex);
 
     const splitY = Math.round(h * 0.365);
     const hemBandStart = Math.round(h * 0.905);
     const hemBandEnd = Math.round(h * 0.922);
+    const ribbonYMax = Math.round(h * 0.52);
+    const ribbonX0 = Math.round(w * 0.28);
+    const ribbonX1 = Math.round(w * 0.72);
 
     for (let y = 0; y < h; y++) {
+      const isHemRow = y >= hemBandStart && y < hemBandEnd;
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
         const r = d[i];
         const g = d[i + 1];
         const b = d[i + 2];
+        const luma = 0.299 * r + 0.587 * g + 0.114 * b;
 
-        if (y < splitY) {
-          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          if (luma > 95 && b - r > 18) {
-            const mix = Math.min(0.75, (b - r) / 110);
-            const base = Math.min(224, luma * 0.96);
-            d[i] = Math.round(r * (1 - mix) + base * sr * mix);
-            d[i + 1] = Math.round(g * (1 - mix) + base * sg * mix);
-            d[i + 2] = Math.round(b * (1 - mix) + base * sb * mix);
-          } else if (luma > 130) {
-            d[i] = Math.min(226, Math.round(r * sr * 0.94));
-            d[i + 1] = Math.min(226, Math.round(g * sg * 0.94));
-            d[i + 2] = Math.min(226, Math.round(b * sb * 0.94));
-          }
+        const isBlueCloth = y < ribbonYMax && x > ribbonX0 && x < ribbonX1
+          && b - r > 24 && b > 115 && b - g > 0;
+        if (isBlueCloth) {
+          // Sailor collar band + neck ribbon: keep shading from source blue cloth.
+          const shade = Math.max(0.35, Math.min(1.55, Math.pow(Math.max(luma, 1) / 115, 0.85)));
+          d[i] = Math.min(255, Math.round(tr * shade));
+          d[i + 1] = Math.min(255, Math.round(tg * shade));
+          d[i + 2] = Math.min(255, Math.round(tb * shade));
+          continue;
+        }
+
+        const isShirt = y < splitY || luma > 120;
+        if (isShirt) {
+          const shade = Math.max(0.5, Math.min(1.08, luma / 210));
+          d[i] = Math.min(255, Math.round(sr * shade));
+          d[i + 1] = Math.min(255, Math.round(sg * shade));
+          d[i + 2] = Math.min(255, Math.round(sb * shade));
+          continue;
+        }
+
+        const ref = y > h * 0.88 ? 42 : 50;
+        const shade = Math.max(0.34, Math.min(1.5, Math.pow(Math.max(luma, 1) / ref, 0.85)));
+        if (isHemRow && x > w * 0.06 && x < w * 0.94) {
+          d[i] = Math.min(255, Math.round(ar * shade));
+          d[i + 1] = Math.min(255, Math.round(ag * shade));
+          d[i + 2] = Math.min(255, Math.round(ab * shade));
         } else {
-          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-          const shade = Math.max(0.28, Math.min(1.52, luma / 68));
-          if (y >= hemBandStart && y < hemBandEnd && x > w * 0.06 && x < w * 0.94) {
-            d[i] = Math.min(255, Math.round(ar * shade * 0.96));
-            d[i + 1] = Math.min(255, Math.round(ag * shade * 0.96));
-            d[i + 2] = Math.min(255, Math.round(ab * shade * 0.96));
-          } else {
-            d[i] = Math.min(255, Math.round(vr * shade));
-            d[i + 1] = Math.min(255, Math.round(vg * shade));
-            d[i + 2] = Math.min(255, Math.round(vb * shade));
-          }
+          d[i] = Math.min(255, Math.round(vr * shade));
+          d[i + 1] = Math.min(255, Math.round(vg * shade));
+          d[i + 2] = Math.min(255, Math.round(vb * shade));
         }
       }
     }
@@ -131,7 +142,44 @@ export function buildUniformTopTexture(
   return canvas ? wrapCanvasTexture(canvas, srcMap) : null;
 }
 
-/** Luminance-normalized bottoms recolor so khaki/oat/burgundy/slate pop crisply on dark skirts & trousers (preserving boy belt). */
+/** Recolor the baked VRoid ribbon texture (blue/red atlas) to the chosen tie color preserving folds. */
+export function buildTieTexture(
+  srcMap: THREE.Texture | null | undefined,
+  tieHex: string,
+  variant: VrmTexVariant,
+): THREE.CanvasTexture | null {
+  const src = getSourceImage(srcMap);
+  if (!src) return null;
+  const key = `tie|v2|${variant}|${tieHex}|${src.w}x${src.h}`;
+  const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const d = imageData.data;
+    const [tr, tg, tb] = parseHex(tieHex);
+    // Reference luma = mean of opaque cloth pixels so each variant's ribbon atlas maps to full target color.
+    let sum = 0;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 16) continue;
+      const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      if (luma < 8) continue;
+      sum += luma;
+      n++;
+    }
+    const refLuma = n > 0 ? Math.max(24, sum / n) : 90;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 16) continue;
+      const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const shade = Math.max(0.32, Math.min(1.55, Math.pow(Math.max(luma, 1) / refLuma, 0.9)));
+      d[i] = Math.min(255, Math.round(tr * shade));
+      d[i + 1] = Math.min(255, Math.round(tg * shade));
+      d[i + 2] = Math.min(255, Math.round(tb * shade));
+    }
+    ctx.putImageData(imageData, 0, 0);
+  });
+  return canvas ? wrapCanvasTexture(canvas, srcMap) : null;
+}
+
+/** Luminance-normalized bottoms recolor preserving pleats, seams and boy belt details. */
 export function buildBottomsTexture(
   srcMap: THREE.Texture | null | undefined,
   colorHex: string,
@@ -139,29 +187,25 @@ export function buildBottomsTexture(
 ): THREE.CanvasTexture | null {
   const src = getSourceImage(srcMap);
   if (!src) return null;
-  const key = `bot|${variant}|${colorHex}|${src.w}x${src.h}`;
+  const key = `bot|v2|${variant}|${colorHex}|${src.w}x${src.h}`;
   const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
     const imageData = ctx.getImageData(0, 0, w, h);
     const d = imageData.data;
-    const col = new THREE.Color(colorHex);
-    const cr = col.r * 255;
-    const cg = col.g * 255;
-    const cb = col.b * 255;
-    const refLuma = variant === 'boy' ? 52 : 62;
+    const [cr, cg, cb] = parseHex(colorHex);
+    const refLuma = variant === 'boy' ? 33 : 47;
     const beltSkipY = variant === 'boy' ? Math.round(h * 0.088) : 0;
 
     for (let y = beltSkipY; y < h; y++) {
-      // Soft vertical AO on pleated skirts (slightly darker under vest hem & at lower inner folds)
       const vNorm = y / Math.max(1, h);
       const skirtAo = variant === 'boy'
         ? 1.0
-        : (vNorm < 0.26 ? 0.85 + (vNorm / 0.26) * 0.15 : 1.0 - Math.max(0, vNorm - 0.72) * 0.36);
+        : (vNorm < 0.26 ? 0.88 + (vNorm / 0.26) * 0.12 : 1.0 - Math.max(0, vNorm - 0.72) * 0.28);
       for (let x = 0; x < w; x++) {
         const i = (y * w + x) * 4;
         if (d[i + 3] < 16) continue;
         const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         if (luma < 8) continue;
-        const shade = Math.max(0.24, Math.min(1.42, luma / refLuma)) * skirtAo;
+        const shade = Math.max(0.30, Math.min(1.48, Math.pow(luma / refLuma, 0.82))) * skirtAo;
         d[i] = Math.min(255, Math.round(cr * shade));
         d[i + 1] = Math.min(255, Math.round(cg * shade));
         d[i + 2] = Math.min(255, Math.round(cb * shade));
@@ -172,7 +216,7 @@ export function buildBottomsTexture(
   return canvas ? wrapCanvasTexture(canvas, srcMap) : null;
 }
 
-/** Recolor leather loafers/shoes while keeping specular leather shading. */
+/** Recolor leather loafers/shoes while keeping stitched seams and leather highlights. */
 export function buildShoesTexture(
   srcMap: THREE.Texture | null | undefined,
   colorHex: string,
@@ -180,18 +224,15 @@ export function buildShoesTexture(
 ): THREE.CanvasTexture | null {
   const src = getSourceImage(srcMap);
   if (!src) return null;
-  const key = `shoe|${variant}|${colorHex}|${src.w}x${src.h}`;
+  const key = `shoe|v2|${variant}|${colorHex}|${src.w}x${src.h}`;
   const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
     const imageData = ctx.getImageData(0, 0, w, h);
     const d = imageData.data;
-    const col = new THREE.Color(colorHex);
-    const cr = col.r * 255;
-    const cg = col.g * 255;
-    const cb = col.b * 255;
+    const [cr, cg, cb] = parseHex(colorHex);
 
     for (let i = 0; i < d.length; i += 4) {
       const luma = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-      const shade = Math.max(0.28, Math.min(1.55, luma / 62));
+      const shade = Math.max(0.45, Math.min(1.65, Math.pow(Math.max(luma, 1) / 33, 1.1)));
       d[i] = Math.min(255, Math.round(cr * shade));
       d[i + 1] = Math.min(255, Math.round(cg * shade));
       d[i + 2] = Math.min(255, Math.round(cb * shade));
@@ -210,12 +251,12 @@ export function buildIrisTexture(
 ): THREE.CanvasTexture | null {
   const src = getSourceImage(srcMap);
   if (!src) return null;
-  const key = `iris|${variant}|${leftHex}|${rightHex}|${src.w}x${src.h}`;
+  const key = `iris|v2|${variant}|${leftHex}|${rightHex}|${src.w}x${src.h}`;
   const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
     const imageData = ctx.getImageData(0, 0, w, h);
     const d = imageData.data;
-    const lc = leftHex ? new THREE.Color(leftHex) : null;
-    const rc = rightHex ? new THREE.Color(rightHex) : null;
+    const lc = leftHex ? parseHex(leftHex) : null;
+    const rc = rightHex ? parseHex(rightHex) : null;
     const half = w / 2;
 
     for (let y = 0; y < h; y++) {
@@ -231,9 +272,9 @@ export function buildIrisTexture(
         // Stronger saturation on lower bright gradient while keeping rich dark upper rim
         const norm = Math.max(0.22, Math.min(1.55, luma / 115));
         const mix = luma > 180 ? 0.55 : 0.88;
-        const tr = Math.min(255, c.r * 255 * norm);
-        const tg = Math.min(255, c.g * 255 * norm);
-        const tb = Math.min(255, c.b * 255 * norm);
+        const tr = Math.min(255, c[0] * norm);
+        const tg = Math.min(255, c[1] * norm);
+        const tb = Math.min(255, c[2] * norm);
         d[i] = Math.round(r * (1 - mix) + tr * mix);
         d[i + 1] = Math.round(g * (1 - mix) + tg * mix);
         d[i + 2] = Math.round(b * (1 - mix) + tb * mix);
@@ -256,17 +297,14 @@ export function buildFaceMakeupTexture(
   if (!blushHex && !lipHex && faceMark === 'none') return null;
   const src = getSourceImage(srcMap);
   if (!src) return null;
-  const key = `face|${variant}|${blushKind}|${blushHex}|${lipHex}|${faceMark}|${src.w}x${src.h}`;
+  const key = `face|v2|${variant}|${blushKind}|${blushHex}|${lipHex}|${faceMark}|${src.w}x${src.h}`;
   const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
     const drawRadial = (cx: number, cy: number, rx: number, ry: number, color: string, alpha: number) => {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(rx, ry);
       const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-      const c = new THREE.Color(color);
-      const r = Math.round(c.r * 255);
-      const g = Math.round(c.g * 255);
-      const b = Math.round(c.b * 255);
+      const [r, g, b] = parseHex(color);
       grad.addColorStop(0, `rgba(${r},${g},${b},${alpha})`);
       grad.addColorStop(0.55, `rgba(${r},${g},${b},${alpha * 0.45})`);
       grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
@@ -323,21 +361,18 @@ export function buildBodyWithSocksTexture(
   const src = getSourceImage(srcMap);
   if (!src) return null;
   // On VRoid female body atlases, socks occupy the darker matte band; gently remap non-skin dark leg pixels.
-  const key = `sock|${variant}|${sockHex}|${src.w}x${src.h}`;
+  const key = `sock|v2|${variant}|${sockHex}|${src.w}x${src.h}`;
   const canvas = getOrBuildCanvas(key, src, (ctx, w, h) => {
     const imageData = ctx.getImageData(0, 0, w, h);
     const d = imageData.data;
-    const col = new THREE.Color(sockHex);
-    const cr = col.r * 255;
-    const cg = col.g * 255;
-    const cb = col.b * 255;
+    const [cr, cg, cb] = parseHex(sockHex);
 
     for (let i = 0; i < d.length; i += 4) {
       const r = d[i], g = d[i + 1], b = d[i + 2];
       // Identify dark brown/charcoal knee-sock pixels (avoid warm fair skin tones where R > 150)
       if (r < 92 && g < 80 && b < 80 && Math.abs(r - g) < 28) {
         const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-        const shade = Math.max(0.28, Math.min(1.42, luma / 48));
+        const shade = Math.max(0.35, Math.min(1.5, Math.pow(Math.max(luma, 1) / 48, 0.9)));
         d[i] = Math.min(255, Math.round(cr * shade));
         d[i + 1] = Math.min(255, Math.round(cg * shade));
         d[i + 2] = Math.min(255, Math.round(cb * shade));

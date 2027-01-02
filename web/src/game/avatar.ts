@@ -64,8 +64,12 @@ export function createAvatar(
   const look = normalizeAppearance(options.appearance);
   const useVrm = options.useVrm !== false;
   const hasHat = acc.has('hat');
+  const hasBeret = acc.has('beret');
+  const hasHairclip = acc.has('hairclip');
   const hasGlasses = acc.has('glasses');
+  const hasRoundGlasses = acc.has('roundGlasses');
   const hasPack = acc.has('pack');
+  const hasTote = acc.has('tote');
   const hasMask = acc.has('mask');
   const hasHeadphones = acc.has('headphones');
   const hasScarf = acc.has('scarf');
@@ -74,7 +78,7 @@ export function createAvatar(
   const hairHex = richHairHex(hairColorOf(look.hairColor));
   const pantsHex = pantsColorOf(look.pants);
 
-  // Remap genderBuild proportionally from appearance.ts to the new slim 4.8-head frame.
+  // Remap genderBuild proportionally from appearance.ts to the slim ~5.1-head frame.
   const rawBuild = genderBuild(look.gender);
   const build = {
     shoulderX: 0.205 * (rawBuild.shoulderX / 0.362),
@@ -86,8 +90,7 @@ export function createAvatar(
   // Keep procedural fallback inside its own scaled sub-group so VRM height scaling is not doubled.
   const fallbackGroup = new THREE.Group();
   fallbackGroup.scale.setScalar(heightScale(look.height));
-  // Keep the procedural body visible while the VRM rig downloads/parses so the character
-  // never pops in late; it is hidden the moment the VRM rig is ready.
+  // Procedural body stays hidden and unbuilt until VRM is disabled or fails to load.
   group.add(fallbackGroup);
   const owned: (THREE.BufferGeometry | THREE.Material)[] = [];
   const primaryHex = '#' + new THREE.Color(primary).getHexString();
@@ -106,20 +109,32 @@ export function createAvatar(
     return mesh;
   };
 
-  const ctx: AvatarBuildContext = {
-    fallbackGroup, upper, owned, addMesh, U,
-    primary, accent, pattern, primaryHex, accentHex, primaryShade, accentShade,
-    skinColor, skinShade, hairHex, pantsHex, build,
-    hasHat, hasGlasses, hasPack, hasMask, hasHeadphones, hasScarf,
-  };
-  const { packGroup, charmPivot, scarfTailPivot } = buildTorso(ctx);
-  const { armL, armR } = buildArms(ctx);
-  const { legL, legR } = buildLegs(ctx);
-  const { head, ponytailPivot, ribbonPivot, ahogePivot, face, faceOpenMat, faceBlinkMat } = buildHead(ctx, look);
-  const poseTarget = {
-    group, fallbackGroup, upper, head, armL, armR, legL, legR,
-    packGroup, charmPivot, scarfTailPivot, ponytailPivot, ribbonPivot, ahogePivot,
-    face, faceOpenMat, faceBlinkMat,
+  type ProceduralTarget = Parameters<typeof poseProceduralAvatar>[0];
+  let poseTarget: ProceduralTarget | null = null;
+
+  // The procedural body is only built when VRM is disabled or fails to load; building it eagerly
+  // wasted ~134k vertices and ~50ms per avatar (including every multiplayer peer) behind a hidden group.
+  const buildProcedural = (): ProceduralTarget => {
+    if (poseTarget) return poseTarget;
+    fallbackGroup.visible = true;
+    const ctx: AvatarBuildContext = {
+      fallbackGroup, upper, owned, addMesh, U,
+      look, wearsSkirt: look.gender !== 'boy',
+      primary, accent, pattern, primaryHex, accentHex, primaryShade, accentShade,
+      skinColor, skinShade, hairHex, pantsHex, build,
+      hasHat, hasBeret, hasHairclip, hasGlasses, hasRoundGlasses, hasPack, hasTote, hasMask, hasHeadphones, hasScarf,
+    };
+    const { packGroup, toteGroup, skirtGroup, charmPivot, scarfTailPivot } = buildTorso(ctx);
+    const { armL, armR } = buildArms(ctx);
+    const { legL, legR } = buildLegs(ctx);
+    const { head, ponytailPivot, ribbonPivot, ahogePivot, face, faceOpenMat, faceBlinkMat } = buildHead(ctx, look);
+    poseTarget = {
+      group, fallbackGroup, upper, head, armL, armR, legL, legR,
+      packGroup, toteGroup, skirtGroup, charmPivot, scarfTailPivot, ponytailPivot, ribbonPivot, ahogePivot,
+      face, faceOpenMat, faceBlinkMat,
+      idlePose: look.idlePose,
+    };
+    return poseTarget;
   };
 
   let disposed = false;
@@ -149,6 +164,7 @@ export function createAvatar(
       vrmRig.pose(time, anim, mount, skipPhysics, seatHeight);
       return;
     }
+    if (!poseTarget) return;
     poseProceduralAvatar(poseTarget, time, anim, mount, seatHeight);
   };
 
@@ -164,13 +180,14 @@ export function createAvatar(
   };
 
   if (useVrm) {
+    fallbackGroup.visible = false;
     options.onStatus?.('loading');
     void buildVrmRig(primaryHex, accentHex, look, acc)
       .then((rig) => {
         if (!rig || disposed) {
           rig?.dispose();
           if (!disposed) {
-            fallbackGroup.visible = true;
+            buildProcedural();
             pose(lastPoseTime, lastPoseAnim, lastPoseMount, false, lastSeatHeight);
             options.onStatus?.('error');
           }
@@ -186,12 +203,13 @@ export function createAvatar(
       .catch((err) => {
         console.warn('[avatar] VRM fallback to procedural:', err);
         if (!disposed) {
-          fallbackGroup.visible = true;
+          buildProcedural();
           pose(lastPoseTime, lastPoseAnim, lastPoseMount, false, lastSeatHeight);
           options.onStatus?.('error');
         }
       });
   } else {
+    buildProcedural();
     pose(0, 'idle', false);
     options.onStatus?.('ready');
   }

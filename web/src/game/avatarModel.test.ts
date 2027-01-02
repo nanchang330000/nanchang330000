@@ -67,48 +67,48 @@ const EXPECTED: Record<string, {
   poses: Record<string, string>;
 }> = {
   default: {
-    initial: { stats: { meshes: 24, vertices: 134050, min: [-0.2885, -0.0004, -0.254], max: [0.2885, 1.8808, 0.214] }, digest: 'dc239d2d' },
+    initial: { stats: { meshes: 29, vertices: 168681, min: [-0.2839, -0.0008, -0.2442], max: [0.2715, 1.8521, 0.1833] }, digest: '7dd11ef4' },
     poses: {
-      '0:idle:false:': 'dc239d2d', '1.2:walk:false:': '422c1604', '2.5:run:false:': '295a7e05', '3.7:idle:false:': '0d5ba598',
-      '1.3:jump:false:': '3e9e3dfa', '0.8:climb:false:': 'e72a2cdf', '1.1:idle:car:': '9dfa8a28', '1.1:idle:passenger_car:': 'ae5847ce',
-      '1.1:idle:bench:': '3c98e13d', '1.1:idle:bench:0.5': '0188f1f5', '1.1:walk:passenger_two:': 'ec21f220',
-      '0.5:walk:ebike:': '7b7e1557', '0.5:idle:bike:': '7b0ff9ac', '0.5:walk:bike:': '20c4d61c',
+      '0:idle:false:': '7dd11ef4', '1.2:walk:false:': '9c51bff9', '2.5:run:false:': '27f03df8', '3.7:idle:false:': '21271408',
+      '1.3:jump:false:': 'be78a335', '0.8:climb:false:': '2da795e0', '1.1:idle:car:': '839888b2', '1.1:idle:passenger_car:': 'fa7d0714',
+      '1.1:idle:bench:': '5f487a67', '1.1:idle:bench:0.5': '2cf78467', '1.1:walk:passenger_two:': '8d6b7ece', '0.5:walk:ebike:': '3d328959',
+      '0.5:idle:bike:': '92a22a48', '0.5:walk:bike:': '0afc0d1a',
     },
   },
   shortCap: {
-    initial: { stats: { meshes: 21, vertices: 138706, min: [-0.3209, -0.0004, -0.2116], max: [0.3209, 2.0009, 0.2921] }, digest: '444abfe6' },
+    initial: { stats: { meshes: 27, vertices: 166041, min: [-0.3159, -0.0009, -0.2153], max: [0.3027, 1.9806, 0.1888] }, digest: '143b1924' },
     poses: {
-      '0:idle:false:': '444abfe6', '1.2:walk:false:': '3ddb3cb0', '2.5:run:false:': '1216e9a1', '3.7:idle:false:': 'c806feaa',
-      '1.3:jump:false:': '36f4b959', '0.8:climb:false:': '4d3dbed8', '1.1:idle:car:': '5c5e034d', '1.1:idle:passenger_car:': 'b9ac3d87',
-      '1.1:idle:bench:': '3ed85082', '1.1:idle:bench:0.5': 'd39a5e22', '1.1:walk:passenger_two:': '779412f2',
-      '0.5:walk:ebike:': '8b503de4', '0.5:idle:bike:': '4a5b4ade', '0.5:walk:bike:': '81de210b',
+      '0:idle:false:': '143b1924', '1.2:walk:false:': 'e7aebc2c', '2.5:run:false:': '0e90789f', '3.7:idle:false:': '128bb51a',
+      '1.3:jump:false:': '5eef9943', '0.8:climb:false:': '1a9b0344', '1.1:idle:car:': 'ecbccd3d', '1.1:idle:passenger_car:': 'f563341b',
+      '1.1:idle:bench:': '4e467748', '1.1:idle:bench:0.5': '684cd8dc', '1.1:walk:passenger_two:': '2927fee6', '0.5:walk:ebike:': 'fcdd26c8',
+      '0.5:idle:bike:': 'dbc8e21c', '0.5:walk:bike:': '01020917',
     },
   },
   bobPack: {
-    initial: { stats: { meshes: 24, vertices: 136330, min: [-0.2557, -0.0004, -0.2362], max: [0.2557, 1.7491, 0.1991] }, digest: '9cc73c34' },
+    initial: { stats: { meshes: 29, vertices: 168681, min: [-0.2514, -0.0008, -0.2269], max: [0.2399, 1.7224, 0.17] }, digest: '3d32b7d7' },
     poses: {
-      '0:idle:false:': '9cc73c34', '1.2:walk:false:': '7a58ea69', '2.5:run:false:': 'e8493666', '3.7:idle:false:': '7774dc5b',
-      '1.3:jump:false:': '5523bb3f', '0.8:climb:false:': '209cab66', '1.1:idle:car:': 'f2fcee3f', '1.1:idle:passenger_car:': '0f0dcd89',
-      '1.1:idle:bench:': '20ed10e4', '1.1:idle:bench:0.5': 'e15d7fd8', '1.1:walk:passenger_two:': '96c269d3',
-      '0.5:walk:ebike:': '267f4ef6', '0.5:idle:bike:': '2a1c4b0f', '0.5:walk:bike:': '31d629e1',
+      '0:idle:false:': '3d32b7d7', '1.2:walk:false:': '70856346', '2.5:run:false:': '1acb586f', '3.7:idle:false:': 'b817dff3',
+      '1.3:jump:false:': 'b7a8e11c', '0.8:climb:false:': '54c07795', '1.1:idle:car:': '53b9e198', '1.1:idle:passenger_car:': 'a70965b6',
+      '1.1:idle:bench:': '5588239e', '1.1:idle:bench:0.5': 'fec88932', '1.1:walk:passenger_two:': '491406a9', '0.5:walk:ebike:': 'c88175c5',
+      '0.5:idle:bike:': '0fa1204a', '0.5:walk:bike:': 'f2b3774e',
     },
   },
   bunScarf: {
-    initial: { stats: { meshes: 24, vertices: 125422, min: [-0.2885, -0.0004, -0.2853], max: [0.2885, 1.8808, 0.214] }, digest: 'c3540276' },
+    initial: { stats: { meshes: 28, vertices: 161097, min: [-0.2839, -0.0008, -0.2521], max: [0.2715, 1.8521, 0.1833] }, digest: 'f503197a' },
     poses: {
-      '0:idle:false:': 'c3540276', '1.2:walk:false:': '450e1fc1', '2.5:run:false:': '4755d31a', '3.7:idle:false:': '6f348455',
-      '1.3:jump:false:': 'c7e0d3c5', '0.8:climb:false:': 'cd7509dc', '1.1:idle:car:': '05aae881', '1.1:idle:passenger_car:': 'e120bbdb',
-      '1.1:idle:bench:': '19219ca8', '1.1:idle:bench:0.5': '5b42e680', '1.1:walk:passenger_two:': '836a163b',
-      '0.5:walk:ebike:': '830a1d3d', '0.5:idle:bike:': 'd4a55669', '0.5:walk:bike:': '369f4426',
+      '0:idle:false:': 'f503197a', '1.2:walk:false:': '57dd1431', '2.5:run:false:': '944e9bc4', '3.7:idle:false:': '1a557098',
+      '1.3:jump:false:': 'b10a47d9', '0.8:climb:false:': 'a6b4708c', '1.1:idle:car:': '040c3134', '1.1:idle:passenger_car:': '6c3bd4c2',
+      '1.1:idle:bench:': '438655c3', '1.1:idle:bench:0.5': '28395273', '1.1:walk:passenger_two:': '541cec5c', '0.5:walk:ebike:': '89208316',
+      '0.5:idle:bike:': 'a6ca33ae', '0.5:walk:bike:': '63dc6cdd',
     },
   },
   ponytail: {
-    initial: { stats: { meshes: 23, vertices: 125962, min: [-0.2885, -0.0004, -0.3636], max: [0.2885, 1.8808, 0.214] }, digest: 'f1ee768e' },
+    initial: { stats: { meshes: 29, vertices: 164493, min: [-0.2839, -0.0008, -0.3361], max: [0.2715, 1.8521, 0.1833] }, digest: '789d708f' },
     poses: {
-      '0:idle:false:': 'f1ee768e', '1.2:walk:false:': '18eaf5c2', '2.5:run:false:': '929d2fa3', '3.7:idle:false:': 'e6628f24',
-      '1.3:jump:false:': '655276d0', '0.8:climb:false:': 'e26a02dd', '1.1:idle:car:': 'd2ad97aa', '1.1:idle:passenger_car:': '44858974',
-      '1.1:idle:bench:': '96576d6f', '1.1:idle:bench:0.5': 'fa5979b7', '1.1:walk:passenger_two:': '9e030174',
-      '0.5:walk:ebike:': 'aeb4d4c7', '0.5:idle:bike:': '75d149da', '0.5:walk:bike:': 'e10bc1d0',
+      '0:idle:false:': '789d708f', '1.2:walk:false:': 'a72b9a1d', '2.5:run:false:': 'd4b3397c', '3.7:idle:false:': 'ae62bd7c',
+      '1.3:jump:false:': '506336ef', '0.8:climb:false:': '9cfd1750', '1.1:idle:car:': '5cf98c1c', '1.1:idle:passenger_car:': 'd3032fca',
+      '1.1:idle:bench:': '54dfd615', '1.1:idle:bench:0.5': '35f454fd', '1.1:walk:passenger_two:': '0b1c891e', '0.5:walk:ebike:': '941566f1',
+      '0.5:idle:bike:': '69a14848', '0.5:walk:bike:': '5d91feea',
     },
   },
 };
@@ -172,6 +172,56 @@ describe('procedural avatar model', () => {
       expect(disposedMats).toBe(1);
     });
   }
+
+
+  it('keeps soles flush with the ground plane for every silhouette', () => {
+    for (const cfg of Object.values(LOOKS)) {
+      const avatar = createAvatar(cfg.primary, cfg.accent, cfg.pattern, {
+        accessories: cfg.accessories,
+        appearance: cfg.appearance,
+        useVrm: false,
+      });
+      avatar.pose(0, 'idle', false);
+      const box = new THREE.Box3().setFromObject(avatar.group);
+      expect(box.min.y).toBeGreaterThan(-0.02);
+      expect(box.min.y).toBeLessThan(0.01);
+      avatar.dispose();
+    }
+  });
+
+  it('mounts all ten accessory ids without throwing', () => {
+    const ids = ['hat', 'beret', 'hairclip', 'glasses', 'roundGlasses', 'pack', 'tote', 'mask', 'headphones', 'scarf'];
+    const base = meshStats(createAvatar(undefined, undefined, 'band', { accessories: [], useVrm: false }).group).meshes;
+    for (const id of ids) {
+      const avatar = createAvatar(undefined, undefined, 'band', { accessories: [id], useVrm: false });
+      expect(meshStats(avatar.group).meshes).toBeGreaterThanOrEqual(base);
+      avatar.dispose();
+    }
+  });
+
+  it('scales height and head shape independently', () => {
+    const headWidth = (root: THREE.Object3D): number => {
+      root.updateMatrixWorld(true);
+      let maxX = 0;
+      const v = new THREE.Vector3();
+      root.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const pos = mesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+          if (v.y > 1.45 && Math.abs(v.x) > maxX) maxX = Math.abs(v.x);
+        }
+      });
+      return maxX;
+    };
+    const std = createAvatar(undefined, undefined, 'band', { appearance: { height: 'standard', headShape: 'standard' }, useVrm: false });
+    const tall = createAvatar(undefined, undefined, 'band', { appearance: { height: 'tall', headShape: 'standard' }, useVrm: false });
+    const round = createAvatar(undefined, undefined, 'band', { appearance: { height: 'standard', headShape: 'round' }, useVrm: false });
+    expect(meshStats(tall.group).max[1]).toBeGreaterThan(meshStats(std.group).max[1]);
+    expect(headWidth(round.group)).toBeGreaterThan(headWidth(std.group));
+    std.dispose(); tall.dispose(); round.dispose();
+  });
 
   it('builds the shared soft blob shadow disc', () => {
     const blob = createBlobShadow();

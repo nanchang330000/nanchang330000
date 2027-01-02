@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   MToonMaterial,
   VRM,
@@ -36,6 +37,7 @@ import {
   buildFaceMakeupTexture,
   buildIrisTexture,
   buildShoesTexture,
+  buildTieTexture,
   buildUniformTopTexture,
 } from './vrmTextures';
 import { mountVrmAccessories } from './vrmAccessories';
@@ -140,10 +142,60 @@ function skinMultiplyHex(skin: string): string | null {
   return null;
 }
 
+let hairMatcapTex: THREE.CanvasTexture | null = null;
+
+/** Soft cel-style hair highlight matcap: top sheen band + gentle edge rim, black elsewhere (additive). */
+function getHairMatcapTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (hairMatcapTex) return hairMatcapTex;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, size, size);
+
+  // Main curved highlight band across the upper crown (matcap uv.y ~ 0.28 -> canvas y ~ 0.72 with flipY).
+  const drawBand = (cx: number, cy: number, rx: number, ry: number, rot: number, alpha: number): void => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.scale(rx, ry);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, `rgba(255,250,240,${alpha})`);
+    g.addColorStop(0.42, `rgba(255,246,232,${alpha * 0.46})`);
+    g.addColorStop(0.78, `rgba(255,244,228,${alpha * 0.12})`);
+    g.addColorStop(1, 'rgba(255,244,228,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+  drawBand(size * 0.48, size * 0.72, size * 0.40, size * 0.11, -0.10, 0.92);
+  drawBand(size * 0.66, size * 0.62, size * 0.16, size * 0.06, 0.35, 0.55);
+  drawBand(size * 0.30, size * 0.60, size * 0.10, size * 0.045, -0.35, 0.42);
+
+  // Thin grazing rim glow around the silhouette.
+  const rimG = ctx.createRadialGradient(size * 0.5, size * 0.5, size * 0.36, size * 0.5, size * 0.5, size * 0.50);
+  rimG.addColorStop(0, 'rgba(0,0,0,0)');
+  rimG.addColorStop(0.70, 'rgba(255,244,230,0.08)');
+  rimG.addColorStop(1, 'rgba(255,244,230,0.62)');
+  ctx.fillStyle = rimG;
+  ctx.fillRect(0, 0, size, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  hairMatcapTex = tex;
+  return tex;
+}
+
 function resolveSheen(sheen: string): { mix: number; rimColor: [number, number, number]; power: number; matcapScale: number } {
-  if (sheen === 'matte') return { mix: 1.0, rimColor: [0, 0, 0], power: 6.0, matcapScale: 0.0 };
-  if (sheen === 'glossy') return { mix: 1.0, rimColor: [0.025, 0.028, 0.036], power: 5.5, matcapScale: 0.16 };
-  return { mix: 1.0, rimColor: [0.010, 0.012, 0.016], power: 6.0, matcapScale: 0.06 };
+  if (sheen === 'matte') return { mix: 1.0, rimColor: [0.025, 0.026, 0.03], power: 4.5, matcapScale: 0.0 };
+  if (sheen === 'glossy') return { mix: 1.0, rimColor: [0.09, 0.09, 0.10], power: 3.6, matcapScale: 0.90 };
+  return { mix: 1.0, rimColor: [0.055, 0.055, 0.065], power: 4.4, matcapScale: 0.54 };
 }
 
 function applyTex(mat: MToonMaterial, tex: THREE.CanvasTexture | null, shadeHex = '#bfc2cd'): void {
@@ -164,20 +216,21 @@ function tuneMToonMaterial(
 ): void {
   const low = name.toLowerCase();
 
-  // Kill MToon's additive grazing rim halo ("虚边") and VRoid's noisy baked _SphereAdd matcap sheen.
+  // Keep rim subtle; hair gets its own sheen matcap below.
   mat.rimLightingMixFactor = 1.0;
   mat.parametricRimColorFactor.set(0, 0, 0);
   mat.parametricRimFresnelPowerFactor = 6.0;
   mat.parametricRimLiftFactor = 0.0;
   if ('matcapTexture' in mat) mat.matcapTexture = null;
   if ('matcapFactor' in mat && mat.matcapFactor) mat.matcapFactor.set(0, 0, 0);
-  // Zero VRoid's baked hair/cloth emissive streaks so dark hair never sparkles blue-white against dark backgrounds.
+  // Zero VRoid's baked cloth/skin emissive streaks; hair keeps no baked blue-white sparkle either.
   if (low.includes('hair') || low.includes('skin') || low.includes('cloth')) {
     if ('emissive' in mat && mat.emissive) mat.emissive.set(0, 0, 0);
     if ('emissiveIntensity' in mat) mat.emissiveIntensity = 0;
   }
-  mat.shadingToonyFactor = Math.min(mat.shadingToonyFactor ?? 0.9, 0.66);
-  if ('shadingShiftFactor' in mat) mat.shadingShiftFactor = -0.10;
+  const toony = low.includes('hair') ? 0.76 : low.includes('skin') ? 0.70 : 0.66;
+  mat.shadingToonyFactor = Math.min(mat.shadingToonyFactor ?? 0.9, toony);
+  if ('shadingShiftFactor' in mat) mat.shadingShiftFactor = low.includes('skin') ? -0.04 : -0.08;
 
   // Eliminate alpha-discard stippling & ghostly BLEND fringes on hair, skin, and clothing.
   // Verified across boy/girl/neutral VRMs: Tops, Shoes, Hair_01, Hair_02 have 0.0% transparent pixels.
@@ -201,9 +254,10 @@ function tuneMToonMaterial(
 
   if (low.includes('tops_01_cloth')) {
     const vestHex = vestColorOf(look.vestColor) || primaryHex;
-    const accent = tieColorOf(look.tieColor) || accentHex;
+    const tieHex = tieColorOf(look.tieColor) || accentHex;
+    const accent = accentHex;
     const shirtHex = shirtColorOf(look.shirtColor);
-    const customTex = buildUniformTopTexture(mat.map, vestHex, accent, shirtHex, variant);
+    const customTex = buildUniformTopTexture(mat.map, vestHex, accent, shirtHex, tieHex, variant);
     if (customTex) {
       applyTex(mat, customTex, '#bfc2cd');
     } else {
@@ -211,12 +265,13 @@ function tuneMToonMaterial(
       if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.66);
     }
   } else if (low.includes('accessoryneck')) {
-    const a = new THREE.Color(tieColorOf(look.tieColor) || accentHex);
-    const hsl = { h: 0, s: 0, l: 0 };
-    a.getHSL(hsl);
-    const cleanA = new THREE.Color().setHSL(hsl.h, Math.min(0.62, hsl.s), Math.max(0.24, Math.min(0.56, hsl.l)));
-    mat.color.copy(cleanA);
-    if (mat.shadeColorFactor) mat.shadeColorFactor.copy(cleanA).multiplyScalar(0.62);
+    const tieHex = tieColorOf(look.tieColor) || accentHex;
+    const tieTex = buildTieTexture(mat.map, tieHex, variant);
+    if (tieTex) applyTex(mat, tieTex, '#a89484');
+    else {
+      mat.color.set(tieHex);
+      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(mat.color).multiplyScalar(0.62);
+    }
   } else if (low.includes('bottoms_01_cloth')) {
     const botTex = buildBottomsTexture(mat.map, pantsColorOf(look.pants), variant);
     if (botTex) applyTex(mat, botTex, '#b0aebf');
@@ -228,20 +283,32 @@ function tuneMToonMaterial(
     }
   } else if (low.includes('hair')) {
     const hiHex = hairHighlightColorOf(look.hairHighlight);
-    const isHighlightLayer = hiHex && (low.includes('hair_00_hair_02') || low.includes('hairback'));
-    const useHex = isHighlightLayer ? hiHex : (look.hairColor === 'ink' ? '' : hairColorOf(look.hairColor));
+    const isSecondary = low.includes('hair_00_hair_02');
+    const isBack = low.includes('hairback');
+    const isHighlightLayer = hiHex && isSecondary;
+    const baseHex = look.hairColor === 'ink' ? '#25222a' : hairColorOf(look.hairColor);
+    const useHex = isHighlightLayer ? hiHex : baseHex;
     if (useHex) {
-      mat.color.copy(tintColorPreservingShade(new THREE.Color(0xffffff), useHex, 0.88, 1.08));
-      if (mat.shadeColorFactor) mat.shadeColorFactor.copy(new THREE.Color(useHex)).multiplyScalar(0.52);
-    } else if (look.hairColor === 'ink') {
-      mat.color.set(low.includes('hair_00_hair_02') ? '#262024' : variant === 'boy' ? '#332b2d' : '#2e2a30');
-      if (mat.shadeColorFactor) mat.shadeColorFactor.set('#18151a');
+      mat.color.copy(tintColorPreservingShade(new THREE.Color(0xffffff), useHex, 0.90, 1.04));
+      if (mat.shadeColorFactor) {
+        mat.shadeColorFactor.copy(new THREE.Color(useHex)).multiplyScalar(isBack ? 0.50 : 0.56);
+      }
+    }
+    if (isBack && !isHighlightLayer) {
+      // Slightly lighter outer back hair so silhouette separates from inner layers.
+      mat.color.multiplyScalar(1.06);
     }
     const sheen = resolveSheen(look.hairSheen);
     mat.rimLightingMixFactor = sheen.mix;
     mat.parametricRimColorFactor.set(sheen.rimColor[0], sheen.rimColor[1], sheen.rimColor[2]);
     mat.parametricRimFresnelPowerFactor = sheen.power;
     mat.parametricRimLiftFactor = 0.0;
+    const matcap = sheen.matcapScale > 0 ? getHairMatcapTexture() : null;
+    if ('matcapTexture' in mat && matcap) {
+      mat.matcapTexture = matcap;
+      const tint = new THREE.Color(useHex).lerp(new THREE.Color(0xffffff), 0.42);
+      mat.matcapFactor.set(tint.r * sheen.matcapScale, tint.g * sheen.matcapScale, tint.b * sheen.matcapScale);
+    }
   } else if (low.includes('facebrow')) {
     const bHex = browColorOf(look.browColor) || (look.hairColor !== 'ink' ? hairColorOf(look.hairColor) : '');
     if (bHex) {
@@ -269,7 +336,7 @@ function tuneMToonMaterial(
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
     // Slight warm attenuation keeps skin from chalking white under direct midday sunlight.
-    mat.color.multiplyScalar(0.92);
+    mat.color.multiplyScalar(0.96);
     mat.rimLightingMixFactor = 1.0;
     mat.parametricRimLiftFactor = 0.0;
     mat.parametricRimColorFactor.set(0, 0, 0);
@@ -279,15 +346,15 @@ function tuneMToonMaterial(
     else if (mat.shadeColorFactor) mat.shadeColorFactor.set('#cba6ab');
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
-    mat.color.multiplyScalar(0.92);
+    mat.color.multiplyScalar(0.96);
     mat.rimLightingMixFactor = 1.0;
     mat.parametricRimLiftFactor = 0.0;
     mat.parametricRimColorFactor.set(0, 0, 0);
   } else if (low.includes('skin')) {
     const mul = skinMultiplyHex(look.skin);
     if (mul) mat.color.multiply(new THREE.Color(mul));
-    mat.color.multiplyScalar(0.92);
-    if (mat.shadeColorFactor) mat.shadeColorFactor.set('#cba6ab');
+    mat.color.multiplyScalar(0.96);
+    if (mat.shadeColorFactor) mat.shadeColorFactor.set('#d8b0b0');
     mat.rimLightingMixFactor = 1.0;
     mat.parametricRimLiftFactor = 0.0;
     mat.parametricRimColorFactor.set(0, 0, 0);
@@ -318,6 +385,81 @@ function tuneStandardMaterial(
     if (mul) mat.color.multiply(new THREE.Color(mul));
   }
   mat.needsUpdate = true;
+}
+
+/**
+ * Collapse the VRoid exporter's per-primitive SkinnedMeshes (46+ hair strands, 4 body-skin slices)
+ * into one mesh per material slot. Cuts draw calls by ~3x while keeping skinning, outlines and
+ * blendshape meshes untouched.
+ */
+function mergeStaticSkinnedMeshes(root: THREE.Object3D): void {
+  interface Bucket {
+    parent: THREE.Object3D;
+    skeleton: THREE.Skeleton;
+    bindMatrix: THREE.Matrix4;
+    bindMatrixInverse: THREE.Matrix4;
+    materials: THREE.Material[];
+    meshes: THREE.SkinnedMesh[];
+  }
+  const buckets = new Map<string, Bucket>();
+  const visit = (obj: THREE.Object3D): void => {
+    const skinned = obj as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) {
+      const mesh = skinned;
+      const parent = mesh.parent;
+      const morphKeys = mesh.geometry.morphAttributes ? Object.keys(mesh.geometry.morphAttributes) : [];
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const hasGroups = !!(mesh.geometry.groups && mesh.geometry.groups.length > 0);
+      if (parent && mesh.geometry.index && mesh.skeleton && !morphKeys.length && (hasGroups || mats.length === 1)) {
+        const key = `${parent.uuid}|${mesh.skeleton.uuid}|${mats.map((m) => m.uuid).join('|')}|${hasGroups ? 'g' : 's'}`;
+        let b = buckets.get(key);
+        if (!b) {
+          b = {
+            parent,
+            skeleton: mesh.skeleton,
+            bindMatrix: mesh.bindMatrix.clone(),
+            bindMatrixInverse: mesh.bindMatrixInverse.clone(),
+            materials: mats,
+            meshes: [],
+          };
+          buckets.set(key, b);
+        }
+        b.meshes.push(mesh);
+      }
+      return;
+    }
+    for (const child of obj.children) visit(child);
+  };
+  visit(root);
+
+  for (const b of buckets.values()) {
+    if (b.meshes.length < 2) continue;
+    const geos = b.meshes.map((m) => m.geometry);
+    const attrKeys = Object.keys(geos[0].attributes).sort().join(',');
+    if (!geos.every((g) => Object.keys(g.attributes).sort().join(',') === attrKeys)) continue;
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    merged.computeBoundingSphere();
+    const first = b.meshes[0];
+    const slots = b.materials.length;
+    for (let i = 0; i < slots; i++) {
+      const mergedMesh = new THREE.SkinnedMesh(merged, b.materials[i]);
+      mergedMesh.name = slots > 1 ? `${first.name}_m${i}` : `${first.name}_merged`;
+      mergedMesh.position.copy(first.position);
+      mergedMesh.quaternion.copy(first.quaternion);
+      mergedMesh.scale.copy(first.scale);
+      mergedMesh.bind(b.skeleton, b.bindMatrix);
+      mergedMesh.bindMatrixInverse.copy(b.bindMatrixInverse);
+      mergedMesh.frustumCulled = false;
+      mergedMesh.castShadow = first.castShadow;
+      mergedMesh.receiveShadow = first.receiveShadow;
+      b.parent.add(mergedMesh);
+    }
+    for (const m of b.meshes) {
+      m.parent?.remove(m);
+      m.geometry.dispose();
+    }
+  }
 }
 
 export interface VrmRigHandle {
@@ -356,6 +498,7 @@ export async function buildVrmRig(
   // VRM 0.x faces -Z by spec; rotate 180° around Y so it matches the game's +Z forward.
   VRMUtils.removeUnnecessaryVertices(gltf.scene);
   VRMUtils.rotateVRM0(vrm);
+  mergeStaticSkinnedMeshes(vrm.scene);
 
   interface MatSnapshot {
     mat: MToonMaterial;
@@ -400,6 +543,7 @@ export async function buildVrmRig(
   };
   const generatedTex: THREE.Texture[] = [];
   const owned: (THREE.BufferGeometry | THREE.Material)[] = [];
+  const cloneCache = new Map<THREE.Material, THREE.Material>();
   vrm.scene.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -413,7 +557,10 @@ export async function buildVrmRig(
 
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const cloned = mats.map((m) => {
+      const cached = cloneCache.get(m);
+      if (cached) return cached;
       const c = m.clone();
+      cloneCache.set(m, c);
       owned.push(c);
       if (c instanceof MToonMaterial) {
         for (const t of [c.map, c.normalMap, c.shadeMultiplyTexture]) {
@@ -813,10 +960,10 @@ export async function buildVrmRig(
         const sway = Math.sin(time * 1.35) * 0.018;
         if (hips) hips.rotation.y = -0.035;
         if (chest) chest.rotation.y = 0.025;
-        if (lUpperArm) lUpperArm.rotation.set(sway, 0, 1.31);
-        if (rUpperArm) rUpperArm.rotation.set(-sway, 0, -1.31);
-        if (lLowerArm) lLowerArm.rotation.set(0.08, -0.22, 0);
-        if (rLowerArm) rLowerArm.rotation.set(0.08, 0.22, 0);
+        if (lUpperArm) lUpperArm.rotation.set(sway, 0, 1.38);
+        if (rUpperArm) rUpperArm.rotation.set(-sway, 0, -1.38);
+        if (lLowerArm) lLowerArm.rotation.set(0.10, -0.28, 0);
+        if (rLowerArm) rLowerArm.rotation.set(0.10, 0.28, 0);
         if (lUpperLeg) lUpperLeg.rotation.set(0, 0.03, -0.038);
         if (rUpperLeg) rUpperLeg.rotation.set(0, -0.03, 0.038);
         if (lFoot) lFoot.rotation.set(0, 0.05, 0.038);
