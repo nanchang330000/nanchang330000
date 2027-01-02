@@ -486,7 +486,7 @@ export function prewarm(eng: Engine): void {
       if (eng.disposed || eng.booted || eng.bootFinishing) return;
       const total = eng.bootTargets?.size ?? 0;
       const loaded = eng.bootLoaded.size;
-      if (loaded >= total) {
+      if (loaded >= total && eng.vrmSettled) {
         eng.bootFinishing = true;
         eng.cb.onBootProgress?.(total, total);
         eng.finishBoot();
@@ -517,16 +517,15 @@ export function finishBoot(eng: Engine): void {
     eng.booted = true;
     eng.updateStreaming(performance.now(), true);
     eng.cb.onBootReady(Math.round(performance.now()));
-    // Heavy optional work runs after the first interactive frame: the VRM avatar upgrade
-    // (10 MB download + parse) and the bloom shader pre-compile would otherwise delay the
-    // character appearing. The procedural avatar is already visible at this point.
+    // Heavy optional work runs after the first interactive frame: the bloom shader pre-compile
+    // would otherwise delay the character appearing. The VRM avatar is already mounted here
+    // because boot waits for `vrmSettled` before lifting the splash.
     const idle = (fn: () => void, timeout: number, fallbackMs: number): void => {
       const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
       if (typeof ric === 'function') ric(() => { if (!eng.disposed) fn(); }, { timeout });
       else setTimeout(() => { if (!eng.disposed) fn(); }, fallbackMs);
     };
     setTimeout(() => idle(() => eng.buildDeferredWorld(), 900, 200), 80);
-    setTimeout(() => idle(() => eng.enableVrmAvatar(), 1800, 900), 350);
     setTimeout(() => idle(() => { if (eng.postFx && !eng.shouldUseBloom()) eng.warmPostFxShaders(); }, 1500, 700), 250);
   }
 

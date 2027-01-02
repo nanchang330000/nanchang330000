@@ -13,7 +13,7 @@ import { bindLandmarkModelHook, loadLandmarkModel, nearbyLandmarkModelIds } from
 import { buildColliderIndex, canStand, circleOverlaps, clampCameraBoom, dist, hash2, inCrossing, isNearRoad, isRestorableLocation, onCrossing, pushCircleOut, resolveGroundMove, spanX, spanZ, usableRideStart, zoneAt, type Collider, type ColliderIndex } from './worldMath';
 import { buildingCollider, landmarkColliders, landmarkInteractRadius, landmarkSurfaces, propColliders, surfaceElevation, treeCollider, vehicleCollider, type LandmarkSurface } from './collision';
 import { accessorySet, CAR_SEAT_LATERAL, createAvatar, createBlobShadow, DEFAULT_ACCENT, DEFAULT_PRIMARY, rideHeightForVehicle, seatOffsetForVehicle, type Avatar, type AvatarMount } from './avatar';
-import { normalizeLookForVrm } from './vrmAvatar';
+import { loadVrmBuffer, normalizeLookForVrm, variantForAppearance } from './vrmAvatar';
 import { activeEventOfKind, eventWindow, formatCountdown } from './events';
 import { collectJournalSpots, type JournalSpot } from './journal';
 import { PresenceClient, type ChatMessage, type ChatScope, type PeerState, type PresenceStatus } from './presence';
@@ -310,8 +310,10 @@ export class Engine {
   streamAt = 0;
   minimapAt = 0;
   booted = false;
-  /** Avatars render the lightweight procedural rig until VRM loading is enabled after boot. */
+  /** Render the VRM rig from boot; the procedural rig is only a fallback when VRM fails. */
   vrmEnabled = false;
+  /** True once the active avatar's VRM load settled (mounted or fell back), so boot can lift the splash. */
+  vrmSettled = true;
   /** Warm HTTP fetches for the 3x3 boot tiles, started before the static world is built. */
   tilePrefetch = new Map<string, Promise<[Response, Response | null]>>();
   /** Landmarks too far from the landing spot to build procedurally before the first frame. */
@@ -373,6 +375,10 @@ export class Engine {
     // Kick off the 3x3 boot tile + landuse downloads before the (synchronous) static world build
     // so network latency overlaps with JS setup instead of queueing behind it.
     this.prefetchBootAssets();
+    // Download the active VRM in the same window so the real character mounts during boot
+    // instead of swapping in after the procedural fallback.
+    this.vrmEnabled = true;
+    void loadVrmBuffer(variantForAppearance(normalizeAppearance(this.store.appearance)));
     this.buildStaticWorld();
     this.initPlayer();
     this.bindInput();
@@ -634,7 +640,15 @@ export class Engine {
       this.player.remove(this.avatar.group);
       this.avatar.dispose();
     }
-    this.avatar = createAvatar(primary, accent, uniform?.pattern, { accessories, appearance, useVrm: this.vrmEnabled });
+    this.vrmSettled = !this.vrmEnabled;
+    this.avatar = createAvatar(primary, accent, uniform?.pattern, {
+      accessories,
+      appearance,
+      useVrm: this.vrmEnabled,
+      onStatus: (status) => {
+        if (status !== 'loading') this.vrmSettled = true;
+      },
+    });
     this.avatar.setTimeOfDay?.(this.timeOfDay);
     this.avatar.group.traverse((obj) => {
       const m = obj as THREE.Mesh;
@@ -961,7 +975,7 @@ export class Engine {
   prewarm(): void { return prewarmPart(this); }
   prefetchBootAssets(): void { return prefetchBootAssetsPart(this); }
   buildDeferredWorld(onlyLandmarkId?: string): void { return buildDeferredWorldPart(this, onlyLandmarkId); }
-  /** Upgrade the already-visible procedural avatar to the VRM rig once the world is interactive. */
+  /** Upgrade a procedural fallback avatar to the VRM rig when VRM was not enabled at boot. */
   enableVrmAvatar(): void {
     if (this.vrmEnabled || this.disposed) return;
     this.vrmEnabled = true;
